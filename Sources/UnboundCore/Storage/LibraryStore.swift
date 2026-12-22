@@ -118,11 +118,7 @@ extension LibraryStore {
     package func verify(_ ticket: TransferTicket) async throws -> VerifiedBody {
         guard case .sealed(let receipt) = try draft(ticket).state else { throw StorageFailure.conflict }
         do {
-            let source = try SourcePDF(data: staged(ticket), permit: ticket.permit)
-            let summary = try await source.inspect()
-            _ = try await source.page(at: 0)
-            if summary.pageCount > 1 { _ = try await source.page(at: summary.pageCount - 1) }
-            await source.release()
+            let summary = try await SourcePDF.validate(data: staged(ticket), permit: ticket.permit)
             _ = try draft(ticket)
             return VerifiedBody(ticket: ticket, receipt: receipt, summary: summary)
         } catch {

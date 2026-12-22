@@ -54,6 +54,15 @@ public actor SourcePDF {
         self.permit = permit
     }
 
+    static func validate(data: Data, permit: SessionPermit) async throws -> PDFSummary {
+        let source = SourcePDF(data: data, permit: permit)
+        let summary = try await source.inspect()
+        _ = try await source.page(at: 0)
+        if summary.pageCount > 1 { _ = try await source.page(at: summary.pageCount - 1) }
+        await source.release()
+        return summary
+    }
+
     public func release() {
         bytes = Data()
         opened = nil
