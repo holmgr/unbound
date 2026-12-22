@@ -122,6 +122,21 @@ class DriverContract(unittest.TestCase):
         rejected = custom([{"command": "findPassage", "query": "DO-NOT-LOG"}], status=2)
         self.assertEqual(rejected["error"], "invalidInput")
 
+    def test_progressive_delivery_preserves_the_anchor_and_does_not_trace_text(self):
+        result = custom([
+            {"command": "unlock"},
+            {"command": "openManual"},
+            {"command": "prepareReader", "expect": {"atPassage": False}},
+            {"command": "findPassage", "expect": {"atPassage": True}},
+            {"command": "prepareReader", "expect": {"atPassage": True}},
+            {"command": "lock"},
+            {"command": "prepareReader", "expect": {"error": "locked"}},
+        ], scope="protected")
+        attempts = [row for row in result["trace"] if row.get("command") == "prepareReader"]
+        self.assertEqual(attempts, [{"command": "prepareReader", "state": "ready"}] * 2 + [
+            {"command": "prepareReader", "state": "locked", "error": "locked"}])
+        self.assertNotIn("gauge", json.dumps(result))
+
     def test_reading_assertions_are_evaluated(self):
         result = custom([
             {"command": "openManual"},

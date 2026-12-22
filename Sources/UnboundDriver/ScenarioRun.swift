@@ -108,6 +108,22 @@ struct ScenarioRun {
             } catch {
                 throw ReadingError.invalidPDF
             }
+        case .prepareReader:
+            let owner = session
+            let start = try owner.perform(.read)
+            var seen: Range<Int>?
+            try await owner.progressiveReading(for: start.revision) { frame in
+                let flow = try owner.read(frame)
+                guard frame.pages.contains(start.anchor.page),
+                    seen != nil || frame.pages.count == 1, frame.pages.count <= 7,
+                    seen.map({ frame.pages.clamped(to: $0) == $0 }) ?? true,
+                    flow.offset(for: start.anchor) != nil,
+                    try owner.perform(.inspect).anchor == start.anchor
+                else { throw ReadingError.invalidPosition }
+                seen = frame.pages
+            }
+            let target = max(0, start.anchor.page - 3)..<min(start.summary.pageCount, start.anchor.page + 4)
+            guard seen == target else { throw ReadingError.invalidPosition }
         case .findPassage:
             let phrase = "Compare the two readings before you leave."
             guard let match = try await session.find(phrase), match.utf16Count == phrase.utf16.count

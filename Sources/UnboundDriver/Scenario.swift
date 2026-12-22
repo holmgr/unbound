@@ -10,7 +10,7 @@ enum Operation: String, CaseIterable, Codable {
     case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink
-    case selectPassage, findPassage, findAbsent, dark, larger, original, reader
+    case prepareReader, selectPassage, findPassage, findAbsent, dark, larger, original, reader
 }
 
 enum State: String, CaseIterable, Codable {
