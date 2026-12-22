@@ -221,3 +221,126 @@ func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws 
     #expect(status.item == nil && !status.failed)
     #expect(p.server.requests.count == 1)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func linkManagementRequiresTheCurrentPanelRowChoiceAndGrant(scope: Protection) async throws {
+    let p = try await ListProfile(scope)
+    defer { p.close() }
+    let id = try await p.link(0)
+    if scope == .protected { try await p.welcome.session.unlock() }
+    let reader = p.welcome
+    let manage = reader.management
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let old = try #require(reader.library.linkedItems.first)
+    await reader.loadRecentFiles()
+    #expect(reader.manageLink(old, from: panel) == nil)
+    let row = try #require(reader.library.linkedItems.first)
+    #expect(reader.manageLink(row, from: UUID()) == nil)
+    let token = try #require(reader.manageLink(row, from: panel))
+    #expect(manage.entry?.id == id && manage.entry?.hasDownloads == true)
+    #expect(!reader.dismissLibrary(panel))
+    #expect(reader.openEntry(row, from: panel) == nil)
+    #expect(manage.review(.download, from: UUID()) == nil)
+    await manage.review(.download, from: token)?.value
+    let cancelled = try #require(manage.prompt)
+    #expect(cancelled.action == .download)
+    #expect(manage.confirm(UUID()) == nil)
+    #expect(!manage.back(UUID()))
+    #expect(manage.cancel(cancelled.id))
+    #expect(manage.confirm(cancelled.id) == nil)
+    #expect(manage.back(token))
+    #expect(manage.review(.link, from: token) == nil)
+    let current = try #require(reader.manageLink(row, from: panel))
+    await manage.review(.link, from: current)?.value
+    let pending = try #require(manage.prompt)
+    if scope == .protected {
+        reader.session.lock()
+        #expect(reader.libraryID == nil && pending.host == nil && pending.title == nil)
+        #expect(manage.prompt == nil && manage.entry == nil && manage.id == nil)
+        try await reader.session.unlock()
+        #expect(manage.confirm(pending.id) == nil)
+        await reader.checkLibrary()
+        reader.showLibrary()
+        #expect(reader.manageLink(row, from: panel) == nil)
+        #expect(reader.library.linkedItems.count == 1)
+    } else {
+        _ = try await p.store.pin(id, enabled: true, permit: p.reader.session.permit())
+        #expect(manage.prompt == nil && manage.problem == .changed)
+        #expect(manage.confirm(pending.id) == nil)
+        try await p.waitForList { manage.entry?.pinRequested == true }
+    }
+    #expect(p.server.requests.count == 1)
+}
+
+@Test @MainActor
+func linkManagementKeepsOpenRevisionsAndConfirmsTheTwoIndependentActions() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let id = try await p.link(0)
+    let reader = p.welcome
+    let manage = reader.management
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let row = try #require(reader.library.linkedItems.first)
+    let token = try #require(reader.manageLink(row, from: panel))
+    await manage.review(.download, from: token)?.value
+    let busy = try #require(manage.prompt)
+    await manage.confirm(busy.id)?.value
+    #expect(manage.problem == .inUse && manage.prompt == nil && !manage.isRemoving)
+    #expect(manage.confirm(busy.id) == nil)
+    #expect(p.reader.display.reading?.document == id)
+    p.reader.close()
+    await manage.review(.download, from: token)?.value
+    let request = try #require(manage.prompt)
+    let removal = try #require(manage.confirm(request.id))
+    #expect(manage.isRemoving && reader.hasPendingWrites)
+    #expect(manage.confirm(request.id) == nil)
+    #expect(!manage.back(token) && !manage.cancel(request.id))
+    #expect(await reader.finishWrites())
+    await removal.value
+    #expect(manage.id == nil && !reader.hasPendingWrites)
+    let kept = try #require(reader.library.linkedItems.first)
+    #expect(!kept.hasDownloads && kept.id == id)
+    #expect(try await reader.library.inspect(kept).reuse == .connectionRequired)
+    let forget = try #require(reader.manageLink(kept, from: panel))
+    #expect(manage.review(.download, from: forget) == nil)
+    await manage.review(.link, from: forget)?.value
+    let link = try #require(manage.prompt)
+    #expect(link.action == .link && link.downloadCount == 0)
+    await manage.confirm(link.id)?.value
+    #expect(manage.id == nil && reader.library.linkedItems.isEmpty)
+    #expect(reader.library.recents.isEmpty && reader.dismissLibrary(panel))
+    #expect(p.server.requests.count == 1)
+}
+
+@Test @MainActor
+func linkManagementCancelsInspectionAndWithdrawsAConfirmationInOtherWindows() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    _ = try await p.link(0)
+    p.reader.close()
+    let reader = p.welcome
+    let manage = reader.management
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let row = try #require(reader.library.linkedItems.first)
+    let first = try #require(reader.manageLink(row, from: panel))
+    let work = try #require(manage.review(.download, from: first))
+    #expect(manage.back(first))
+    let second = try #require(reader.manageLink(row, from: panel))
+    await work.value
+    #expect(manage.id == second && manage.prompt == nil && !manage.isReviewing)
+    await manage.review(.link, from: second)?.value
+    let pending = try #require(manage.prompt)
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    let target = try #require(try await p.store.linkedItems(permit: peer.permit()).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.link, of: target, in: p.store))
+    #expect(manage.id == nil && manage.entry == nil && manage.prompt == nil)
+    #expect(manage.confirm(pending.id) == nil)
+    #expect(reader.library.linkedItems.isEmpty)
+}

@@ -33,6 +33,7 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private let defaults: UserDefaults?
 
     public let library: WindowLibrary
+    public let management: LibraryManagement
     public var localItems: [RememberedFile] { library.localItems }
     public private(set) var isRemembering = false
     public var confirmRemember = false
@@ -50,6 +51,12 @@ public final class ReaderWindow: ReadingSurface {
 
     public private(set) var libraryID: UUID?
 
+    @discardableResult
+    public func manageLink(_ entry: RememberedLink, from token: UUID) -> UUID? {
+        guard libraryID == token, removal.prompt == nil else { return nil }
+        return management.begin(entry)
+    }
+
     public func showLibrary() {
         guard store != nil, libraryID == nil, linkDraft == nil, !isOpening, !isRemembering,
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
@@ -62,7 +69,9 @@ public final class ReaderWindow: ReadingSurface {
     /// operate on the next unlocked view, even in the same window.
     @discardableResult
     public func dismissLibrary(_ token: UUID) -> Bool {
-        guard libraryID == token, removal.prompt == nil, (try? session.permit()) != nil else { return false }
+        guard libraryID == token, management.id == nil, removal.prompt == nil,
+            (try? session.permit()) != nil
+        else { return false }
         libraryID = nil
         return true
     }
@@ -98,6 +107,7 @@ public final class ReaderWindow: ReadingSurface {
         let store = client?.store
         self.store = store
         library = WindowLibrary(session: session, store: store)
+        management = LibraryManagement(library: library)
         recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
@@ -225,6 +235,7 @@ public final class ReaderWindow: ReadingSurface {
         guard interruptOpen() else { return false }
         dismissProblem()
         let id = UUID()
+        management.clear()
         libraryID = nil
         request = id
         priorOpening = session.installedOpening
@@ -331,7 +342,7 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func requestRemoval(_ document: UUID) -> UUID? {
-        guard !isOpening, !isRemembering else { return nil }
+        guard !isOpening, !isRemembering, management.id == nil else { return nil }
         let item = localItems.first { $0.id == document }
         guard item != nil || rememberedDocument == document || relinkTarget == document else { return nil }
         return removal.request(
@@ -550,6 +561,13 @@ public final class ReaderWindow: ReadingSurface {
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
+        if management.isRemoving, let grant = try? session.permit() {
+            return Task { [weak self, management] in
+                await management.finish()
+                guard let self, !Task.isCancelled, (try? self.session.validate(grant)) != nil else { return }
+                await self.open(selection).value
+            }
+        }
         if let postponement, let grant = try? session.permit() {
             return Task { [weak self] in
                 await postponement.value
@@ -575,6 +593,7 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
         let id = UUID()
+        management.clear()
         libraryID = nil
         request = id
         priorOpening = session.installedOpening
@@ -834,7 +853,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public var hasPendingWrites: Bool {
         isPostponing || savedLaterFailed || link.hasPendingWrites || versions.hasPendingWrites
-            || removal.isRemoving || registration != nil
+            || removal.isRemoving || management.isRemoving || registration != nil
             || display.progress.status == .saving
             || display.progress.status == .failed
     }
@@ -848,6 +867,7 @@ public final class ReaderWindow: ReadingSurface {
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
         await postponement?.value
+        await management.finish()
         guard !savedLaterFailed, await removal.finish(), await finishLinkChoices() else { return false }
         if let registration {
             await registration.value
@@ -878,6 +898,7 @@ public final class ReaderWindow: ReadingSurface {
         postponement?.cancel()
         postponement = nil
         removal.clear()
+        management.clear()
         if let linkDraft { dismissLink(linkDraft) }
         openingHost = nil
         transfer = nil
@@ -911,6 +932,7 @@ extension ReaderProblem {
 
 extension ReaderWindow: LibraryObserver {
     package func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
+        management.changed(document, removed: removed)
         if let removed {
             if removed == .link { library.forgotLink(document) }
             withdrawDecision(for: document, forgotten: removed == .link)

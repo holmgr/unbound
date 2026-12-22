@@ -12,6 +12,8 @@ public struct RememberedLink: Identifiable, Sendable {
     public let updates: UpdatePreference
     public let hasUpdate: Bool
     public let hasOnlineUpdate: Bool
+    public var hasDownloads: Bool { (try? permit.check()) != nil && downloaded }
+    fileprivate let downloaded: Bool
     public var title: String? { (try? permit.check()) == nil ? nil : name }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
 
@@ -38,6 +40,7 @@ extension LibraryStore {
                     lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
                     pinRequested: record.pinned, updates: record.updates,
                     hasUpdate: !online && current.id != publisher.id, hasOnlineUpdate: online,
+                    downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit,
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
                     publisher: record.source.host)
