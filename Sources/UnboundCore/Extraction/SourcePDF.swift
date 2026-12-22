@@ -39,6 +39,11 @@ public struct SourceStyle: Sendable {
 
 /// Confine PDFKit objects to one serial executor. Only value snapshots cross the boundary.
 public actor SourcePDF {
+    // PDFKit can synchronously wait on the font service. Bound that work across windows
+    // without occupying every thread of Swift's cooperative executor.
+    static let workQueue = DispatchSerialQueue(
+        label: "com.holmgr.Unbound.pdf-extraction", qos: .userInitiated)
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.workQueue.asUnownedSerialExecutor() }
     public static let byteLimit = 192 * 1024 * 1024
     private var bytes: Data
     private var opened: PDFDocument?

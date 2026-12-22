@@ -1,7 +1,8 @@
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
+
+@testable import UnboundCore
 
 @Test @MainActor
 func extractVisiblePageFirstWithGenuineSourceCoordinates() async throws {
@@ -48,4 +49,42 @@ func extractionRejectsBadDataAndStaleOrOutOfRangeRequests() async throws {
     window.close()
     await #expect(throws: ReadingError.stale) { try await valid.page(at: 0) }
     await #expect(throws: ReadingError.stale) { try await valid.inspect() }
+}
+
+@Test @MainActor
+func manyIndependentWindowsCanOpenWithoutStarvingSwiftWorkers() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    let grant = try owner.permit()
+    let data = ReferenceManual.pdf(.original)
+    let total = try await withThrowingTaskGroup(of: Int.self, returning: Int.self) { workers in
+        for index in 0..<36 {
+            workers.addTask {
+                let doc = SourcePDF(data: data, permit: grant)
+                let page = try await doc.readingPage(at: index % 4)
+                return page.blocks.isEmpty ? 0 : 1
+            }
+        }
+        var result = 0
+        for try await count in workers { result += count }
+        return result
+    }
+    #expect(total == 36)
+    owner.close()
+}
+
+extension SourcePDF {
+    fileprivate func isOnBoundedWorker() -> Bool {
+        let marker = DispatchSpecificKey<Int>()
+        Self.workQueue.setSpecific(key: marker, value: 1)
+        defer { Self.workQueue.setSpecific(key: marker, value: nil) }
+        return DispatchQueue.getSpecific(key: marker) == 1 && !Thread.isMainThread
+    }
+}
+
+@Test @MainActor
+func synchronousFontLookupsRunOnTheBoundedPDFQueue() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    let doc = try SourcePDF(data: ReferenceManual.pdf(.original), permit: owner.permit())
+    #expect(await doc.isOnBoundedWorker())
+    owner.close()
 }
