@@ -1,0 +1,23 @@
+import Foundation
+
+public enum StorageFailure: String, Error, Sendable {
+    case corrupt, notFound, tooLarge, unavailable, outOfSpace, conflict, incompatible
+}
+
+enum StoredRecord: Sendable {
+    case catalog(UUID)
+    case recovery(UUID)
+    case chunk(UUID, Int)
+    case end(UUID, Int)
+
+    var context: Data {
+        let role: String
+        switch self {
+        case .catalog(let id): role = "catalog/\(id.uuidString)"
+        case .recovery(let id): role = "recovery/\(id.uuidString)"
+        case .chunk(let id, let index): role = "body/\(id.uuidString)/\(index)"
+        case .end(let id, let count): role = "end/\(id.uuidString)/\(count)"
+        }
+        return Data("Unbound/1/protected/\(role)".utf8)
+    }
+}

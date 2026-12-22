@@ -1,4 +1,5 @@
 import CryptoKit
+import Foundation
 import os
 
 @MainActor
@@ -31,5 +32,46 @@ public final class SessionPermit: Sendable {
 
     func revoke() {
         state.withLock { $0 = .revoked }
+    }
+}
+
+extension SessionPermit {
+    func require(_ scope: Protection) throws(ReadingError) {
+        _ = try storageKey(in: scope)
+    }
+
+    /// Storage workers never receive a raw key. Copy authority under the lock, do bounded work outside it,
+    /// then recheck before returning any result to the storage worker.
+    private func storageKey(in scope: Protection) throws(ReadingError) -> SymmetricKey? {
+        switch (state.withLock { $0 }, scope) {
+        case (.ordinary, .ordinary): return nil
+        case (.authorized(let key), .protected): return key
+        case (.revoked, _): throw .stale
+        default: throw .restricted
+        }
+    }
+
+    func encode(_ data: Data, for record: StoredRecord, in scope: Protection) throws -> Data {
+        let key = try storageKey(in: scope)
+        try Task.checkCancellation()
+        guard let key else { return data }
+        guard let box = try? AES.GCM.seal(data, using: key, authenticating: record.context),
+            let encoded = box.combined
+        else { throw StorageFailure.unavailable }
+        try check()
+        try Task.checkCancellation()
+        return encoded
+    }
+
+    func decode(_ data: Data, for record: StoredRecord, in scope: Protection) throws -> Data {
+        let key = try storageKey(in: scope)
+        try Task.checkCancellation()
+        guard let key else { return data }
+        guard let box = try? AES.GCM.SealedBox(combined: data),
+            let decoded = try? AES.GCM.open(box, using: key, authenticating: record.context)
+        else { throw StorageFailure.corrupt }
+        try check()
+        try Task.checkCancellation()
+        return decoded
     }
 }
