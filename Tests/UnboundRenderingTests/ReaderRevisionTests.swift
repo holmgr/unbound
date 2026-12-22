@@ -191,3 +191,179 @@ func readerRevisionHoldsAnUnsavedLinkChoiceAcrossAnotherOpen(pin: Bool) async th
     #expect(saved.isPinned == pin && saved.updates == (pin ? .manualOnly : .automatic))
     #expect(pair.server.requests.count == 2)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRevisionViewUpdateMapsOnlyTheConsentingWindowAndRestoresBoth(scope: Protection) async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        ], scope: scope)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let one = pair.first
+    let two = pair.second
+    let prior = try #require(one.display.reading)
+    let focus = try #require(two.display.focus)
+    let b = try #require(one.versions.update)
+    #expect(two.acceptUpdate(b) == nil)
+    let later = try #require(one.versions.later(b))
+    await later.value
+    #expect(one.acceptUpdate(b) == nil)
+    let offer = try #require(one.versions.update)
+    var style = ReaderStyle()
+    style.pointSize = 23
+    try one.setStyle(style)
+    try await one.display.setMode(.original)
+    let view = try #require(one.acceptUpdate(offer))
+    #expect(one.acceptUpdate(offer) == nil)
+    await view.value
+    let next = SourcePosition(page: 2, offset: 334)
+    let updated = try #require(one.display.reading)
+    #expect(updated.revision == offer.id && updated.anchor == next)
+    #expect(updated.style == style && updated.mode == .original)
+    #expect(one.problem == nil && one.versions.update == nil)
+    #expect(two.display.reading?.revision == prior.revision && two.display.focus?.id == focus.id)
+    #expect(try await pair.store.item(prior.document, permit: one.session.permit()).revision == offer.id)
+    #expect(await one.finishWrites())
+    #expect(await two.finishWrites())
+    one.close()
+    two.close()
+    let opened = try await pair.restore(one.session.id)
+    defer { opened.close() }
+    let old = try await pair.restore(two.session.id)
+    defer { old.close() }
+    #expect(opened.display.reading?.revision == offer.id && opened.display.reading?.anchor == next)
+    #expect(opened.display.reading?.mode == .original && opened.display.reading?.style == style)
+    #expect(old.display.reading?.revision == prior.revision && old.display.reading?.anchor == prior.anchor)
+    #expect(old.versions.update?.id == offer.id && pair.server.requests.count == 2)
+}
+
+@Test @MainActor
+func readerRevisionViewUpdateRequiresANewDecisionAfterTheReaderMoves() async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let old = try #require(reader.display.reading)
+    let offer = try #require(reader.versions.update)
+    let points = [old.anchor, SourcePosition(page: 2, offset: 334)]
+    #expect(reader.acceptUpdate(offer, resolution: .match(points[1])) == nil)
+    let inspect = try #require(reader.acceptUpdate(offer))
+    await inspect.value
+    #expect(reader.versions.match == .ambiguous(points))
+    #expect(reader.display.reading?.revision == old.revision)
+    #expect(try await pair.store.item(old.document, permit: reader.session.permit()).revision == old.revision)
+    try await reader.display.go(to: 0)
+    #expect(reader.versions.match == nil)
+    #expect(reader.acceptUpdate(offer, resolution: .beginning) == nil)
+    try await reader.display.go(to: 1)
+    let top = try #require(reader.display.focus)
+    try await reader.display.follow(old.anchor, from: top)
+    let again = try #require(reader.acceptUpdate(offer))
+    await again.value
+    #expect(reader.versions.match == .ambiguous(points))
+    let jump = try #require(reader.acceptUpdate(offer, resolution: .match(points[1])))
+    await jump.value
+    #expect(reader.display.reading?.anchor == points[1] && reader.display.reading?.revision == offer.id)
+    #expect(reader.versions.match == nil && pair.server.requests.count == 2)
+}
+
+@Test @MainActor
+func readerRevisionViewUpdateRejectsAReplacementDuringValidation() async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(
+                200, headers: ["ETag": "\"c\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.deleted)),
+            .init(304), .init(304),
+        ], scope: .protected)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let prior = try #require(reader.display.reading)
+    let b = try #require(reader.versions.update)
+    let attempt = try #require(reader.acceptUpdate(b))
+    await attempt.value
+    #expect(reader.versions.problem == .superseded && reader.problem == nil && !reader.canRetry)
+    #expect(
+        reader.display.reading?.revision == prior.revision && reader.display.reading?.anchor == prior.anchor)
+    let c = try #require(reader.versions.update)
+    #expect(c.id != b.id && c.reuse == .connectionRequired && reader.acceptUpdate(b) == nil)
+    let inspect = try #require(reader.acceptUpdate(c))
+    await inspect.value
+    try await pair.settle { reader.link.status == .ready }
+    #expect(reader.versions.match == .missing(section: nil) && reader.versions.problem == nil)
+    let current = try #require(reader.versions.update)
+    let start = try #require(reader.acceptUpdate(current, resolution: .beginning))
+    await start.value
+    #expect(reader.display.reading?.revision == c.id && reader.display.reading?.page.index == 0)
+    #expect(
+        pair.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"c\"", "\"c\""])
+    reader.session.lock()
+    #expect(reader.versions.update == nil && reader.versions.problem == nil && reader.versions.match == nil)
+    #expect(reader.acceptUpdate(current) == nil)
+}
+
+@Test @MainActor
+func readerRevisionViewUpdateRetriesOnlyTheRequestedCopyAfterAnOutage() async throws {
+    let pair = try await ReadingPair([
+        .init(
+            200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"], body: ReferenceManual.pdf(.inserted)
+        ),
+        .init(404), .init(304),
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let prior = try #require(reader.display.reading)
+    let b = try #require(reader.versions.update)
+    let request = try #require(reader.acceptUpdate(b))
+    await request.value
+    #expect(reader.problem == .publisher(.missing) && reader.canRetry && reader.versions.update?.id == b.id)
+    #expect(
+        reader.display.reading?.revision == prior.revision && reader.display.reading?.anchor == prior.anchor)
+    let retry = try #require(reader.retry())
+    await retry.value
+    #expect(reader.problem == nil && reader.display.reading?.revision == b.id)
+    #expect(pair.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization(scope: Protection) async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(200, hold: true),
+        ], scope: scope)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let prior = try #require(reader.display.reading)
+    let b = try #require(reader.versions.update)
+    let request = try #require(reader.acceptUpdate(b))
+    try await pair.settle { pair.server.requests.count == 3 }
+    #expect(reader.openingHost == "manuals.example.com" && reader.isOpening)
+    if scope == .ordinary { reader.cancelOpen() } else { reader.session.lock() }
+    await request.value
+    #expect(reader.transfer == nil && reader.openingHost == nil && !reader.isOpening)
+    #expect(reader.problem == nil && !reader.canRetry)
+    if scope == .ordinary {
+        #expect(
+            reader.display.reading?.revision == prior.revision
+                && reader.display.reading?.anchor == prior.anchor)
+    } else {
+        #expect(
+            reader.display.reading == nil && reader.versions.update == nil && reader.acceptUpdate(b) == nil)
+    }
+    #expect(
+        try await pair.store.item(prior.document, permit: pair.second.session.permit()).revision
+            == prior.revision)
+    #expect(pair.server.requests.count == 3)
+}

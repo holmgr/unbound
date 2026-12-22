@@ -13,6 +13,7 @@ enum ReaderRequest {
     case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
+    case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
     case linked(UUID, restoring: Bool)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
 
@@ -42,6 +43,20 @@ enum ReaderRequest {
             switch try await session.acceptReplacement(offer, using: files, resolution: resolution) {
             case .needsChoice(let match): return .choose(match)
             case .displayed: return .displayed(tracking ? .remembered : .temporary)
+            }
+        case .revision(let choice, let resolution, let position, _):
+            guard let client else { throw StorageFailure.unavailable }
+            guard try session.perform(.inspect).anchor == position else { throw ReadingError.stale }
+            let result: RevisionResult
+            if choice.reuse == .connectionRequired {
+                result = try await session.activate(
+                    choice, using: client, resolution: resolution, progress: progress)
+            } else {
+                result = try await session.activate(choice, in: client.store, resolution: resolution)
+            }
+            switch result {
+            case .needsChoice(let match): return .choose(match)
+            case .displayed: return .displayed(.remembered)
             }
         case .file(let url):
             let selection = try await session.openSelection(url, using: files, matching: store)

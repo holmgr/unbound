@@ -14,6 +14,41 @@ public final class LinkReview: ReadingSurface {
     @ObservationIgnored private var saving: Task<Void, Never>?
     public var update: RevisionChoice? { link.choices.first { $0.action == .viewUpdate } }
 
+    private var decision: (target: UUID, focus: UUID, position: SourcePosition, match: PassageMatch)?
+
+    /// Validation may renew the inspection of the same revision. Navigation
+    /// invalidates the question, even if the user later returns to that page.
+    public var match: PassageMatch? {
+        guard let decision, decision.target == update?.id,
+            decision.position == display.reading?.anchor, decision.focus == display.focus?.id
+        else { return nil }
+        return decision.match
+    }
+
+    func request(_ choice: RevisionChoice, resolution: RevisionResolution) -> ReaderRequest? {
+        guard choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
+            let position = display.reading?.anchor, let focus = display.focus?.id,
+            let revision = display.reading?.revision, (try? session.bind(self, to: revision)) != nil
+        else { return nil }
+        switch (resolution, match) {
+        case (.automatic, _), (.beginning, .some): break
+        case (.match(let point), .ambiguous(let points)) where points.contains(point): break
+        case (.match(let point), .missing(let section)) where section == point: break
+        default: return nil
+        }
+        problem = nil
+        return .revision(choice, resolution, position, focus)
+    }
+
+    func choose(_ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: UUID) {
+        decision = (choice.id, focus, position, match)
+    }
+
+    func superseded() {
+        decision = nil
+        problem = .superseded
+    }
+
     private let link: WindowLink
     private let display: ReadingPresentation
     private let store: LibraryStore?
@@ -43,6 +78,7 @@ public final class LinkReview: ReadingSurface {
             (try? session.bind(self, to: revision)) != nil
         else { return nil }
         let id = UUID()
+        decision = nil
         deferral = id
         problem = nil
         let work = Task { [weak self, session] in
@@ -76,6 +112,7 @@ public final class LinkReview: ReadingSurface {
 
     public func clearReading() {
         deferral = nil
+        decision = nil
         unsaved = nil
         saving?.cancel()
         saving = nil

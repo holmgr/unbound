@@ -409,10 +409,24 @@ public final class ReaderWindow: ReadingSurface {
         return open(.replacement(offer, resolution))
     }
 
+    @discardableResult
+    public func acceptUpdate(
+        _ choice: RevisionChoice, resolution: RevisionResolution = .automatic
+    ) -> Task<Void, Never>? {
+        guard !isOpening, !isRemembering, !needsLinkRetry, linkDraft == nil, libraryID == nil,
+            savedChange == nil, let source = versions.request(choice, resolution: resolution)
+        else { return nil }
+        return open(source)
+    }
+
     private func load(_ source: ReaderRequest) async throws -> PassageMatch? {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
         if case .publisher(let input) = source { openingHost = input.host }
+        if case .revision(let choice, _, _, let focus) = source {
+            guard display.focus?.id == focus else { throw ReadingError.stale }
+            if choice.reuse == .connectionRequired { openingHost = link.host }
+        }
         let outcome = try await source.load(
             in: session, files: files, client: client, tracking: display.progress.document != nil
         ) { [weak self] value in
@@ -515,6 +529,8 @@ public final class ReaderWindow: ReadingSurface {
                 if let match {
                     switch source {
                     case .replacement(let offer, _): self.changes.choose(match, for: offer)
+                    case .revision(let choice, _, let position, let focus):
+                        self.versions.choose(match, for: choice, position: position, focus: focus)
                     case .accepting(let offer, let original, _):
                         self.showChange(offer, from: original, notice: .choose(match))
                     default: self.problem = .unavailable
@@ -561,6 +577,18 @@ public final class ReaderWindow: ReadingSurface {
         if source?.webLocation != nil {
             problem = .webLocation
             retrySource = source
+            return
+        }
+        if case .revision = source, isOpening {
+            await link.inspect()?.value
+            guard request == id, (try? session.validate(grant)) != nil else { return }
+            switch failure {
+            case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition:
+                versions.superseded()
+            default:
+                problem = .publisher(PublisherProblem(failure))
+                retrySource = source
+            }
             return
         }
         if case .publisher = source, isOpening {
@@ -610,6 +638,17 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func retry() -> Task<Void, Never>? {
         guard let retrySource else { return nil }
+        if case .revision(let offer, let resolution, let position, let focus) = retrySource {
+            guard let current = versions.update, current.id == offer.id, current.reuse == offer.reuse,
+                position == display.reading?.anchor, focus == display.focus?.id
+            else {
+                dismissProblem()
+                versions.superseded()
+                return nil
+            }
+            if problem == .progress { display.progress.retry() }
+            return acceptUpdate(current, resolution: resolution)
+        }
         if problem == .progress { display.progress.retry() }
         if problem == .linkSettings { retryWrite() }
         return open(retrySource)
