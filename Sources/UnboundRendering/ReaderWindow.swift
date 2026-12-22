@@ -11,6 +11,7 @@ public enum ReaderProblem: Equatable {
 @MainActor @Observable
 public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
+    public let changes: LocalReview
     public let finder: WindowFind
     public let pages: WindowContents
     public var session: WindowSession { display.session }
@@ -20,6 +21,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var dimOriginal: Bool
     private enum Source {
         case file(URL)
+        case replacement(LocalReplacement, RevisionResolution)
         case linked(UUID, restoring: Bool)
         case remembered(UUID, restoring: Bool, relink: URL? = nil)
     }
@@ -57,6 +59,7 @@ public final class ReaderWindow: ReadingSurface {
     public init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil) {
         self.store = store
         display = ReadingPresentation(session: session)
+        changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
         // Never consult or mutate ordinary preferences for protected reading.
@@ -173,6 +176,7 @@ public final class ReaderWindow: ReadingSurface {
                     self.display.progress.note(self.display.isFocused() ? .focusedNavigation : .restoreWindow)
                 }
                 try await self.refreshFiles()
+                if self.changes.offer != nil { self.changes.check() }
             } catch {
                 if (try? self.session.validate(grant)) != nil { self.problem = .retention }
             }
@@ -218,8 +222,20 @@ public final class ReaderWindow: ReadingSurface {
         }
     }
 
-    private func load(_ source: Source) async throws {
+    @discardableResult
+    public func acceptChange(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+        guard let offer = changes.offer, !isOpening, !isRemembering else { return nil }
+        return open(.replacement(offer, resolution))
+    }
+
+    private func load(_ source: Source) async throws -> PassageMatch? {
         switch source {
+        case .replacement(let offer, let resolution):
+            let tracked = display.progress.document != nil
+            switch try await session.acceptReplacement(offer, using: files, resolution: resolution) {
+            case .needsChoice(let match): return match
+            case .displayed: if tracked, let store { try display.progress.begin(in: store) }
+            }
         case .file(let url):
             let selection = try await session.openSelection(url, using: files, matching: store)
             filesUnavailable = selection.retention == .unavailable
@@ -239,6 +255,7 @@ public final class ReaderWindow: ReadingSurface {
             }
             try display.progress.begin(in: store)
         }
+        return nil
     }
 
     /// With no explicit selection, resolve the saved destination only after
@@ -273,17 +290,26 @@ public final class ReaderWindow: ReadingSurface {
                     self.retrySource = source
                     return
                 }
-                try await self.load(source)
+                let match = try await self.load(source)
                 guard self.request == id else { return }
+                if let match, case .replacement(let offer, _) = source {
+                    self.changes.choose(match, for: offer)
+                    return
+                }
                 self.isOpening = false
-                if self.display.progress.status == .inactive { try self.applyDefaults() }
+                if case .file = source, self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
                 guard self.request == id else { return }
+                await self.changes.attach()
                 if case .remembered(_, _, .some) = source { await self.loadRecentFiles() }
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
-                    !(error is CancellationError), (error as? ReadingError) != .stale
+                    !(error is CancellationError)
                 else { return }
+                if (error as? ReadingError) == .stale {
+                    if case .replacement = source { self.changes.check() }
+                    return
+                }
                 if self.isOpening {
                     if case .remembered(_, _, .some) = source,
                         (error as? LocalFailure) == .changed || (error as? StorageFailure) == .conflict

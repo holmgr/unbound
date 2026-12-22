@@ -6,6 +6,10 @@ public struct LocalReplacement: Identifiable, Sendable {
     let context: RevisionContext
     let digest: Data
     let opening: UUID
+    package func matches(_ other: Self) -> Bool {
+        opening == other.opening && digest == other.digest && access?.generation == other.access?.generation
+    }
+
     let access: LocalAccess?
 }
 
