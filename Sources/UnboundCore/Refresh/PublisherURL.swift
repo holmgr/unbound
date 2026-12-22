@@ -8,7 +8,7 @@ public enum LinkFailure: String, Error, Sendable {
 /// All user entry points and redirects share this syntax gate. DNS checks are also required before a request.
 public struct PublisherURL: Sendable, Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible
 {
-    let url: URL
+    package let url: URL
     public let host: String
     public var description: String { "[publisher]" }
     public var debugDescription: String { description }

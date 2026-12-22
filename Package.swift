@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         .target(name: "UnboundCore"),
         .target(name: "UnboundRendering", dependencies: ["UnboundCore"]),
-        .target(name: "UnboundFixtures"),
+        .target(name: "UnboundFixtures", dependencies: ["UnboundCore"]),
         .target(name: "RenderComparison", dependencies: ["UnboundCore", "UnboundRendering"]),
         .executableTarget(
             name: "UnboundLab",
