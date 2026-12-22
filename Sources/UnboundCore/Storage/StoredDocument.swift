@@ -8,6 +8,9 @@ public struct LibraryItem: Identifiable, Sendable {
     public let publisher: UUID
     public let reuse: Reuse
     public let isFresh: Bool
+    /// Remember the reader's preference through expiry or a missing body.
+    public let pinRequested: Bool
+    /// An effective pin requires the current representation to be readable offline.
     public let isPinned: Bool
     public let verifiedAt: Date
     public let publisherVerifiedAt: Date
@@ -64,7 +67,8 @@ struct StoredDocument: Codable, Sendable {
             id: id, title: current.title, host: source.host, revision: current.id,
             publisher: publisher,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
-            isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
+            isFresh: intact && policy.isFresh(at: date), pinRequested: pinned,
+            isPinned: pinned && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
             hasOnlineUpdate: onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0,

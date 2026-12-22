@@ -104,6 +104,7 @@ func noStoreCannotStartAStageAndRevalidationBlocksReopenAndPinAtExpiry() async t
     dates.advance(30)
     let expired = try await store.item(expiring.item.id, permit: grant)
     #expect(expired.reuse == .connectionRequired)
+    #expect(expired.pinRequested && !expired.isPinned)
     await #expect(throws: ReadingError.restricted) {
         try await owner.openSaved(expiring.item.id, from: store)
     }
@@ -111,6 +112,9 @@ func noStoreCannotStartAStageAndRevalidationBlocksReopenAndPinAtExpiry() async t
         try await store.pin(expiring.item.id, enabled: true, permit: grant)
     }
     #expect(try owner.perform(.read).revision == reading.revision)
+    let retry = try await store.prepareRefresh(expiring.item.id, permit: grant)
+    _ = try await store.validateFixture(retry, dates: dates)
+    #expect(try await store.item(expiring.item.id, permit: grant).isPinned)
     owner.close()
 }
 
@@ -125,7 +129,9 @@ func damagedOrMissingStorageCannotReportOfflineReadyOrBecomePinned() async throw
     let id = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
         .item.id
     let body = try #require(space.files.first(where: { $0.pathExtension == "body" }))
+    _ = try await store.pin(id, enabled: true, permit: permit)
     try Data([1]).write(to: body)
+    #expect(try await !store.item(id, permit: permit).isPinned)
     await #expect(throws: StorageFailure.corrupt) { try await store.pin(id, enabled: true, permit: permit) }
     await #expect(throws: StorageFailure.corrupt) { try await owner.openSaved(id, from: store) }
     #expect(try await store.item(id, permit: permit).reuse == .connectionRequired)

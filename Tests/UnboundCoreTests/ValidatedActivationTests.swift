@@ -26,6 +26,7 @@ func acceptingARestrictedUpdateRevalidatesExactlyOnceAndDoesNotAdvanceThePeer() 
     let link = try PublisherURL("https://manuals.example.com/current")
     let prior = try await first.openLink(link, using: client).reading
     let id = prior.document
+    _ = try await store.pin(id, enabled: true, permit: grant)
     try await first.showPage(1, at: SourcePosition(page: 1, offset: 334))
     try await peer.openSaved(id, from: store)
     let result = try await client.check(id, permit: grant)
@@ -41,6 +42,7 @@ func acceptingARestrictedUpdateRevalidatesExactlyOnceAndDoesNotAdvanceThePeer() 
     #expect(try peer.perform(.read).revision == prior.revision)
     let item = try await store.item(id, permit: grant)
     #expect(item.revision == choice.id && item.reuse == .connectionRequired)
+    #expect(item.pinRequested && !item.isPinned)
     await #expect(throws: ReadingError.restricted) { try await store.pin(id, enabled: true, permit: grant) }
     let fresh = WindowSession(scope: .ordinary)
     defer { fresh.close() }
