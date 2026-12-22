@@ -87,7 +87,11 @@ public final class WindowProgress: ReadingSurface {
             defer { if self?.generation == reading { self?.worker = nil } }
             while !Task.isCancelled, self?.generation == reading, let edit = self?.take() {
                 do {
-                    try await store.save(edit)
+                    if try await !store.saveWhilePermitted(edit) {
+                        guard self?.generation == reading else { return }
+                        self?.clearReading()
+                        return
+                    }
                 } catch {
                     guard self?.generation == reading else { return }
                     // Retry the same marker first. A failed final commit might
@@ -133,5 +137,22 @@ public final class WindowProgress: ReadingSurface {
         store = nil
         document = nil
         status = .inactive
+    }
+}
+
+extension LibraryStore {
+    /// An already displayed response can lose permission to save while a
+    /// navigation edit is queued. Only a confirmed policy change ends tracking.
+    fileprivate func saveWhilePermitted(_ edit: ProgressEdit) throws -> Bool {
+        do {
+            try save(edit)
+            return true
+        } catch ReadingError.restricted where edit.file == nil {
+            let revision = try CatalogDatabase.transaction(files, .read, permit: edit.permit) { db in
+                try db.document(edit.document).revision(edit.record.revision)
+            }
+            guard !revision.response.policy.allowsStorage else { throw ReadingError.restricted }
+            return false
+        }
     }
 }

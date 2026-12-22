@@ -239,3 +239,36 @@ func lateAppearanceSavesNeverOverwriteNewerPreferencesOrChangeTheNavigationSeque
     #expect(saved.style == style && saved.mode == .original)
     #expect(result.history.windows[owner.id]?.style == style)
 }
+
+@Test @MainActor
+func windowProgressStopsOnANoStoreDowngradeWithoutBlockingTheNextOpen() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { session.close() }
+    try await session.unlock()
+    let grant = try session.permit()
+    let first = try await store.saveTestManual(
+        .original, response: dates.response("public"), permit: grant
+    ).item
+    try await session.openSaved(first.id, from: store)
+    let progress = WindowProgress(session: session)
+    try progress.begin(in: store)
+    #expect(await progress.flush() == .saved)
+    let validation = try await store.prepareRefresh(first.id, permit: grant)
+    let response = try await store.validateFixture(
+        validation, dates: dates, headers: ["Cache-Control": "no-store"])
+    #expect(response == .onlineOnly)
+    try await session.showPage(2)
+    progress.note(.focusedNavigation)
+    #expect(await progress.flush() == .inactive)
+    #expect(progress.document == nil)
+    #expect(try session.perform(.inspect).anchor.page == 2)
+    let direct = try session.captureProgress(.restoreWindow)
+    await #expect(throws: ReadingError.restricted) { try await store.save(direct) }
+    #expect(try await session.interruptions(in: store) == nil)
+    let next = try await session.open(OpenPDF(data: ReferenceManual.pdf(.inserted)))
+    #expect(next.document != first.id)
+}
