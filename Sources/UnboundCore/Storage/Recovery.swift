@@ -4,7 +4,7 @@ import Foundation
 /// Transfer writers share this lock. Recovery must exclude every live writer, including
 /// one in another process between its exclusive rename and its catalog commit.
 final class DirectoryLease {
-    private let descriptor: Int32
+    let descriptor: Int32
 
     init(_ files: ManagedFiles, exclusive: Bool) throws {
         try files.prepare()
@@ -18,7 +18,12 @@ final class DirectoryLease {
         descriptor = fd
     }
 
-    deinit { Darwin.close(descriptor) }
+    deinit {
+        // A duplicate held briefly during another process launch can outlive
+        // close(). End the lease explicitly before dropping our descriptor.
+        while flock(descriptor, LOCK_UN) != 0 && errno == EINTR {}
+        Darwin.close(descriptor)
+    }
 }
 
 public struct RecoveryReport: Sendable, Equatable {
