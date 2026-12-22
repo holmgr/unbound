@@ -8,6 +8,7 @@ enum CatalogKind: Int, Sendable {
     case recovery = 2
     case local = 3
     case window = 4
+    case downloadLimit = 5
 
     func record(_ id: UUID) -> StoredRecord {
         switch self {
@@ -15,6 +16,7 @@ enum CatalogKind: Int, Sendable {
         case .recovery: .recovery(id)
         case .local: .local(id)
         case .window: .window(id)
+        case .downloadLimit: .downloadLimit(id)
         }
     }
 }

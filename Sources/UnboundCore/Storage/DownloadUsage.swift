@@ -6,6 +6,8 @@ import Foundation
 public struct DownloadUsage: Sendable {
     let permit: SessionPermit
     let inventory: DownloadInventory
+    let allowance: DownloadLimit
+    public var limit: DownloadLimit? { (try? permit.check()) == nil ? nil : allowance }
     public var bytes: Int? { (try? permit.check()) == nil ? nil : inventory.total }
     public var count: Int? { (try? permit.check()) == nil ? nil : inventory.sizes.count }
     public func bytes(for document: UUID) -> Int? {
@@ -67,7 +69,8 @@ extension CatalogDatabase {
 extension LibraryStore {
     public func downloadUsage(permit: SessionPermit) throws -> DownloadUsage {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
-            DownloadUsage(permit: permit, inventory: try db.downloads(in: files))
+            DownloadUsage(
+                permit: permit, inventory: try db.downloads(in: files), allowance: try db.downloadLimit())
         }
     }
 }

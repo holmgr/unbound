@@ -94,6 +94,7 @@ extension LibraryStore {
                     case .local: _ = try db.local(id)
                     case .window:
                         guard try db.window(id) != nil else { throw StorageFailure.corrupt }
+                    case .downloadLimit: _ = try db.downloadLimit()
                     case .recovery:
                         _ = try db.recoveryDocument(id)
                         report.interrupted += 1
