@@ -49,13 +49,20 @@ extension ReaderRequest {
                     retry: .linked(document, restoring: restoring, reconnect: true), host: item.host)
             }
             return LinkRecovery(problem: .publisher(.storage), retry: self)
-        case .publisher:
+        case .publisher(let link):
             let problem: ReaderProblem
             switch failure {
             case TransportFailure.tooLarge, PDFReadError.tooLarge: problem = .tooLarge
             case TransportFailure.notPDF, PDFReadError.invalid: problem = .invalid
             case PDFReadError.passwordRequired: problem = .password
             default: problem = .publisher(PublisherProblem(failure))
+            }
+            // Bind a failed repeat open to its saved identity. Forgetting the
+            // link must also withdraw this window's old permission to retry.
+            if let store, let id = try? await link.savedDocument(in: store, for: session) {
+                return LinkRecovery(
+                    problem: problem, retry: .linked(id, restoring: false, reconnect: true),
+                    host: openingHost)
             }
             return LinkRecovery(problem: problem, retry: self)
         default: return nil

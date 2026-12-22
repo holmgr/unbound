@@ -910,9 +910,30 @@ extension ReaderProblem {
 }
 
 extension ReaderWindow: LibraryObserver {
-    package func linkedDocumentChanged(_ document: UUID) {
+    package func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
+        if let removed {
+            if removed == .link { library.forgotLink(document) }
+            withdrawDecision(for: document, forgotten: removed == .link)
+        }
         library.reloadLinks()
         if display.reading?.document == document { link.publisherChanged() }
+    }
+
+    private func withdrawDecision(for document: UUID, forgotten: Bool) {
+        let restored: Bool
+        if let update = savedUpdate, update.document == document {
+            restored = update.restoring
+        } else if case .linked(let id, let restoring, _) = retrySource, id == document {
+            restored = restoring
+        } else if case .online(let offer, let restoring) = retrySource, offer.document == document {
+            restored = restoring == true
+        } else {
+            return
+        }
+        postponement?.cancel()
+        postponement = nil
+        if restored && forgotten && display.reading == nil { removedDestination = true }
+        dismissProblem()
     }
 
     package func localFileChanged(_ document: UUID, removed: Bool) {

@@ -129,6 +129,13 @@ public final class WindowLibrary {
         }
     }
 
+    func forgotLink(_ document: UUID) {
+        linksTask?.cancel()
+        linksTask = nil
+        linksTicket = UUID()
+        linkedItems.removeAll { $0.id == document }
+    }
+
     func forgotFile(_ document: UUID) {
         listing = UUID()
         localItems.removeAll { $0.id == document }

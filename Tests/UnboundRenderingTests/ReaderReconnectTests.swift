@@ -488,3 +488,73 @@ func readerOnlineUpdateRemembersLaterOnlyForTheChoosingWindowAndOnlyForThisCheck
     #expect(fresh.link.onlineUpdate?.isDeferred == false && fresh.display.reading?.revision == a.revision)
     #expect(fixture.server.requests.count == 3)
 }
+
+extension SavedReader {
+    fileprivate func manager() async throws -> WindowSession {
+        let session = WindowSession(scope: scope, authenticator: owner)
+        if scope == .protected { try await session.unlock() }
+        return session
+    }
+}
+
+@Test(arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@MainActor
+func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let fixture = try await SavedReader(
+        [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))], scope: scope)
+    defer { fixture.close() }
+    let previous = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    let manager = try await fixture.manager()
+    defer {
+        reader.close()
+        manager.close()
+    }
+    let store = try #require(reader.library.store)
+    await reader.loadRecentFiles()
+    await reader.restoreWindow(fixture.window)?.value
+    let stale = try #require(reader.savedUpdate)
+    let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
+    #expect(entry.id == previous.document)
+    try await manager.confirmRemoval(manager.reviewRemoval(action, of: entry, in: store))
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+    #expect(reader.problem == nil && reader.reconnectHost == nil)
+    #expect(reader.removedDestination == (action == .link))
+    #expect(reader.library.linkedItems.isEmpty == (action == .link))
+    let attempt = reader.acceptSavedUpdate(stale)
+    #expect(attempt == nil)
+    await attempt?.value
+    #expect(fixture.server.requests.count == 2)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bool) async throws {
+    let fixture = try await SavedReader([.init(404)])
+    defer { fixture.close() }
+    _ = try await fixture.save()
+    let reader = try await fixture.cold()
+    let manager = try await fixture.manager()
+    defer {
+        reader.close()
+        manager.close()
+    }
+    let store = try #require(reader.library.store)
+    if repeatedAddress {
+        let input = try #require(reader.enterLink(fixture.address))
+        await reader.submitLink(input)?.value
+    } else {
+        await reader.restoreWindow(fixture.window)?.value
+    }
+    #expect(reader.canRetry)
+    let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
+    try await manager.confirmRemoval(manager.reviewRemoval(.link, of: entry, in: store))
+    #expect(reader.reconnectHost == nil && reader.problem == nil)
+    #expect(!reader.canRetry)
+    #expect(reader.removedDestination == !repeatedAddress)
+    let retry = reader.retry()
+    #expect(retry == nil)
+    await retry?.value
+    #expect(fixture.server.requests.count == (repeatedAddress ? 2 : 1))
+}

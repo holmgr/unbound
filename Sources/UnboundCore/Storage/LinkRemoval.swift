@@ -73,18 +73,21 @@ extension LibraryStore {
     fileprivate func removeLink(_ removal: LinkRemoval) async throws {
         let permit = removal.entry.permit
         let id = removal.document
+        var committed = false
         do {
-            try commitRemoval(removal, permit: permit)
+            try commitRemoval(removal, permit: permit) { committed = true }
         } catch {
             // Always refresh authorized observers after a possible COMMIT,
             // even if the initiating grant disappeared during cleanup.
-            await changes.changedLink(id, in: self)
+            if committed { await changes.changedLink(id, in: self, removed: removal.action) }
             throw error
         }
-        await changes.changedLink(id, in: self)
+        await changes.changedLink(id, in: self, removed: removal.action)
     }
 
-    private func commitRemoval(_ removal: LinkRemoval, permit: SessionPermit) throws {
+    private func commitRemoval(_ removal: LinkRemoval, permit: SessionPermit, didCommit: @escaping () -> Void)
+        throws
+    {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
@@ -93,6 +96,7 @@ extension LibraryStore {
         var bodies = Set<UUID>()
         var cleanupPending = false
         let finish = { [files, checkpoint] in
+            didCommit()
             checkpoint(.committedRemoval)
             // Cleanup uses only the authorized deletion list. No key or
             // further catalog access is needed after a successful commit.

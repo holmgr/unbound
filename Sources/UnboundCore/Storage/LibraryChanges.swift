@@ -3,7 +3,7 @@ import Foundation
 @MainActor package protocol LibraryObserver: AnyObject {
     var session: WindowSession { get }
     func localFileChanged(_ document: UUID, removed: Bool)
-    func linkedDocumentChanged(_ document: UUID)
+    func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?)
 }
 
 /// Scoped to the store that owns the documents. There is no global stream of
@@ -32,12 +32,12 @@ import Foundation
 
     /// Announce only the opaque identity. Every observing reader must
     /// authorize its own inspection of the policy for its displayed copy.
-    func changedLink(_ document: UUID, in store: LibraryStore) {
+    func changedLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action? = nil) {
         for case let observer as any LibraryObserver in observers.allObjects {
             guard let permit = try? observer.session.permit(),
                 (try? permit.require(store.scope)) != nil
             else { continue }
-            observer.linkedDocumentChanged(document)
+            observer.linkedDocumentChanged(document, removed: removed)
         }
     }
 
