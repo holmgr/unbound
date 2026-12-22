@@ -20,6 +20,7 @@ public enum ReadingCommand: Sendable {
 @MainActor
 public final class WindowSession {
     public let scope: Protection
+    public let id: UUID
     public private(set) var isClosed = false
     public var isLocked: Bool { scope == .protected && current == nil }
     public var isAuthenticating: Bool { attempt != nil }
@@ -31,8 +32,9 @@ public final class WindowSession {
     private var content: WindowContent?
     private let surfaces = NSHashTable<AnyObject>.weakObjects()
 
-    public init(scope: Protection, authenticator: (any SessionAuthenticating)? = nil) {
+    public init(scope: Protection, id: UUID = UUID(), authenticator: (any SessionAuthenticating)? = nil) {
         self.scope = scope
+        self.id = id
         self.authenticator = authenticator
         current = scope == .ordinary ? SessionPermit() : nil
     }
@@ -128,7 +130,8 @@ public final class WindowSession {
         guard page.contains(start) else { throw ReadingError.invalidPosition }
         let reading = ReadingSnapshot(
             summary: summary, document: request.document, revision: request.revision,
-            page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader)
+            page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader),
+            style: request.style ?? ReaderStyle()
         )
         try request.cachedAccess?.check(grant)
         content = WindowContent(source: source, bytes: request.data, reading: reading)

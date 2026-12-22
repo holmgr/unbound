@@ -1,0 +1,99 @@
+import Foundation
+
+public enum ProgressIntent: Sendable { case focusedNavigation, restoreWindow }
+
+/// Order at input time on the shared application actor. A later disk callback may arrive first.
+/// A new launch has no outstanding edits from the previous process.
+struct InputOrder: Codable, Sendable {
+    private static let launch = UUID()
+    @MainActor private static var restoration: UInt64 = 0
+    @MainActor private static var navigation: UInt64 = 0
+
+    let process: UUID
+    let windowOrder: UInt64
+    let focusedOrder: UInt64
+
+    @MainActor init(_ intent: ProgressIntent) {
+        Self.restoration += 1
+        if intent == .focusedNavigation { Self.navigation += 1 }
+        process = Self.launch
+        windowOrder = Self.restoration
+        focusedOrder = Self.navigation
+    }
+
+    func follows(_ previous: InputOrder?, by key: KeyPath<Self, UInt64>) -> Bool {
+        guard let previous, previous.process == process else { return true }
+        return self[keyPath: key] > previous[keyPath: key]
+    }
+}
+
+struct ReadingRecord: Codable, Sendable {
+    let order: InputOrder
+    let revision: UUID
+    var passage: Passage
+    let style: ReaderStyle
+    let mode: ReadingMode
+}
+
+struct ReadingHistory: Codable, Sendable {
+    var windows: [UUID: ReadingRecord] = [:]
+    var focused: [UUID: ReadingRecord] = [:]
+
+    mutating func record(_ edit: ProgressEdit, allowText: Bool) {
+        var record = edit.record
+        if !allowText { record.passage = record.passage.coordinatesOnly() }
+        if record.order.follows(windows[edit.window]?.order, by: \.windowOrder) {
+            windows[edit.window] = record
+        }
+        if edit.intent == .focusedNavigation,
+            record.order.follows(focused[record.revision]?.order, by: \.focusedOrder)
+        {
+            focused[record.revision] = record
+        }
+    }
+}
+
+public struct ProgressEdit: Sendable {
+    let id = UUID()
+    let window: UUID
+    let permit: SessionPermit
+    let document: UUID
+    let intent: ProgressIntent
+    let record: ReadingRecord
+}
+
+extension WindowSession {
+    public func captureProgress(_ intent: ProgressIntent) throws -> ProgressEdit {
+        let reading = try perform(.read)
+        let record = ReadingRecord(
+            order: InputOrder(intent), revision: reading.revision,
+            passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
+        return ProgressEdit(
+            window: id, permit: try permit(), document: reading.document, intent: intent, record: record)
+    }
+}
+
+extension LibraryStore {
+    /// A sealed notice can survive revocation. A failed write never replaces earlier progress.
+    func markPending(_ edit: ProgressEdit) throws {
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+            let revision = try db.document(edit.document).revision(edit.record.revision)
+            guard revision.response.policy.allowsStorage else { throw ReadingError.restricted }
+            try db.put(Data(edit.document.uuidString.utf8), id: edit.id, kind: .recovery)
+        }
+    }
+
+    public func save(_ edit: ProgressEdit) throws {
+        try markPending(edit)
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+            var document = try db.document(edit.document)
+            let policy = try document.revision(edit.record.revision).response.policy
+            guard policy.allowsStorage else { throw ReadingError.restricted }
+            var history = document.history ?? ReadingHistory()
+            history.record(edit, allowText: policy.allowsQuotedAnchors)
+            document.history = history
+            try db.save(document)
+            try db.remove(edit.id, kind: .recovery)
+        }
+    }
+}

@@ -39,6 +39,7 @@ struct StoredDocument: Codable, Sendable {
     var publisher: UUID
     var revisions: [UUID: StoredRevision]
     var pinned = false
+    var history: ReadingHistory?
 
     func revision(_ id: UUID) throws -> StoredRevision {
         guard let revision = revisions[id], revision.id == id else { throw StorageFailure.corrupt }
@@ -150,13 +151,23 @@ extension LibraryStore {
         return data
     }
 
-    func reopen(_ document: UUID, permit: SessionPermit) throws -> OpenPDF {
+    func reopen(_ document: UUID, permit: SessionPermit, restoring window: UUID? = nil) throws -> OpenPDF {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
         }
-        let revision = try record.revision(record.defaultRevision)
+        let restored = window.flatMap { record.history?.windows[$0] }
+        let revision = try record.revision(restored?.revision ?? record.defaultRevision)
+        let progress = restored ?? record.history?.focused[revision.id]
+        if let progress {
+            guard progress.revision == revision.id, progress.style.isValid else {
+                throw StorageFailure.corrupt
+            }
+        }
         let data = try readEligible(revision, permit: permit)
-        var opening = OpenPDF(data: data, document: document, revision: revision.id)
+        var opening = OpenPDF(
+            data: data, document: document, revision: revision.id,
+            position: progress?.passage.position, mode: progress?.mode)
+        opening.style = progress?.style
         opening.cachedAccess = CachedAccess(permit: permit, policy: revision.response.policy, now: now)
         return opening
     }
@@ -175,10 +186,12 @@ struct CachedAccess: Sendable {
 
 extension WindowSession {
     @discardableResult
-    public func openSaved(_ document: UUID, from store: LibraryStore) async throws -> ReadingSnapshot {
+    public func openSaved(_ document: UUID, from store: LibraryStore, restoring: Bool = false) async throws
+        -> ReadingSnapshot
+    {
         let grant = try permit()
         let ticket = try beginOpen()
-        let request = try await store.reopen(document, permit: grant)
+        let request = try await store.reopen(document, permit: grant, restoring: restoring ? id : nil)
         try validate(grant)
         return try await open(request, ticket: ticket)
     }
