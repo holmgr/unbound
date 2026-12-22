@@ -98,6 +98,16 @@ public final class WindowSession {
         if pending { authenticator?.cancel() }
     }
 
+    func localOpening() throws -> (id: UUID, file: LocalSource) {
+        _ = try permit()
+        guard let content, let file = content.local else { throw ReadingError.stale }
+        return (content.id, file)
+    }
+
+    func requirePending(_ ticket: OpenTicket) throws {
+        guard pendingOpen == ticket.id else { throw ReadingError.stale }
+    }
+
     public func beginOpen() throws(ReadingError) -> OpenTicket {
         _ = try permit()
         guard !committingRevision else { throw .stale }
@@ -162,6 +172,17 @@ public final class WindowSession {
             style: request.style ?? ReaderStyle()
         )
         try request.cachedAccess?.check(grant)
+        if let change = request.localChange {
+            try require(change.offer.context)
+            let prior = try perform(.inspect)
+            guard try localOpening().id == change.offer.opening,
+                request.local?.digest == change.offer.digest,
+                prior.anchor == change.previous.passage.position, prior.mode == change.previous.mode,
+                prior.style == change.previous.style
+            else { throw ReadingError.stale }
+            reading.appearance = prior.appearance
+            if !summary.allowsCopy { reading.mode = .original }
+        }
         if let change = request.activation {
             try require(change.choice.context)
             let prior = try perform(.inspect)
