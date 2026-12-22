@@ -2,7 +2,7 @@
 
 **Status** M1 started on validated paths. M0 remains open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M1 · Deliver progressive reading, exercise the ordinary app and inspect working Original links. Keep the [provisional rendering path](docs/renderer-trial.md) and the remaining M0 hardware and memory checks open.
+**Next action** M1 · Exercise the full scene in both appearances and follow the viewport through the manual. Recheck the [provisional rendering path](docs/renderer-trial.md) and outstanding M0 gates.
 
 ## M0 · Evidence before adoption
 
@@ -98,3 +98,5 @@ For each checkpoint record date, milestone, commit, completed work, exact comman
 
 - 2026-12-22 · M1 · `f5c1590`, `b3fc5cc`, `2b36634`, `7982bba`. Progressive delivery starts with one page and expands to three and seven around it, retaining the current slice during scrolling. Navigation, stale openings, cancelled work and lock stop delivery. Shared presentation holds a source target through mode and style changes and clears synchronously on lock or replacement. The prepareReader CLI command initially failed discovery, then passed its ordinary, protected and replay checks. `scripts/verify core` passed 197 Swift, twelve CLI and ten evidence checks.
 - 2026-12-22 · M1 app integration. Linked the native rendering product to the app and the generator to the UI test target only. Build and archive verification passed with `scripts/verify app` and `scripts/verify core`. The re-signed test-resource control failed before updating the checker. **UI execution pending.** Ordinary `-only-testing:UnboundUITests/FixtureTests` and a rebuild including PixelTests both timed out before test execution. A runner sample showed XCTest waiting for automation mode. The test service recorded a local authentication requirement. The owner was notified. No security settings changed. This is separate from the earlier audit timeout.
+
+- 2026-12-22 · M1 · `5537fa0`, `1f1039f`, `61e0e3b`. The hosted SwiftUI canvas displayed a synthetic manual in Dark, selected a real search match, followed its diagram link into PDFKit and cleared the old text view. Five focused passes. The window now has ⌘O, native sheet handling, cancellation, inline recovery, page controls and a view picker. `scripts/verify core` passed 200 Swift, 12 driver and 10 evidence tests including failed replacement and a retry. `scripts/verify app` passed Debug, UI test build, raster build, ad hoc archive and five controls. Execution of LocalReadingTests with the system sheet, actual focus, VoiceOver and the XCTest audit are pending the automation issues above. Continuous viewport reporting is still to come.
