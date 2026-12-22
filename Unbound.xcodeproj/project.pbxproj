@@ -29,6 +29,7 @@
 		F00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Unbound.xcconfig; sourceTree = "<group>"; };
 		F00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Config/Unbound.entitlements; sourceTree = "<group>"; };
 		F00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text; path = Config/Ordinary.xctestplan; sourceTree = "<group>"; };
+		F00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -50,6 +51,7 @@
 				F00000000000000000000005,
 				F00000000000000000000006,
 				F00000000000000000000007,
+				F00000000000000000000008,
 				F20000000000000000000001,
 			);
 			sourceTree = "<group>";

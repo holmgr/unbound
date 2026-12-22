@@ -1,5 +1,6 @@
 """Integration tests against a local ad hoc Release archive and the UI test bundle."""
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,20 @@ class ArchiveChecks(unittest.TestCase):
         result = check(TEST_APP)
         self.assertEqual(result.returncode, 1)
         self.assertIn(b"archive rejected", result.stderr)
+
+    def test_requires_an_alternate_pdf_viewer(self):
+        for field, value in (("CFBundleTypeRole", "Editor"), ("LSHandlerRank", "Owner"),
+                             ("LSItemContentTypes", ["public.data"])):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as root:
+                app = Path(root) / "Unbound.app"
+                subprocess.run(["ditto", ARCHIVE, app], check=True)
+                path = app / "Contents" / "Info.plist"
+                info = plistlib.loads(path.read_bytes())
+                info["CFBundleDocumentTypes"][0][field] = value
+                path.write_bytes(plistlib.dumps(info))
+                result = check(app)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"document types", result.stderr)
 
     def test_rejects_experiment_resource(self):
         with tempfile.TemporaryDirectory() as root:

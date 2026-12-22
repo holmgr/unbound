@@ -21,6 +21,10 @@ def inspect(app):
     require(info.get("LSMinimumSystemVersion") == "14.0", "deployment floor")
     require(info.get("CFBundleIconName") == "Unbound", "missing layered icon")
     require("NSAppTransportSecurity" not in info, "unexpected trust settings")
+    require(info.get("CFBundleDocumentTypes") == [{
+        "CFBundleTypeName": "PDF Document", "CFBundleTypeRole": "Viewer",
+        "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.adobe.pdf"],
+    }], "document types")
     resources = contents / "Resources"
     require(all((resources / name).is_file() for name in ("Unbound.icns", "Assets.car")), "icons")
     forbidden = (

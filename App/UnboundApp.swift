@@ -10,6 +10,7 @@ struct UnboundApp: App {
             ReaderScene()
                 .frame(minWidth: 480, minHeight: 420)
         }
+        .handlesExternalEvents(matching: ["*"])
         .defaultSize(width: 880, height: 720)
         .commands {
             DocumentCommands()

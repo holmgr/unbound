@@ -50,6 +50,15 @@ struct ReaderScene: View {
         }
         .background(.background)
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
+        .onOpenURL { url in
+            guard reader.session.scope == .ordinary, url.isFileURL else { return }
+            reader.openFile(url)
+        }
+        .handlesExternalEvents(
+            preferring: [],
+            allowing: reader.session.scope == .ordinary && reader.display.reading == nil
+                && !reader.isOpening ? ["*"] : []
+        )
         .focusedSceneValue(reader)
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
