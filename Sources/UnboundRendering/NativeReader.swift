@@ -53,9 +53,22 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 
     isolated deinit {
         text.delegate = nil
+        discardText()
         if let layout = text.textLayoutManager {
             layout.textContentManager?.removeTextLayoutManager(layout)
         }
+    }
+
+    private func discardText() {
+        // AppKit can keep the prior viewport's rendering surfaces after a storage
+        // change, even after the host view goes away. Lay out the empty viewport now.
+        let layout = text.textLayoutManager
+        if let range = layout?.textContentManager?.documentRange {
+            layout?.invalidateLayout(for: range)
+        }
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+        text.textStorage?.setAttributedString(NSAttributedString(string: ""))
+        layout?.textViewportLayoutController.layoutViewport()
     }
 
     public override func tile() {
@@ -134,9 +147,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     public func clearReading() {
         slice = nil
         text.revision = nil
-        text.setSelectedRange(NSRange(location: 0, length: 0))
-        text.textStorage?.setAttributedString(NSAttributedString(string: ""))
-        text.showFindIndicator(for: NSRange(location: 0, length: 0))
+        discardText()
     }
 }
 

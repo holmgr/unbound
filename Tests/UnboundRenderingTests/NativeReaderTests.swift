@@ -67,6 +67,7 @@ func onlyTheBoundOriginalLinkCanNavigate() async throws {
 @Test @MainActor
 func textKitReleasesDrawnLayoutsWhenAReaderWindowCloses() async throws {
     _ = NSApplication.shared
+    let fragments = NSHashTable<NSTextLayoutFragment>.weakObjects()
     let layouts = NSHashTable<NSTextLayoutManager>.weakObjects()
     let storage = NSHashTable<NSTextContentManager>.weakObjects()
     for _ in 1...4 {
@@ -87,15 +88,45 @@ func textKitReleasesDrawnLayoutsWhenAReaderWindowCloses() async throws {
             storage.add(content)
             let bitmap = try #require(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
             reader.cacheDisplay(in: reader.bounds, to: bitmap)
+            let fragment = try #require(manager.textLayoutFragment(for: content.documentRange.location))
+            fragments.add(fragment)
             window.contentView = nil
             owner.close()
             window.close()
         }
     }
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-    while !layouts.allObjects.isEmpty && ContinuousClock.now < deadline {
+    while (!layouts.allObjects.isEmpty || !fragments.allObjects.isEmpty) && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(20))
     }
     #expect(layouts.allObjects.count == 0)
     #expect(storage.allObjects.count == 0)
+    #expect(fragments.allObjects.count == 0)
+}
+
+@Test @MainActor
+func retainedViewDropsDrawnFragmentsAsSoonAsItsSessionEnds() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let reading = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    let slice = try await owner.slice(pages: 0..<4, for: reading.revision)
+    let reader = NativeReader(frame: NSRect(x: 0, y: 0, width: 820, height: 740), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer { window.close() }
+    let fragments = NSHashTable<NSTextLayoutFragment>.weakObjects()
+    try autoreleasepool {
+        try reader.display(slice, scheme: .dark, increasedContrast: false)
+        let bitmap = try #require(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
+        reader.cacheDisplay(in: reader.bounds, to: bitmap)
+        let manager = try #require(reader.text.textLayoutManager)
+        let content = try #require(manager.textContentManager)
+        let previous = try #require(manager.textLayoutFragment(for: content.documentRange.location))
+        fragments.add(previous)
+        owner.close()
+    }
+    #expect(reader.text.string.isEmpty)
+    #expect(fragments.allObjects.count == 0)
 }
