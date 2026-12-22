@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test @MainActor
+func recoveryLeavesCommittedAndUnrelatedFilesAndDeclinesWhileAWriterIsActive() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let owner = WindowSession(scope: .ordinary)
+    let grant = try owner.permit()
+    let current = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let second = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let entry = try await current.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    let files = await current.files
+    let abandoned = files.path(UUID(), staged: true)
+    let orphan = files.path(UUID(), staged: false)
+    let unrelated = files.directory.appending(component: "personal.body")
+    let target = space.root.appending(component: "do-not-touch")
+    for url in [abandoned, orphan, unrelated, target] { try Data([1]).write(to: url) }
+    let symlink = files.path(UUID(), staged: false)
+    try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: target)
+    let active = try await current.begin(permit: grant)
+    await #expect(throws: StorageFailure.conflict) { try await second.recover(permit: grant) }
+    try await current.append(Data([1, 2]), to: active)
+    await current.cancel(active)
+    let report = try await second.recover(permit: grant)
+    #expect(report.stages == 1 && report.orphans == 1 && report.missing == 0)
+    #expect(!FileManager.default.fileExists(atPath: abandoned.path))
+    #expect(!FileManager.default.fileExists(atPath: orphan.path))
+    #expect(FileManager.default.fileExists(atPath: unrelated.path))
+    #expect(FileManager.default.fileExists(atPath: symlink.path))
+    #expect(try Data(contentsOf: target) == Data([1]))
+    let loaded = try await owner.openSaved(entry.item.id, from: second)
+    #expect(loaded.revision == entry.item.revision)
+    #expect(try await second.recover(permit: grant) == RecoveryReport())
+    owner.close()
+}
+
+@Test @MainActor
+func unreadableOrMissingCatalogNeverCausesCleanup() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let other = WindowSession(scope: .protected, authenticator: StorageOwner())
+    try await owner.unlock()
+    try await other.unlock()
+    let dates = TestDates()
+    let vault = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let grant = try owner.permit()
+    _ = try await vault.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    let files = await vault.files
+    let abandoned = files.path(UUID(), staged: true)
+    try Data([1]).write(to: abandoned)
+    let good = try #require(space.files.first(where: { $0.pathExtension == "body" }))
+    await #expect(throws: StorageFailure.corrupt) { try await vault.recover(permit: other.permit()) }
+    #expect(FileManager.default.fileExists(atPath: abandoned.path))
+    try FileManager.default.removeItem(at: files.directory.appending(component: "catalog.sqlite"))
+    await #expect(throws: StorageFailure.corrupt) { try await vault.recover(permit: grant) }
+    #expect(FileManager.default.fileExists(atPath: abandoned.path))
+    #expect(FileManager.default.fileExists(atPath: good.path))
+    owner.lock()
+    await #expect(throws: ReadingError.stale) { try await vault.recover(permit: grant) }
+    other.close()
+}
+
+@Test @MainActor
+func recoveryReportsMissingBodiesWithoutForgettingTheLink() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let owner = WindowSession(scope: .ordinary)
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let permit = try owner.permit()
+    let entry = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+    let file = try #require(space.files.first(where: { $0.pathExtension == "body" }))
+    try FileManager.default.removeItem(at: file)
+    let report = try await store.recover(permit: permit)
+    #expect(report.missing == 1)
+    #expect(try await store.item(entry.item.id, permit: permit).reuse == .connectionRequired)
+    owner.close()
+}

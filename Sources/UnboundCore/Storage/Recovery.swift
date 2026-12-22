@@ -1,0 +1,103 @@
+import Darwin
+import Foundation
+
+/// Transfer writers share this lock. Recovery must exclude every live writer, including
+/// one in another process between its exclusive rename and its catalog commit.
+final class DirectoryLease {
+    private let descriptor: Int32
+
+    init(_ files: ManagedFiles, exclusive: Bool) throws {
+        try files.prepare()
+        let fd = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_DIRECTORY)
+        guard fd >= 0 else { throw StorageFailure.unavailable }
+        guard flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
+            let code = errno
+            Darwin.close(fd)
+            throw code == EWOULDBLOCK ? StorageFailure.conflict : StorageFailure.unavailable
+        }
+        descriptor = fd
+    }
+
+    deinit { Darwin.close(descriptor) }
+}
+
+public struct RecoveryReport: Sendable, Equatable {
+    public internal(set) var stages = 0
+    public internal(set) var orphans = 0
+    public internal(set) var missing = 0
+    public internal(set) var interrupted = 0
+}
+
+extension ManagedFiles {
+    struct Inventory {
+        var stages = Set<UUID>()
+        var bodies = Set<UUID>()
+    }
+
+    func inventory() throws -> Inventory {
+        let manager = FileManager.default
+        var result = Inventory()
+        do {
+            for item in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+                guard ["partial", "body"].contains(item.pathExtension),
+                    let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
+                    item.lastPathComponent == id.uuidString + "." + item.pathExtension,
+                    try manager.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType
+                        == .typeRegular
+                else { continue }
+                if item.pathExtension == "partial" {
+                    result.stages.insert(id)
+                } else {
+                    result.bodies.insert(id)
+                }
+            }
+        } catch { throw StorageFailure.unavailable }
+        return result
+    }
+}
+
+extension LibraryStore {
+    public func recover(permit: SessionPermit) throws -> RecoveryReport {
+        try permit.require(scope)
+        try Task.checkCancellation()
+        let lease = try DirectoryLease(files, exclusive: true)
+        defer { withExtendedLifetime(lease) {} }
+        let inventory = try files.inventory()
+        var report = RecoveryReport()
+        var references = Set<UUID>()
+        // Authenticate the entire catalog before any destructive cleanup.
+        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            for id in try db.ids(.document) {
+                let record = try db.document(id)
+                _ = try record.revision(record.defaultRevision)
+                _ = try record.revision(record.publisher)
+                for (id, revision) in record.revisions {
+                    guard revision.id == id else { throw StorageFailure.corrupt }
+                    if let body = revision.body {
+                        guard body.scope == scope else { throw StorageFailure.corrupt }
+                        references.insert(body.id)
+                    }
+                }
+            }
+            for id in try db.ids(.recovery) {
+                guard try db.read(id, kind: .recovery) != nil else { throw StorageFailure.corrupt }
+                report.interrupted += 1
+            }
+        }
+        report.missing = references.subtracting(inventory.bodies).count
+        for id in inventory.stages {
+            try permit.check()
+            try Task.checkCancellation()
+            try files.remove(id, staged: true)
+            report.stages += 1
+        }
+        for id in inventory.bodies.subtracting(references) {
+            try permit.check()
+            try Task.checkCancellation()
+            try files.remove(id, staged: false)
+            report.orphans += 1
+        }
+        try permit.check()
+        return report
+    }
+}

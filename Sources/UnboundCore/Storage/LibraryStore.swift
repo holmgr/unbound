@@ -16,6 +16,7 @@ public actor LibraryStore {
 
     private struct Draft {
         let permit: SessionPermit
+        let lease: DirectoryLease
         var state: State
         enum State {
             case receiving(BodyStream, FileHandle)
@@ -35,9 +36,10 @@ public actor LibraryStore {
         guard limit > 0 else { throw StorageFailure.tooLarge }
         guard drafts.count < 4 else { throw StorageFailure.conflict }
         let stream = BodyStream(scope: scope, limit: limit)
+        let lease = try DirectoryLease(files, exclusive: false)
         let handle = try files.create(stream.id)
         let ticket = TransferTicket(id: stream.id, permit: permit)
-        drafts[stream.id] = Draft(permit: permit, state: .receiving(stream, handle))
+        drafts[stream.id] = Draft(permit: permit, lease: lease, state: .receiving(stream, handle))
         _ = try draft(ticket)
         return ticket
     }

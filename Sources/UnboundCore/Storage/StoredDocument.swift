@@ -79,6 +79,7 @@ extension LibraryStore {
     {
         try permit.require(scope)
         guard response.policy.allowsStorage else { throw ReadingError.restricted }
+        try CatalogDatabase.transaction(files, .read, permit: permit) { _ in }
         return LinkTransfer(
             document: UUID(), ticket: try begin(permit: permit), response: response, source: source)
     }
@@ -95,6 +96,8 @@ extension LibraryStore {
         let record = StoredDocument(
             id: id, source: transfer.source, defaultRevision: revision.id,
             publisher: revision.id, revisions: [revision.id: revision])
+        let lease = try DirectoryLease(files, exclusive: false)
+        defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)
         // If a commit reports an ambiguous I/O failure, never unlink the possibly referenced body.
         // Authenticated recovery reconciles unreachable objects against committed metadata.

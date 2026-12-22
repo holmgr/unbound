@@ -50,7 +50,7 @@ final class CatalogDatabase {
         guard status == SQLITE_OK, let connection else { throw failure(status) }
         let catalog = CatalogDatabase(db: connection, scope: files.scope, permit: permit, access: access)
         defer { catalog.active = false }
-        try catalog.prepare()
+        try catalog.prepare(files)
         try catalog.execute(access == .write ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             try catalog.validate()
@@ -65,13 +65,14 @@ final class CatalogDatabase {
         }
     }
 
-    private func prepare() throws {
+    private func prepare(_ files: ManagedFiles) throws {
         sqlite3_busy_timeout(db, 1500)
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maximum + 4096))
         try execute("PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY")
         let version = try number("PRAGMA user_version")
         let app = try number("PRAGMA application_id")
         if version == 0 {
+            guard try files.inventory().bodies.isEmpty else { throw StorageFailure.corrupt }
             guard app == 0, try number("SELECT COUNT(*) FROM sqlite_schema") == 0 else {
                 throw StorageFailure.incompatible
             }
