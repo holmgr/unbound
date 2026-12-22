@@ -50,7 +50,7 @@ class ArchiveChecks(unittest.TestCase):
 
     def test_rejects_resigned_fixture_resources(self):
         for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
-                     "Unbound_Ordinary_Folder"):
+                     "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
                 subprocess.run(["ditto", ARCHIVE, app], check=True)
@@ -61,6 +61,16 @@ class ArchiveChecks(unittest.TestCase):
                 result = check(app)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(b"test resource", result.stderr)
+
+    def test_requires_app_scoped_bookmarks_without_file_write_access(self):
+        output = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", ARCHIVE],
+                                capture_output=True, check=True, timeout=20).stdout
+        access = {name: value for name, value in plistlib.loads(output).items()
+                  if name.startswith("com.apple.security.files.")}
+        self.assertEqual(access, {
+            "com.apple.security.files.user-selected.read-only": True,
+            "com.apple.security.files.bookmarks.app-scope": True,
+        })
 
     def test_rejects_driver_artifact_without_logging_path(self):
         with tempfile.TemporaryDirectory() as root:

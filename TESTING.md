@@ -71,6 +71,8 @@ python3 scripts/check-archive.py .build/Unbound.xcarchive/Products/Applications/
 python3 Tests/Checks/archive.py .build/Unbound.xcarchive/Products/Applications/Unbound.app .build/DerivedData/Build/Products/UITest/Unbound.app
 ```
 
+File capabilities must match user-selected read-only and [app-scoped security bookmarks](https://developer.apple.com/documentation/professional-video-applications/enabling-security-scoped-bookmark-and-url-access). The controls also re-sign local copies containing forbidden driver artifacts and require rejection. Do not add general file access for restoration.
+
 The check inspects entitlements, deployment floor, runtime flags, signature, resources and known fixture names. Review new dependencies and the final link graph too. Developer ID, notarization, Gatekeeper and installation checks remain separate.
 
 ### Development driver
