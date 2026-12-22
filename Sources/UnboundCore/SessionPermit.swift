@@ -16,22 +16,47 @@ public final class SessionPermit: Sendable {
         case revoked
     }
 
-    private let state: OSAllocatedUnfairLock<State>
+    private struct Access: Sendable {
+        var state: State
+        var cancellations: [UUID: @Sendable () -> Void] = [:]
+    }
+
+    private let state: OSAllocatedUnfairLock<Access>
 
     init(key: SymmetricKey? = nil) {
-        state = OSAllocatedUnfairLock(initialState: key.map(State.authorized) ?? .ordinary)
+        state = OSAllocatedUnfairLock(initialState: Access(state: key.map(State.authorized) ?? .ordinary))
     }
 
     public func check() throws(ReadingError) {
         let revoked = state.withLock { state in
-            if case .revoked = state { return true }
+            if case .revoked = state.state { return true }
             return false
         }
         if revoked { throw .stale }
     }
 
+    /// Only install immediate cancellation signals. Cleanup runs on the worker that owns the task.
+    func cancelOnRevoke(_ cancel: @escaping @Sendable () -> Void) throws(ReadingError) -> UUID {
+        let id = UUID()
+        let registered = state.withLock { access in
+            if case .revoked = access.state { return false }
+            access.cancellations[id] = cancel
+            return true
+        }
+        guard registered else { throw .stale }
+        return id
+    }
+
+    func finished(_ id: UUID) {
+        _ = state.withLock { $0.cancellations.removeValue(forKey: id) }
+    }
+
     func revoke() {
-        state.withLock { $0 = .revoked }
+        let outstanding = state.withLock { access in
+            defer { access = Access(state: .revoked) }
+            return access.cancellations
+        }
+        for cancel in outstanding.values { cancel() }
     }
 }
 
@@ -43,7 +68,7 @@ extension SessionPermit {
     /// Storage workers never receive a raw key. Copy authority under the lock, do bounded work outside it,
     /// then recheck before returning any result to the storage worker.
     private func storageKey(in scope: Protection) throws(ReadingError) -> SymmetricKey? {
-        switch (state.withLock { $0 }, scope) {
+        switch (state.withLock { $0.state }, scope) {
         case (.ordinary, .ordinary): return nil
         case (.authorized(let key), .protected): return key
         case (.revoked, _): throw .stale
