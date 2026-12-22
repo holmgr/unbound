@@ -44,8 +44,8 @@ extension StoredDocument {
     func matchingBodies(at effective: PublisherURL, digest: Data, byteCount: Int) throws -> [StoredRevision] {
         let matches = try revisions.compactMap { key, revision -> StoredRevision? in
             guard key == publisher || revision.response.effective == effective,
-                revision.body?.digest == digest,
-                revision.body?.byteCount == byteCount
+                (revision.body?.digest ?? revision.detached?.digest) == digest,
+                (revision.body?.byteCount ?? revision.detached?.byteCount) == byteCount
             else { return nil }
             guard key == revision.id, revision.response.policy.allowsStorage else {
                 throw StorageFailure.corrupt

@@ -50,6 +50,7 @@ struct StoredRevision: Codable, Sendable {
     var title: String?
     var response: Representation
     var body: BodyReceipt?
+    var detached: DetachedIdentity?
 }
 
 struct StoredDocument: Codable, Sendable {

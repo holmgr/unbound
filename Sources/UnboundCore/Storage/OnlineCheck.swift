@@ -60,6 +60,7 @@ extension LibraryStore {
                     bodies.insert(receipt.id)
                 }
                 previous.body = nil
+                previous.detached = nil
                 previous.response = Representation(
                     effective: record.source, headers: ["Cache-Control": "no-store"],
                     requested: verified, received: verified)
