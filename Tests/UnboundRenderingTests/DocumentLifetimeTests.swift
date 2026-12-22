@@ -61,3 +61,46 @@ func closingEveryReaderReleasesAllSnapshotBackingStores() async throws {
         #expect(tracker.count == 0, "Original requested \(original)")
     }
 }
+
+@Test @MainActor
+func documentGestureRecognizersAreReleasedWithTheSurfaces() async throws {
+    _ = NSApplication.shared
+    let reflow = NSHashTable<NSGestureRecognizer>.weakObjects()
+    let page = NSHashTable<NSGestureRecognizer>.weakObjects()
+    func track(_ view: NSView, in table: NSHashTable<NSGestureRecognizer>) {
+        for input in view.gestureRecognizers { table.add(input) }
+        for child in view.subviews { track(child, in: table) }
+    }
+    let bytes = ReferenceManual.pdf(.original)
+    for _ in 1...4 {
+        let owner = WindowSession(scope: .ordinary)
+        let reading = try await owner.open(OpenPDF(data: bytes))
+        let slice = try await owner.slice(pages: 0..<4, for: reading.revision)
+        try autoreleasepool {
+            let frame = NSRect(x: 0, y: 0, width: 820, height: 740)
+            let window = NSWindow(
+                contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let reader = NativeReader(frame: frame, owner: owner)
+            let original = OriginalReader(frame: frame, owner: owner)
+            window.contentView = reader
+            try reader.display(slice, scheme: .dark, increasedContrast: false)
+            reader.layoutSubtreeIfNeeded()
+            track(reader, in: reflow)
+            window.contentView = original
+            try original.display(reading.revision, at: reading.anchor, scheme: .dark)
+            original.layoutSubtreeIfNeeded()
+            track(original, in: page)
+            owner.close()
+            window.close()
+        }
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while (!reflow.allObjects.isEmpty || !page.allObjects.isEmpty) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let readerInputs = reflow.allObjects.count
+    let originalInputs = page.allObjects.count
+    #expect(readerInputs == 0)
+    #expect(originalInputs == 0)
+}
