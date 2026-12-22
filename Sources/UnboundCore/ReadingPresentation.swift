@@ -91,15 +91,19 @@ extension ReadingPresentation {
     /// after a deliberate jump, replacement or change of mode.
     public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
         let current = try session.perform(.read)
-        guard origin.id == focus?.id, current.revision == reading?.revision else { throw ReadingError.stale }
+        try Task.checkCancellation()
+        guard origin.id == focus?.id, current.revision == reading?.revision,
+            current.mode == reading?.mode, current.anchor == reading?.anchor
+        else { throw ReadingError.stale }
         guard position != current.anchor else { return }
         if current.anchor.page == position.page {
             reading = try session.perform(.move(revision: current.revision, to: position))
             return
         }
         let retained = retained(for: position.page)
-        if current.mode == .reader && retained == nil { throw ReadingError.stale }
-        let next = try await session.showPage(position.page, at: position)
+        let next = try await session.observeViewport(position, within: retained) {
+            origin.id == self.focus?.id
+        }
         guard origin.id == focus?.id else { throw ReadingError.stale }
         if let range = retained?.pages,
             range.lowerBound > 0 && position.page <= range.lowerBound + 1

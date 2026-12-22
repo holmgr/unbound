@@ -10,8 +10,10 @@ public struct ReadingFlow: Sendable {
 
     public let text: String
     public let items: [Item]
+    let sourcePages: [ReadingPage]
 
     public init(pages: [ReadingPage]) {
+        sourcePages = pages
         var value = ""
         var result: [Item] = []
         func append(page: Int, string: String, block: ReadingBlock? = nil, warning: PageWarning? = nil) {

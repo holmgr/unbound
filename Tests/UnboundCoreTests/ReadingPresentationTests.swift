@@ -109,3 +109,35 @@ func aPresentationRetainsTheExactPassageThroughStyleAndModeChanges() async throw
     await #expect(throws: ReadingError.closed) { try await display.setMode(.reader) }
     await #expect(throws: ReadingError.closed) { try await display.follow(match.position, from: prior) }
 }
+
+@Test @MainActor
+func cancelledAndOutdatedViewportChangesCannotAlterTheCommittedPage() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let opened = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let focus = try #require(display.focus)
+    let withinPage = try #require(opened.page.blocks.last?.id)
+    #expect(withinPage != opened.anchor)
+    let cancelled = Task { @MainActor in
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await display.follow(withinPage, from: focus)
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    #expect(try owner.perform(.read).anchor == opened.anchor)
+    #expect(display.reading?.anchor == opened.anchor)
+    try await display.setMode(.original)
+    let original = try #require(display.focus)
+    await #expect(throws: ReadingError.stale) { try await display.follow(withinPage, from: focus) }
+    try await display.follow(SourcePosition(page: 2, offset: 0), from: original)
+    #expect(try owner.perform(.read).page.index == 2)
+    #expect(display.reading?.anchor.page == 2)
+    try await display.setMode(.reader)
+    let latest = try #require(display.focus)
+    await #expect(throws: ReadingError.invalidPosition) {
+        try await display.follow(SourcePosition(page: 3, offset: Int.max), from: latest)
+    }
+    #expect(try owner.perform(.read).anchor.page == 2)
+    #expect(display.reading?.anchor.page == 2)
+}

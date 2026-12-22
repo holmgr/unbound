@@ -339,6 +339,36 @@ extension WindowSession {
         guard content?.id == slice.opening else { throw .stale }
         return slice.flow
     }
+
+    /// Scrolling is an observation of existing content. It must never supersede
+    /// a pending open or intentional navigation by acquiring its own ticket.
+    func observeViewport(
+        _ position: SourcePosition, within slice: ReadingSlice?, stillCurrent: () -> Bool
+    ) async throws -> ReadingSnapshot {
+        let current = try perform(.read)
+        let grant = try permit()
+        guard let content, !committingRevision else { throw ReadingError.stale }
+        let ticket = navigation
+        let page: ReadingPage
+        switch current.mode {
+        case .reader:
+            guard let slice,
+                let drawn = try read(slice).sourcePages.first(where: { $0.index == position.page })
+            else { throw ReadingError.stale }
+            page = drawn
+        case .original:
+            page = try await content.source.readingPage(at: position.page)
+        }
+        try Task.checkCancellation()
+        try validate(grant)
+        guard stillCurrent(), self.content === content, !committingRevision, ticket == navigation,
+            current.mode == content.reading.mode, current.anchor == content.reading.anchor
+        else { throw ReadingError.stale }
+        guard page.contains(position) else { throw ReadingError.invalidPosition }
+        content.reading.page = page
+        content.reading.anchor = position
+        return content.reading
+    }
 }
 
 extension SourcePDF {
