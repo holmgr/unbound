@@ -1,0 +1,107 @@
+import Foundation
+import Observation
+
+/// One queue per displayed opening. Capture the input order and anchor before
+/// handing work to storage. A passive update can never displace a pending jump.
+@MainActor @Observable
+public final class WindowProgress: ReadingSurface {
+    public enum Status: Equatable, Sendable { case inactive, saving, saved, failed }
+    public private(set) var status = Status.inactive
+    public private(set) var document: UUID?
+
+    private let session: WindowSession
+    @ObservationIgnored private var store: LibraryStore?
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var focused: ProgressEdit?
+    @ObservationIgnored private var passive: ProgressEdit?
+    @ObservationIgnored private var rejected: ProgressEdit?
+    @ObservationIgnored private var worker: Task<Void, Never>?
+
+    public init(session: WindowSession) { self.session = session }
+
+    /// Called only following an acknowledged registration or stored open.
+    package func begin(in store: LibraryStore) throws {
+        let reading = try session.perform(.inspect)
+        guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
+        try session.permit().require(store.scope)
+        guard document == nil else { throw ReadingError.stale }
+        try session.bind(self, to: reading.revision)
+        self.store = store
+        document = reading.document
+        status = .saved
+    }
+
+    public func note(_ intent: ProgressIntent) {
+        guard let document else { return }
+        guard let edit = try? session.captureProgress(intent), edit.document == document else {
+            status = .failed
+            return
+        }
+        switch intent {
+        case .focusedNavigation:
+            focused = edit
+            passive = nil
+        case .restoreWindow:
+            passive = edit
+        }
+        if status != .failed { start() }
+    }
+
+    public func retry() {
+        guard status == .failed else { return }
+        if rejected != nil || focused != nil || passive != nil { start() }
+    }
+
+    public func flush() async -> Status {
+        let reading = generation
+        while let worker, reading == generation { await worker.value }
+        return reading == generation ? status : .inactive
+    }
+
+    private func start() {
+        guard worker == nil, let store else { return }
+        status = .saving
+        let reading = generation
+        worker = Task { [weak self] in
+            defer { if self?.generation == reading { self?.worker = nil } }
+            while !Task.isCancelled, self?.generation == reading, let edit = self?.take() {
+                do {
+                    try await store.save(edit)
+                } catch {
+                    guard self?.generation == reading else { return }
+                    // Retry the same marker first. A failed final commit might
+                    // already have left its encrypted notice on disk.
+                    self?.rejected = edit
+                    self?.status = .failed
+                    return
+                }
+            }
+            if self?.generation == reading, self?.status == .saving { self?.status = .saved }
+        }
+    }
+
+    private func take() -> ProgressEdit? {
+        if let edit = rejected {
+            rejected = nil
+            return edit
+        }
+        if let edit = focused {
+            focused = nil
+            return edit
+        }
+        defer { passive = nil }
+        return passive
+    }
+
+    public func clearReading() {
+        generation = UUID()
+        worker?.cancel()
+        worker = nil
+        rejected = nil
+        focused = nil
+        passive = nil
+        store = nil
+        document = nil
+        status = .inactive
+    }
+}
