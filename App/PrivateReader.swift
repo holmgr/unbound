@@ -22,6 +22,19 @@ struct PrivateReader: View {
         ZStack {
             if reading.protection.state == .unlocked {
                 ReaderScene(reader: reading.reader, restoration: restoration)
+                    .task {
+                        guard let grant = try? reading.reader.session.permit() else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        reading.presentRequest(in: windows, authorizedBy: grant)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
+                        event in
+                        guard (event.object as? NSWindow) === reading.surface.window,
+                            let grant = try? reading.reader.session.permit()
+                        else { return }
+                        reading.presentRequest(in: windows, authorizedBy: grant)
+                    }
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
                             Button(action: reading.protection.lock) {

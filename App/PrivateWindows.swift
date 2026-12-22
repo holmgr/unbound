@@ -85,6 +85,7 @@ import UnboundCore
 }
 
 @MainActor final class PrivateWindows: NSObject {
+    let requests = PrivateRequests()
     private let surfaces = NSHashTable<PrivateWindowSurface>.weakObjects()
     private let centers: [NotificationCenter]
     private var monitor: Any?

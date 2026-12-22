@@ -1,0 +1,97 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+@Test @MainActor
+func privateOpeningRequiresTheCorrectWindowAndSurvivesOnlyUntilFirstUseOrClose() async throws {
+    let requests = PrivateRequests()
+    let id = requests.reserve(.choosePDF)
+    let session = WindowSession(scope: .protected, id: id, authenticator: SceneOwner())
+    let other = WindowSession(scope: .protected, authenticator: SceneOwner())
+    let candidate = WindowProtection(session: session, visible: { true }, cover: {})
+    let second = WindowProtection(session: other, visible: { true }, cover: {})
+    let protected = try #require(candidate)
+    let peer = try #require(second)
+    await peer.unlock()?.value
+    let wrong = try other.permit()
+    #expect(requests.consume(for: peer, authorizedBy: wrong) == nil)
+    #expect(requests.consume(for: protected, authorizedBy: wrong) == nil)
+    await protected.unlock()?.value
+    let old = try session.permit()
+    #expect(requests.consume(for: protected, authorizedBy: wrong) == nil)
+    protected.lock()
+    #expect(requests.consume(for: protected, authorizedBy: old) == nil)
+    await protected.unlock()?.value
+    let grant = try session.permit()
+    #expect(requests.consume(for: protected, authorizedBy: old) == nil)
+    #expect(PrivateRequests().consume(for: protected, authorizedBy: grant) == nil)
+    #expect(requests.consume(for: protected, authorizedBy: grant) == .choosePDF)
+    #expect(requests.consume(for: protected, authorizedBy: grant) == nil)
+    let closed = requests.reserve(.choosePDF)
+    requests.discard(closed)
+    let late = WindowSession(scope: .protected, id: closed, authenticator: SceneOwner())
+    let last = WindowProtection(session: late, visible: { true }, cover: {})
+    let final = try #require(last)
+    await final.unlock()?.value
+    let unused = try late.permit()
+    #expect(requests.consume(for: final, authorizedBy: unused) == nil)
+}
+
+@Test @MainActor
+func privateOpeningBuildsALockedWindowOnlyForProtectedStorage() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let id = UUID()
+    let ordinary = LibraryStore(root: folder, scope: .ordinary)
+    #expect(PrivateReading.make(id: id, store: ordinary) == nil)
+    let store = LibraryStore(root: folder, scope: .protected)
+    let book = try #require(PrivateReading.make(id: id, store: store))
+    let reader = book.reader
+    #expect(reader.session.id == id && reader.session.scope == .protected)
+    #expect(reader.session.isLocked && book.protection.state == .locked())
+    #expect(book.protection.unlock() == nil && !reader.canPresentFilePanel)
+    let windows = PrivateWindows(
+        application: NotificationCenter(), workspace: NotificationCenter(),
+        distributed: NotificationCenter())
+    let host = ShieldedHost(dark: true) {
+        PrivateReader(reading: book, windows: windows, restoration: .constant(nil))
+    }
+    defer {
+        reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(book.surface.window === host.window && !book.surface.visible)
+    #expect(host.window.title == "Private Window")
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+}
+
+@Test @MainActor
+func privateOpeningKeepsPrivateNamesOutOfTheFileMenuAndRejectsAnUnfocusedPicker() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let manual = folder.appending(component: UUID().uuidString + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: manual)
+    for scope in [Protection.ordinary, .protected] {
+        let session = WindowSession(scope: scope, authenticator: SceneOwner())
+        let reader = ReaderWindow(session: session, store: LibraryStore(root: folder, scope: scope))
+        defer { reader.close() }
+        try await session.unlock()
+        reader.checkFocus { false }
+        #expect(reader.canPresentFilePanel == (scope == .ordinary))
+        reader.checkFocus { true }
+        #expect(reader.canPresentFilePanel)
+        await reader.openFile(manual).value
+        await reader.remember()?.value
+        try #require(reader.localItems.count == 1)
+        #expect(reader.menuFiles.count == (scope == .ordinary ? 1 : 0))
+        session.close()
+        #expect(!reader.canPresentFilePanel)
+    }
+}

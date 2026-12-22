@@ -31,6 +31,11 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var filesUnavailable = false
     public private(set) var removedDestination = false
 
+    public var canPresentFilePanel: Bool {
+        guard (try? session.permit()) != nil else { return false }
+        return session.scope == .ordinary || display.isFocused()
+    }
+
     public func checkFocus(_ isFocused: @escaping @MainActor () -> Bool) {
         display.isFocused = isFocused
     }

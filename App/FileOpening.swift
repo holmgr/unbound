@@ -1,19 +1,28 @@
 import AppKit
 import SwiftUI
+import UnboundCore
 import UnboundRendering
 import UniformTypeIdentifiers
 
 struct DocumentCommands: Commands {
+    let privateWindows: PrivateWindows
+    @Environment(\.openWindow) private var openWindow
     @FocusedValue(ReaderWindow.self) private var reader
+    @FocusedValue(WindowProtection.self) private var protection
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button("New Private Window") { openWindow(id: "private", value: UUID()) }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Open…") { reader?.choosePDF() }
                 .keyboardShortcut("o")
                 .disabled(reader == nil || reader?.isOpening == true)
+            Button("Open in Private Window…") {
+                openWindow(id: "private", value: privateWindows.requests.reserve(.choosePDF))
+            }
             Menu("Open Recent") {
                 if let reader {
-                    ForEach(reader.localItems) { item in
+                    ForEach(reader.menuFiles) { item in
                         Button {
                             reader.reopenLocal(item.id)
                         } label: {
@@ -22,7 +31,7 @@ struct DocumentCommands: Commands {
                     }
                     Divider()
                     Menu("Forget PDF") {
-                        ForEach(reader.localItems) { item in
+                        ForEach(reader.menuFiles) { item in
                             Button {
                                 reader.requestRemoval(item.id)
                             } label: {
@@ -33,7 +42,12 @@ struct DocumentCommands: Commands {
                     .disabled(reader.isOpening || reader.isRemembering)
                 }
             }
-            .disabled(reader?.localItems.isEmpty != false)
+            .disabled(reader?.menuFiles.isEmpty != false)
+            if let protection {
+                Button("Lock Now") { protection.lock() }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .disabled(protection.state != .unlocked)
+            }
         }
         CommandGroup(after: .saveItem) {
             Button("Check for Changes") {
@@ -66,9 +80,7 @@ extension ReaderWindow {
     func choosePDF() { choosePDF(relinking: nil) }
 
     func choosePDF(relinking document: UUID?) {
-        guard let parent = NSApp.keyWindow, parent.attachedSheet == nil, !session.isLocked,
-            !session.isClosed
-        else { return }
+        guard let parent = NSApp.keyWindow, parent.attachedSheet == nil, canPresentFilePanel else { return }
         let panel = NSOpenPanel()
         if document != nil {
             panel.message = "Choose the same PDF in its new location to restore your saved position."

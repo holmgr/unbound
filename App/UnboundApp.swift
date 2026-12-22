@@ -21,11 +21,22 @@ struct UnboundApp: App {
         }
         .defaultSize(width: 880, height: 720)
         .commands {
-            DocumentCommands()
+            DocumentCommands(privateWindows: delegate.privateWindows)
             FindCommands()
             NavigationCommands()
             ReadingAppearanceCommands()
         }
+
+        WindowGroup("Private Window", id: "private", for: UUID.self) { request in
+            RestorablePrivateReader(
+                store: delegate.protectedLibrary, windows: delegate.privateWindows,
+                request: request.wrappedValue
+            )
+            .frame(minWidth: 480, minHeight: 420)
+        }
+        .commandsRemoved()
+        .handlesExternalEvents(matching: [])
+        .defaultSize(width: 880, height: 720)
 
         Settings {
             AppearanceSettings()
@@ -37,6 +48,8 @@ struct UnboundApp: App {
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     let windows = ReaderWindows()
     let events = FileEvents()
+    let privateWindows = PrivateWindows.system()
+    let protectedLibrary = LibraryStore(root: ApplicationDelegate.profile, scope: .protected)
     let library = LibraryStore(root: ApplicationDelegate.profile, scope: .ordinary)
 
     static var profile: URL {
@@ -55,6 +68,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        privateWindows.lockAll()
         guard windows.hasPendingWrites else { return .terminateNow }
         Task {
             if await windows.finishWrites() {
