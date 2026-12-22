@@ -170,3 +170,61 @@ func downloadLimitReviewRejectsChangedFilesChangedLimitsAndStaleOrForeignSession
     }
     #expect(try await p.store.downloadUsage(permit: p.reader.permit()).limit == desired)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func acceptedRevisionsRetireSurplusAfterCommitAndRetryHeldHistoryOnRestart(openElsewhere: Bool) async throws {
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let old = WindowSession(scope: .protected, authenticator: p.owner)
+    defer { old.close() }
+    if openElsewhere {
+        try await old.unlock()
+        try await old.openSaved(p.first.id, from: p.store)
+    }
+    let b = try await p.publish(.inserted)
+    let c = try await p.publish(.duplicated)
+    let d = try await p.publish(.deleted, accept: false)
+    let candidate = try #require(try await p.reader.revisionChoices(in: p.store).first)
+    #expect(try await p.store.downloadUsage(permit: p.permit).count == 4)
+    _ = try await p.reader.activate(candidate, in: p.store, resolution: .beginning)
+    let after = try await p.store.storedLink(p.first.id, permit: p.permit)
+    #expect(after.defaultRevision == d && after.publisher == d)
+    #expect((after.revisions[p.first.revision]?.body != nil) == openElsewhere)
+    #expect(try await p.reader.revisionChoices(in: p.store).map(\.id) == [c, b])
+    let cold = LibraryStore(root: p.space.root, scope: .protected, now: { [dates = p.dates] in dates.now })
+    if openElsewhere {
+        _ = try await cold.recover(permit: p.permit)
+        #expect(try old.perform(.read).revision == p.first.revision)
+        #expect(try await cold.downloadUsage(permit: p.permit).count == 4)
+        old.lock()
+    }
+    #expect(try await cold.recover(permit: p.permit).missing == 0)
+    #expect(try await cold.downloadUsage(permit: p.permit).count == 3)
+    #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 3)
+    #expect(try await p.manager.openSaved(p.first.id, from: cold).revision == d)
+    #expect(try await p.manager.revisionChoices(in: cold).map(\.id) == [c, b])
+}
+
+@Test @MainActor
+func cancellingAnAcceptanceBeforeCommitPreservesTheOldestCopyToo() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    try await p.publish(.inserted)
+    let c = try await p.publish(.duplicated)
+    _ = try await p.publish(.deleted, accept: false)
+    let interrupted = LibraryStore(
+        root: p.space.root, scope: .ordinary, now: { [dates = p.dates] in dates.now },
+        checkpoint: { point in
+            if point == .willCommitActivation { withUnsafeCurrentTask { $0?.cancel() } }
+        })
+    let offer = try #require(try await p.reader.revisionChoices(in: interrupted).first)
+    let acceptance = Task { @MainActor in
+        try await p.reader.activate(offer, in: interrupted, resolution: .beginning)
+    }
+    await #expect(throws: CancellationError.self) { try await acceptance.value }
+    #expect(try p.reader.perform(.inspect).revision == c)
+    #expect(try await p.store.item(p.first.id, permit: p.permit).defaultRevision == c)
+    #expect(try await p.store.downloadUsage(permit: p.permit).count == 4)
+    #expect(try await p.store.recover(permit: p.permit) == RecoveryReport())
+    #expect(try await p.store.downloadUsage(permit: p.permit).count == 4)
+}

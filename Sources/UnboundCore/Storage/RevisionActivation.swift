@@ -172,7 +172,15 @@ extension LibraryStore {
         guard context.permit === edit.permit, context.window == edit.window,
             edit.document == context.document, change.choice.id == edit.record.revision
         else { throw ReadingError.stale }
-        let committed = { [checkpoint] in checkpoint(.committedActivation) }
+        let lease = try DirectoryLease(files, exclusive: false)
+        defer { withExtendedLifetime(lease) {} }
+        var retired = RetiredDownloads()
+        var clean = true
+        defer { if !clean { needsCleanup() } }
+        let committed = { [checkpoint, files] in
+            checkpoint(.committedActivation)
+            clean = retired.remove(in: files)
+        }
         try CatalogDatabase.transaction(files, .write, permit: context.permit, didCommit: committed) { db in
             var document = try db.document(context.document)
             let target = try document.target(of: change.choice)
@@ -208,6 +216,10 @@ extension LibraryStore {
             document.deferred?[context.window] = nil
             try db.save(document)
             try db.follow(edit)
+            if document.revisions.values.count(where: { $0.body != nil }) > 3 {
+                retired = try db.retainDownloads(
+                    in: files, permit: context.permit, limit: nil, only: document.id)
+            }
             checkpoint(.willCommitActivation)
         }
     }

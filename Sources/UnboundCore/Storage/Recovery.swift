@@ -74,6 +74,7 @@ extension LibraryStore {
         var report = RecoveryReport()
         var references = Set<UUID>()
         var viewable = Set<UUID>()
+        var reviewHistory = false
         // Authenticate the entire catalog before any destructive cleanup.
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             for kind in try db.kinds() {
@@ -83,6 +84,9 @@ extension LibraryStore {
                         let record = try db.document(id)
                         _ = try record.revision(record.defaultRevision)
                         _ = try record.revision(record.publisher)
+                        if record.revisions.values.count(where: { $0.body != nil }) > 3 {
+                            reviewHistory = true
+                        }
                         for (id, revision) in record.revisions {
                             guard revision.id == id else { throw StorageFailure.corrupt }
                             if let body = revision.body {
@@ -126,6 +130,17 @@ extension LibraryStore {
             try Task.checkCancellation()
             try files.remove(id, staged: false)
             report.orphans += 1
+        }
+        if reviewHistory {
+            // A prior launch may have held a revision beyond the two saved
+            // rollback slots. Recompute under the writer lock after cleanup.
+            var retired = RetiredDownloads()
+            var clean = true
+            let finish = { [files] in clean = retired.remove(in: files) }
+            try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: finish) { db in
+                retired = try db.retainDownloads(in: files, permit: permit, limit: nil)
+            }
+            if !clean { throw DownloadMaintenanceFailure.cleanupPending }
         }
         try permit.check()
         return report

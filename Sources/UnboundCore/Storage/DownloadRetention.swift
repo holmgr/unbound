@@ -78,9 +78,12 @@ extension CatalogDatabase {
     /// Called within the same immediate transaction as the proposed change.
     /// No pointers or files are removed if the protected set cannot fit.
     func retainDownloads(
-        in files: ManagedFiles, permit: SessionPermit, limit: DownloadLimit,
-        reviewing usage: DownloadUsage? = nil
+        in files: ManagedFiles, permit: SessionPermit, limit: DownloadLimit?,
+        reviewing usage: DownloadUsage? = nil, only documentID: UUID? = nil
     ) throws -> RetiredDownloads {
+        // Activation and startup can retire surplus history without adding
+        // bytes. Never block an existing view on a pre-existing budget overrun.
+        let maximum = limit?.bytes ?? Int.max
         _ = try kinds()
         let unresolved = Set(try ids(.recovery).map { try recoveryDocument($0) })
         var inventory = DownloadInventory()
@@ -89,7 +92,7 @@ extension CatalogDatabase {
             try Task.checkCancellation()
             let record = try document(id)
             try inventory.add(record, in: files)
-            if !unresolved.contains(id) {
+            if !unresolved.contains(id), documentID == nil || documentID == id {
                 try choices.append(contentsOf: record.priorDownloads(in: inventory))
             }
         }
@@ -101,7 +104,7 @@ extension CatalogDatabase {
         var result = RetiredDownloads()
         var total = inventory.total
         for item in choices.sorted(by: PriorDownload.older) {
-            guard item.surplus || total > limit.bytes else { break }
+            guard item.surplus || total > maximum else { break }
             try permit.require(files.scope)
             try Task.checkCancellation()
             do {
@@ -110,7 +113,7 @@ extension CatalogDatabase {
             result.selected[item.document, default: []].append(item)
             total -= item.bytes
         }
-        guard total <= limit.bytes else { throw StorageFailure.downloadLimit }
+        guard total <= maximum else { throw StorageFailure.downloadLimit }
         for (id, items) in result.selected {
             var record = try document(id)
             for item in items {
