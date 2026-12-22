@@ -162,16 +162,19 @@ extension LibraryStore {
         return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
     }
 
-    public func item(_ id: UUID, permit: SessionPermit) throws -> LibraryItem {
-        try item(id, displayed: nil, permit: permit)
+    public func item(_ id: UUID, permit: SessionPermit, restoring window: UUID? = nil) throws -> LibraryItem {
+        try item(id, displayed: nil, permit: permit, restoring: window)
     }
 
-    fileprivate func item(_ id: UUID, displayed: UUID?, permit: SessionPermit) throws -> LibraryItem {
+    fileprivate func item(_ id: UUID, displayed: UUID?, permit: SessionPermit, restoring window: UUID? = nil)
+        throws -> LibraryItem
+    {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.document(id) }
-        let current = try record.revision(displayed ?? record.defaultRevision)
+        let restored = window.flatMap { record.history?.windows[$0] }
+        let current = try record.revision(displayed ?? restored?.revision ?? record.defaultRevision)
         let intact = try hasBody(current, permit: permit)
         try permit.check()
-        return try record.status(at: now(), intact: intact, displayed: displayed)
+        return try record.status(at: now(), intact: intact, displayed: current.id)
     }
 
     func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
