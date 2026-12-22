@@ -74,10 +74,12 @@ final class LinkedScenario {
             ])
             defer { server.stop() }
             let client = LinkedLibrary(store: store, route: server.route)
-            let url = try PublisherURL("https://manuals.example.com/current")
-            let opened = try await session.openLink(url, using: client)
-            guard let item = opened.item, server.requests.count == 1 else { throw InputError.profileFailure }
-            document = item.id
+            let draft = try LinkDraft(in: session, text: "https://manuals.example.com/current")
+            let opened = try await session.openApproved(draft.submit(), using: client)
+            guard opened.origin == .linked, server.requests.count == (document == nil ? 1 : 0),
+                document == nil || document == opened.document
+            else { throw InputError.profileFailure }
+            document = opened.document
             return
         }
         guard let document else { throw ReadingError.empty }

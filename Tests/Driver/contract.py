@@ -292,6 +292,18 @@ class DriverContract(unittest.TestCase):
         for field in ("edition", "check", "update", "pinned"):
             custom([{"command": "read", "expect": {field: "DO-NOT-LOG"}}], status=2)
 
+    def test_entering_the_same_link_reopens_its_existing_offline_copy(self):
+        journey = custom([
+            {"command": "linkManual"}, {"command": "pin"}, {"command": "manualUpdates"},
+            {"command": "selectPassage"}, {"command": "saveProgress"}, {"command": "checkUpdate"},
+            {"command": "later"},
+            {"command": "linkManual", "expect": {"edition": "original", "pinned": True,
+                                              "automaticUpdates": False, "update": "deferred",
+                                              "atPassage": True}},
+        ])
+        self.assertEqual(journey["state"], "ready")
+        self.assertEqual(journey["trace"][-1]["command"], "linkManual")
+
     def test_schedule_replay_checks_consent_cooldown_and_scope(self):
         names = ["manualUpdates", "automaticUpdates", "runSchedule"]
         listing = invoke("list")
