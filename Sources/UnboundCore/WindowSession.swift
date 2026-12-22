@@ -29,6 +29,7 @@ public final class WindowSession {
     private var pendingOpen: UUID?
     private var navigation: UUID?
     private var content: WindowContent?
+    private let surfaces = NSHashTable<AnyObject>.weakObjects()
 
     public init(scope: Protection, authenticator: (any SessionAuthenticating)? = nil) {
         self.scope = scope
@@ -86,6 +87,7 @@ public final class WindowSession {
         current?.revoke()
         current = nil
         content = nil
+        clearSurfaces()
         cancelOpen()
         let pending = attempt != nil
         attempt = nil
@@ -128,6 +130,8 @@ public final class WindowSession {
             page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         )
         content = WindowContent(source: source, bytes: request.data, reading: reading)
+        clearSurfaces()
+        try validate(grant)
         return reading
     }
 
@@ -179,5 +183,25 @@ public final class WindowSession {
             throw .restricted
         }
         return content.reading
+    }
+}
+
+@MainActor
+public protocol ReadingSurface: AnyObject {
+    func clearReading()
+}
+
+extension WindowSession {
+    public func bind(_ surface: any ReadingSurface, to revision: UUID) throws(ReadingError) {
+        guard try perform(.read).revision == revision else { throw .stale }
+        surfaces.add(surface)
+    }
+
+    private func clearSurfaces() {
+        let bound = surfaces.allObjects
+        surfaces.removeAllObjects()
+        for case let surface as any ReadingSurface in bound {
+            surface.clearReading()
+        }
     }
 }

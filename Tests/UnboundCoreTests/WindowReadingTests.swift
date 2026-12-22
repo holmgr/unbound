@@ -96,3 +96,42 @@ func readerAndOriginalUseOneAnchorThroughLiveStyleChanges() async throws {
     #expect(try owner.perform(.inspect).style.lineHeight == 1.65)
     #expect(try owner.perform(.inspect).anchor == start)
 }
+
+@MainActor
+private final class Canvas: ReadingSurface {
+    var resets = 0
+    var verify = {}
+    func clearReading() {
+        resets += 1
+        verify()
+    }
+}
+
+@Test @MainActor
+func renderingIsClearedSynchronouslyOnLockCloseAndSuccessfulReplacement() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: FixtureOwner())
+    let reader = Canvas()
+    let original = Canvas()
+    #expect(throws: ReadingError.locked) { try owner.bind(reader, to: UUID()) }
+    try await owner.unlock()
+    let first = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try owner.bind(reader, to: first.revision)
+    try owner.bind(reader, to: first.revision)
+    #expect(throws: ReadingError.stale) { try owner.bind(original, to: UUID()) }
+    await #expect(throws: PDFReadError.invalid) { try await owner.open(OpenPDF(data: Data())) }
+    #expect(reader.resets == 0)
+    let next = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.inserted)))
+    #expect(reader.resets == 1)
+    #expect(original.resets == 0)
+    try owner.bind(reader, to: next.revision)
+    try owner.bind(original, to: next.revision)
+    let permit = try owner.permit()
+    reader.verify = { #expect(throws: ReadingError.stale) { try permit.check() } }
+    owner.lock()
+    #expect(reader.resets == 2 && original.resets == 1)
+    try await owner.unlock()
+    let last = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try owner.bind(original, to: last.revision)
+    owner.close()
+    #expect(reader.resets == 2 && original.resets == 2)
+}
