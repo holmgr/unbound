@@ -5,6 +5,7 @@ public enum ReadingMode: String, Sendable, Codable {
 }
 
 public struct OpenPDF: Sendable {
+    var cachedAccess: CachedAccess?
     public let data: Data
     public let document: UUID
     public let revision: UUID

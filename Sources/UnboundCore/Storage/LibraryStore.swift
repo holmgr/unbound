@@ -10,6 +10,7 @@ public actor LibraryStore {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
+    let now: @Sendable () -> Date
     let files: ManagedFiles
     private var drafts: [UUID: Draft] = [:]
 
@@ -22,7 +23,8 @@ public actor LibraryStore {
         }
     }
 
-    public init(root: URL, scope: Protection) {
+    public init(root: URL, scope: Protection, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.now = now
         self.scope = scope
         files = ManagedFiles(root: root, scope: scope)
     }

@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+import UnboundFixtures
+import os
+
+@testable import UnboundCore
+
+struct TestDates: Sendable {
+    let time = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_700_000_000))
+    var now: Date { time.withLock { $0 } }
+    func advance(_ seconds: TimeInterval) { time.withLock { $0.addTimeInterval(seconds) } }
+
+    func response(_ policy: String, etag: String = "\"v1\"") throws -> Representation {
+        Representation(
+            effective: try PublisherURL("https://cdn.example.com/guide.pdf"),
+            headers: ["Cache-Control": policy, "ETag": etag], requested: now, received: now)
+    }
+}
+
+extension LibraryStore {
+    func saveTestManual(
+        _ revision: ReferenceManual, response: Representation, permit: SessionPermit,
+        sentinel: UUID? = nil
+    ) async throws -> InstalledLink {
+        let link = try PublisherURL("https://manuals.example.com/current?id=" + (sentinel?.uuidString ?? "1"))
+        let pending = try startLink(link, response: response, permit: permit)
+        try append(ReferenceManual.pdf(revision, sentinel: sentinel), to: pending.ticket)
+        return try await finishLink(pending)
+    }
+}
+
+@Test @MainActor
+func pinAndReopenTheProtectedManualAfterACompleteStoreRestart() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let identity = StorageOwner()
+    let owner = WindowSession(scope: .protected, authenticator: identity)
+    try await owner.unlock()
+    let marker = UUID()
+    let response = try dates.response("private, max-age=300")
+    let entry = try await store.saveTestManual(
+        .original, response: response, permit: owner.permit(), sentinel: marker
+    ).item
+    #expect(entry.host == "manuals.example.com")
+    #expect(entry.isFresh && !entry.isPinned)
+    #expect(entry.publisher == entry.revision)
+    #expect(entry.byteCount > 0)
+    #expect(entry.reuse == .offline)
+    let pinned = try await store.pin(entry.id, enabled: true, permit: owner.permit())
+    #expect(pinned.isPinned)
+    let grant = try owner.permit()
+    owner.close()
+    await #expect(throws: ReadingError.stale) { try await store.item(entry.id, permit: grant) }
+    dates.advance(500)
+    let coldStore = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let cold = WindowSession(scope: .protected, authenticator: identity)
+    await #expect(throws: ReadingError.locked) { try await cold.openSaved(entry.id, from: coldStore) }
+    let ordinary = WindowSession(scope: .ordinary)
+    await #expect(throws: ReadingError.restricted) { try await ordinary.openSaved(entry.id, from: coldStore) }
+    try await cold.unlock()
+    let reading = try await cold.openSaved(entry.id, from: coldStore)
+    #expect(reading.revision == entry.revision)
+    #expect(reading.document == entry.id)
+    let found = reading.summary.title == marker.uuidString
+    #expect(found)
+    let status = try await coldStore.item(entry.id, permit: cold.permit())
+    #expect(status.isPinned && !status.isFresh)
+    #expect(status.verifiedAt == entry.verifiedAt)
+    cold.lock()
+    let hidden = try !MarkerCheck(marker).detectsFiles(in: space.root)
+    #expect(hidden)
+}
+
+@Test @MainActor
+func noStoreCannotStartAStageAndRevalidationBlocksReopenAndPinAtExpiry() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let owner = WindowSession(scope: .ordinary)
+    let grant = try owner.permit()
+    let link = try PublisherURL("https://manuals.example.com/manual")
+    await #expect(throws: ReadingError.restricted) {
+        try await store.startLink(link, response: dates.response("no-store"), permit: grant)
+    }
+    #expect(space.files.isEmpty)
+    let restricted = try await store.saveTestManual(
+        .original, response: dates.response("no-cache"), permit: grant)
+    #expect(restricted.item.reuse == .connectionRequired)
+    await #expect(throws: ReadingError.restricted) {
+        try await owner.openSaved(restricted.item.id, from: store)
+    }
+    await #expect(throws: ReadingError.restricted) {
+        try await store.pin(restricted.item.id, enabled: true, permit: grant)
+    }
+    let deadline = dates.now.addingTimeInterval(30)
+    let expiring = try await store.saveTestManual(
+        .original, response: dates.response("max-age=30,must-revalidate"), permit: grant)
+    #expect(expiring.item.reuse == .offlineUntil(deadline))
+    let reading = try await owner.openSaved(expiring.item.id, from: store)
+    _ = try await store.pin(expiring.item.id, enabled: true, permit: grant)
+    dates.advance(30)
+    let expired = try await store.item(expiring.item.id, permit: grant)
+    #expect(expired.reuse == .connectionRequired)
+    await #expect(throws: ReadingError.restricted) {
+        try await owner.openSaved(expiring.item.id, from: store)
+    }
+    await #expect(throws: ReadingError.restricted) {
+        try await store.pin(expiring.item.id, enabled: true, permit: grant)
+    }
+    #expect(try owner.perform(.read).revision == reading.revision)
+    owner.close()
+}
+
+@Test @MainActor
+func damagedOrMissingStorageCannotReportOfflineReadyOrBecomePinned() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let owner = WindowSession(scope: .ordinary)
+    let permit = try owner.permit()
+    let id = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item.id
+    let body = try #require(space.files.first(where: { $0.pathExtension == "body" }))
+    try Data([1]).write(to: body)
+    await #expect(throws: StorageFailure.corrupt) { try await store.pin(id, enabled: true, permit: permit) }
+    await #expect(throws: StorageFailure.corrupt) { try await owner.openSaved(id, from: store) }
+    #expect(try await store.item(id, permit: permit).reuse == .connectionRequired)
+    try FileManager.default.removeItem(at: body)
+    await #expect(throws: StorageFailure.notFound) { try await owner.openSaved(id, from: store) }
+    #expect(try await store.item(id, permit: permit).reuse == .connectionRequired)
+    #expect(throws: ReadingError.empty) { try owner.perform(.inspect) }
+    owner.close()
+}
+
+@Test @MainActor
+func cachedMaterialCannotCrossWindowsOrOutliveItsReuseDeadline() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let owner = WindowSession(scope: .ordinary)
+    let other = WindowSession(scope: .ordinary)
+    let permit = try owner.permit()
+    let entry = try await store.saveTestManual(
+        .original, response: dates.response("max-age=20, must-revalidate"), permit: permit)
+    let prepared = try await store.reopen(entry.item.id, permit: permit)
+    await #expect(throws: ReadingError.stale) { try await other.open(prepared) }
+    dates.advance(20)
+    await #expect(throws: ReadingError.restricted) { try await owner.open(prepared) }
+    #expect(throws: ReadingError.empty) { try owner.perform(.read) }
+    owner.close()
+    other.close()
+}

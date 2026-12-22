@@ -111,6 +111,7 @@ public final class WindowSession {
     @discardableResult
     public func open(_ request: OpenPDF, ticket: OpenTicket? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
+        try request.cachedAccess?.check(grant)
         let ticket = try ticket ?? beginOpen()
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
         pendingOpen = nil
@@ -129,6 +130,7 @@ public final class WindowSession {
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         )
+        try request.cachedAccess?.check(grant)
         content = WindowContent(source: source, bytes: request.data, reading: reading)
         clearSurfaces()
         try validate(grant)

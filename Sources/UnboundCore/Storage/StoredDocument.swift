@@ -1,0 +1,182 @@
+import Foundation
+
+public struct LibraryItem: Identifiable, Sendable {
+    public let id: UUID
+    public let title: String?
+    public let host: String?
+    public let revision: UUID
+    public let publisher: UUID
+    public let reuse: Reuse
+    public let isFresh: Bool
+    public let isPinned: Bool
+    public let verifiedAt: Date
+    public let byteCount: Int
+}
+
+package struct LinkTransfer: Sendable {
+    package let document: UUID
+    package let ticket: TransferTicket
+    let response: Representation
+    let source: PublisherURL
+}
+
+package struct InstalledLink: Sendable {
+    package let item: LibraryItem
+    let opening: OpenPDF
+}
+
+struct StoredRevision: Codable, Sendable {
+    let id: UUID
+    var title: String?
+    var response: Representation
+    var body: BodyReceipt?
+}
+
+struct StoredDocument: Codable, Sendable {
+    let id: UUID
+    let source: PublisherURL
+    var defaultRevision: UUID
+    var publisher: UUID
+    var revisions: [UUID: StoredRevision]
+    var pinned = false
+
+    func revision(_ id: UUID) throws -> StoredRevision {
+        guard let revision = revisions[id], revision.id == id else { throw StorageFailure.corrupt }
+        return revision
+    }
+
+    func status(at date: Date, intact: Bool) throws -> LibraryItem {
+        let current = try revision(defaultRevision)
+        let policy = current.response.policy
+        return LibraryItem(
+            id: id, title: current.title, host: source.host, revision: current.id,
+            publisher: publisher, reuse: intact ? policy.reuse(at: date) : .connectionRequired,
+            isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
+            byteCount: intact ? current.body?.byteCount ?? 0 : 0
+        )
+    }
+}
+
+extension CatalogDatabase {
+    func document(_ id: UUID) throws -> StoredDocument {
+        guard let payload = try read(id) else { throw StorageFailure.notFound }
+        guard let document = try? JSONDecoder().decode(StoredDocument.self, from: payload), document.id == id
+        else { throw StorageFailure.corrupt }
+        return document
+    }
+
+    func save(_ document: StoredDocument) throws {
+        _ = try document.revision(document.defaultRevision)
+        _ = try document.revision(document.publisher)
+        guard let data = try? JSONEncoder().encode(document) else { throw StorageFailure.corrupt }
+        try put(data, id: document.id)
+    }
+}
+
+extension LibraryStore {
+    package func startLink(_ source: PublisherURL, response: Representation, permit: SessionPermit) throws
+        -> LinkTransfer
+    {
+        try permit.require(scope)
+        guard response.policy.allowsStorage else { throw ReadingError.restricted }
+        return LinkTransfer(
+            document: UUID(), ticket: try begin(permit: permit), response: response, source: source)
+    }
+
+    package func finishLink(_ transfer: LinkTransfer) async throws -> InstalledLink {
+        let ticket = transfer.ticket
+        let receipt = try seal(ticket)
+        let verified = try await verify(ticket)
+        let response = transfer.response
+        let id = transfer.document
+        let revision = StoredRevision(
+            id: UUID(), title: response.policy.allowsQuotedAnchors ? verified.summary.title : nil,
+            response: response, body: receipt)
+        let record = StoredDocument(
+            id: id, source: transfer.source, defaultRevision: revision.id,
+            publisher: revision.id, revisions: [revision.id: revision])
+        let data = try install(verified)
+        // If a commit reports an ambiguous I/O failure, never unlink the possibly referenced body.
+        // Authenticated recovery reconciles unreachable objects against committed metadata.
+        try CatalogDatabase.transaction(files, .write, permit: ticket.permit) { db in
+            guard try db.read(id) == nil else { throw StorageFailure.conflict }
+            try db.save(record)
+        }
+        let item = try record.status(at: now(), intact: true)
+        return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
+    }
+
+    public func item(_ id: UUID, permit: SessionPermit) throws -> LibraryItem {
+        let record = try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.document(id) }
+        let current = try record.revision(record.defaultRevision)
+        let intact = try hasBody(current, permit: permit)
+        try permit.check()
+        return try record.status(at: now(), intact: intact)
+    }
+
+    private func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
+        guard let body = revision.body, revision.response.policy.allowsStorage else { return false }
+        do {
+            _ = try installed(body, permit: permit)
+            return true
+        } catch StorageFailure.corrupt { return false } catch StorageFailure.notFound { return false }
+    }
+
+    public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit) throws -> LibraryItem {
+        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+            var record = try db.document(id)
+            let current = try record.revision(record.defaultRevision)
+            let intact: Bool
+            if enabled {
+                _ = try readEligible(current, permit: permit)
+                intact = true
+            } else {
+                intact = try hasBody(current, permit: permit)
+            }
+            record.pinned = enabled
+            try db.save(record)
+            return try record.status(at: now(), intact: intact)
+        }
+    }
+
+    func readEligible(_ revision: StoredRevision, permit: SessionPermit) throws -> Data {
+        guard revision.response.policy.mayPin(at: now()) else { throw ReadingError.restricted }
+        guard let receipt = revision.body else { throw StorageFailure.notFound }
+        let data = try installed(receipt, permit: permit)
+        guard revision.response.policy.mayPin(at: now()) else { throw ReadingError.restricted }
+        return data
+    }
+
+    func reopen(_ document: UUID, permit: SessionPermit) throws -> OpenPDF {
+        let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
+            try $0.document(document)
+        }
+        let revision = try record.revision(record.defaultRevision)
+        let data = try readEligible(revision, permit: permit)
+        var opening = OpenPDF(data: data, document: document, revision: revision.id)
+        opening.cachedAccess = CachedAccess(permit: permit, policy: revision.response.policy, now: now)
+        return opening
+    }
+}
+
+struct CachedAccess: Sendable {
+    let permit: SessionPermit
+    let policy: CachePolicy
+    let now: @Sendable () -> Date
+
+    func check(_ grant: SessionPermit) throws {
+        guard permit === grant else { throw ReadingError.stale }
+        guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
+    }
+}
+
+extension WindowSession {
+    @discardableResult
+    public func openSaved(_ document: UUID, from store: LibraryStore) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        let ticket = try beginOpen()
+        let request = try await store.reopen(document, permit: grant)
+        try validate(grant)
+        return try await open(request, ticket: ticket)
+    }
+}
