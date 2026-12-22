@@ -2,31 +2,8 @@ import CryptoKit
 import Foundation
 import Testing
 import UnboundFixtures
-import os
 
 @testable import UnboundCore
-
-@MainActor private final class ManualWindowClock: WindowClock {
-    private let time = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
-    nonisolated var now: ContinuousClock.Instant { time.withLock { $0 } }
-    private var alarms: [UUID: (ContinuousClock.Instant, AsyncStream<Void>.Continuation)] = [:]
-    var count: Int { alarms.count }
-
-    func sleep(until deadline: ContinuousClock.Instant) async throws {
-        if now >= deadline { return }
-        let id = UUID()
-        let signal = AsyncStream<Void>.makeStream()
-        alarms[id] = (deadline, signal.continuation)
-        defer { alarms[id] = nil }
-        for await _ in signal.stream { return }
-        throw CancellationError()
-    }
-
-    func advance(_ seconds: Int, deliver: Bool = true) {
-        time.withLock { $0 += .seconds(seconds) }
-        if deliver { for (target, signal) in alarms.values where target <= now { signal.yield() } }
-    }
-}
 
 @MainActor private final class Visibility { var value = false }
 
@@ -72,7 +49,7 @@ import os
 
 @Test @MainActor
 func privateLifecycleBindsOneControllerAndCoversBeforeCleaningEverySurface() async throws {
-    let time = ManualWindowClock()
+    let time = FixtureWindowClock()
     let owner = WindowSession(scope: .protected, authenticator: OwnerAttempts())
     let order = LockOrder()
     order.owner = owner
@@ -103,7 +80,7 @@ func privateLifecycleBindsOneControllerAndCoversBeforeCleaningEverySurface() asy
 
 @Test @MainActor
 func privateLifecycleKeepsFiveMinuteIdleDeadlinesIndependentAndCannotReviveAnExpiredWindow() async throws {
-    let time = ManualWindowClock()
+    let time = FixtureWindowClock()
     let a = WindowSession(scope: .protected, authenticator: OwnerAttempts())
     let b = WindowSession(scope: .protected, authenticator: OwnerAttempts())
     let firstCandidate = WindowProtection(session: a, clock: time, visible: { true }, cover: {})
@@ -113,13 +90,13 @@ func privateLifecycleKeepsFiveMinuteIdleDeadlinesIndependentAndCannotReviveAnExp
     await first.unlock()?.value
     await second.unlock()?.value
     try await awaitState { time.count == 2 }
-    time.advance(299)
+    time.advance(.seconds(299))
     #expect(first.state == .unlocked && second.state == .unlocked)
     first.recordActivity()
-    time.advance(1)
+    time.advance(.seconds(1))
     try await awaitState { time.count == 1 && second.state == .locked() }
     #expect(first.state == .unlocked && b.isLocked)
-    time.advance(299, deliver: false)
+    time.advance(.seconds(299), deliver: false)
     first.recordActivity()
     #expect(a.isLocked && first.state == .locked())
     try await awaitState { time.count == 0 }
@@ -127,7 +104,7 @@ func privateLifecycleKeepsFiveMinuteIdleDeadlinesIndependentAndCannotReviveAnExp
 
 @Test @MainActor
 func privateLifecycleRejectsHiddenDelayedDuplicateAndCancelledUnlocks() async throws {
-    let time = ManualWindowClock()
+    let time = FixtureWindowClock()
     let challenge = OwnerAttempts()
     let owner = WindowSession(scope: .protected, authenticator: challenge)
     let visible = Visibility()
@@ -185,7 +162,7 @@ func privateLifecycleRequiresAnExplicitSetupDecisionAndDiscardsItOnInterruption(
         scope: .protected,
         authenticator: DeviceAuthenticator(store: store, visible: { true }, make: { firstPrompt }))
     let policyCandidate = WindowProtection(
-        session: owner, clock: ManualWindowClock(), visible: { true }, cover: {})
+        session: owner, clock: FixtureWindowClock(), visible: { true }, cover: {})
     let policy = try #require(policyCandidate)
     #expect(policy.approveSetup() == nil)
     policy.showSetup()
@@ -203,19 +180,19 @@ func privateLifecycleRequiresAnExplicitSetupDecisionAndDiscardsItOnInterruption(
 
 @Test @MainActor
 func privateLifecycleExpiresWorkerAndCommandAccessEvenWhenTimerDeliveryStalls() async throws {
-    let time = ManualWindowClock()
+    let time = FixtureWindowClock()
     let owner = WindowSession(scope: .protected, authenticator: OwnerAttempts())
     let candidate = WindowProtection(session: owner, clock: time, visible: { true }, cover: {})
     let policy = try #require(candidate)
     await #expect(throws: ReadingError.restricted) { try await owner.unlock() }
     await policy.unlock()?.value
     let grant = try owner.permit()
-    time.advance(100)
+    time.advance(.seconds(100))
     policy.recordActivity()
-    time.advance(299, deliver: false)
+    time.advance(.seconds(299), deliver: false)
     try grant.check()
     try grant.require(.protected)
-    time.advance(1, deliver: false)
+    time.advance(.seconds(1), deliver: false)
     #expect(throws: ReadingError.stale) { try grant.check() }
     #expect(throws: ReadingError.stale) { try grant.require(.protected) }
     #expect(throws: ReadingError.stale) { _ = try grant.cancelOnRevoke {} }
@@ -225,7 +202,7 @@ func privateLifecycleExpiresWorkerAndCommandAccessEvenWhenTimerDeliveryStalls() 
 
 @Test @MainActor
 func privateLifecycleRevokesWhenItsWindowControllerDisappears() async throws {
-    let time = ManualWindowClock()
+    let time = FixtureWindowClock()
     let owner = WindowSession(scope: .protected, authenticator: OwnerAttempts())
     var policy = WindowProtection(session: owner, clock: time, visible: { true }, cover: {})
     await policy?.unlock()?.value
