@@ -8,6 +8,7 @@ enum StoredRecord: Sendable {
     case library
     case catalog(UUID)
     case local(UUID)
+    case window(UUID)
     case recovery(UUID)
     case chunk(UUID, Int)
     case end(UUID, Int)
@@ -17,6 +18,7 @@ enum StoredRecord: Sendable {
         switch self {
         case .library: role = "library"
         case .catalog(let id): role = "catalog/\(id.uuidString)"
+        case .window(let id): role = "window/\(id.uuidString)"
         case .local(let id): role = "local/\(id.uuidString)"
         case .recovery(let id): role = "recovery/\(id.uuidString)"
         case .chunk(let id, let index): role = "body/\(id.uuidString)/\(index)"

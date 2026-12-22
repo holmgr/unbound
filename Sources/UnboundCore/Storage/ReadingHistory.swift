@@ -115,6 +115,7 @@ extension LibraryStore {
                 }
                 saved.history.record(edit, allowText: file.allowsCopy)
                 try db.save(saved)
+                try db.follow(edit)
                 try db.remove(edit.id, kind: .recovery)
                 return
             }
@@ -125,6 +126,7 @@ extension LibraryStore {
             history.record(edit, allowText: policy.allowsQuotedAnchors)
             document.history = history
             try db.save(document)
+            try db.follow(edit)
             try db.remove(edit.id, kind: .recovery)
         }
     }

@@ -6,12 +6,14 @@ enum CatalogKind: Int, Sendable {
     case document = 1
     case recovery = 2
     case local = 3
+    case window = 4
 
     func record(_ id: UUID) -> StoredRecord {
         switch self {
         case .document: .catalog(id)
         case .recovery: .recovery(id)
         case .local: .local(id)
+        case .window: .window(id)
         }
     }
 }

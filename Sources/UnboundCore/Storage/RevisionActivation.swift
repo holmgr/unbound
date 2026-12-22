@@ -162,6 +162,7 @@ extension LibraryStore {
             document.defaultRevision = target.id
             document.deferred?[context.window] = nil
             try db.save(document)
+            try db.follow(edit)
             checkpoint(.willCommitActivation)
         }
     }

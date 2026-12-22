@@ -98,6 +98,7 @@ extension LibraryStore {
                 current: edit.record.revision, revisions: [edit.record.revision: source.digest],
                 lastRead: now())
             record.history.record(edit, allowText: allowText)
+            try db.follow(edit)
             try db.save(record)
         }
     }
