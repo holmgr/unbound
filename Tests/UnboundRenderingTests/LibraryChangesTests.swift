@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Observation
 import Testing
 import UnboundCore
 import UnboundFixtures
@@ -142,4 +143,28 @@ func readerLibraryKeepsCurrentRowsOnUnavailableStorageAndRetiresControlsAtLock()
     #expect(reader.localItems.first?.id == document)
     reader.close()
     #expect(reader.localItems.isEmpty)
+}
+
+@Test @MainActor
+func readerLibraryClearsTheUnavailableBannerOnlyAfterBothListingsRecover() async throws {
+    let path = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: path) }
+    try Data([0]).write(to: path)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), store: LibraryStore(root: path, scope: .ordinary))
+    defer { reader.close() }
+    await reader.loadRecentFiles()
+    try #require(reader.filesUnavailable && reader.library.linksUnavailable)
+    try FileManager.default.removeItem(at: path)
+    // The retry button disappears on the local-list notification. At that
+    // point a successful empty library must not expose a second error panel.
+    withObservationTracking {
+        _ = reader.filesUnavailable
+    } onChange: {
+        MainActor.assumeIsolated {
+            #expect(!reader.library.linksUnavailable)
+        }
+    }
+    await reader.loadRecentFiles()
+    #expect(!reader.filesUnavailable && !reader.library.linksUnavailable && reader.library.recents.isEmpty)
 }

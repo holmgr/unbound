@@ -93,14 +93,26 @@ public final class WindowLibrary {
     }
 
     func loadRecentFiles() async {
-        guard let grant = try? session.permit() else { return }
-        do {
-            try await refreshFiles()
-        } catch {
-            if !Task.isCancelled, (try? session.validate(grant)) != nil { filesUnavailable = true }
-        }
+        guard let grant = try? session.permit(), let store else { return }
+        let ticket = UUID()
+        listing = ticket
+        linksTask?.cancel()
+        linksTask = nil
+        linksTicket = ticket
+        let files = try? await store.localItems(permit: grant)
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
-        await reloadLinks()?.value
+        let links = try? await store.linkedItems(permit: grant)
+        guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
+        // Publish the completed listings in the same main-actor turn.
+        // A more recent removal or publisher event owns its own list.
+        if linksTicket == ticket {
+            linkedItems = links ?? []
+            linksUnavailable = links == nil
+        }
+        if listing == ticket {
+            if let files { localItems = files }
+            filesUnavailable = files == nil
+        }
     }
 
     func refreshFiles() async throws {
