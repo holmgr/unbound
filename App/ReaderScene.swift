@@ -252,6 +252,8 @@ extension ReaderProblem {
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
         case .drop: "Drop one PDF here, or choose it with Open PDF."
+        case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
+        case .progress: "Your position couldn’t be saved. Check available storage and try again."
         }
     }
 }

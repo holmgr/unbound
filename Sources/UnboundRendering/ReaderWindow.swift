@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
+    case retention, progress
 }
 
 @MainActor @Observable
@@ -19,6 +20,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var dimOriginal: Bool
     private enum Source {
         case file(URL)
+        case remembered(UUID, restoring: Bool)
     }
 
     private var retrySource: Source?
@@ -26,7 +28,18 @@ public final class ReaderWindow: ReadingSurface {
 
     @ObservationIgnored private let defaults: UserDefaults?
 
-    public init(session: WindowSession, defaults: UserDefaults? = nil) {
+    public private(set) var localItems: [RememberedFile] = []
+    public private(set) var isRemembering = false
+    public var canRemember: Bool {
+        store != nil && display.reading?.origin == .local && display.progress.status == .inactive
+            && !isRemembering && !isOpening
+    }
+    @ObservationIgnored private let store: LibraryStore?
+    @ObservationIgnored private var listing = UUID()
+    @ObservationIgnored private var registration: Task<Void, Never>?
+
+    public init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil) {
+        self.store = store
         display = ReadingPresentation(session: session)
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
@@ -102,9 +115,65 @@ public final class ReaderWindow: ReadingSurface {
         open(.file(file))
     }
 
+    public func refreshFiles() async throws {
+        let grant = try session.permit()
+        guard let store else { return }
+        let ticket = UUID()
+        listing = ticket
+        let items = try await store.localItems(permit: grant)
+        try session.validate(grant)
+        try Task.checkCancellation()
+        if listing == ticket { localItems = items }
+    }
+
+    @discardableResult
+    public func remember() -> Task<Void, Never>? {
+        guard canRemember, let store, let reading = display.reading,
+            let grant = try? session.permit()
+        else { return nil }
+        let before = (anchor: reading.anchor, mode: reading.mode, style: reading.style)
+        dismissProblem()
+        isRemembering = true
+        let work = Task { [weak self] in
+            guard let self, (try? self.session.validate(grant)) != nil else { return }
+            defer {
+                if (try? self.session.validate(grant)) != nil {
+                    self.isRemembering = false
+                    self.registration = nil
+                }
+            }
+            do {
+                try await self.session.rememberLocal(in: store, using: self.files)
+                try self.session.validate(grant)
+                try self.display.progress.begin(in: store)
+                // A long-running bookmark operation must not lose a page turn.
+                if let current = self.display.reading,
+                    before.anchor != current.anchor || before.mode != current.mode
+                        || before.style != current.style
+                {
+                    self.display.progress.note(self.display.isFocused() ? .focusedNavigation : .restoreWindow)
+                }
+                try await self.refreshFiles()
+            } catch {
+                if (try? self.session.validate(grant)) != nil { self.problem = .retention }
+            }
+        }
+        registration = work
+        return work
+    }
+
+    @discardableResult
+    public func reopenLocal(_ id: UUID, restoring: Bool = false) -> Task<Void, Never> {
+        open(.remembered(id, restoring: restoring))
+    }
+
     private func load(_ source: Source) async throws {
         switch source {
         case .file(let url): try await session.openFile(url, using: files)
+        case .remembered(let id, let restoring):
+            guard let store else { throw StorageFailure.unavailable }
+            try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
+            try display.progress.begin(in: store)
         }
     }
 
@@ -125,11 +194,20 @@ public final class ReaderWindow: ReadingSurface {
                 }
             }
             do {
+                await self.registration?.value
+                try Task.checkCancellation()
+                let saved = await self.display.progress.flush()
+                guard self.request == id else { return }
                 try self.session.validate(grant)
+                if saved == .failed {
+                    self.problem = .progress
+                    self.retrySource = source
+                    return
+                }
                 try await self.load(source)
                 guard self.request == id else { return }
                 self.isOpening = false
-                try self.applyDefaults()
+                if self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
@@ -150,6 +228,7 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func retry() -> Task<Void, Never>? {
         guard let retrySource else { return nil }
+        if problem == .progress { display.progress.retry() }
         return open(retrySource)
     }
 
@@ -181,6 +260,11 @@ public final class ReaderWindow: ReadingSurface {
 
     public func clearReading() {
         showsDropTarget = false
+        listing = UUID()
+        localItems = []
+        isRemembering = false
+        registration?.cancel()
+        registration = nil
         if session.scope == .protected { dimOriginal = false }
         cancelOpen()
         dismissProblem()

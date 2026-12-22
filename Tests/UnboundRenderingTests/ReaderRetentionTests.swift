@@ -1,0 +1,129 @@
+import CryptoKit
+import Foundation
+import Testing
+import UnboundCore
+import UnboundFixtures
+
+@testable import UnboundRendering
+
+@MainActor
+private final class FileOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+@Test @MainActor
+func readerRetentionIsOptInAndRestoresWithoutOverridingTheRememberedStyle() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let bytes = ReferenceManual.pdf(.original)
+    try bytes.write(to: file)
+    let root = directory.appending(component: "library")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    await reader.openFile(file).value
+    #expect(reader.display.progress.status == .inactive)
+    #expect(reader.localItems.isEmpty)
+    let before = try #require(reader.display.reading?.document)
+    try await reader.display.go(to: 1)
+    await reader.remember()?.value
+    #expect(reader.display.progress.status == .saved)
+    #expect(reader.display.progress.document == before)
+    #expect(reader.localItems.map(\.id) == [before])
+    #expect(reader.remember() == nil)
+    reader.display.isFocused = { true }
+    var style = ReaderStyle()
+    style.pointSize = 23
+    style.palette = .paper
+    try reader.setStyle(style)
+    try await reader.display.go(to: 2, mode: .original)
+    #expect(await reader.display.progress.flush() == .saved)
+    reader.close()
+
+    let suite = "com.holmgr.Unbound.Test." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(try JSONEncoder().encode(ReaderStyle()), forKey: "readerStyle")
+    let cold = ReaderWindow(
+        session: WindowSession(scope: .ordinary), defaults: defaults,
+        store: LibraryStore(root: root, scope: .ordinary))
+    try await cold.refreshFiles()
+    #expect(cold.localItems.map(\.id) == [before])
+    await cold.reopenLocal(before).value
+    #expect(cold.display.reading?.anchor.page == 2 && cold.display.reading?.mode == .original)
+    #expect(cold.display.reading?.style == style)
+    #expect(cold.display.progress.status == .saved && cold.problem == nil)
+    #expect(try Data(contentsOf: file) == bytes)
+    cold.close()
+}
+
+@Test @MainActor
+func readerRetentionClearsMetadataOnLockAndProtectsTheOpenPageOnGrantLoss() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: UUID().uuidString + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: FileOwner())
+    let reader = ReaderWindow(session: session, store: store)
+    try await session.unlock()
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let document = try #require(reader.display.progress.document)
+    let count = reader.localItems.count
+    #expect(count == 1)
+    session.lock()
+    #expect(reader.localItems.isEmpty && reader.display.progress.status == .inactive)
+    await #expect(throws: ReadingError.locked) { try await reader.refreshFiles() }
+    await reader.reopenLocal(document).value
+    #expect(reader.display.reading == nil && reader.problem == nil)
+    try await session.unlock()
+    try await reader.refreshFiles()
+    await reader.reopenLocal(document).value
+    let live = try #require(reader.display.reading?.revision)
+    try FileManager.default.removeItem(at: file)
+    await reader.reopenLocal(document).value
+    #expect(reader.problem == .permission || reader.problem == .missing)
+    let preserved = reader.display.reading?.revision == live
+    #expect(preserved)
+    session.lock()
+    #expect(reader.localItems.isEmpty && !reader.canRetry && reader.problem == nil)
+    reader.close()
+}
+
+@Test @MainActor
+func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let one = directory.appending(component: "Gauge.pdf")
+    let two = directory.appending(component: "Another.pdf")
+    try ReferenceManual.pdf(.original).write(to: one)
+    try ReferenceManual.pdf(.inserted).write(to: two)
+    let root = directory.appending(component: "store")
+    let aside = directory.appending(component: "aside")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    await reader.openFile(one).value
+    await reader.remember()?.value
+    let id = try #require(reader.display.progress.document)
+    reader.display.isFocused = { true }
+    try FileManager.default.moveItem(at: root, to: aside)
+    try Data([1]).write(to: root)
+    try await reader.display.go(to: 2)
+    await reader.openFile(two).value
+    #expect(reader.display.reading?.document == id)
+    #expect(reader.problem == .progress && reader.canRetry && reader.display.progress.status == .failed)
+    try FileManager.default.removeItem(at: root)
+    try FileManager.default.moveItem(at: aside, to: root)
+    await reader.retry()?.value
+    #expect(reader.display.fileName == "Another.pdf" && reader.problem == nil)
+    #expect(reader.display.progress.status == .inactive)
+    await reader.reopenLocal(id).value
+    #expect(reader.display.reading?.anchor.page == 2)
+    reader.close()
+}
