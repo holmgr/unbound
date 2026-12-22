@@ -1,0 +1,63 @@
+import AppKit
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+extension OrdinaryScene {
+    // SwiftUI publishes accessibility elements through Objective-C selectors.
+    // They are not NSView subclasses or formal NSAccessibilityProtocol instances.
+    func element(_ identifier: String) -> AnyObject? {
+        for node in view.accessibilityChildrenInNavigationOrder() ?? [] {
+            if node.accessibilityIdentifier?() == identifier { return node }
+        }
+        return nil
+    }
+}
+
+@Test @MainActor
+func ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .ordinary)
+    let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    var selected: UUID?
+    for name in [
+        "The Harbor Almanac", "Open Water",
+        "Tide tables for the coming season, the west coast and adjacent islands",
+        "Vid vattnet", "A Field Guide to Tides",
+    ] {
+        let file = directory.appending(component: name + ".pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        await setup.openFile(file).value
+        try await setup.display.go(to: 1)
+        await setup.remember()?.value
+        let current = try #require(setup.display.progress.document)
+        selected = current
+    }
+    setup.close()
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
+        defer { scene.close() }
+        try await scene.settle { scene.reader.localItems.count == 5 }
+        try await scene.settle { scene.element("resume.file.3") != nil }
+        #expect(scene.element("resume.file.4") == nil)
+        let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        for index in 0..<4 {
+            let item = try #require(scene.element("resume.file.\(index)"))
+            #expect(item.accessibilityLabel?() == scene.reader.localItems[index].name)
+            let bounds = try #require(item.accessibilityFrame?())
+            #expect(available.contains(bounds))
+            #expect(bounds.height >= 22)
+        }
+        let resume = try #require(scene.element("resume.file.0"))
+        #expect(resume.accessibilityRole?() == .button)
+        #expect(resume.accessibilityLabel?() == "A Field Guide to Tides.pdf")
+        try scene.snapshot("resume")
+        #expect(resume.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.reader.display.reading?.document == selected }
+        #expect(scene.reader.display.reading?.anchor.page == 1)
+        #expect(scene.reader.display.progress.status == .saved)
+    }
+}

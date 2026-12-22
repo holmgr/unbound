@@ -1,5 +1,6 @@
 import SwiftUI
 import UnboundCore
+import UnboundRendering
 
 @main
 struct UnboundApp: App {
@@ -8,8 +9,13 @@ struct UnboundApp: App {
 
     var body: some Scene {
         WindowGroup("Unbound", id: "reader", for: UUID.self) { request in
-            ReaderScene(events: delegate.events, request: request.wrappedValue)
-                .frame(minWidth: 480, minHeight: 420)
+            ReaderScene(
+                reader: ReaderWindow(
+                    session: WindowSession(scope: .ordinary, id: request.wrappedValue ?? UUID()),
+                    defaults: .standard, store: delegate.library),
+                events: delegate.events, request: request.wrappedValue
+            )
+            .frame(minWidth: 480, minHeight: 420)
         }
         .handlesExternalEvents(matching: [])
         .onChange(of: delegate.events.pending, initial: true) { _, _ in
@@ -32,6 +38,18 @@ struct UnboundApp: App {
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     let events = FileEvents()
+    let library = LibraryStore(root: ApplicationDelegate.profile, scope: .ordinary)
+
+    static var profile: URL {
+        #if ORDINARY_FIXTURE
+            // Only a UUID from the test fixture may select a disposable profile.
+            let folder = ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_FOLDER"]
+            let id = folder.flatMap { UUID(uuidString: URL(filePath: $0).lastPathComponent) } ?? UUID()
+            return FileManager.default.temporaryDirectory.appending(component: id.uuidString)
+        #else
+            return URL.applicationSupportDirectory.appending(component: "Unbound")
+        #endif
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         events.receive(urls)

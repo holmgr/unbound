@@ -9,16 +9,18 @@ import UnboundRendering
 
 @MainActor
 final class OrdinaryScene {
-    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    let reader: ReaderWindow
     let window: NSWindow
     let view: NSView
     let dark: Bool
 
-    init(dark: Bool, width: CGFloat = 840, height: CGFloat = 680) {
+    init(dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil) {
         _ = NSApplication.shared
+        reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
         self.dark = dark
         let host = NSHostingController(
-            rootView: ReaderScene(reader: reader).frame(minWidth: 480, minHeight: 420))
+            rootView: ReaderScene(reader: reader).environment(\.accessibilityEnabled, true).frame(
+                minWidth: 480, minHeight: 420))
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)

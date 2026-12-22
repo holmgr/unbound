@@ -1,0 +1,66 @@
+import AppKit
+import UnboundFixtures
+import XCTest
+
+@MainActor
+final class RememberedReadingTests: XCTestCase {
+    func testRememberAndResumeInDarkMode() throws { try resume("dark") }
+    func testRememberAndResumeInLightMode() throws { try resume("light") }
+
+    private func capture(_ view: XCUIElement, _ name: String) {
+        let attachment = XCTAttachment(screenshot: view.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func resume(_ appearance: String) throws {
+        let name = "At the Harbor • A Field Guide to Tides.pdf"
+        let bytes = ReferenceManual.pdf(.original)
+        let directory = try ordinaryFolder([name: bytes])
+        let source = directory.appending(component: name)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-appearance", appearance, "-ApplePersistenceIgnoreState", "YES",
+            "-readerStyle", "baseline", "-dimOriginal", "NO",
+        ]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(source)
+        let text = app.textViews["reader.passage"]
+        guard text.waitForExistence(timeout: 8) else { return XCTFail("Missing initial reading") }
+        let remember = app.buttons["file.remember"]
+        guard remember.waitForExistence(timeout: 4) else { return XCTFail("No retention control") }
+        app.typeKey("s", modifierFlags: .command)
+        let confirm = app.buttons["Remember PDF"]
+        guard confirm.waitForExistence(timeout: 4) else { return XCTFail("No explanation") }
+        capture(app.windows.firstMatch, "Remember-" + appearance)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(remember.isEnabled)
+        remember.click()
+        guard confirm.waitForExistence(timeout: 4) else { return XCTFail("No second explanation") }
+        confirm.click()
+        let saved = app.buttons["file.saved"]
+        guard saved.waitForExistence(timeout: 6) else { return XCTFail("Not saved") }
+        app.typeKey(.downArrow, modifierFlags: [.option, .command])
+        let target = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        guard target.waitForExistence(timeout: 4) else { return XCTFail("Expected page 2") }
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 4))
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        capture(app.windows.firstMatch, "Saved-" + appearance)
+        app.terminate()
+        app.launch()
+        let recent = app.buttons["resume.file.0"]
+        guard recent.waitForExistence(timeout: 6) else { return XCTFail("Missing recent file") }
+        capture(app.windows.firstMatch, "Resume-" + appearance)
+        recent.click()
+        XCTAssertTrue(target.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+}

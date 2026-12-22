@@ -30,6 +30,21 @@ public final class ReaderWindow: ReadingSurface {
 
     public private(set) var localItems: [RememberedFile] = []
     public private(set) var isRemembering = false
+    public var confirmRemember = false
+    public private(set) var filesUnavailable = false
+
+    public func checkFocus(_ isFocused: @escaping @MainActor () -> Bool) {
+        display.isFocused = isFocused
+    }
+
+    public func loadRecentFiles() async {
+        guard let grant = try? session.permit() else { return }
+        do {
+            try await refreshFiles()
+        } catch {
+            if !Task.isCancelled, (try? session.validate(grant)) != nil { filesUnavailable = true }
+        }
+    }
     public var canRemember: Bool {
         store != nil && display.reading?.origin == .local && display.progress.status == .inactive
             && !isRemembering && !isOpening
@@ -123,7 +138,10 @@ public final class ReaderWindow: ReadingSurface {
         let items = try await store.localItems(permit: grant)
         try session.validate(grant)
         try Task.checkCancellation()
-        if listing == ticket { localItems = items }
+        if listing == ticket {
+            localItems = items
+            filesUnavailable = false
+        }
     }
 
     @discardableResult
@@ -260,6 +278,8 @@ public final class ReaderWindow: ReadingSurface {
 
     public func clearReading() {
         showsDropTarget = false
+        confirmRemember = false
+        filesUnavailable = false
         listing = UUID()
         localItems = []
         isRemembering = false

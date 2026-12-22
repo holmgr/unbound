@@ -52,11 +52,22 @@ struct ReaderScene: View {
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
             } else {
-                WelcomeView(openPDF: reader.choosePDF)
+                WelcomeView(reader: reader)
                     .focused($focus, equals: .welcome)
             }
         }
         .background(.background)
+        .background(ReaderFocus(reader: reader))
+        .task { await reader.loadRecentFiles() }
+        .alert("Remember this PDF?", isPresented: $reader.confirmRemember) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remember PDF") { reader.remember() }
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(
+                "Save your position, reading preferences and read-only access on this Mac. The PDF stays where you opened it. If you move it, you may need to choose it again."
+            )
+        }
         .overlay {
             if reader.showsDropTarget && !reader.session.isLocked {
                 FileDropPrompt().allowsHitTesting(false)
@@ -115,6 +126,9 @@ struct ReaderScene: View {
                 ToolbarItem(placement: .primaryAction) {
                     pageControls(reading)
                 }
+                if reading.origin == .local {
+                    ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showingAppearance.toggle()
@@ -140,7 +154,10 @@ struct ReaderScene: View {
                 }
             }
         }
-        .onChange(of: reader.display.reading?.revision) { showingAppearance = false }
+        .onChange(of: reader.display.reading?.revision) {
+            showingAppearance = false
+            reader.confirmRemember = false
+        }
         .onChange(of: reader.problem) { _, problem in
             if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }
         }

@@ -11,6 +11,23 @@ struct DocumentCommands: Commands {
             Button("Open…") { reader?.choosePDF() }
                 .keyboardShortcut("o")
                 .disabled(reader == nil || reader?.isOpening == true)
+            Menu("Open Recent") {
+                if let reader {
+                    ForEach(reader.localItems) { item in
+                        Button {
+                            reader.reopenLocal(item.id)
+                        } label: {
+                            Text(verbatim: item.name)
+                        }
+                    }
+                }
+            }
+            .disabled(reader?.localItems.isEmpty != false)
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Remember This PDF…") { reader?.confirmRemember = true }
+                .keyboardShortcut("s")
+                .disabled(reader?.canRemember != true)
         }
     }
 }
