@@ -16,6 +16,7 @@ public final class ReaderWindow: ReadingSurface {
     public let removal: FileRemoval
     public let changes: LocalReview
     public let link: WindowLink
+    public let versions: LinkReview
     public let finder: WindowFind
     public let pages: WindowContents
     public var session: WindowSession { display.session }
@@ -104,6 +105,7 @@ public final class ReaderWindow: ReadingSurface {
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
         link = WindowLink(display: display, client: client)
+        versions = LinkReview(link: link, display: display, store: store)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
@@ -639,14 +641,15 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var hasPendingWrites: Bool {
-        removal.isRemoving || registration != nil || display.progress.status == .saving
+        versions.hasPendingWrites || removal.isRemoving || registration != nil
+            || display.progress.status == .saving
             || display.progress.status == .failed
     }
 
     /// Wait only for explicit retention or captured edits. A close or redraw
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
-        guard await removal.finish() else { return false }
+        guard await removal.finish(), await versions.finish() else { return false }
         if let registration {
             await registration.value
             if problem == .retention { return false }
@@ -655,7 +658,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func retryWrite() {
-        if problem == .retention && canRemember {
+        if versions.hasPendingWrites {
+            versions.retry()
+        } else if problem == .retention && canRemember {
             remember()
         } else {
             display.progress.retry()
