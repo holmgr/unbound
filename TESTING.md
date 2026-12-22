@@ -18,7 +18,7 @@ The [Mac workflow](.github/workflows/mac.yml) and local checks use the same comm
 
 | Command | Evidence |
 | --- | --- |
-| `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration |
+| `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, benchmark calculation checks |
 | `scripts/verify app` | Scheme discovery, Debug, test build, separate raster build, local Release archive and inspection |
 | `scripts/verify ui` | Logged-in ordinary window tests, pixel checks and accessibility audits |
 | `scripts/verify release` | Optimized Swift tests and driver |
@@ -124,6 +124,10 @@ References · [HTTP caching](https://www.rfc-editor.org/rfc/rfc9111) · [URLSess
 Run `scripts/render-lab ordinary` on a logged-in Mac after setting DEVELOPER_DIR above. It builds an optimized ad hoc sandboxed lab in an isolated bundle and uses generated pages. Verify the six ordinary previews under `.build/RenderProof/` locally. Compare the selected passage after changing appearance, the WebKit search result, the unchanged Original diagram and its surrounding canvas. The lab checks canvas pixels, the diagram's blue fill and command results. The lab's network client entitlement allows WebKit's content process to start on this Mac. The HTML has a restrictive content security policy, uses a nonpersistent store and blocks navigation. No server is involved. Keep the experiment targets out of the app.
 
 Run `scripts/render-lab protected` separately. The supervisor pipes an ephemeral marker to each child and checks the output in memory. An intentionally failing control must report only a failure code. The lab tests two private sessions alongside an ordinary window, both renderers, Original, revocation during loading and an abrupt child exit. It scans regular files and names in its dedicated container and sandbox temporary directory during use, after lock and on fresh launches after normal exit and SIGKILL. It never follows links or captures private windows. No XCTest, result bundle, private trace or image. This probe can detect literal UUIDs, UTF-16 variants and base64 in readable files. It cannot prove the absence of other encodings, OS-managed data outside the container or content in memory. Test authentication here is injected. Real Keychain access, visible lock timing, full accessibility and system lifecycle checks remain separate.
+
+### First-page timings
+
+Run `scripts/render-lab benchmark` while the Mac is idle. Two separate Release sandbox processes use the same [300-page manual](docs/fixtures.md#performance-inputs). Each process interleaves 20 repetitions of local open and eligible cache reopen, each in Light and Dark. A new window session and reading surface are created each time. The interval starts immediately before the shared open command and ends after the first page’s offscreen bitmap is available. The lab rejects missing text, an unexpected warning, a blank draw, incomplete groups and a 19th ordered sample above the budget. It prints only timing summaries. Local open includes file coordination and hashing. Cached reopen includes policy, database and body verification. The timer excludes fixture preparation, process startup, window construction, post-draw checks, OS compositing and network. These are warm process experiments. Repeat on the reference Mac with the signed reader and measure launch separately.
 
 ### Sandboxed storage interruption
 

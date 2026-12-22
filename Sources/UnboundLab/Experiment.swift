@@ -27,6 +27,8 @@ enum Experiment {
         do {
             switch Array(CommandLine.arguments.dropFirst()) {
             case ["ordinary"]: try await ordinary()
+            case ["timing-text"]: try await latency(web: false)
+            case ["timing-web"]: try await latency(web: true)
             case ["protected"]: try await protected(interrupt: false)
             case ["interrupt-render"]: try await protected(interrupt: true)
             case ["inspect"]:
