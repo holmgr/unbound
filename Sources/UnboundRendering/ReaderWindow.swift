@@ -17,8 +17,12 @@ public final class ReaderWindow: ReadingSurface {
     public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
     public private(set) var dimOriginal: Bool
-    private var retryFile: URL?
-    public var canRetry: Bool { retryFile != nil }
+    private enum Source {
+        case file(URL)
+    }
+
+    private var retrySource: Source?
+    public var canRetry: Bool { retrySource != nil }
 
     @ObservationIgnored private let defaults: UserDefaults?
 
@@ -95,6 +99,16 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func openFile(_ file: URL) -> Task<Void, Never> {
+        open(.file(file))
+    }
+
+    private func load(_ source: Source) async throws {
+        switch source {
+        case .file(let url): try await session.openFile(url, using: files)
+        }
+    }
+
+    private func open(_ source: Source) -> Task<Void, Never> {
         cancelOpen()
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
@@ -112,7 +126,7 @@ public final class ReaderWindow: ReadingSurface {
             }
             do {
                 try self.session.validate(grant)
-                try await self.session.openFile(file, using: self.files)
+                try await self.load(source)
                 guard self.request == id else { return }
                 self.isOpening = false
                 try self.applyDefaults()
@@ -123,7 +137,7 @@ public final class ReaderWindow: ReadingSurface {
                 else { return }
                 if self.isOpening {
                     self.problem = ReaderProblem(opening: error)
-                    self.retryFile = file
+                    self.retrySource = source
                 } else {
                     self.problem = .display
                 }
@@ -135,18 +149,18 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func retry() -> Task<Void, Never>? {
-        guard let retryFile else { return nil }
-        return openFile(retryFile)
+        guard let retrySource else { return nil }
+        return open(retrySource)
     }
 
     public func dismissProblem() {
         problem = nil
-        retryFile = nil
+        retrySource = nil
     }
 
     public func failedToRender() {
         guard !session.isClosed, !session.isLocked else { return }
-        retryFile = nil
+        retrySource = nil
         problem = .display
     }
 
