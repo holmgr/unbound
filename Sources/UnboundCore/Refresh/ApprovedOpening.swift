@@ -52,6 +52,11 @@ extension LinkedLibrary {
                 // repairable only for a known source and a missing/bad body.
                 let saved = try await store.item(document, permit: permit)
                 guard saved.reuse == .connectionRequired else { throw error }
+                // A check now describes the publisher's new revision. It cannot
+                // authorize the older default. Review the saved offer first.
+                guard !saved.hasOnlineUpdate, saved.publisher == saved.revision else {
+                    throw ReadingError.stale
+                }
             default: throw error
             }
         }
