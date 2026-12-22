@@ -79,6 +79,10 @@ public actor SourcePDF {
         return result
     }
 
+    func embeddedContents(opening: UUID) throws -> DocumentContents? {
+        try readOutline(in: document(), opening: opening)
+    }
+
     public func page(at index: Int) throws -> PositionedPage {
         let pdf = try document()
         guard (0..<pdf.pageCount).contains(index) else { throw PDFReadError.pageOutOfBounds }

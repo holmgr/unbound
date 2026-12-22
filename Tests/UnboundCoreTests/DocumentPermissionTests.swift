@@ -26,6 +26,7 @@ func restoredReaderModeHonorsTheSourceCopyRestriction() async throws {
     #expect(throws: ReadingError.restricted) { try owner.perform(.mode(.reader)) }
     #expect(throws: ReadingError.restricted) { try owner.perform(.copy) }
     await #expect(throws: ReadingError.restricted) { try await owner.find("gauge") }
+    await #expect(throws: ReadingError.restricted) { try await owner.contents() }
     let page = try await owner.showPage(2)
     #expect(page.mode == .original && page.page.blocks.isEmpty)
 }

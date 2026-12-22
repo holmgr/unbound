@@ -27,14 +27,15 @@ struct ProofPage {
 enum SyntheticPDF {
     static func render(
         _ pages: [ProofPage], title: String = "A Field Guide to Tides", charts: Bool = false,
-        sentinel: UUID? = nil
+        sentinel: UUID? = nil, outline: [String] = []
     )
         -> Data
     {
         precondition(!pages.isEmpty)
         let kids = pages.indices.map { "\(8 + 2 * $0) 0 R" }.joined(separator: " ")
+        let contents = outline.isEmpty ? "" : " /Outlines \(8 + 2 * pages.count) 0 R"
         var objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R\(contents) >>",
             "<< /Type /Pages /Count \(pages.count) /Kids [\(kids)] >>",
         ]
         let families = ["Times-Roman", "Helvetica-Bold", "Courier", "Times-Italic", "Times-Bold"]
@@ -43,7 +44,7 @@ enum SyntheticPDF {
                 "<< /Type /Font /Subtype /Type1 /BaseFont /\(family) /Encoding /WinAnsiEncoding >>")
         }
         let fonts = families.indices.map { "/F\($0 + 1) \($0 + 3) 0 R" }.joined(separator: " ")
-        let firstChart = 9 + 2 * pages.count
+        let firstChart = 9 + 2 * pages.count + outline.count
         let imageCount = charts ? pages.count : 0
         for (index, page) in pages.enumerated() {
             let resource = charts ? " /XObject << /Chart \(firstChart + index) 0 R >>" : ""
@@ -56,6 +57,7 @@ enum SyntheticPDF {
                 """)
             objects.append("<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream")
         }
+        objects += outline
         objects.append("<< /Title (\(title)) /Author (Unbound Fixtures) >>")
 
         var result = Data("%PDF-1.4\n".utf8)

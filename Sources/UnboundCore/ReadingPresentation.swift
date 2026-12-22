@@ -128,6 +128,11 @@ extension ReadingPresentation {
         try await present(next, keeping: retained(for: next.anchor.page), match: match)
     }
 
+    public func visit(_ chapter: DocumentChapter) async throws {
+        let next = try await session.visit(chapter)
+        try await present(next, keeping: retained(for: next.anchor.page))
+    }
+
     /// A chapter divider or scanned page can take up just one line in Reader.
     /// Prepare beyond a visible trailing edge while retaining space to scroll back.
     public func extendReader(after pages: Range<Int>, from origin: ReadingFocus) async throws {

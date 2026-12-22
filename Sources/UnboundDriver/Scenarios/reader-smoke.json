@@ -5,6 +5,7 @@
     {"command": "openManual"},
     {"wait": "ready", "timeoutMS": 1},
     {"command": "prepareReader", "expect": {"atPassage": false}},
+    {"command": "visitChapter", "expect": {"atPassage": false, "mode": "reader"}},
     {"command": "findAbsent", "expect": {"atPassage": false}},
     {"command": "findPassage", "expect": {"atPassage": true, "mode": "reader"}},
     {"command": "prepareReader", "expect": {"atPassage": true}},

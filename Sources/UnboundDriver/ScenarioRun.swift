@@ -124,6 +124,13 @@ struct ScenarioRun {
             }
             let target = max(0, start.anchor.page - 3)..<min(start.summary.pageCount, start.anchor.page + 4)
             guard seen == target else { throw ReadingError.invalidPosition }
+        case .visitChapter:
+            let contents = try await session.contents()
+            guard let chapter = contents.chapters.first(where: { $0.title == "A second observation" })
+            else { throw ReadingError.invalidPosition }
+            let next = try await session.visit(chapter)
+            guard next.page.blocks.first(where: { $0.text == chapter.title })?.id == next.anchor
+            else { throw ReadingError.invalidPosition }
         case .findPassage:
             let phrase = "Compare the two readings before you leave."
             guard let match = try await session.find(phrase), match.utf16Count == phrase.utf16.count

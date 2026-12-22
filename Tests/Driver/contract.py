@@ -107,6 +107,21 @@ class DriverContract(unittest.TestCase):
                         scope="protected")
         self.assertEqual(locked["state"], "locked")
 
+    def test_chapter_navigation_is_local_to_the_opening_and_never_traces_titles(self):
+        result = custom([
+            {"command": "visitChapter", "expect": {"error": "locked"}},
+            {"command": "unlock"},
+            {"command": "visitChapter", "expect": {"error": "empty"}},
+            {"command": "openManual"},
+            {"command": "findPassage", "expect": {"atPassage": True}},
+            {"command": "original"},
+            {"command": "visitChapter", "expect": {"mode": "original", "atPassage": False}},
+            {"command": "lock"},
+            {"command": "visitChapter", "expect": {"error": "locked"}},
+        ], scope="protected")
+        self.assertNotIn("A second observation", json.dumps(result))
+        self.assertEqual(result["state"], "locked")
+
     def test_search_reports_only_the_match_state_and_obeys_lock(self):
         result = custom([
             {"command": "unlock"},
