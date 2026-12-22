@@ -61,6 +61,7 @@ extension LibraryStore {
                 permit: permit, document: id, source: record.source, publisher: current.id,
                 response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
             record.refreshID = attempt.id
+            record.validatedBy = nil
             record.lastAttempt = now()
             record.lastFailure = .interrupted
             try db.save(record)
@@ -102,6 +103,7 @@ extension LibraryStore {
             var record = try db.current(attempt)
             record.revisions[revision.id] = revision
             record.publisher = revision.id
+            record.validatedBy = same ? attempt.id : nil
             record.refreshID = nil
             record.lastFailure = nil
             record.onlineChange = nil

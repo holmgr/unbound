@@ -23,6 +23,7 @@ extension LibraryStore {
             revision.response = updated
             record.revisions[revision.id] = revision
             record.refreshID = nil
+            record.validatedBy = attempt.id
             record.lastFailure = nil
             if !updated.policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
             try db.save(record)

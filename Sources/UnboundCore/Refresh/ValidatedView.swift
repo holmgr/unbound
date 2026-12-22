@@ -1,0 +1,62 @@
+import Foundation
+
+/// A publisher acknowledgment belongs to one open ticket. Neither a timestamp nor
+/// an automatic refresh can produce this capability for a later reader.
+struct ViewValidation: Sendable {
+    private let attempt: RefreshAttempt
+    private let ticket: UUID
+
+    fileprivate init(attempt: RefreshAttempt, ticket: OpenTicket) {
+        self.attempt = attempt
+        self.ticket = ticket.id
+    }
+
+    func require(_ grant: SessionPermit, ticket: OpenTicket?) throws {
+        guard grant === attempt.permit, ticket?.id == self.ticket else { throw ReadingError.stale }
+        try grant.check()
+    }
+
+    func require(_ document: StoredDocument, revision: StoredRevision, permit: SessionPermit) throws {
+        guard permit === attempt.permit, document.id == attempt.document,
+            revision.id == attempt.publisher, document.publisher == revision.id,
+            document.validatedBy == attempt.id
+        else { throw ReadingError.stale }
+        guard revision.response.policy.allowsStorage else { throw ReadingError.restricted }
+        try permit.check()
+    }
+}
+
+extension LinkedLibrary {
+    func validateView(
+        _ document: UUID, permit: SessionPermit, ticket: OpenTicket,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
+    ) async throws -> ViewValidation {
+        let attempt = try await store.prepareRefresh(document, permit: permit)
+        switch try await check(attempt, automatic: false, progress: progress) {
+        case .unchanged: return ViewValidation(attempt: attempt, ticket: ticket)
+        case .candidate: throw ReadingError.stale
+        case .onlineOnly: throw ReadingError.restricted
+        case .retryUnconditionally: throw TransportFailure.invalidResponse
+        }
+    }
+}
+
+extension WindowSession {
+    @discardableResult
+    public func openValidated(
+        _ document: UUID, using client: LinkedLibrary, restoring: Bool = false,
+        progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
+    ) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        let ticket = try beginOpen()
+        let window = restoring ? id : nil
+        let request = try await duringOpen(ticket) {
+            let validation = try await client.validateView(
+                document, permit: grant, ticket: ticket, progress: progress)
+            return try await client.store.reopen(
+                document, permit: grant, restoring: window, validation: validation)
+        }
+        try validate(grant)
+        return try await open(request, ticket: ticket)
+    }
+}

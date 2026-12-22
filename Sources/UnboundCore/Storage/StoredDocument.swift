@@ -45,6 +45,7 @@ struct StoredDocument: Codable, Sendable {
     var pinned = false
     var history: ReadingHistory?
     var refreshID: UUID?
+    var validatedBy: UUID?
     var lastAttempt: Date?
     var lastFailure: CheckFailure?
     var onlineChange: Date?
@@ -165,7 +166,20 @@ extension LibraryStore {
         return data
     }
 
-    func reopen(_ document: UUID, permit: SessionPermit, restoring window: UUID? = nil) throws -> OpenPDF {
+    func readForView(
+        _ revision: StoredRevision, in record: StoredDocument, permit: SessionPermit,
+        validation: ViewValidation?
+    ) throws -> Data {
+        guard let validation else { return try readEligible(revision, permit: permit) }
+        try validation.require(record, revision: revision, permit: permit)
+        guard let receipt = revision.body else { throw StorageFailure.notFound }
+        return try installed(receipt, permit: permit)
+    }
+
+    func reopen(
+        _ document: UUID, permit: SessionPermit, restoring window: UUID? = nil,
+        validation: ViewValidation? = nil
+    ) throws -> OpenPDF {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
         }
@@ -177,24 +191,30 @@ extension LibraryStore {
                 throw StorageFailure.corrupt
             }
         }
-        let data = try readEligible(revision, permit: permit)
+        let data = try readForView(revision, in: record, permit: permit, validation: validation)
         var opening = OpenPDF(
             data: data, document: document, revision: revision.id,
             position: progress?.passage.position, mode: progress?.mode)
         opening.style = progress?.style
         guard let receipt = revision.body else { throw StorageFailure.notFound }
         opening.cachedAccess = CachedAccess(
-            permit: permit, policy: revision.response.policy, now: now, store: self, body: receipt.id)
+            permit: permit, policy: revision.response.policy, now: now, store: self, body: receipt.id,
+            validation: validation)
         return opening
     }
 }
 
 extension LibraryStore {
     func validateReopen(_ request: OpenPDF, access: CachedAccess) throws {
-        let revision = try CatalogDatabase.transaction(files, .read, permit: access.permit) {
-            try $0.document(request.document).revision(request.revision)
+        let record = try CatalogDatabase.transaction(files, .read, permit: access.permit) {
+            try $0.document(request.document)
         }
-        guard revision.response.policy.mayPin(at: now()) else { throw ReadingError.restricted }
+        let revision = try record.revision(request.revision)
+        if let validation = access.validation {
+            try validation.require(record, revision: revision, permit: access.permit)
+        } else {
+            guard revision.response.policy.mayPin(at: now()) else { throw ReadingError.restricted }
+        }
         guard revision.body?.id == access.body else { throw ReadingError.stale }
     }
 }
@@ -205,9 +225,11 @@ struct CachedAccess: Sendable {
     let now: @Sendable () -> Date
     let store: LibraryStore
     let body: UUID
+    let validation: ViewValidation?
 
-    func check(_ grant: SessionPermit) throws {
+    func check(_ grant: SessionPermit, ticket: OpenTicket?) throws {
         guard permit === grant else { throw ReadingError.stale }
+        if let validation { return try validation.require(grant, ticket: ticket) }
         guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
     }
 }

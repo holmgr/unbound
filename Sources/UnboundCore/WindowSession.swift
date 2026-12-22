@@ -146,7 +146,7 @@ public final class WindowSession {
     @discardableResult
     public func open(_ request: OpenPDF, ticket: OpenTicket? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
-        try request.cachedAccess?.check(grant)
+        try request.cachedAccess?.check(grant, ticket: ticket)
         let ticket = try ticket ?? beginOpen()
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
         pendingOpen = nil
@@ -171,7 +171,7 @@ public final class WindowSession {
             page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader),
             style: request.style ?? ReaderStyle()
         )
-        try request.cachedAccess?.check(grant)
+        try request.cachedAccess?.check(grant, ticket: ticket)
         if let change = request.localChange {
             try require(change.offer.context)
             let prior = try perform(.inspect)
