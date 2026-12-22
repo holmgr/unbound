@@ -1,4 +1,4 @@
-# Unbound Pages · macOS implementation handoff
+# Unbound · macOS implementation handoff
 
 **PDFs, made for reading.** Open a local PDF or paste a link, start reading, and return to the same passage tomorrow, even on a train without Wi-Fi. Let the reader decide when to switch revisions. EPUB export is a secondary convenience.
 
@@ -60,7 +60,7 @@ Start from [PROGRESS.md](PROGRESS.md). Build disposable experiments using synthe
 
 - Add bookmarks and refine position recovery after revision changes. Show a previous revision when available. Make rollback explicit. Preserve unresolved anchors and avoid silently attaching them to similar text.
 - Observe first-time readers opening a URL, going offline, accepting an update and recovering from failure. Repair friction, retest and complete the release checks in [TESTING.md](TESTING.md).
-- Integrate the supplied [Liberated Pages icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.
+- Integrate the supplied [Unbound icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.
 
 **Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify progress, bookmarks, accessibility, offline status and recovery on the signed build.
 

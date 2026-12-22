@@ -1,4 +1,4 @@
-# Unbound Pages agent instructions
+# Unbound agent instructions
 
 These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change.
 
