@@ -67,3 +67,57 @@ public final class ReadingPresentation: ReadingSurface {
         }
     }
 }
+
+extension ReadingPresentation {
+    public func go(to page: Int, mode: ReadingMode? = nil) async throws {
+        let current = try session.perform(.read)
+        if mode == .reader && !current.summary.allowsCopy { throw ReadingError.restricted }
+        var target = try await session.showPage(page)
+        if let mode { target = try session.perform(.mode(mode)) }
+        try await present(target, keeping: retained(for: page))
+    }
+
+    public func setMode(_ mode: ReadingMode) async throws {
+        let current = try session.perform(.mode(mode))
+        guard current.mode != reading?.mode else { return }
+        try await present(current, keeping: nil)
+    }
+
+    public func setStyle(_ style: ReaderStyle) throws {
+        reading = try session.perform(.style(style))
+    }
+
+    /// Viewport observations never issue a second scroll. Reject delayed observations
+    /// after a deliberate jump, replacement or change of mode.
+    public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
+        let current = try session.perform(.read)
+        guard origin.id == focus?.id, current.revision == reading?.revision else { throw ReadingError.stale }
+        guard position != current.anchor else { return }
+        if current.anchor.page == position.page {
+            reading = try session.perform(.move(revision: current.revision, to: position))
+            return
+        }
+        let retained = retained(for: position.page)
+        if current.mode == .reader && retained == nil { throw ReadingError.stale }
+        let next = try await session.showPage(position.page, at: position)
+        guard origin.id == focus?.id else { throw ReadingError.stale }
+        if let range = retained?.pages,
+            range.lowerBound > 0 && position.page <= range.lowerBound + 1
+                || range.upperBound < current.summary.pageCount && position.page >= range.upperBound - 2
+        {
+            try await present(next, keeping: retained, scroll: false)
+        } else {
+            reading = next
+        }
+    }
+
+    public func visit(_ match: SearchHit) async throws {
+        let next = try await session.visit(match)
+        try await present(next, keeping: retained(for: next.anchor.page), selectionLength: match.utf16Count)
+    }
+
+    private func retained(for page: Int) -> ReadingSlice? {
+        guard let slice, slice.pages.contains(page) else { return nil }
+        return slice
+    }
+}

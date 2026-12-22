@@ -52,3 +52,60 @@ func visiblePrivateStateClearsSynchronouslyOnLockAndCannotBeRebound() async thro
     #expect(!window.isExpanding)
     await #expect(throws: ReadingError.locked) { try await window.presentCurrent() }
 }
+
+@Test @MainActor
+func intentionalNavigationAndLiveScrollingUseDifferentFocusBehavior() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let opened = try await owner.open(OpenPDF(data: ScaleManual.text()))
+    try await display.presentCurrent()
+    let initial = try #require(display.focus)
+    let position = SourcePosition(page: 3, offset: 0)
+    try await display.follow(position, from: initial)
+    #expect(display.reading?.anchor == position)
+    #expect(display.focus?.id == initial.id)
+    #expect(display.slice?.pages == 0..<7)
+    try await display.go(to: 170)
+    #expect(display.reading?.anchor.page == 170)
+    #expect(display.focus?.id != initial.id)
+    #expect(display.slice?.pages == 167..<174)
+    await #expect(throws: ReadingError.stale) { try await display.follow(position, from: initial) }
+    #expect(try owner.perform(.read).anchor == display.reading?.anchor)
+    await #expect(throws: PDFReadError.pageOutOfBounds) { try await display.go(to: 300) }
+    #expect(display.reading?.revision == opened.revision)
+    #expect(display.reading?.anchor.page == 170)
+}
+
+@Test @MainActor
+func aPresentationRetainsTheExactPassageThroughStyleAndModeChanges() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("Compare the two readings"))
+    try await display.visit(match)
+    #expect(display.focus?.selectionLength == match.utf16Count)
+    #expect(display.focus?.position == match.position)
+    let prior = try #require(display.focus)
+    var style = ReaderStyle()
+    style.pointSize = 25
+    try display.setStyle(style)
+    #expect(display.reading?.style == style)
+    #expect(display.focus?.id == prior.id)
+    try await display.setMode(.original)
+    #expect(display.reading?.mode == .original)
+    #expect(display.slice == nil)
+    #expect(display.reading?.anchor == match.position)
+    try await display.setMode(.reader)
+    #expect(display.reading?.mode == .reader)
+    #expect(display.slice?.pages == 0..<4)
+    #expect(display.focus?.position == match.position)
+    try await display.go(to: 2, mode: .original)
+    #expect(display.reading?.anchor.page == 2 && display.reading?.mode == .original)
+    owner.close()
+    #expect(throws: ReadingError.closed) { try display.setStyle(style) }
+    await #expect(throws: ReadingError.closed) { try await display.setMode(.reader) }
+    await #expect(throws: ReadingError.closed) { try await display.follow(match.position, from: prior) }
+}
