@@ -1,7 +1,7 @@
 import Foundation
 
 public enum StorageFailure: String, Error, Sendable {
-    case corrupt, notFound, tooLarge, unavailable, outOfSpace, conflict, incompatible
+    case corrupt, notFound, tooLarge, unavailable, outOfSpace, downloadLimit, conflict, incompatible
 }
 
 enum StoredRecord: Sendable {

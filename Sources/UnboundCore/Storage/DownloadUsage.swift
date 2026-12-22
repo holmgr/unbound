@@ -4,6 +4,7 @@ import Foundation
 /// Installed PDF files, including their framing and encryption. Excludes
 /// temporary transfers, unreferenced files, catalog metadata and local PDFs.
 public struct DownloadUsage: Sendable {
+    let store: LibraryStore
     let permit: SessionPermit
     let inventory: DownloadInventory
     let allowance: DownloadLimit
@@ -70,7 +71,8 @@ extension LibraryStore {
     public func downloadUsage(permit: SessionPermit) throws -> DownloadUsage {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             DownloadUsage(
-                permit: permit, inventory: try db.downloads(in: files), allowance: try db.downloadLimit())
+                store: self, permit: permit, inventory: try db.downloads(in: files),
+                allowance: try db.downloadLimit())
         }
     }
 }
