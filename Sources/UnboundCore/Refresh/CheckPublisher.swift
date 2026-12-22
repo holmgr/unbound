@@ -44,7 +44,8 @@ extension LinkedLibrary {
                 try permit.check()
                 try Task.checkCancellation()
                 let result = try await request(
-                    attempt, conditional: conditional, automatic: automatic, progress: progress)
+                    attempt, conditional: conditional, automatic: automatic, progress: progress
+                ).result
                 try permit.check()
                 if result != .retryUnconditionally {
                     await store.changes.changedLink(attempt.document, in: store)
@@ -60,10 +61,24 @@ extension LinkedLibrary {
         }
     }
 
-    private func request(
+    /// A check publishes only the result. A body with no storage permission
+    /// is scoped to the transfer that received it, never a later inspection.
+    enum Delivery: Sendable {
+        case completed(RefreshResult)
+        case temporary(Data)
+
+        var result: RefreshResult {
+            switch self {
+            case .completed(let outcome): outcome
+            case .temporary: .onlineOnly
+            }
+        }
+    }
+
+    func request(
         _ attempt: RefreshAttempt, conditional: Bool, automatic: Bool,
         progress: @escaping @Sendable (TransferProgress) async -> Void
-    ) async throws -> RefreshResult {
+    ) async throws -> Delivery {
         let sink = PDFResponse(store: store, permit: attempt.permit, progress: progress) { response in
             try await store.startResponse(attempt, response: response)
         }
@@ -79,14 +94,16 @@ extension LinkedLibrary {
                 })
             if result.head.status == 304 {
                 guard conditional, !result.sent.isEmpty else { throw TransportFailure.invalidResponse }
-                return try await store.notModified(
-                    attempt, at: result.destination, sent: result.sent,
-                    headers: result.head.fields, requested: result.requested, received: result.received)
+                return .completed(
+                    try await store.notModified(
+                        attempt, at: result.destination, sent: result.sent,
+                        headers: result.head.fields, requested: result.requested, received: result.received))
             }
             switch try await sink.finish() {
-            case .stored(let transfer): return try await store.finishResponse(transfer)
+            case .stored(let transfer): return .completed(try await store.finishResponse(transfer))
             case .online(let response, let bytes):
-                return try await store.finishOnlineCheck(attempt, response: response, bytes: bytes)
+                _ = try await store.finishOnlineCheck(attempt, response: response, bytes: bytes)
+                return .temporary(bytes)
             }
         } catch {
             await sink.cancel()
