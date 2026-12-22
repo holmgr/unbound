@@ -112,7 +112,8 @@ struct ScenarioRun {
         case .activate:
             prompt.visible = true
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
-            .viewUpdate, .rollback, .reopenLink, .manualUpdates, .automaticUpdates, .runSchedule:
+            .viewUpdate, .rollback, .reopenLink, .checkOnline, .openOnline, .manualUpdates, .automaticUpdates,
+            .runSchedule:
             try await links.apply(operation)
         case .recoverWithdrawal, .recoverPurge:
             try await ColdRestart.run(operation, profile: profile, session: session)

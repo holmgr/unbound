@@ -10,7 +10,7 @@ enum Operation: String, CaseIterable, Codable {
     case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge, recoverLocal
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
-        rollback, reopenLink, manualUpdates, automaticUpdates, runSchedule
+        rollback, reopenLink, checkOnline, openOnline, manualUpdates, automaticUpdates, runSchedule
     case prepareReader, selectPassage, visitChapter, findPassage, findAbsent, dark, larger, original, reader
 }
 

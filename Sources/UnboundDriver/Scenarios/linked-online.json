@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "steps": [
+    {"command":"linkManual","expect":{"edition":"original","offlineReady":true}},
+    {"command":"pin","expect":{"pinned":true}},
+    {"command":"selectPassage","expect":{"atPassage":true}},
+    {"command":"saveProgress"},
+    {"command":"checkOnline","expect":{"update":"online","atPassage":true,"pinned":true}},
+    {"command":"later","expect":{"update":"onlineDeferred"}},
+    {"command":"reopenLink","expect":{"update":"onlineDeferred","atPassage":true}},
+    {"command":"openOnline","expect":{"edition":"temporary","pinned":false,"offlineReady":false,"update":"none"}},
+    {"command":"saveProgress","expect":{"error":"restricted"}},
+    {"command":"pin","expect":{"error":"restricted"}},
+    {"command":"reopenLink","expect":{"edition":"original","atPassage":true,"offlineReady":true,"pinned":true,"update":"online"}},
+    {"wait":"ready","timeoutMS":1}
+  ]
+}

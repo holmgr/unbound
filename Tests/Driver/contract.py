@@ -304,6 +304,36 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(journey["state"], "ready")
         self.assertEqual(journey["trace"][-1]["command"], "linkManual")
 
+    def test_online_update_replay_is_temporary_and_requires_live_access(self):
+        listing = invoke("list")
+        self.assertIn("linked-online", listing["scenarios"])
+        for name in ("checkOnline", "openOnline"):
+            self.assertIn(name, listing["commands"])
+            custom([{"command": name, "url": "DO-NOT-LOG"}], status=2)
+        journey = invoke("run", "linked-online")
+        self.assertEqual(journey, invoke("run", "linked-online"))
+        self.assertEqual(journey["outcome"], "passed")
+        events = {step["command"]: step for step in journey["trace"] if "command" in step}
+        self.assertEqual(events["checkOnline"]["update"], "online")
+        self.assertEqual(events["later"]["update"], "onlineDeferred")
+        self.assertEqual(events["openOnline"]["edition"], "temporary")
+        self.assertNotIn("offlineReady", events["openOnline"])
+        self.assertFalse(events["openOnline"]["pinned"])
+        self.assertEqual(events["saveProgress"]["error"], "restricted")
+        self.assertEqual(events["reopenLink"]["edition"], "original")
+        self.assertTrue(events["reopenLink"]["pinned"])
+        self.assertNotIn("example.com", json.dumps(journey))
+        self.assertNotIn("tides", json.dumps(journey).lower())
+        locked = custom([
+            {"command": "unlock"}, {"command": "linkManual"}, {"command": "checkOnline"},
+            {"command": "lock"}, {"command": "checkOnline", "expect": {"error": "locked"}},
+            {"command": "openOnline", "expect": {"error": "locked"}},
+        ], scope="protected")
+        self.assertEqual(locked["trace"][-2:], [
+            {"command": name, "error": "locked", "state": "locked"}
+            for name in ("checkOnline", "openOnline")
+        ])
+
     def test_schedule_replay_checks_consent_cooldown_and_scope(self):
         names = ["manualUpdates", "automaticUpdates", "runSchedule"]
         listing = invoke("list")

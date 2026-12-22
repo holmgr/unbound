@@ -4,8 +4,8 @@ import UnboundFixtures
 import os
 
 struct LinkState {
-    enum Edition: String, CaseIterable, Codable { case original, inserted }
-    enum Update: String, CaseIterable, Codable { case none, available, deferred }
+    enum Edition: String, CaseIterable, Codable { case original, inserted, temporary }
+    enum Update: String, CaseIterable, Codable { case none, available, deferred, online, onlineDeferred }
     enum Check: String, CaseIterable, Codable { case verified, offline, interrupted, failed }
     let edition: Edition
     let update: Update
@@ -44,12 +44,17 @@ final class LinkedScenario {
     }
 
     func observe() async throws -> LinkState? {
-        guard let document, let reading = try? session.perform(.inspect), reading.document == document else {
-            return nil
+        guard let document, let reading = try? session.perform(.inspect) else { return nil }
+        if reading.origin == .onlineOnly {
+            return LinkState(
+                edition: .temporary, update: .none, check: .verified, pinned: false, automaticUpdates: false,
+                checkDue: false, offline: false)
         }
+        guard reading.document == document else { return nil }
         let grant = try session.permit()
         let item = try await store.item(document, permit: grant)
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
+        let online = try await session.reviewOnlineUpdate(document, in: store)
         let due = try await store.dueDocuments(permit: grant).contains(document)
         try session.validate(grant)
         let check: LinkState.Check
@@ -59,7 +64,10 @@ final class LinkedScenario {
         case .interrupted: check = .interrupted
         default: check = .failed
         }
-        let update: LinkState.Update = offer.map { $0.isDeferred ? .deferred : .available } ?? .none
+        let update: LinkState.Update =
+            if let online { online.isDeferred ? .onlineDeferred : .online } else {
+                offer.map { $0.isDeferred ? .deferred : .available } ?? .none
+            }
         return LinkState(
             edition: reading.summary.pageCount == 4 ? .original : .inserted,
             update: update, check: check, pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
@@ -88,7 +96,18 @@ final class LinkedScenario {
             try await session.openSaved(document, from: store, restoring: true)
             return
         }
-        guard try session.perform(.inspect).document == document else { throw ReadingError.stale }
+        let reading = try session.perform(.inspect)
+        guard reading.document == document || reading.origin == .onlineOnly else { throw ReadingError.stale }
+        if operation == .saveProgress {
+            try await store.save(session.captureProgress(.focusedNavigation))
+            return
+        }
+        if operation == .pin {
+            let item = try await session.linkedItem(in: store)
+            _ = try await store.pin(item.id, enabled: true, permit: permit, expecting: item)
+            return
+        }
+        guard reading.document == document else { throw ReadingError.restricted }
         switch operation {
         case .manualUpdates, .automaticUpdates:
             try await store.setUpdates(
@@ -106,17 +125,21 @@ final class LinkedScenario {
             guard requests.count == (result == nil ? 0 : 1),
                 requests.allSatisfy({ $0.fields["if-none-match"] != nil })
             else { throw InputError.profileFailure }
-        case .pin: _ = try await store.pin(document, enabled: true, permit: permit)
-        case .saveProgress: try await store.save(session.captureProgress(.focusedNavigation))
         case .checkOutage:
             let client = LinkedLibrary(store: store, route: Outage())
             do {
                 _ = try await client.check(document, permit: permit)
                 throw InputError.profileFailure
             } catch TransportFailure.offline {}
-        case .check304, .checkUpdate, .cancelCheck:
+        case .check304, .checkUpdate, .checkOnline, .cancelCheck:
             try await check(operation, document: document, permit: permit)
+        case .openOnline:
+            try await openOnline(document)
         case .later, .viewUpdate, .rollback:
+            if operation == .later, let offer = try await session.reviewOnlineUpdate(document, in: store) {
+                try await session.later(offer)
+                return
+            }
             let action: RevisionChoice.Action = operation == .rollback ? .rollback : .viewUpdate
             guard
                 let choice = try await session.revisionChoices(in: store).first(where: { $0.action == action }
@@ -133,6 +156,25 @@ final class LinkedScenario {
         }
     }
 
+    private func openOnline(_ document: UUID) async throws {
+        guard let offer = try await session.reviewOnlineUpdate(document, in: store) else {
+            throw ReadingError.empty
+        }
+        let marker = UUID()
+        let fresh = ReferenceManual.pdf(.deleted, sentinel: marker)
+        let server = try await LocalPublisher.start([
+            .init(200, headers: ["Cache-Control": "no-store"], body: fresh)
+        ])
+        defer { server.stop() }
+        let client = LinkedLibrary(store: store, route: server.route)
+        let reading = try await session.openOnline(offer, using: client)
+        guard reading.origin == .onlineOnly, reading.document != document,
+            server.requests.count == 1, server.requests.first?.fields["if-none-match"] == nil,
+            try session.originalBytes(for: reading.revision) == fresh,
+            try !MarkerCheck(marker).detectsFiles(in: root)
+        else { throw InputError.profileFailure }
+    }
+
     private func check(_ operation: Operation, document: UUID, permit: SessionPermit) async throws {
         date.withLock { $0.addTimeInterval(3600) }
         let reply: LocalPublisher.Reply
@@ -140,6 +182,8 @@ final class LinkedScenario {
         case .check304: reply = .init(304)
         case .checkUpdate:
             reply = .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        case .checkOnline:
+            reply = .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted))
         case .cancelCheck: reply = .init(200, body: Data([1]), hold: true)
         default: throw InputError.unknownCommand
         }
