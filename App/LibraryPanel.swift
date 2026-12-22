@@ -113,7 +113,7 @@ struct LibraryPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(Text(verbatim: file.name))
+            .documentHelp(file.name)
             .accessibilityLabel(Text(verbatim: file.name))
             .accessibilityValue(Text("Last read \(file.lastRead, format: .relative(presentation: .named))"))
             .accessibilityIdentifier("library.open.\(index)")

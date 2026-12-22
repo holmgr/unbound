@@ -225,6 +225,7 @@ struct ReaderScene: View {
         .onChange(of: reader.problem) { _, problem in
             if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }
         }
+        .environment(\.showsDocumentTooltips, reader.session.scope == .ordinary)
         .onDisappear {
             navigation?.cancel()
             // A private lock removes this view while its window remains open.

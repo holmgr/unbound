@@ -130,7 +130,7 @@ struct ContinueReading: View {
                     .background(.primary.opacity(hovered == item.id ? 0.08 : 0), in: .rect(cornerRadius: 7))
                 }
                 .buttonStyle(.plain)
-                .help(Text(verbatim: item.name))
+                .documentHelp(item.name)
                 .accessibilityIdentifier("resume.file.\(index)")
                 .contextMenu {
                     Button("Forget This PDF…", role: .destructive) { forget(item.id) }

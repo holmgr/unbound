@@ -21,7 +21,7 @@ struct ForgetFile: View {
                             Text(verbatim: name)
                                 .lineLimit(2)
                                 .truncationMode(.middle)
-                                .help(name)
+                                .documentHelp(name)
                                 .accessibilityIdentifier("forget.name")
                         }
                     }

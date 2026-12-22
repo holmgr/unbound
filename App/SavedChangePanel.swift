@@ -23,7 +23,7 @@ struct SavedChangePanel: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.top, 6)
-                    .help(file.name)
+                    .documentHelp(file.name)
                     .accessibilityIdentifier("saved.file")
             }
             Text(explanation)

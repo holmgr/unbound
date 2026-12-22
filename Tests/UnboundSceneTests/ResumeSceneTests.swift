@@ -61,6 +61,7 @@ func ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage(
         }
         let resume = try #require(scene.element("resume.file.0"))
         #expect(resume.accessibilityRole?() == .button)
+        #expect(resume.accessibilityHelp?() == "A Field Guide to Tides.pdf")
         #expect(resume.accessibilityLabel?() == "A Field Guide to Tides.pdf")
         try scene.snapshot("resume")
         #expect(resume.accessibilityPerformPress?() == true)

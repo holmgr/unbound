@@ -178,6 +178,9 @@ func privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock() async throw
     #expect(!recent.exposes(profile.marker))
     try #require(recent.press("private.unlock"))
     try await recent.settle { recent.element("resume.file.0") != nil }
+    let row = try #require(recent.element("resume.file.0"))
+    #expect(row.accessibilityLabel?()?.contains(profile.marker.uuidString) == true)
+    #expect(row.accessibilityHelp?()?.contains(profile.marker.uuidString) != true)
     #expect(recent.exposes(profile.marker))
     next.protection.lock()
     #expect(next.reader.localItems.isEmpty && !reader.session.isLocked)
@@ -291,6 +294,9 @@ func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool
     try await host.settle { host.element("library.done") != nil }
     try await host.settle { host.element("library.open.4") != nil }
     #expect(host.exposes(profile.marker) && reader.menuFiles.isEmpty)
+    let file = try #require(host.element("library.open.4"))
+    #expect(file.accessibilityLabel?()?.contains(profile.marker.uuidString) == true)
+    #expect(file.accessibilityHelp?()?.contains(profile.marker.uuidString) != true)
     let oldButton = try #require(host.element("library.forget.4"))
     book.protection.lock()
     #expect(reader.localItems.isEmpty && host.view.isHidden)

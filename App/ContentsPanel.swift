@@ -205,7 +205,7 @@ struct ContentsPanel: View {
         .accessibilityLabel(Text(verbatim: chapter.title))
         .accessibilityValue("Page \(chapter.page + 1)")
         .accessibilityIdentifier("contents.chapter.\(chapter.id)")
-        .help(Text(verbatim: chapter.title))
+        .documentHelp(chapter.title)
     }
 }
 
