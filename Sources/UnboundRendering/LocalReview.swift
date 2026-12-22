@@ -8,7 +8,15 @@ public final class LocalReview: ReadingSurface {
         case none, available, later, moved, removed, unavailable
         case choose(PassageMatch)
     }
-    public private(set) var notice = Notice.none
+    private var quiet = false
+    public private(set) var notice = Notice.none {
+        didSet { if oldValue != notice { quiet = false } }
+    }
+    public var showsNotice: Bool { notice != .none && notice != .later && !quiet }
+    public var hasOffer: Bool { offer != nil }
+    public func dismissNotice() { quiet = true }
+    public func showNotice() { quiet = false }
+
     public private(set) var isChecking = false
 
     public var isMonitoring: Bool { monitor?.isActive == true }

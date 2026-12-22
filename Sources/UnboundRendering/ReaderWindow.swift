@@ -191,18 +191,18 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var relinkTarget: UUID? {
-        guard case .remembered(let id, _, _) = retrySource, let problem, problem != .progress else {
-            return nil
-        }
-        return id
+        if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress { return id }
+        guard problem == nil, changes.notice == .moved || changes.notice == .removed else { return nil }
+        return display.progress.document
     }
 
     @discardableResult
     public func relink(_ document: UUID, to file: URL) -> Task<Void, Never>? {
-        guard document == relinkTarget, case .remembered(_, let restoring, _) = retrySource else {
-            return nil
+        guard document == relinkTarget else { return nil }
+        if case .remembered(_, let restoring, _) = retrySource {
+            return open(.remembered(document, restoring: restoring, relink: file))
         }
-        return open(.remembered(document, restoring: restoring, relink: file))
+        return open(.remembered(document, restoring: true, relink: file))
     }
 
     @discardableResult

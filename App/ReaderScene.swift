@@ -56,6 +56,7 @@ struct ReaderScene: View {
                         && !reader.pages.isPresented,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
+                FileUpdateBar(reader: reader)
             } else {
                 WelcomeView(reader: reader)
                     .focused($focus, equals: .welcome)
@@ -149,6 +150,18 @@ struct ReaderScene: View {
                     pageControls(reading)
                 }
                 if reading.origin == .local {
+                    if reader.changes.notice == .later {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                reader.acceptChange()
+                            } label: {
+                                Label("View Update", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .disabled(reader.isOpening || reader.isRemembering)
+                            .help("View the updated PDF (⇧⌘R)")
+                            .accessibilityIdentifier("change.deferred")
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
                 }
                 ToolbarItem(placement: .primaryAction) {

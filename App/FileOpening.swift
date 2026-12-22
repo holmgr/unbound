@@ -24,6 +24,21 @@ struct DocumentCommands: Commands {
             }
             .disabled(reader?.localItems.isEmpty != false)
         }
+        CommandGroup(after: .saveItem) {
+            Button("Check for Changes") {
+                reader?.changes.showNotice()
+                reader?.changes.check()
+            }
+            .keyboardShortcut("r")
+            .disabled(
+                reader?.changes.isMonitoring != true || reader?.changes.isChecking == true
+                    || reader?.isOpening == true)
+            Button("View Update") { reader?.acceptChange() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(
+                    reader?.changes.hasOffer != true || reader?.isOpening == true
+                        || reader?.isRemembering == true)
+        }
         CommandGroup(replacing: .saveItem) {
             Button("Remember This PDF…") { reader?.confirmRemember = true }
                 .keyboardShortcut("s")
