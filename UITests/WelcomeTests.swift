@@ -78,16 +78,27 @@ final class WelcomeTests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
             let window = app.windows.firstMatch
-            let groups = window.descendants(matching: .group).allElementsBoundByIndex
+            // AppKit inserts and removes auxiliary title bar groups while
+            // the window gains focus. Check every element in one tree so
+            // a live query index cannot move between the label and frame.
+            let snapshot = try window.snapshot()
+            var pending = snapshot.children
+            var groups: [any XCUIElementSnapshot] = []
+            var images: [any XCUIElementSnapshot] = []
+            while let element = pending.popLast() {
+                if element.elementType == .group { groups.append(element) }
+                if element.elementType == .image { images.append(element) }
+                pending.append(contentsOf: element.children)
+            }
             XCTAssertTrue(groups.contains { $0.label == "Welcome" })
             XCTAssertTrue(groups.contains { $0.label == "Reader window" })
-            let images = window.images.allElementsBoundByIndex
-            for group in groups where group.frame.width == window.frame.width {
+            for group in groups where group.frame.width == snapshot.frame.width {
                 XCTAssertFalse(group.label.isEmpty, "A full-width group needs a purpose")
             }
             XCTAssertFalse(images.contains { $0.frame.width > 32 }, "Only announce the Unbound heading")
             XCTAssertEqual(window.staticTexts.matching(identifier: "welcome.title").count, 1)
             XCTAssertTrue(window.buttons["welcome.open"].isEnabled)
+            XCTAssertTrue(window.buttons["welcome.link"].isEnabled)
             try app.performAccessibilityAudit()
             app.terminate()
         }
