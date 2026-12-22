@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 
-def serve(directory, trusted):
+def serve(directory, trusted, named):
     if trusted:
         cert = os.environ["UNBOUND_TEST_CERTIFICATE"]
         key = os.environ["UNBOUND_TEST_KEY"]
@@ -27,6 +27,14 @@ def serve(directory, trusted):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
+    name_matches = not named
+
+    def verify_name(_peer, name, _context):
+        nonlocal name_matches
+        if named:
+            name_matches = name == "manuals.example.com"
+
+    context.sni_callback = verify_name
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.settimeout(8)
         listener.bind(("127.0.0.1", 0))
@@ -40,7 +48,7 @@ def serve(directory, trusted):
                 with context.wrap_socket(peer, server_side=True) as secured:
                     data = secured.recv(16384)
                     if not trusted:
-                        return data == b""
+                        return name_matches and data == b""
                     if not data.startswith(b"GET /guide HTTP/1."):
                         return False
                     secured.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\n"
@@ -48,10 +56,10 @@ def serve(directory, trusted):
                                     + str(len(body)).encode("ascii") + b"\r\n\r\n" + body)
                     return True
             except (ssl.SSLError, ConnectionResetError, BrokenPipeError):
-                return not trusted
+                return name_matches and not trusted
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="unbound-tls-") as work:
-        sys.exit(0 if serve(Path(work), sys.argv[1] == "trusted") else 1)
+        sys.exit(0 if serve(Path(work), sys.argv[1] == "trusted", sys.argv[1] == "named") else 1)

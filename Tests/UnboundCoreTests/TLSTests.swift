@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 import UnboundFixtures
 
@@ -20,7 +21,7 @@ private struct TLSProcess: Sendable {
     let child: Process
     let route: TLSRoute
 
-    static func start(trusted: Bool) async throws -> Self {
+    static func start(trusted: Bool, named: Bool = false) async throws -> Self {
         try await withCheckedThrowingContinuation { opened in
             DispatchQueue.global().async {
                 let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -30,7 +31,9 @@ private struct TLSProcess: Sendable {
                 let content = Pipe()
                 child.standardInput = content
                 child.executableURL = URL(filePath: "/usr/bin/python3")
-                child.arguments = ["-I", "-B", script.path, trusted ? "trusted" : "untrusted"]
+                child.arguments = [
+                    "-I", "-B", script.path, trusted ? "trusted" : (named ? "named" : "untrusted"),
+                ]
                 child.standardError = FileHandle.nullDevice
                 child.standardOutput = result
                 do {
@@ -84,4 +87,21 @@ func platformTLSRejectsAnUntrustedLoopbackPeerBeforeAnyHTTPBytes() async throws 
         #expect(space.files.isEmpty)
         #expect(await trusted.completed())
     }
+}
+
+@Test func platformTLSRejectsUntrustedNumericConnectionsWithTheOriginalServerName() async throws {
+    let source = try PublisherURL("https://manuals.example.com/guide")
+    let server = try await TLSProcess.start(trusted: false, named: true)
+    let target = NWEndpoint.hostPort(
+        host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: server.route.port))
+    let socket = PublisherSocket(endpoints: [target]) { endpoint in
+        NWConnection(
+            to: endpoint, using: PublisherEndpoints.parameters(serverName: source.host, automatic: false))
+    }
+    await #expect(throws: TransportFailure.untrusted) {
+        try await socket.stream(
+            URLRequest(url: source.url), source: source, limit: 32, timeout: 4
+        ) { _ in Issue.record("No application bytes may be delivered") }
+    }
+    #expect(await server.completed())
 }
