@@ -306,9 +306,20 @@ struct ReaderScene: View {
             Image(systemName: "exclamationmark.triangle")
                 .imageScale(.large)
                 .accessibilityHidden(true)
-            Text(problem.message)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("open.problem")
+            VStack(alignment: .leading, spacing: 4) {
+                if let host = reader.reconnectHost {
+                    Text(verbatim: host)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityLabel("Publisher")
+                        .accessibilityValue(Text(verbatim: host))
+                        .accessibilityIdentifier("open.publisher")
+                }
+                Text(problem.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("open.problem")
+            }
             Spacer(minLength: 4)
             if let document = reader.relinkTarget {
                 Button("Locate PDF…") { reader.choosePDF(relinking: document) }
@@ -317,7 +328,9 @@ struct ReaderScene: View {
                 Button("Try Again") { reader.retry() }
                     .accessibilityIdentifier("open.retry")
             } else if reader.canRetry {
-                Button("Try Again") { reader.retry() }
+                let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
+                Button(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
+                    .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
                     .focused($focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
             } else {
@@ -375,7 +388,7 @@ extension PublisherProblem {
         case .outOfSpace: "There isn’t enough space to save this PDF. Free up space and try again."
         case .storage: "Unbound couldn’t access the saved PDF. Check your storage and try again."
         case .changed: "The publisher has a newer version. Review the update before opening it."
-        case .restricted: "This copy can’t be reused. Reconnect to the publisher."
+        case .restricted: "Connect to the publisher to verify this PDF before reopening it."
         case .unavailable: "The publisher couldn’t provide the PDF. Check the link and try again."
         }
     }

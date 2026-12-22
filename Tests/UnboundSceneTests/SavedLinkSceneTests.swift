@@ -146,3 +146,42 @@ func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async 
         #expect(fixture.server.requests.count == 2)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(404), .init(304),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        try await fixture.reader.display.go(to: 2)
+        #expect(await fixture.reader.finishWrites())
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        try await scene.settle { scene.element("open.problem") != nil }
+        #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 1)
+        let host = try #require(scene.element("open.publisher"))
+        let name: Any? = host.accessibilityValue?()
+        #expect(name as? String == "manuals.example.com")
+        let retry = try #require(scene.element("open.retry"))
+        #expect(retry.accessibilityLabel?() == "Reconnect")
+        try scene.snapshot("saved-reconnect")
+        try choose("open.retry", in: scene)
+        try await scene.settle { scene.reader.problem == .publisher(.missing) && !scene.reader.isOpening }
+        #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
+        let failed = try #require(scene.element("open.retry"))
+        #expect(failed.accessibilityLabel?() == "Try Again" && scene.element("open.publisher") != nil)
+        try scene.snapshot("saved-reconnect-failed")
+        try choose("open.retry", in: scene)
+        try await scene.settle {
+            scene.reader.link.status == .ready && scene.reader.display.reading?.page.index == 2
+        }
+        #expect(scene.element("open.publisher") == nil && fixture.server.requests.count == 3)
+    }
+}
