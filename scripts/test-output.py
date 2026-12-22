@@ -1,0 +1,53 @@
+"""Emit only test counts, known source locations and fixed categories.
+
+Swift Testing can expand the entire graph of a failed assertion, including
+the text of an open PDF. Treat both output streams as sensitive on every run.
+"""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = {p.name.encode() for base in ("App", "Sources", "Tests", "UITests")
+           for p in (ROOT / base).rglob("*.swift")
+           if re.fullmatch(r"[A-Za-z0-9_+]+\.swift", p.name)}
+SUMMARY = re.compile(
+    r"(?:✔|✘) Test run with ([0-9]{1,8}) tests? in \d{1,8} suites? "
+    r"(?:passed|failed) after [0-9.]{1,14} seconds?(?: with \d{1,8} issues?)?\.".encode())
+CORPUS = re.compile(
+    rb"Corpus [HD][0-9]{2} pages [1-9][0-9]{0,3} passages [0-9]{1,5} warnings [0-9]{1,4} "
+    rb"errors (?:manual|[0-9]{1,6}/[0-9]{1,6})")
+LOCATION = re.compile(rb"([A-Za-z0-9_+]+\.swift):([0-9]{1,7}:[0-9]{1,7}):")
+SANITIZER = re.compile(rb"(?:WARNING|ERROR|SUMMARY): (AddressSanitizer|ThreadSanitizer|LeakSanitizer):")
+
+
+def filter_errors(lines):
+    has_tests = False
+    malformed = False
+    for raw in lines:
+        line = raw.rstrip(b"\r\n")
+        if summary := SUMMARY.fullmatch(line):
+            has_tests |= int(summary[1]) > 0
+            yield line
+        elif CORPUS.fullmatch(line):
+            yield line
+        elif line.startswith(b"Corpus H"):
+            malformed = True
+        elif match := SANITIZER.search(line):
+            yield b"error: " + match[1] + b" reported an issue"
+        elif b"recorded an issue" in line or b"error:" in line or b"warning:" in line:
+            severity = b"warning:" if b"warning:" in line and b"error:" not in line else b"error:"
+            match = LOCATION.search(line)
+            if match and match[1] in SOURCES:
+                yield severity + b" " + match[1] + b":" + match[2] + b" (test details withheld)"
+            else:
+                yield severity + b" test details withheld"
+    if malformed:
+        raise SystemExit("Malformed held-out counts")
+    if not has_tests:
+        raise SystemExit("error: No completed Swift test results")
+
+
+if __name__ == "__main__":
+    for diagnostic in filter_errors(sys.stdin.buffer):
+        sys.stdout.buffer.write(diagnostic + b"\n")
