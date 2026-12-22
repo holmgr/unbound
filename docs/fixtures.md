@@ -55,3 +55,19 @@ Layout warnings use geometry and PDF paint operators. A rotated baseline, text r
 
 - Coastal Observations has 300 pages, seven three-line records per page, 2,100 numbered observations and a running head. Confirm Station 1 and Station 300, warning-free prose, text search and the opening page in both appearances.
 - Tidal Atlas contains 32 different uncompressed 1,024 × 1,067 RGB images of 24 simulated hourly samples. Image data alone accounts for 104,890,368 bytes. Each chart must have an Original link, and the Original must display the bars. For a private run add a fresh volatile marker to the title and every page. Never capture the private input.
+
+## Held-out evaluation
+
+Extraction and scoring frozen at `358c7aa`. Reserved inputs and labels frozen at `3cc5047`. The construction check before scoring only verified membership and PDF page counts. The first evaluation used `swift test -Xswiftc -warnings-as-errors --filter evaluateReservedCorpus` on macOS 27.3 with the separate evaluation test added. No changes to rules, weights, extraction or transcripts between freeze and evaluation.
+
+| 22 December 2026 first score | H01 | H02 | H03 | H04 | H05 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Required passages located | 5/5 | 6/6 | 5/5 | 4/4 | 3/3 |
+| Marked gaps found | 0/0 | 0/0 | 0/0 | 1/1 | 1/1 |
+| Word errors / transcript | 0/46 | 0/68 | manual | manual | manual |
+
+All page, order, structure and geometry checks passed. Both Original destinations matched the labeled page. The 19 development documents contributed 425 additional marked passages, eleven marked gaps and 4,157 clean words. All six development transcripts scored zero errors. The eight clean documents cover 4,271 words in total, heavily weighted toward the long journal. This is a small synthetic sample. The results make no accuracy prediction for unseen publisher PDFs. Interactive link, figure meaning and reading order checks remain separate.
+
+Every subsequent automated evaluation is a regression run. Preserve its own emitted counts separately from the first evaluation. Do not tune against failures in these five families.
+
+The first regression (`scripts/verify core`, same extraction and labels) matched all five sets of counts. The complete set passed with 24 documents, 137 pages, 448 ordered passages and 13 marked gaps. No manual gate is implied by these counts.
