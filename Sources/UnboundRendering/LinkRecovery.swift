@@ -6,6 +6,7 @@ struct LinkRecovery {
     let retry: ReaderRequest
     var host: String?
     var offer: SavedUpdate?
+    var online: OnlineUpdate?
     var notice: SavedChangeNotice?
 }
 
@@ -27,6 +28,9 @@ extension ReaderRequest {
             }
         }
         switch self {
+        case .online:
+            return LinkRecovery(
+                problem: .publisher(PublisherProblem(failure)), retry: self, host: openingHost)
         case .savedRevision:
             return LinkRecovery(
                 problem: .publisher(PublisherProblem(failure)), retry: original, host: openingHost)
@@ -80,12 +84,16 @@ extension ReaderRequest {
             restoring = restore
             notice = .available
         case .publisher(let link):
-            guard (failure as? ReadingError) == .stale,
+            guard (failure as? ReadingError) == .stale || (failure as? ReadingError) == .restricted,
                 let saved = try await link.savedDocument(in: store, for: session)
             else { return nil }
             document = saved
             restoring = false
             notice = .available
+        case .online(let update, .some(let restore)):
+            document = update.document
+            restoring = restore
+            notice = .superseded
         case .savedRevision(let previous, _):
             document = previous.document
             restoring = previous.restoring
@@ -95,7 +103,12 @@ extension ReaderRequest {
         try Task.checkCancellation()
         try session.validate(permit)
         guard let offer = try await session.reviewSavedUpdate(document, in: store, restoring: restoring)
-        else { return nil }
+        else {
+            guard let online = try await session.reviewOnlineUpdate(document, in: store) else { return nil }
+            return LinkRecovery(
+                problem: .publisher(.restricted), retry: .linked(document, restoring: restoring),
+                host: online.host, online: online)
+        }
         let host = try await store.publisherHost(document, permit: permit)
         return LinkRecovery(
             problem: .publisher(.changed), retry: .linked(document, restoring: restoring),

@@ -7,6 +7,7 @@ public final class WindowLink: ReadingSurface {
     public enum Status: Equatable { case inactive, inspecting, ready, temporary, unavailable }
     public private(set) var status = Status.inactive
     public private(set) var item: LibraryItem?
+    public private(set) var onlineUpdate: OnlineUpdate?
     public private(set) var choices: [RevisionChoice] = []
     public private(set) var host: String?
 
@@ -196,6 +197,9 @@ public final class WindowLink: ReadingSurface {
                 let item = try await self.session.linkedItem(in: client.store)
                 try Task.checkCancellation()
                 let choices = try await self.session.revisionChoices(in: client.store)
+                let online =
+                    item.hasOnlineUpdate
+                    ? try await self.session.reviewOnlineUpdate(item.id, in: client.store) : nil
                 let now = client.store.now()
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
                 if item.reuse == .onlineOnly { self.display.progress.clearReading() }
@@ -203,6 +207,7 @@ public final class WindowLink: ReadingSurface {
                 self.failure = item.lastFailure
                 self.host = item.host
                 self.choices = choices
+                self.onlineUpdate = online
                 self.status = .ready
                 self.scheduleExpiry(after: now, request: request)
                 if checkAfter { _ = self.startCheck(onOpen: true) }
@@ -237,6 +242,7 @@ public final class WindowLink: ReadingSurface {
         expiry = nil
         item = nil
         choices = []
+        onlineUpdate = nil
     }
 
     public func clearReading() {

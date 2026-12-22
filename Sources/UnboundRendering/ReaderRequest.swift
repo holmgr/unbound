@@ -16,6 +16,7 @@ enum ReaderRequest {
     case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
     case linked(UUID, restoring: Bool, reconnect: Bool = false)
     case savedRevision(SavedUpdate, RevisionResolution)
+    case online(OnlineUpdate, restoring: Bool?)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
 
     enum Outcome {
@@ -62,6 +63,10 @@ enum ReaderRequest {
         case .file(let url):
             let selection = try await session.openSelection(url, using: files, matching: store)
             return .displayed(selection.retention)
+        case .online(let offer, _):
+            guard let client else { throw StorageFailure.unavailable }
+            try await session.openOnline(offer, using: client, progress: progress)
+            return .displayed(.temporary)
         case .savedRevision(let offer, let resolution):
             guard let client else { throw StorageFailure.unavailable }
             let result = try await session.acceptSavedUpdate(

@@ -45,6 +45,9 @@ public final class LinkReview: ReadingSurface {
     }
 
     func superseded() {
+        guard let revision = display.reading?.revision, (try? session.bind(self, to: revision)) != nil else {
+            return
+        }
         decision = nil
         problem = .superseded
     }

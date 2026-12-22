@@ -343,3 +343,105 @@ func readerSavedUpdateLaterDoesNotOutliveAuthorizationOrCancelTheNextReview() as
     reader.cancelSavedUpdate(current)
     #expect(reader.savedUpdate == nil && reader.reconnectHost == nil && fixture.server.requests.count == 2)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerOnlineUpdateKeepsTheOldPinnedCopyAndNeverOffersTheBodyOfTheCheck(scope: Protection) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+            .init(404),
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)),
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let a = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    await reader.link.inspect()?.value
+    let item = try #require(reader.link.item)
+    await reader.link.change(.pin(true), for: item)?.value
+    let check = try #require(reader.link.check())
+    await check.value
+    let offer = try #require(reader.link.onlineUpdate)
+    #expect(offer.host == "manuals.example.com" && reader.link.item?.isPinned == true)
+    #expect(reader.versions.update == nil && reader.link.item?.hasOnlineUpdate == true)
+    #expect(reader.display.reading?.revision == a.revision && reader.display.reading?.anchor == a.anchor)
+    await reader.link.inspect()?.value
+    #expect(reader.acceptOnline(offer) == nil && fixture.server.requests.count == 2)
+    let current = try #require(reader.link.onlineUpdate)
+    let attempt = try #require(reader.acceptOnline(current))
+    await attempt.value
+    #expect(
+        reader.problem == .publisher(.missing) && reader.canRetry
+            && reader.display.reading?.revision == a.revision)
+    let retry = try #require(reader.retry())
+    await retry.value
+    let new = try #require(reader.display.reading)
+    #expect(new.origin == .onlineOnly && new.summary.pageCount == 3 && new.document != a.document)
+    #expect(reader.link.status == .temporary && reader.link.host == "manuals.example.com")
+    #expect(reader.display.progress.status == .inactive && !reader.canRemember)
+    #expect(
+        reader.link.onlineUpdate == nil && reader.savedOnline == nil && reader.acceptOnline(current) == nil)
+    #expect(fixture.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", nil, nil])
+    let previous = try await fixture.cold(UUID())
+    defer { previous.close() }
+    await previous.reopenLinked(a.document)?.value
+    #expect(previous.display.reading?.revision == a.revision && previous.display.reading?.anchor == a.anchor)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal(entered: Bool) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(304, headers: ["Cache-Control": "no-store"]),
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original)),
+        ], scope: .protected, policy: "public")
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    if entered {
+        let input = try #require(reader.enterLink(fixture.address))
+        await reader.submitLink(input)?.value
+    } else {
+        await reader.restoreWindow(fixture.window)?.value
+    }
+    let old = try #require(reader.savedOnline)
+    #expect(reader.display.reading == nil && reader.reconnectHost == "manuals.example.com")
+    #expect(!reader.canRetry && reader.savedChange == nil && fixture.server.requests.count == 2)
+    reader.session.lock()
+    #expect(reader.savedOnline == nil && reader.reconnectHost == nil && old.host == nil)
+    try await reader.session.unlock()
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedOnline)
+    #expect(reader.acceptOnline(old) == nil && fixture.server.requests.count == 2)
+    let accept = try #require(reader.acceptOnline(offer))
+    await accept.value
+    #expect(reader.display.reading?.origin == .onlineOnly && reader.link.host == "manuals.example.com")
+    #expect(reader.problem == nil && reader.savedOnline == nil && fixture.server.requests.count == 3)
+}
+
+@Test @MainActor
+func readerOnlineUpdateRequiresConsentAgainIfThePublisherOffersASavedCandidate() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+            .init(200, headers: ["ETag": "\"c\""], body: ReferenceManual.pdf(.duplicated)),
+        ], policy: "public")
+    defer { fixture.close() }
+    let a = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    await reader.link.inspect()?.value
+    let update = try #require(reader.link.onlineUpdate)
+    let open = try #require(reader.acceptOnline(update))
+    await open.value
+    #expect(reader.link.onlineUpdate == nil && reader.versions.update != nil && reader.savedUpdate == nil)
+    #expect(
+        reader.problem == nil && reader.display.reading?.anchor == a.anchor
+            && reader.display.reading?.revision == a.revision)
+    #expect(fixture.server.requests.count == 3 && reader.versions.problem == .superseded)
+    reader.close()
+    #expect(reader.versions.problem == nil && reader.versions.update == nil)
+}

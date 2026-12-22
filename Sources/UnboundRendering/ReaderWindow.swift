@@ -28,7 +28,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var problem: ReaderProblem?
     public private(set) var dimOriginal: Bool
     private var retrySource: ReaderRequest?
-    public var canRetry: Bool { retrySource != nil }
+    public var canRetry: Bool { retrySource != nil && savedOnline == nil }
 
     @ObservationIgnored private let defaults: UserDefaults?
 
@@ -405,6 +405,20 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
     }
 
+    public private(set) var savedOnline: OnlineUpdate?
+    @discardableResult public func acceptOnline(_ offer: OnlineUpdate) -> Task<Void, Never>? {
+        guard !isOpening, !isRemembering, !needsLinkRetry, linkDraft == nil, libraryID == nil,
+            savedChange == nil, offer.host != nil, (try? session.permit()) != nil
+        else { return nil }
+        if savedOnline?.id == offer.id, case .linked(_, let restoring, _) = retrySource {
+            return open(.online(offer, restoring: restoring))
+        }
+        guard problem == nil, link.onlineUpdate?.id == offer.id, !link.isChecking,
+            !link.isSavingSetting, !versions.isDeferring
+        else { return nil }
+        return open(.online(offer, restoring: nil))
+    }
+
     public private(set) var savedUpdate: SavedUpdate?
     public private(set) var savedPageUnavailable = false
     @discardableResult
@@ -495,6 +509,7 @@ public final class ReaderWindow: ReadingSurface {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
         if case .publisher(let input) = source { openingHost = input.host }
+        if case .online(let offer, _) = source { openingHost = offer.host }
         if let document = source.linkToShow, let store {
             let host = try await store.publisherHost(document, permit: grant)
             try session.validate(grant)
@@ -682,6 +697,14 @@ public final class ReaderWindow: ReadingSurface {
             problem = .publisher(.changed)
             return
         }
+        if case .online(_, nil) = source, isOpening, (failure as? ReadingError) == .stale {
+            // A newly reusable response follows the normal update workflow.
+            // Keep the old view in place, even when the new copy is ready.
+            await link.inspect()?.value
+            guard request == id, (try? session.validate(grant)) != nil else { return }
+            if versions.update != nil { versions.superseded() }
+            return
+        }
         if case .revision = source, isOpening {
             await link.inspect()?.value
             guard request == id, (try? session.validate(grant)) != nil else { return }
@@ -701,6 +724,7 @@ public final class ReaderWindow: ReadingSurface {
             guard request == id, (try? session.validate(grant)) != nil else { return }
             reconnectHost = recovery.host
             problem = recovery.problem
+            savedOnline = recovery.online
             savedUpdate = recovery.offer
             savedChange = recovery.notice
             retrySource = recovery.offer == nil ? recovery.retry : nil
@@ -742,7 +766,7 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func retry() -> Task<Void, Never>? {
-        guard let retrySource else { return nil }
+        guard savedOnline == nil, let retrySource else { return nil }
         if case .revision(let offer, let resolution, let position, let focus) = retrySource {
             guard let current = versions.update, current.id == offer.id, current.reuse == offer.reuse,
                 position == display.reading?.anchor, focus == display.focus?.id
@@ -765,6 +789,7 @@ public final class ReaderWindow: ReadingSurface {
         if savedOffer != nil || savedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
         savedUpdate = nil
+        savedOnline = nil
         savedPageUnavailable = false
         savedChange = nil
         reconnectHost = nil
