@@ -4,7 +4,10 @@ public enum ReadingMode: String, Sendable, Codable {
     case reader, original
 }
 
+public enum ReadingOrigin: Sendable { case local, linked, onlineOnly }
+
 public struct OpenPDF: Sendable {
+    var origin: ReadingOrigin = .local
     var style: ReaderStyle?
     var activation: RevisionActivation?
     var cachedAccess: CachedAccess?
@@ -27,6 +30,7 @@ public struct OpenPDF: Sendable {
 }
 
 public struct ReadingSnapshot: Sendable {
+    public internal(set) var origin: ReadingOrigin = .local
     public let summary: PDFSummary
     public let document: UUID
     public let revision: UUID

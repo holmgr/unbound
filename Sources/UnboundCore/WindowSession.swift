@@ -28,6 +28,7 @@ public final class WindowSession {
     private var current: SessionPermit?
     private var attempt: UUID?
     private var pendingOpen: UUID?
+    private var stopPending: (@Sendable () -> Void)?
     private var navigation: UUID?
     private var committingRevision = false
     private var content: WindowContent?
@@ -101,15 +102,33 @@ public final class WindowSession {
         _ = try permit()
         guard !committingRevision else { throw .stale }
         let ticket = OpenTicket()
+        stopPending?()
+        stopPending = nil
         pendingOpen = ticket.id
         navigation = nil
         return ticket
+    }
+
+    func duringOpen<T: Sendable>(_ ticket: OpenTicket, operation: @escaping @Sendable () async throws -> T)
+        async throws -> T
+    {
+        guard pendingOpen == ticket.id else { throw ReadingError.stale }
+        let task = Task { try await operation() }
+        stopPending = { task.cancel() }
+        defer { if pendingOpen == ticket.id { stopPending = nil } }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     public func cancelOpen() {
         // Once the atomic acceptance transaction begins, only revocation may interrupt publication.
         guard !committingRevision || isClosed || isLocked else { return }
         pendingOpen = nil
+        stopPending?()
+        stopPending = nil
         navigation = nil
     }
 
@@ -121,6 +140,7 @@ public final class WindowSession {
         let ticket = try ticket ?? beginOpen()
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
         pendingOpen = nil
+        stopPending = nil
         navigation = ticket.id
         let source = SourcePDF(data: request.data, permit: grant)
         let summary = try await source.inspect()
@@ -136,6 +156,7 @@ public final class WindowSession {
         let start = request.position ?? page.start
         guard page.contains(start) else { throw ReadingError.invalidPosition }
         var reading = ReadingSnapshot(
+            origin: request.cachedAccess != nil || request.activation != nil ? .linked : request.origin,
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader),
             style: request.style ?? ReaderStyle()

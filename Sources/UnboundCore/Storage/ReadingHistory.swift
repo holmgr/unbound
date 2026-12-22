@@ -67,6 +67,7 @@ public struct ProgressEdit: Sendable {
 extension WindowSession {
     public func captureProgress(_ intent: ProgressIntent) throws -> ProgressEdit {
         let reading = try perform(.read)
+        guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         let record = ReadingRecord(
             order: InputOrder(intent), revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
