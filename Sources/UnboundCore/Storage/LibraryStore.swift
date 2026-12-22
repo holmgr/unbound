@@ -22,6 +22,20 @@ public actor LibraryStore {
     let now: @Sendable () -> Date
     let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles
+    private var checkedStartup = false
+
+    func prepareForReading(permit: SessionPermit) throws {
+        try permit.require(scope)
+        guard !checkedStartup else { return }
+        do {
+            _ = try recover(permit: permit)
+            checkedStartup = true
+        } catch StorageFailure.conflict {
+            // A simultaneous transfer owns the folder. Read the notices now
+            // and try orphan collection at the next authorized opportunity.
+        }
+    }
+
     private var drafts: [UUID: Draft] = [:]
 
     private struct Draft {
