@@ -61,6 +61,7 @@ struct ReaderScene: View {
                 WelcomeView(reader: reader)
                     .focused($focus, equals: .welcome)
             }
+            SaveRecoveryBar(reader: reader)
         }
         .background(.background)
         .disabled(reader.savedChange != nil)
@@ -73,7 +74,7 @@ struct ReaderScene: View {
             _ in
             reader.changes.checkOnReturn()
         }
-        .task { await reader.loadRecentFiles() }
+        .task { await reader.checkLibrary() }
         .sheet(
             item: Binding(
                 get: { reader.removal.prompt },

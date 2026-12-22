@@ -11,6 +11,7 @@ public enum ReaderProblem: Equatable {
 @MainActor @Observable
 public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
+    public let recovery: WindowRecovery
     public let removal: FileRemoval
     public let changes: LocalReview
     public let finder: WindowFind
@@ -40,6 +41,13 @@ public final class ReaderWindow: ReadingSurface {
         display.isFocused = isFocused
     }
 
+    public func checkLibrary() async {
+        guard let grant = try? session.permit() else { return }
+        await recovery.check()
+        guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
+        await loadRecentFiles()
+    }
+
     public func loadRecentFiles() async {
         guard let grant = try? session.permit() else { return }
         do {
@@ -58,6 +66,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil) {
         self.store = store
+        recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
         changes = LocalReview(session: session, files: files)

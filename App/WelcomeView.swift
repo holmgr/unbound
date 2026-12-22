@@ -48,7 +48,7 @@ struct WelcomeView: View {
             .accessibilityIdentifier("welcome.open")
             .help("Choose a PDF to read (⌘O)")
             .padding(.top, recents ? 4 : 16)
-            if reader.filesUnavailable {
+            if reader.filesUnavailable && reader.recovery.state != .unavailable {
                 Text("Recent PDFs couldn’t be loaded.")
                 Button("Try Again") { Task { await reader.loadRecentFiles() } }
             } else if recents {
