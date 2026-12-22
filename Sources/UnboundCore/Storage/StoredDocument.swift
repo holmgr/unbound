@@ -44,6 +44,7 @@ struct StoredDocument: Codable, Sendable {
     var history: ReadingHistory?
     var refreshID: UUID?
     var onlineChange: Date?
+    var deferred: [UUID: UUID]?
 
     func revision(_ id: UUID) throws -> StoredRevision {
         guard let revision = revisions[id], revision.id == id else { throw StorageFailure.corrupt }
