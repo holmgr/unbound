@@ -10,6 +10,8 @@
     {"wait": "locked", "timeoutMS": 1},
     {"command": "unlock"},
     {"wait": "empty", "timeoutMS": 1},
+    {"command": "openManual"},
+    {"wait": "ready", "timeoutMS": 1},
     {"command": "lock"},
     {"command": "read", "expect": {"error": "locked"}},
     {"command": "close"},

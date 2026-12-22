@@ -5,7 +5,8 @@ public enum Protection: String, Sendable, Codable {
 }
 
 public enum ReadingError: String, Error, Sendable, CaseIterable {
-    case locked, closed, empty, stale, authenticationFailed, cancelled
+    case locked, closed, empty, stale, authenticationFailed, cancelled, restricted, invalidPosition,
+        invalidPDF
 }
 
 public enum ReadingCommand: Sendable {
@@ -21,6 +22,9 @@ public final class WindowSession {
     private let authenticator: (any SessionAuthenticating)?
     private var current: SessionPermit?
     private var attempt: UUID?
+    private var pendingOpen: UUID?
+    private var navigation: UUID?
+    private var content: WindowContent?
 
     public init(scope: Protection, authenticator: (any SessionAuthenticating)? = nil) {
         self.scope = scope
@@ -77,13 +81,87 @@ public final class WindowSession {
     private func revoke() {
         current?.revoke()
         current = nil
+        content = nil
+        cancelOpen()
         let pending = attempt != nil
         attempt = nil
         if pending { authenticator?.cancel() }
     }
 
-    public func perform(_ command: ReadingCommand) throws(ReadingError) {
+    public func beginOpen() throws(ReadingError) -> OpenTicket {
         _ = try permit()
-        throw .empty
+        let ticket = OpenTicket()
+        pendingOpen = ticket.id
+        navigation = nil
+        return ticket
+    }
+
+    public func cancelOpen() {
+        pendingOpen = nil
+        navigation = nil
+    }
+
+    /// The old view stays readable until a complete first page is authorized for publication.
+    @discardableResult
+    public func open(_ request: OpenPDF, ticket: OpenTicket? = nil) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        let ticket = try ticket ?? beginOpen()
+        guard pendingOpen == ticket.id else { throw ReadingError.stale }
+        pendingOpen = nil
+        navigation = ticket.id
+        let source = SourcePDF(data: request.data, permit: grant)
+        let summary = try await source.inspect()
+        try validate(grant)
+        guard navigation == ticket.id else { throw ReadingError.stale }
+        let page = try await source.readingPage(at: request.position?.page ?? 0)
+        try Task.checkCancellation()
+        try validate(grant)
+        guard navigation == ticket.id else { throw ReadingError.stale }
+        let start = request.position ?? page.start
+        guard page.contains(start) else { throw ReadingError.invalidPosition }
+        let reading = ReadingSnapshot(
+            summary: summary, document: request.document, revision: request.revision,
+            page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader)
+        )
+        content = WindowContent(source: source, bytes: request.data, reading: reading)
+        return reading
+    }
+
+    @discardableResult
+    public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        guard let source = content?.source else { throw ReadingError.empty }
+        let id = UUID()
+        navigation = id
+        let page = try await source.readingPage(at: index)
+        try Task.checkCancellation()
+        try validate(grant)
+        guard navigation == id, let content, content.source === source else { throw ReadingError.stale }
+        let location = position ?? page.start
+        guard page.contains(location) else { throw ReadingError.invalidPosition }
+        content.reading.page = page
+        content.reading.anchor = location
+        return content.reading
+    }
+
+    public func originalBytes(for revision: UUID) throws(ReadingError) -> Data {
+        _ = try permit()
+        guard let content else { throw .empty }
+        guard revision == content.reading.revision else { throw .stale }
+        return content.bytes
+    }
+
+    @discardableResult
+    public func perform(_ command: ReadingCommand) throws(ReadingError) -> ReadingSnapshot {
+        _ = try permit()
+        guard let content else { throw .empty }
+        switch command {
+        case .read, .inspect: break
+        case .copy:
+            guard content.reading.summary.allowsCopy else { throw .restricted }
+        case .print, .share, .export:
+            throw .restricted
+        }
+        return content.reading
     }
 }

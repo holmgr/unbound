@@ -4,7 +4,7 @@ import UnboundCore
 @main
 @MainActor
 enum Driver {
-    static let scenarios = ["private-lock"]
+    static let scenarios = ["private-lock", "reader-smoke"]
 
     static func main() async {
         do {

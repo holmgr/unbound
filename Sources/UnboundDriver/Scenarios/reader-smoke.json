@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "steps": [
+    {"wait": "empty", "timeoutMS": 1},
+    {"command": "openManual"},
+    {"wait": "ready", "timeoutMS": 1},
+    {"command": "read"},
+    {"command": "openInvalid", "expect": {"error": "invalidPDF"}},
+    {"wait": "ready", "timeoutMS": 1}
+  ]
+}

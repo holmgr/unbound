@@ -94,6 +94,19 @@ class DriverContract(unittest.TestCase):
         ], scope="protected")
         self.assertEqual(result["state"], "locked")
 
+    def test_reader_from_real_pdf_and_invalid_replacement(self):
+        self.assertIn("reader-smoke", invoke("list")["scenarios"])
+        result = custom([
+            {"command": "openManual"},
+            {"wait": "ready", "timeoutMS": 1},
+            {"command": "openInvalid", "expect": {"error": "invalidPDF"}},
+            {"command": "read"}
+        ])
+        self.assertEqual(result["state"], "ready")
+        locked = custom([{"command": "openManual", "expect": {"error": "locked"}}],
+                        scope="protected")
+        self.assertEqual(locked["state"], "locked")
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))

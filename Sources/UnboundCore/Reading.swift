@@ -1,0 +1,61 @@
+import Foundation
+
+public enum ReadingMode: String, Sendable, Codable {
+    case reader, original
+}
+
+public struct OpenPDF: Sendable {
+    public let data: Data
+    public let document: UUID
+    public let revision: UUID
+    public let position: SourcePosition?
+    public let mode: ReadingMode?
+
+    public init(
+        data: Data, document: UUID = UUID(), revision: UUID = UUID(), position: SourcePosition? = nil,
+        mode: ReadingMode? = nil
+    ) {
+        self.data = data
+        self.document = document
+        self.revision = revision
+        self.position = position
+        self.mode = mode
+    }
+}
+
+public struct ReadingSnapshot: Sendable {
+    public let summary: PDFSummary
+    public let document: UUID
+    public let revision: UUID
+    public internal(set) var page: ReadingPage
+    public internal(set) var anchor: SourcePosition
+    public internal(set) var mode: ReadingMode
+}
+
+public struct OpenTicket: Sendable {
+    let id = UUID()
+}
+
+@MainActor
+final class WindowContent {
+    let source: SourcePDF
+    let bytes: Data
+    var reading: ReadingSnapshot
+
+    init(source: SourcePDF, bytes: Data, reading: ReadingSnapshot) {
+        self.source = source
+        self.bytes = bytes
+        self.reading = reading
+    }
+}
+
+extension ReadingPage {
+    var start: SourcePosition {
+        blocks.first?.id ?? SourcePosition(page: index, offset: 0)
+    }
+
+    func contains(_ position: SourcePosition) -> Bool {
+        guard position.page == index else { return false }
+        return position.offset == 0 || blocks.contains { $0.offset(of: position) != nil }
+    }
+}

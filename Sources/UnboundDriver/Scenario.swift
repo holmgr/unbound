@@ -6,11 +6,11 @@ enum InputError: String, Error {
 }
 
 enum Operation: String, CaseIterable, Codable {
-    case read, copy, inspect, close, lock, unlock, cancelUnlock
+    case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
 }
 
 enum State: String, CaseIterable, Codable {
-    case locked, closed, empty
+    case locked, closed, empty, ready
 }
 
 struct Scenario: Codable {

@@ -1,5 +1,7 @@
 import CryptoKit
+import Foundation
 import UnboundCore
+import UnboundFixtures
 
 @MainActor
 final class ScriptedAuth: SessionAuthenticating {
@@ -24,7 +26,8 @@ struct ScenarioRun {
 
     var state: State {
         if session.isClosed { return .closed }
-        return session.isLocked ? .locked : .empty
+        if session.isLocked { return .locked }
+        return (try? session.perform(.inspect)) == nil ? .empty : .ready
     }
 
     mutating func execute(_ scenario: Scenario) async -> String? {
@@ -54,6 +57,16 @@ struct ScenarioRun {
 
     private func apply(_ operation: Operation) async throws(ReadingError) {
         switch operation {
+        case .openManual, .openInvalid:
+            let ticket = try session.beginOpen()
+            let data = operation == .openManual ? ReferenceManual.pdf(.original) : Data()
+            do {
+                try await session.open(OpenPDF(data: data), ticket: ticket)
+            } catch let error as ReadingError {
+                throw error
+            } catch {
+                throw .invalidPDF
+            }
         case .read: try session.perform(.read)
         case .copy: try session.perform(.copy)
         case .inspect: try session.perform(.inspect)

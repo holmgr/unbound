@@ -54,6 +54,7 @@ The check inspects entitlements, deployment floor, runtime flags, signature, res
 ```sh
 swift run unbound-driver list --json
 swift run unbound-driver schema --json
+swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
 swift run unbound-driver run - --seed 1 --json < Sources/UnboundDriver/Scenarios/private-lock.json
 swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
