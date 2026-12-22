@@ -54,6 +54,7 @@ case "${1:-}" in
         swift build -c release -Xswiftc -warnings-as-errors
         swift test -c release -Xswiftc -warnings-as-errors
         python3 Tests/Driver/contract.py .build/release/unbound-driver
+        python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)
         echo 'usage: scripts/verify core|app|ui|tls|address|thread|release' >&2

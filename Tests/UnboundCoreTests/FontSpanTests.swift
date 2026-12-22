@@ -37,3 +37,26 @@ func inlineEmphasisAndSpacedGlyphsKeepTheirOwnSourceRanges() async throws {
     #expect(footnote.isItalic)
     #expect(abs(footnote.size - 10) < 0.1)
 }
+
+@Test @MainActor
+func fontMeasurementsFollowTextAndPageTransformsAndLeading() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    var page = ProofPage()
+    page.content += """
+        q 2 0 0 2 22 40 cm
+        BT /F4 6 Tf 1 0 0 1 25 300 Tm 12 TL (North) Tj
+        /F5 6 Tf (South) ' T* /F3 6 Tf (East) Tj ET Q
+
+        """
+    page.line("West", y: 440)
+    let doc = try SourcePDF(data: SyntheticPDF.render([page]), permit: owner.permit())
+    let positioned = try await doc.page(at: 0)
+    #expect(positioned.warning == nil)
+    #expect(positioned.lines.map(\.text) == ["North", "South", "East", "West"])
+    let styles = positioned.lines.compactMap { $0.styles.first }
+    #expect(styles.map(\.size) == [12, 12, 12, 14])
+    #expect(styles.map(\.isItalic) == [true, false, false, false])
+    #expect(styles.map(\.isBold) == [false, true, false, false])
+    #expect(styles.map(\.isCode) == [false, false, true, false])
+}

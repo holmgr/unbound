@@ -21,7 +21,7 @@ The [Mac workflow](.github/workflows/mac.yml) and local checks use the same comm
 | `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, benchmark calculation checks |
 | `scripts/verify app` | Scheme discovery, Debug, test build, separate raster build, local Release archive and inspection |
 | `scripts/verify ui` | Logged-in ordinary window tests, pixel checks and accessibility audits |
-| `scripts/verify release` | Optimized Swift tests and driver |
+| `scripts/verify release` | Optimized Swift tests, driver and zero leaks on ordinary reader-smoke using Apple's `leaks --noContent --atExit` |
 | `scripts/verify address` | Address Sanitizer in a separate scratch directory |
 | `scripts/verify thread` | Thread Sanitizer in a separate scratch directory |
 

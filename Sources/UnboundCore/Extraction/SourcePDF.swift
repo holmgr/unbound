@@ -123,16 +123,17 @@ public actor SourcePDF {
     }
 
     private func extract(_ page: PDFPage, index: Int, bounds: CGRect) throws -> PositionedPage {
-        guard let attributed = page.attributedString, attributed.length > 0 else {
+        guard let value = page.string, !value.isEmpty else {
             return PositionedPage(index: index, bounds: bounds, lines: [], warning: .noText)
         }
-        guard attributed.length == page.numberOfCharacters else {
+        let text = value as NSString
+        guard text.length == page.numberOfCharacters, let ref = page.pageRef else {
             return PositionedPage(index: index, bounds: bounds, lines: [], warning: .complexLayout)
         }
-        let text = attributed.string as NSString
+        let paint = PagePaint.scan(ref)
         var position = 0
         var lines: [SourceLine] = []
-        var warning = drawingWarning(page)
+        var warning = paint.warning
         if page.rotation != 0 { warning = .complexLayout }
         while position < text.length {
             try checkAccess()
@@ -154,44 +155,14 @@ public actor SourcePDF {
                 warning = .complexLayout
                 continue
             }
-            var styles: [SourceStyle] = []
-            attributed.enumerateAttribute(.font, in: range) { value, span, _ in
-                guard let font = value as? NSFont else { return }
-                let traits = font.fontDescriptor.symbolicTraits
-                styles.append(
-                    SourceStyle(
-                        range: span, size: font.pointSize,
-                        isBold: traits.contains(.bold), isItalic: traits.contains(.italic),
-                        isCode: traits.contains(.monoSpace)
-                    ))
-            }
+            let spans = paint.styles(for: value, range: range, box: box)
+            if spans == nil && warning == nil { warning = .complexLayout }
+            let styles = spans ?? []
             lines.append(SourceLine(text: value, range: range, bounds: box, styles: styles))
         }
         return PositionedPage(
             index: index, bounds: bounds, lines: lines, warning: lines.isEmpty ? .noText : warning)
     }
-}
-
-/// A painted path, image, form XObject or shading can carry information absent from selectable text.
-/// Treat an unscannable stream conservatively. Do not fetch or follow any PDF action.
-private func drawingWarning(_ page: PDFPage) -> PageWarning? {
-    guard let ref = page.pageRef, let table = CGPDFOperatorTableCreate() else { return .complexLayout }
-    defer { CGPDFOperatorTableRelease(table) }
-    for name in ["Do", "BI", "EI", "sh", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"] {
-        CGPDFOperatorTableSetCallback(table, name) { _, context in
-            context?.assumingMemoryBound(to: Bool.self).pointee = true
-        }
-    }
-    let stream = CGPDFContentStreamCreateWithPage(ref)
-    defer { CGPDFContentStreamRelease(stream) }
-    var painted = false
-    let completed = withUnsafeMutablePointer(to: &painted) { result in
-        let scanner = CGPDFScannerCreate(stream, table, result)
-        defer { CGPDFScannerRelease(scanner) }
-        return CGPDFScannerScan(scanner)
-    }
-    guard completed else { return .complexLayout }
-    return painted ? .graphics : nil
 }
 
 extension SourcePDF {
