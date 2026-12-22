@@ -270,6 +270,7 @@ public final class WindowSession {
             page: page, anchor: start, mode: summary.allowsCopy ? preferredMode : .original,
             style: request.style ?? ReaderStyle()
         )
+        if let access = request.cachedAccess { reading.reopenedOffline = access.validation == nil }
         try request.cachedAccess?.check(grant, ticket: ticket)
         if let change = request.localChange {
             guard request.local?.digest == change.offer.digest else { throw ReadingError.stale }

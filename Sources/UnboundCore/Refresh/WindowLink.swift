@@ -19,20 +19,34 @@ public final class WindowLink: ReadingSurface {
     @ObservationIgnored private var checkWork: Task<Void, Never>?
 
     @discardableResult public func check() -> Task<Void, Never>? {
+        startCheck(onOpen: false)
+    }
+
+    private func startCheck(onOpen: Bool) -> Task<Void, Never>? {
         guard canCheck, let item, let client, let grant = try? session.permit() else { return nil }
+        if onOpen {
+            guard item.updates == .automatic, !item.isFresh || item.publisher != item.revision else {
+                return nil
+            }
+        }
         let id = UUID()
         checkID = id
-        failure = nil
+        if !onOpen { failure = nil }
         let document = item.id
         let work = Task { [weak self] in
             var failure: CheckFailure?
+            var attempted = true
             do {
-                _ = try await client.check(document, permit: grant)
+                if onOpen {
+                    attempted = try await client.checkIfDue(document, on: .opened, permit: grant) != nil
+                } else {
+                    _ = try await client.check(document, permit: grant)
+                }
             } catch {
                 failure = error is CancellationError ? .interrupted : CheckFailure(error)
             }
             guard let self, self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
-            await self.inspect()?.value
+            if attempted { await self.inspect()?.value }
             guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             // Even reserving a request can fail, e.g. if the disk is full.
             // Show that failure even when no new attempt could be recorded.
@@ -67,7 +81,9 @@ public final class WindowLink: ReadingSurface {
     @ObservationIgnored private var expiry: Task<Void, Never>?
 
     /// Never delay the first page on an integrity scan of a large saved body.
-    @discardableResult package func attach(temporaryHost: String? = nil) -> Task<Void, Never>? {
+    @discardableResult package func attach(
+        temporaryHost: String? = nil, afterOpen: Bool = false
+    ) -> Task<Void, Never>? {
         clearReading()
         guard let reading = try? session.perform(.inspect), reading.origin != .local,
             (try? session.bind(self, to: reading.revision)) != nil
@@ -78,12 +94,14 @@ public final class WindowLink: ReadingSurface {
             return nil
         }
         status = .inspecting
-        return inspect()
+        return inspect(checkAfter: afterOpen && reading.reopenedOffline)
     }
 
     /// Re-evaluate the saved copies on wake, clock changes and expiry.
     /// No link is contacted, even for an expired must-revalidate response.
-    @discardableResult public func inspect() -> Task<Void, Never>? {
+    @discardableResult public func inspect() -> Task<Void, Never>? { inspect(checkAfter: false) }
+
+    private func inspect(checkAfter: Bool) -> Task<Void, Never>? {
         guard status != .inactive, status != .temporary, let client,
             let grant = try? session.permit()
         else { return nil }
@@ -106,6 +124,7 @@ public final class WindowLink: ReadingSurface {
                 self.choices = choices
                 self.status = .ready
                 self.scheduleExpiry(after: now, request: request)
+                if checkAfter { _ = self.startCheck(onOpen: true) }
             } catch {
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
                 self.status = .unavailable

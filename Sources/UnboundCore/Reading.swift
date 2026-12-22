@@ -34,6 +34,9 @@ public struct OpenPDF: Sendable {
 
 public struct ReadingSnapshot: Sendable {
     public internal(set) var origin: ReadingOrigin = .local
+    /// An eligible disk open needs a separate freshness check. A body just
+    /// obtained or validated with the publisher must not be fetched twice.
+    var reopenedOffline = false
     public let summary: PDFSummary
     public let document: UUID
     public let revision: UUID

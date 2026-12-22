@@ -513,7 +513,7 @@ public final class ReaderWindow: ReadingSurface {
                 if case .file = source, self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
                 guard self.request == id else { return }
-                self.link.attach(temporaryHost: self.openingHost)
+                self.link.attach(temporaryHost: self.openingHost, afterOpen: true)
                 await self.changes.attach()
                 if source.accepting || source.selection != nil && self.display.progress.document != nil {
                     await self.loadRecentFiles()
