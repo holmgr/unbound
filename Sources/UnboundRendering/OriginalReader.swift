@@ -11,7 +11,8 @@ public final class OriginalReader: NSView, ReadingSurface {
 
     public var pageIndex: Int? {
         guard let owner, let current = try? owner.perform(.read), current.revision == pdf.revision,
-            let doc = pdf.document, let page = pdf.currentPage
+            let doc = pdf.document,
+            let page = pdf.page(for: CGPoint(x: pdf.bounds.midX, y: pdf.bounds.midY), nearest: true)
         else { return nil }
         let index = doc.index(for: page)
         return index < doc.pageCount ? index : nil
@@ -60,19 +61,38 @@ public final class OriginalReader: NSView, ReadingSurface {
         else { throw ReadingError.invalidPosition }
         try owner.bind(self, to: revision)
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
-        if pdf.document !== doc {
+        let initial = pdf.document !== doc
+        if initial {
             pdf.revision = revision
             pdf.document = doc
             pdf.autoScales = true
         }
-        pdf.go(to: page)
+        // A clip-view scroll alone can report the new page while its canvas is still blank.
+        // Materialize the destination with PDFKit, then align the character without a second visit.
+        if initial || pageIndex != position.page { pdf.go(to: page) }
         pdf.isHidden = false
-        if position.offset > 0, position.offset < page.numberOfCharacters {
-            let rect = page.characterBounds(at: position.offset)
-            if !rect.isEmpty && !rect.isInfinite {
-                pdf.go(to: rect.insetBy(dx: -8, dy: -36), on: page)
+        pdf.layoutSubtreeIfNeeded()
+        guard let surface = pdf.documentView else { throw PDFReadError.invalid }
+        let bounds = page.bounds(for: pdf.displayBox)
+        var target = bounds
+        var context = pdf.pageBreakMargins.top
+        if position.offset > 0, position.offset < page.numberOfCharacters,
+            let selection = page.selection(for: NSRange(location: position.offset, length: 1))
+        {
+            let rect = selection.bounds(for: page)
+            if !rect.isEmpty && !rect.isInfinite && rect.intersects(bounds) {
+                target = rect
+                context = min(96, surface.visibleRect.height / 4)
             }
         }
+        let rect = surface.convert(pdf.convert(target, from: page), from: pdf)
+        let visible = surface.visibleRect
+        let y = surface.isFlipped ? rect.minY - context : rect.maxY - visible.height + context
+        var x = visible.minX
+        if rect.width < visible.width && (rect.minX < visible.minX || rect.maxX > visible.maxX) {
+            x = rect.midX - visible.width / 2
+        }
+        if x.isFinite && y.isFinite { surface.scroll(NSPoint(x: x, y: y)) }
     }
 
     public func clearReading() {
@@ -99,6 +119,14 @@ final class SnapshotPDFView: PDFView {
 
     // The Original surface is read-only. PDF actions never control the app or open external content.
     override func perform(_ action: PDFAction) {}
+
+    // PDFKit records visits internally. A second responder-chain history would
+    // silently move this view away from the session's source anchor.
+    override var canGoBack: Bool { false }
+    override var canGoForward: Bool { false }
+    override func goBack(_ sender: Any?) {}
+    override func goForward(_ sender: Any?) {}
+
     override func print(with printInfo: NSPrintInfo, autoRotate doRotate: Bool) {}
     override func print(
         with printInfo: NSPrintInfo, autoRotate doRotate: Bool, pageScaling scale: PDFPrintScalingMode

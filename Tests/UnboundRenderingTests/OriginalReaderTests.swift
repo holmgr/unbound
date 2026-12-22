@@ -2,8 +2,8 @@ import AppKit
 import PDFKit
 import Testing
 import UnboundCore
-import UnboundFixtures
 
+@testable import UnboundFixtures
 @testable import UnboundRendering
 
 @Test @MainActor
@@ -50,4 +50,70 @@ func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async th
     #expect(reader.pdf.currentSelection == nil)
     #expect(reader.pageIndex == nil)
     #expect(throws: ReadingError.closed) { try reader.display(reading.revision, at: gauge, scheme: .dark) }
+}
+
+@Test @MainActor
+func restoringTheReaderAnchorDoesNotEnableIndependentPDFKitHistory() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let reading = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    for (index, offset) in [(0, 0), (3, 0), (1, 322), (0, 0)] {
+        let anchor = SourcePosition(page: index, offset: offset)
+        try reader.display(reading.revision, at: anchor, scheme: .dark)
+        #expect(reader.pageIndex == index)
+        #expect(!reader.pdf.canGoBack)
+        #expect(!reader.pdf.canGoForward)
+        reader.pdf.goBack(nil)
+        #expect(reader.pageIndex == index)
+        reader.pdf.goForward(nil)
+        #expect(reader.pageIndex == index)
+        if offset > 0 {
+            let page = try #require(reader.pdf.document?.page(at: index))
+            let selection = try #require(page.selection(for: NSRange(location: offset, length: 42)))
+            let rect = reader.pdf.convert(selection.bounds(for: page), from: page)
+            #expect(reader.pdf.visibleRect.contains(rect))
+            #expect(rect.midY > reader.pdf.bounds.midY)
+        }
+    }
+}
+
+@Test(arguments: [0, 2]) @MainActor
+func scrollingToTheDiagramActuallyPaintsTheExpectedPage(index: Int) async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    var diagram = ProofPage()
+    diagram.content = "q 0.18 0.36 0.62 rg 72 310 420 125 re f Q\n"
+    var pages = Array(repeating: ProofPage(), count: 3)
+    pages[index] = diagram
+    let reading = try await owner.open(OpenPDF(data: SyntheticPDF.render(pages)))
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 740), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    let position = SourcePosition(page: index, offset: 0)
+    try reader.display(reading.revision, at: position, scheme: .dark)
+    #expect(reader.pageIndex == position.page)
+    reader.layoutSubtreeIfNeeded()
+    reader.displayIfNeeded()
+    let rep = try #require(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
+    reader.cacheDisplay(in: reader.bounds, to: rep)
+    #expect(reader.pageIndex == position.page)
+    var pixel = [Int](repeating: 255, count: 4)
+    rep.getPixel(&pixel, atX: rep.pixelsWide / 4, y: rep.pixelsHigh * 7 / 10)
+    #expect(pixel[2] > pixel[0] + 60)
+    #expect(pixel[2] > pixel[1] + 30)
 }
