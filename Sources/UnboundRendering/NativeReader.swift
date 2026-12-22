@@ -12,6 +12,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     public var onOriginal: ((Int) -> Void)?
     var onPosition: ((SourcePosition) -> Void)?
     var whenSized: ((NativeReader) -> Void)?
+    var onViewportChange: (() -> Void)?
     private var lastOrigin: NSPoint = .zero
     public var isUsingTextKit2: Bool { text.textLayoutManager != nil }
 
@@ -102,6 +103,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         super.setFrameSize(newSize)
         tile()
         try? reveal(saved.position, distanceFromTop: saved.y)
+        onViewportChange?()
     }
 
     public override func tile() {
@@ -190,6 +192,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         lastOrigin = origin
         guard !aligningViewport, let onPosition, let position = visiblePosition else { return }
         onPosition(position)
+        onViewportChange?()
     }
 
     public func textViewDidChangeSelection(_ notification: Notification) {
@@ -201,6 +204,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 
     public func clearReading() {
         onPosition = nil
+        onViewportChange = nil
         whenSized = nil
         slice = nil
         text.revision = nil
@@ -247,6 +251,12 @@ final class PassageView: NSTextView {
 }
 
 extension NativeReader {
+    var needsMoreText: Bool {
+        let visible = contentView.documentVisibleRect
+        guard !visible.isEmpty, slice != nil else { return false }
+        return text.bounds.height - visible.maxY < max(100, visible.height * 0.25)
+    }
+
     public var visiblePosition: SourcePosition? {
         guard let owner, let slice, let flow = try? owner.read(slice),
             !flow.text.isEmpty, !contentView.documentVisibleRect.isEmpty

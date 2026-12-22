@@ -78,3 +78,33 @@ func progressionStopsOnReplacementNavigationLockOrCancellation() async throws {
         }
     }
 }
+
+@Test @MainActor
+func trailingEdgeFillsAreBoundedAndOnlyApplyToTheAuthorizedVisibleReading() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.unlock()
+    let initial = try await owner.open(OpenPDF(data: ScaleManual.text()))
+    try await display.presentCurrent()
+    let focus = try #require(display.focus)
+    let original = try #require(display.slice)
+    try await display.extendReader(after: original.pages, from: focus)
+    #expect(display.slice?.pages == 0..<12)
+    await #expect(throws: ReadingError.stale) {
+        try await display.extendReader(after: original.pages, from: focus)
+    }
+    for _ in 0..<4 {
+        let pages = try #require(display.slice?.pages)
+        try await display.extendReader(after: pages, from: focus)
+    }
+    #expect(display.slice?.pages == 0..<32)
+    #expect(display.reading?.anchor == initial.anchor)
+    try await display.go(to: 61)
+    await #expect(throws: ReadingError.stale) { try await display.extendReader(after: 0..<32, from: focus) }
+    let next = try #require(display.focus)
+    let range = try #require(display.slice?.pages)
+    owner.lock()
+    await #expect(throws: ReadingError.locked) { try await display.extendReader(after: range, from: next) }
+    #expect(display.slice == nil)
+}

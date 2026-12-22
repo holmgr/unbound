@@ -35,7 +35,8 @@ public struct ReaderCanvas: View {
                 } else if let slice = display.slice {
                     TextSurface(
                         display: display, slice: slice, focus: focus, style: current.style,
-                        scheme: scheme, stronger: stronger, link: onOriginal, failure: onFailure)
+                        scheme: scheme, stronger: stronger, expanding: display.isExpanding,
+                        link: onOriginal, failure: onFailure)
                 } else if display.isExpanding {
                     ProgressView("Preparing page…").accessibilityIdentifier("reader.preparing")
                 }
@@ -54,26 +55,50 @@ public struct ReaderCanvas: View {
 /// expansion midway merely because the same page scrolled another line.
 @MainActor
 private final class ViewportReporter {
-    private var next: (SourcePosition, ReadingFocus)?
+    private struct Observation {
+        let focus: ReadingFocus
+        let apply: @MainActor () async throws -> Void
+    }
+
+    private var next: Observation?
+    private var trailing: Observation?
     private var work: Task<Void, Never>?
 
     func report(
         _ position: SourcePosition, from focus: ReadingFocus,
         to display: ReadingPresentation, failure: @escaping () -> Void
     ) {
-        next = (position, focus)
+        next = Observation(focus: focus) { try await display.follow(position, from: focus) }
+        schedule(display, failure: failure)
+    }
+
+    func fill(
+        _ view: NativeReader, after range: Range<Int>, from focus: ReadingFocus,
+        in display: ReadingPresentation, failure: @escaping () -> Void
+    ) {
+        guard view.needsMoreText else { return }
+        trailing = Observation(focus: focus) { [weak view] in
+            if view?.needsMoreText == true {
+                try await display.extendReader(after: range, from: focus)
+            }
+        }
+        schedule(display, failure: failure)
+    }
+
+    private func schedule(_ display: ReadingPresentation, failure: @escaping () -> Void) {
         guard work == nil else { return }
         work = Task { [weak self, weak display] in
             guard let self, let display else { return }
             defer { self.work = nil }
-            while let (position, origin) = self.next, !Task.isCancelled {
-                self.next = nil
+            while let observation = self.next ?? self.trailing, !Task.isCancelled {
+                // Commit the last visible line before calculating the new page range.
+                if self.next != nil { self.next = nil } else { self.trailing = nil }
                 do {
-                    try await display.follow(position, from: origin)
+                    try await observation.apply()
                 } catch is CancellationError {
                 } catch ReadingError.stale {
                 } catch {
-                    if display.focus?.id == origin.id { failure() }
+                    if display.focus?.id == observation.focus.id { failure() }
                 }
             }
         }
@@ -81,6 +106,7 @@ private final class ViewportReporter {
 
     func stop() {
         next = nil
+        trailing = nil
         work?.cancel()
     }
 }
@@ -93,6 +119,7 @@ private struct TextSurface: NSViewRepresentable {
     let style: ReaderStyle
     let scheme: Scheme
     let stronger: Bool
+    let expanding: Bool
     let link: (Int) -> Void
     let failure: () -> Void
 
@@ -131,6 +158,7 @@ private struct TextSurface: NSViewRepresentable {
 
     private func update(_ view: NativeReader, state: Coordinator) {
         view.onPosition = nil
+        view.onViewportChange = nil
         view.onOriginal = link
         let layout = Layout(pages: slice.pages, style: style, scheme: scheme, stronger: stronger)
         do {
@@ -145,6 +173,13 @@ private struct TextSurface: NSViewRepresentable {
             }
             view.onPosition = { [weak reporter = state.reporter] position in
                 reporter?.report(position, from: focus, to: display, failure: failure)
+            }
+            if !expanding, slice.pages.upperBound < (display.reading?.summary.pageCount ?? 0) {
+                view.onViewportChange = { [weak view, weak reporter = state.reporter] in
+                    guard let view else { return }
+                    reporter?.fill(view, after: slice.pages, from: focus, in: display, failure: failure)
+                }
+                view.onViewportChange?()
             }
         } catch {
             view.clearReading()

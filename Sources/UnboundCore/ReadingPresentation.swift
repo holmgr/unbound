@@ -120,6 +120,26 @@ extension ReadingPresentation {
         try await present(next, keeping: retained(for: next.anchor.page), selectionLength: match.utf16Count)
     }
 
+    /// A chapter divider or scanned page can take up just one line in Reader.
+    /// Prepare beyond a visible trailing edge while retaining space to scroll back.
+    public func extendReader(after pages: Range<Int>, from origin: ReadingFocus) async throws {
+        let current = try session.perform(.read)
+        try Task.checkCancellation()
+        guard focus?.id == origin.id, current.mode == .reader,
+            let drawn = slice, drawn.pages == pages, drawn.revision == current.revision
+        else { throw ReadingError.stale }
+        guard !isExpanding else { return }
+        let start = max(pages.lowerBound, current.anchor.page - 3)
+        let end = min(start + 32, pages.upperBound + 8, current.summary.pageCount)
+        guard end > pages.upperBound else { return }
+        let next = try await session.slice(pages: start..<end, for: current.revision)
+        let latest = try session.perform(.read)
+        guard focus?.id == origin.id, !isExpanding, latest.mode == .reader,
+            slice?.pages == pages, latest.anchor.page == current.anchor.page
+        else { throw ReadingError.stale }
+        slice = next
+    }
+
     private func retained(for page: Int) -> ReadingSlice? {
         guard let slice, slice.pages.contains(page) else { return nil }
         return slice
