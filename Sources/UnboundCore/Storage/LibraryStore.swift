@@ -9,6 +9,7 @@ public struct TransferTicket: Sendable {
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
     case willCommitActivation, committedActivation
+    case recordedOnlinePolicy, removedRevokedBody
 }
 
 public actor LibraryStore {

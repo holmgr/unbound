@@ -19,25 +19,62 @@ extension LibraryStore {
             hash.update(data: bytes[start..<end])
             start = end
         }
-        let digest = Data(hash.finalize())
-        return try CatalogDatabase.transaction(files, .write, permit: attempt.permit) { db in
+        return try finishRestricted(
+            attempt, verified: response.policy.verifiedAt, match: .bytes(Data(hash.finalize())))
+    }
+
+    enum RestrictedMatch {
+        case validator
+        case bytes(Data)
+
+        func identifies(_ revision: StoredRevision) -> Bool {
+            switch self {
+            case .validator: true
+            case .bytes(let digest):
+                revision.body?.digest == digest || !revision.response.policy.allowsStorage
+            }
+        }
+    }
+
+    /// Commit the denial, delete quotes and detach the only body reference atomically.
+    /// A crash or failed unlink then leaves an unreachable object for authenticated recovery.
+    func finishRestricted(_ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch) throws
+        -> RefreshResult
+    {
+        let recorded = { [checkpoint] in checkpoint(.recordedOnlinePolicy) }
+        let orphan: UUID? = try CatalogDatabase.transaction(
+            files, .write, permit: attempt.permit, didCommit: recorded
+        ) { db in
             var record = try db.current(attempt)
             var previous = try record.revision(attempt.publisher)
-            if previous.body?.digest == digest || !previous.response.policy.allowsStorage {
-                try discardBody(&previous, from: &record, permit: attempt.permit)
+            guard previous.response == attempt.response else { throw ReadingError.stale }
+            var body: UUID?
+            if match.identifies(previous) {
+                if let receipt = previous.body {
+                    guard receipt.scope == scope else { throw StorageFailure.corrupt }
+                    body = receipt.id
+                }
+                previous.body = nil
                 previous.response = Representation(
                     effective: record.source, headers: ["Cache-Control": "no-store"],
-                    requested: response.policy.verifiedAt, received: response.policy.verifiedAt)
+                    requested: verified, received: verified)
                 record.revisions[previous.id] = previous
+                if record.defaultRevision == previous.id { record.pinned = false }
                 record.limitMetadata(for: previous.id)
                 record.onlineChange = nil
             } else {
-                record.onlineChange = response.policy.verifiedAt
+                record.onlineChange = verified
             }
             record.refreshID = nil
             record.lastFailure = nil
             try db.save(record)
-            return .onlineOnly
+            return body
         }
+        if let orphan {
+            try files.remove(orphan, staged: false)
+            checkpoint(.removedRevokedBody)
+        }
+        try attempt.permit.require(scope)
+        return .onlineOnly
     }
 }
