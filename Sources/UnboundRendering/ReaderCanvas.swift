@@ -225,7 +225,8 @@ private struct OriginalSurface: NSViewRepresentable {
         view.onPosition = nil
         do {
             if state.focus != focus.id || view.pdf.document == nil {
-                try view.display(revision, at: focus.position, scheme: scheme)
+                try view.display(
+                    revision, at: focus.position, scheme: scheme, selecting: focus.originalSelectionLength)
                 state.focus = focus.id
             } else if state.scheme != scheme {
                 view.pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)

@@ -40,6 +40,12 @@ func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async th
     #expect(reader.pageIndex == 1)
     reader.pdf.currentSelection = displayed.page(at: 1)?.selection(for: NSRange(location: 322, length: 42))
     #expect(reader.pdf.currentSelection?.string == "Compare the two readings before you leave.")
+    for badLength in [-1, Int.max] {
+        #expect(throws: ReadingError.invalidPosition) {
+            try reader.display(reading.revision, at: passage, scheme: .dark, selecting: badLength)
+        }
+        #expect(reader.pdf.currentSelection?.string == "Compare the two readings before you leave.")
+    }
     #expect(try owner.originalBytes(for: reading.revision) == request.data)
     #expect(throws: ReadingError.invalidPosition) {
         try reader.display(reading.revision, at: SourcePosition(page: 9, offset: 0), scheme: .light)

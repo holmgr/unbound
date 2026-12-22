@@ -4,7 +4,9 @@ import Observation
 public struct ReadingFocus: Identifiable, Sendable {
     public let id = UUID()
     public let position: SourcePosition
-    public let selectionLength: Int
+    fileprivate let match: SearchHit?
+    public var selectionLength: Int { match?.utf16Count ?? 0 }
+    public var originalSelectionLength: Int { match?.originalCount ?? 0 }
 }
 
 /// Only a successful open can bind these observable values to a window.
@@ -43,7 +45,7 @@ public final class ReadingPresentation: ReadingSurface {
 
     private func present(
         _ current: ReadingSnapshot, keeping previous: ReadingSlice?,
-        selectionLength: Int = 0, scroll: Bool = true
+        match: SearchHit? = nil, scroll: Bool = true
     ) async throws {
         let id = UUID()
         preparation = id
@@ -54,7 +56,7 @@ public final class ReadingPresentation: ReadingSurface {
             }
         }
         reading = current
-        if scroll { focus = ReadingFocus(position: current.anchor, selectionLength: selectionLength) }
+        if scroll { focus = ReadingFocus(position: current.anchor, match: match) }
         guard current.mode == .reader else {
             slice = nil
             return
@@ -80,7 +82,8 @@ extension ReadingPresentation {
     public func setMode(_ mode: ReadingMode) async throws {
         let current = try session.perform(.mode(mode))
         guard current.mode != reading?.mode else { return }
-        try await present(current, keeping: nil)
+        let selection = focus?.position == current.anchor ? focus?.match : nil
+        try await present(current, keeping: nil, match: selection)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
@@ -117,7 +120,7 @@ extension ReadingPresentation {
 
     public func visit(_ match: SearchHit) async throws {
         let next = try await session.visit(match)
-        try await present(next, keeping: retained(for: next.anchor.page), selectionLength: match.utf16Count)
+        try await present(next, keeping: retained(for: next.anchor.page), match: match)
     }
 
     /// A chapter divider or scanned page can take up just one line in Reader.

@@ -6,6 +6,7 @@ public enum SearchDirection: Sendable { case forward, backward }
 public struct SearchHit: Sendable {
     public let position: SourcePosition
     public let utf16Count: Int
+    let originalCount: Int
     public let wrapped: Bool
     fileprivate let opening: UUID
     fileprivate let pageRange: NSRange
@@ -85,8 +86,14 @@ extension SourcePDF {
             let found = text.range(of: needle, options: options, range: interval)
             guard found.location != NSNotFound, found.length > 0 else { continue }
             let position = block.position(atUTF16: found.location - item.range.location)
+            // A line break after a genuine hyphen occupies space in the PDF
+            // text layer even when it disappears from the reflowed string.
+            let last = block.position(atUTF16: NSMaxRange(found) - 1 - item.range.location)
+            guard last.offset >= position.offset else { throw ReadingError.invalidPosition }
             return SearchHit(
-                position: position, utf16Count: found.length, wrapped: wrapped,
+                position: position, utf16Count: found.length,
+                originalCount: last.offset - position.offset + 1,
+                wrapped: wrapped,
                 opening: opening, pageRange: found)
         }
         return nil

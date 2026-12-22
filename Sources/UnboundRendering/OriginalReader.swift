@@ -52,16 +52,27 @@ public final class OriginalReader: NSView, ReadingSurface {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    public func display(_ revision: UUID, at position: SourcePosition, scheme: Scheme) throws {
+    public func display(
+        _ revision: UUID, at position: SourcePosition, scheme: Scheme, selecting length: Int = 0
+    ) throws {
         guard let owner else { throw ReadingError.closed }
         let bytes = try owner.originalBytes(for: revision)
         guard let doc = (pdf.revision == revision ? pdf.document : nil) ?? PDFDocument(data: bytes),
             !doc.isLocked
         else { throw PDFReadError.invalid }
         guard (0..<doc.pageCount).contains(position.page),
-            let page = doc.page(at: position.page), position.offset >= 0,
-            position.offset == 0 || (doc.allowsCopying && position.offset <= page.numberOfCharacters)
+            let page = doc.page(at: position.page), position.offset >= 0, length >= 0,
+            (position.offset == 0 && length == 0)
+                || (doc.allowsCopying && length <= page.numberOfCharacters - position.offset)
         else { throw ReadingError.invalidPosition }
+        let selection: PDFSelection?
+        if length == 0 {
+            selection = nil
+        } else {
+            guard let match = page.selection(for: NSRange(location: position.offset, length: length))
+            else { throw ReadingError.invalidPosition }
+            selection = match
+        }
         try owner.bind(self, to: revision)
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
         let initial = pdf.document !== doc
@@ -73,6 +84,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         // A clip-view scroll alone can report the new page while its canvas is still blank.
         // Materialize the destination with PDFKit, then align the character without a second visit.
         if initial || pageIndex != position.page { pdf.go(to: page) }
+        pdf.currentSelection = selection
         pdf.isHidden = false
         pdf.layoutSubtreeIfNeeded()
         guard let surface = pdf.documentView else { throw PDFReadError.invalid }
