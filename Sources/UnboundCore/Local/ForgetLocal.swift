@@ -1,0 +1,38 @@
+import Foundation
+
+extension CatalogDatabase {
+    /// These rows are shared by local and linked documents. Authenticate each
+    /// value before removing only the destinations and save markers for this ID.
+    func removeReferences(to destination: WindowDestination) throws {
+        for windowID in try ids(.window) {
+            guard let saved = try window(windowID) else { throw StorageFailure.corrupt }
+            if saved.destination == destination { try remove(windowID, kind: .window) }
+        }
+        let document: UUID
+        switch destination {
+        case .local(let id), .linked(let id): document = id
+        }
+        for marker in try ids(.recovery) where try recoveryDocument(marker) == document {
+            try remove(marker, kind: .recovery)
+        }
+    }
+
+    func recoveryDocument(_ marker: UUID) throws -> UUID {
+        guard let data = try read(marker, kind: .recovery), data.count == 36,
+            let id = UUID(uuidString: String(decoding: data, as: UTF8.self))
+        else { throw StorageFailure.corrupt }
+        return id
+    }
+}
+
+extension LibraryStore {
+    /// Never resolve a bookmark or touch a user file to forget it. Unavailable
+    /// files must be just as removable as files the reader can still open.
+    func eraseLocal(_ document: UUID, permit: SessionPermit) throws {
+        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+            _ = try db.local(document)
+            try db.removeReferences(to: .local(document))
+            try db.remove(document, kind: .local)
+        }
+    }
+}
