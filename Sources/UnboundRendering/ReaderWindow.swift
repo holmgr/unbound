@@ -11,6 +11,7 @@ public enum ReaderProblem: Equatable {
 @MainActor @Observable
 public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
+    public let removal: FileRemoval
     public let changes: LocalReview
     public let finder: WindowFind
     public let pages: WindowContents
@@ -52,6 +53,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil) {
         self.store = store
+        removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
@@ -178,6 +180,19 @@ public final class ReaderWindow: ReadingSurface {
         }
         registration = work
         return work
+    }
+
+    public var rememberedDocument: UUID? {
+        display.reading?.origin == .local ? display.progress.document : nil
+    }
+
+    @discardableResult
+    public func requestRemoval(_ document: UUID) -> UUID? {
+        guard !isOpening, !isRemembering else { return nil }
+        let item = localItems.first { $0.id == document }
+        guard item != nil || rememberedDocument == document || relinkTarget == document else { return nil }
+        return removal.request(
+            document, name: item?.name ?? (rememberedDocument == document ? display.fileName : nil))
     }
 
     @discardableResult
@@ -387,12 +402,14 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var hasPendingWrites: Bool {
-        registration != nil || display.progress.status == .saving || display.progress.status == .failed
+        removal.isRemoving || registration != nil || display.progress.status == .saving
+            || display.progress.status == .failed
     }
 
     /// Wait only for explicit retention or captured edits. A close or redraw
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
+        guard await removal.finish() else { return false }
         if let registration {
             await registration.value
             if problem == .retention { return false }
@@ -413,6 +430,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func clearReading() {
+        removal.clear()
         showsDropTarget = false
         confirmRemember = false
         filesUnavailable = false
@@ -455,6 +473,7 @@ extension ReaderWindow: LibraryObserver {
         // Invalidate a list read that started before the removal committed.
         listing = UUID()
         localItems.removeAll { $0.id == document }
+        removal.forgot(document)
         if display.reading?.document == document {
             removedDestination = true
             confirmRemember = false
