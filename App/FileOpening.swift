@@ -71,16 +71,36 @@ struct DocumentCommands: Commands {
             Button("Check for Changes") { reader?.checkForChanges() }
                 .keyboardShortcut("r")
                 .disabled(reader?.canCheckForChanges != true)
-            Button("View Update") { reader?.acceptChange() }
+            Button("View Update") { reader?.viewUpdate() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(
-                    reader?.changes.hasOffer != true || reader?.isOpening == true
-                        || reader?.isRemembering == true)
+                .disabled(reader?.canViewUpdate != true)
         }
     }
 }
 
 extension ReaderWindow {
+    var canViewUpdate: Bool {
+        guard !isOpening, !isRemembering, !needsLinkRetry, problem == nil, libraryID == nil, linkDraft == nil,
+            let reading = display.reading
+        else { return false }
+        switch reading.origin {
+        case .linked:
+            return versions.update != nil && !versions.isDeferring && !link.isChecking
+                && !link.isSavingSetting
+        case .local: return changes.hasOffer
+        case .onlineOnly: return false
+        }
+    }
+
+    func viewUpdate() {
+        guard canViewUpdate else { return }
+        if let offer = versions.update {
+            acceptUpdate(offer)
+        } else {
+            acceptChange()
+        }
+    }
+
     var canCheckForChanges: Bool {
         guard !isOpening, !needsLinkRetry, savedChange == nil, libraryID == nil, linkDraft == nil,
             let reading = display.reading

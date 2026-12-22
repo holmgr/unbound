@@ -1,0 +1,77 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+struct LinkUpdateBar: View {
+    let reader: ReaderWindow
+
+    var body: some View {
+        let review = reader.versions
+        if let choice = review.update, !reader.isOpening, reader.problem == nil,
+            !choice.isDeferred || review.match != nil || review.problem != nil
+        {
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    if let match = review.match {
+                        Text(match.explanation)
+                            .accessibilityIdentifier("change.explanation")
+                    } else if review.problem == .superseded {
+                        Text("The update changed. Review it again before switching.")
+                            .accessibilityIdentifier("link.update.superseded")
+                    } else if review.problem == .unavailable {
+                        Text("Couldn’t save Later. Retry to keep this choice.")
+                            .accessibilityIdentifier("link.update.unsaved")
+                    } else {
+                        Label {
+                            Text(
+                                choice.reuse == .connectionRequired
+                                    ? "Update available online." : "An updated PDF is available.")
+                        } icon: {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                        .accessibilityIdentifier("link.update.notice")
+                    }
+                    Spacer(minLength: 0)
+                    if choice.isDeferred {
+                        Button("Keep Reading") { review.keepReading(choice) }
+                            .accessibilityIdentifier("link.update.keep")
+                    } else if review.problem != .unavailable {
+                        Button("Later") { review.later(choice) }
+                            .help("Keep this version. Choose View Update in the File menu to switch later.")
+                            .accessibilityIdentifier("link.update.later")
+                    }
+                    if review.match == nil, review.problem != .unavailable {
+                        ViewLinkUpdate(reader: reader, choice: choice)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if let match = review.match {
+                    PassageButtons(match: match) { reader.acceptUpdate(choice, resolution: $0) }
+                }
+            }
+            .disabled(!reader.canViewUpdate)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(.primary.opacity(0.035))
+        }
+    }
+}
+
+struct ViewLinkUpdate: View {
+    let reader: ReaderWindow
+    let choice: RevisionChoice
+
+    var body: some View {
+        let online = choice.reuse == .connectionRequired
+        Button(online ? "Verify & View" : "View Update") { reader.acceptUpdate(choice) }
+            .disabled(!reader.canViewUpdate)
+            .help(
+                online
+                    ? "Connect to the publisher to verify this update before switching."
+                    : "Switch this window to the updated PDF (⇧⌘R)"
+            )
+            .accessibilityLabel(online ? "Verify and View Update" : "View Update")
+            .accessibilityIdentifier("link.update.view")
+    }
+}

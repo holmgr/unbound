@@ -72,6 +72,12 @@ public final class LinkReview: ReadingSurface {
         return saveDeferral(choice)
     }
 
+    public func keepReading(_ choice: RevisionChoice) {
+        guard isCurrent(choice), choice.id == update?.id, choice.isDeferred else { return }
+        decision = nil
+        problem = nil
+    }
+
     private func saveDeferral(_ choice: RevisionChoice) -> Task<Void, Never>? {
         guard !isDeferring, let store,
             let grant = try? session.permit(), let revision = display.reading?.revision,

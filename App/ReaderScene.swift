@@ -48,6 +48,7 @@ struct ReaderScene: View {
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
                 if let reading = reader.display.reading, reading.origin != .local {
+                    LinkUpdateBar(reader: reader)
                     LinkStatusBar(reader: reader).id(reading.revision)
                 } else {
                     FileUpdateBar(reader: reader)
