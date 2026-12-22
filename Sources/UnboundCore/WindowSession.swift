@@ -349,3 +349,15 @@ extension SourcePDF {
         return ReadingFlow(pages: result)
     }
 }
+
+extension WindowSession {
+    public func setUpPrivateLibrary() async throws(ReadingError) {
+        guard !isClosed else { throw .closed }
+        guard scope == .protected, isLocked, !isAuthenticating,
+            let device = authenticator as? DeviceAuthenticator
+        else { throw .restricted }
+        device.approveSetup()
+        defer { device.withdrawSetup() }
+        try await unlock()
+    }
+}
