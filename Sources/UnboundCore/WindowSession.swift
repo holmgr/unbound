@@ -219,6 +219,13 @@ public final class WindowSession {
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
+        if let access = request.remembered, let bookmark = access.renewedBookmark {
+            committingRevision = true
+            defer { committingRevision = false }
+            try await access.store.relink(request, bookmark: bookmark, permit: grant)
+            try validate(grant)
+            guard navigation == ticket.id else { throw ReadingError.stale }
+        }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
         surfaces.clear()
         try validate(grant)

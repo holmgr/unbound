@@ -11,6 +11,7 @@ public struct RememberedFile: Identifiable, Sendable {
 struct LocalAccess: Sendable {
     let store: LibraryStore
     let generation: UUID
+    var renewedBookmark: Data?
 }
 
 /// Local revisions own reading state and a digest, never a body. A replacement at
