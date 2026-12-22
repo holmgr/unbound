@@ -68,7 +68,7 @@ final class CatalogDatabase {
     private func prepare(_ files: ManagedFiles) throws {
         sqlite3_busy_timeout(db, 1500)
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maximum + 4096))
-        try execute("PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY")
+        try execute("PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY; PRAGMA secure_delete = ON")
         let version = try number("PRAGMA user_version")
         let app = try number("PRAGMA application_id")
         if version == 0 {
@@ -80,7 +80,8 @@ final class CatalogDatabase {
             guard version == 1, app == Self.applicationID else { throw StorageFailure.incompatible }
         }
         try execute("PRAGMA fullfsync = ON; PRAGMA synchronous = FULL; PRAGMA journal_mode = WAL")
-        guard try number("PRAGMA fullfsync") == 1, try number("PRAGMA synchronous") == 2,
+        guard try number("PRAGMA secure_delete") == 1, try number("PRAGMA fullfsync") == 1,
+            try number("PRAGMA synchronous") == 2,
             try number("SELECT journal_mode = 'wal' FROM pragma_journal_mode") == 1
         else { throw StorageFailure.unavailable }
         if version == 0 {

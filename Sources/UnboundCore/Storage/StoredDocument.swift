@@ -171,8 +171,20 @@ extension LibraryStore {
             data: data, document: document, revision: revision.id,
             position: progress?.passage.position, mode: progress?.mode)
         opening.style = progress?.style
-        opening.cachedAccess = CachedAccess(permit: permit, policy: revision.response.policy, now: now)
+        guard let receipt = revision.body else { throw StorageFailure.notFound }
+        opening.cachedAccess = CachedAccess(
+            permit: permit, policy: revision.response.policy, now: now, store: self, body: receipt.id)
         return opening
+    }
+}
+
+extension LibraryStore {
+    func validateReopen(_ request: OpenPDF, access: CachedAccess) throws {
+        let revision = try CatalogDatabase.transaction(files, .read, permit: access.permit) {
+            try $0.document(request.document).revision(request.revision)
+        }
+        guard revision.response.policy.mayPin(at: now()) else { throw ReadingError.restricted }
+        guard revision.body?.id == access.body else { throw ReadingError.stale }
     }
 }
 
@@ -180,6 +192,8 @@ struct CachedAccess: Sendable {
     let permit: SessionPermit
     let policy: CachePolicy
     let now: @Sendable () -> Date
+    let store: LibraryStore
+    let body: UUID
 
     func check(_ grant: SessionPermit) throws {
         guard permit === grant else { throw ReadingError.stale }

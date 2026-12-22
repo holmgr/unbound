@@ -16,6 +16,12 @@ Create files exclusively in a scope-specific directory with mode 0600. Flush com
 
 Use the system SQLite library with [WAL](https://www.sqlite.org/wal.html), synchronous FULL, [fullfsync](https://www.sqlite.org/pragma.html#pragma_fullfsync), memory-only temporary tables and short transactions on the store executor. Bind encrypted payloads before SQLite sees protected content. Transactions check authority at entry, before commit and before returning. A durable commit can complete after the last precommit check, while a locked window receives no acknowledgment. Reject unknown schema versions and foreign files. SQLite's NOFOLLOW rejects the macOS /var alias, so resolve the prepared parent directory and keep the final database path protected against links.
 
+### Policy changes during an open
+
+A prepared view carries a permit, the immutable body identifier and the reuse deadline. Recheck the catalog after PDF extraction and before publication. A downgrade can otherwise admit a new view that started before the policy changed. An existing view can keep reading.
+
+Enable and verify [SQLite secure_delete](https://www.sqlite.org/pragma.html#pragma_secure_delete) on each connection. A regression test recovered removed ordinary quotes from the catalog with default settings, then passed with this setting. Check the actual files after a restrictive response, not just decoded metadata. This covers the closed, regular SQLite catalog and journals in the test. It makes no claim about concurrent external readers, filesystem history, backups or physical erasure.
+
 ## Interruption evidence and remaining work
 
 Use a shared advisory directory lock across a transfer and catalog commit. Recovery takes the exclusive lock, authenticates the whole catalog first and removes only regular, unreferenced app-owned stages and bodies. It counts missing bodies and interrupted edits. A missing catalog alongside installed bodies requires investigation. Never infer that all such bodies can be discarded. An open reader can continue when the clock reaches the offline deadline. New views and pins must check the policy again.

@@ -115,3 +115,26 @@ func supersededAttemptCannotOverwriteNewerResultsEvenAcrossStoreInstances() asyn
     #expect(space.files.filter { $0.pathExtension == "body" }.count == 2)
     reader.close()
 }
+
+@Test @MainActor
+func preparedViewsLoseReusePermissionWhenAnIdenticalResponseNowRequiresValidation() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    let permit = try reader.permit()
+    let id = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item.id
+    try await reader.openSaved(id, from: store)
+    let position = SourcePosition(page: 1, offset: 334)
+    try await reader.showPage(1, at: position)
+    try await store.save(reader.captureProgress(.focusedNavigation))
+    let pending = try await store.reopen(id, permit: permit)
+    dates.advance(10)
+    _ = try await store.refreshManual(id, .original, response: dates.response("no-cache"), permit: permit)
+    await #expect(throws: ReadingError.restricted) { try await reader.open(pending) }
+    #expect(try reader.perform(.read).anchor == position)
+    let metadata = try space.files.filter { $0.pathExtension != "body" }.map { try Data(contentsOf: $0) }
+    #expect(metadata.allSatisfy { $0.range(of: Data("Compare the two readings".utf8)) == nil })
+}

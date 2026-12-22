@@ -123,6 +123,9 @@ public final class WindowSession {
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
         let page = try await source.readingPage(at: request.position?.page ?? 0)
+        if let access = request.cachedAccess {
+            try await access.store.validateReopen(request, access: access)
+        }
         try Task.checkCancellation()
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
