@@ -22,7 +22,8 @@ extension LibraryStore {
         _ revision: ReferenceManual, response: Representation, permit: SessionPermit,
         sentinel: UUID? = nil
     ) async throws -> InstalledLink {
-        let link = try PublisherURL("https://manuals.example.com/current?id=" + (sentinel?.uuidString ?? "1"))
+        let link = try PublisherURL(
+            "https://manuals.example.com/current?id=" + (sentinel ?? UUID()).uuidString)
         let pending = try startLink(link, response: response, permit: permit)
         try append(ReferenceManual.pdf(revision, sentinel: sentinel), to: pending.ticket)
         return try await finishLink(pending)
@@ -71,6 +72,24 @@ func pinAndReopenTheProtectedManualAfterACompleteStoreRestart() async throws {
     cold.lock()
     let hidden = try !MarkerCheck(marker).detectsFiles(in: space.root)
     #expect(hidden)
+}
+
+@Test @MainActor
+func independentLibraryFixturesHaveDistinctSourcesEvenWithIdenticalBodiesAndResponses() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let session = WindowSession(scope: .ordinary)
+    defer { session.close() }
+    let grant = try session.permit()
+    let response = try TestDates().response("public")
+    let a = try await store.saveTestManual(.original, response: response, permit: grant).item
+    let b = try await store.saveTestManual(.original, response: response, permit: grant).item
+    let first = try await store.prepareRefresh(a.id, permit: grant)
+    let second = try await store.prepareRefresh(b.id, permit: grant)
+    #expect(a.id != b.id && a.revision != b.revision)
+    #expect(first.source != second.source)
+    #expect(first.source.host == second.source.host)
 }
 
 @Test @MainActor
