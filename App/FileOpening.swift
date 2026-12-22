@@ -33,11 +33,17 @@ struct DocumentCommands: Commands {
 }
 
 extension ReaderWindow {
-    func choosePDF() {
+    func choosePDF() { choosePDF(relinking: nil) }
+
+    func choosePDF(relinking document: UUID?) {
         guard let parent = NSApp.keyWindow, parent.attachedSheet == nil, !session.isLocked,
             !session.isClosed
         else { return }
         let panel = NSOpenPanel()
+        if document != nil {
+            panel.message = "Choose the same PDF in its new location to restore your saved position."
+            panel.prompt = "Reconnect"
+        }
         panel.allowedContentTypes = [.pdf]
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
@@ -55,7 +61,7 @@ extension ReaderWindow {
             guard let self, result == .OK, let url = panel.url,
                 (try? self.session.validate(permit)) != nil
             else { return }
-            self.openFile(url)
+            if let document { self.relink(document, to: url) } else { self.openFile(url) }
         }
     }
 }

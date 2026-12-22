@@ -235,7 +235,13 @@ struct ReaderScene: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("open.problem")
             Spacer(minLength: 4)
-            if reader.canRetry {
+            if let document = reader.relinkTarget {
+                Button("Locate PDF…") { reader.choosePDF(relinking: document) }
+                    .focused($focus, equals: .recovery)
+                    .accessibilityIdentifier("open.relink")
+                Button("Try Again") { reader.retry() }
+                    .accessibilityIdentifier("open.retry")
+            } else if reader.canRetry {
                 Button("Try Again") { reader.retry() }
                     .focused($focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
@@ -265,6 +271,7 @@ extension ReaderProblem {
         case .invalid: "This file isn’t a readable PDF. Check that the download finished."
         case .tooLarge: "This PDF exceeds the limit of 192 MiB or 20,000 pages."
         case .password: "This PDF needs a password. Open an unlocked copy to read it here."
+        case .differentFile: "That file doesn’t match the saved PDF. Locate the original to keep your place."
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."

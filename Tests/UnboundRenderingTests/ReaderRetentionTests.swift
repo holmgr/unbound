@@ -192,3 +192,42 @@ func readerRetentionDoesNotRequireWorkingStorageForAnOrdinarySelection() async t
     await reader.loadRecentFiles()
     #expect(!reader.filesUnavailable && reader.localItems.isEmpty)
 }
+
+@Test @MainActor
+func readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Report.pdf")
+    let next = directory.appending(component: "Renamed.pdf")
+    let other = directory.appending(component: "Unrelated.pdf")
+    let bytes = ReferenceManual.pdf(.original)
+    try bytes.write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    await reader.openFile(file).value
+    try await reader.display.go(to: 2)
+    await reader.remember()?.value
+    let document = try #require(reader.display.progress.document)
+    await reader.openFile(other).value
+    let existing = try #require(reader.display.reading?.document)
+    try FileManager.default.removeItem(at: file)
+    try bytes.write(to: next)
+    await reader.reopenLocal(document).value
+    #expect(reader.relinkTarget == document && reader.canRetry)
+    #expect(reader.relink(UUID(), to: next) == nil)
+    await reader.relink(document, to: other)?.value
+    #expect(reader.problem == .differentFile && reader.relinkTarget == document)
+    #expect(reader.display.reading?.document == existing)
+    reader.dismissProblem()
+    #expect(reader.relink(document, to: next) == nil)
+    await reader.reopenLocal(document).value
+    await reader.relink(document, to: next)?.value
+    #expect(reader.problem == nil && reader.relinkTarget == nil)
+    #expect(reader.display.progress.document == document)
+    #expect(reader.display.reading?.anchor.page == 2)
+    #expect(reader.localItems.map(\.name) == ["Renamed.pdf"])
+    #expect(try Data(contentsOf: next) == bytes)
+}

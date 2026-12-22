@@ -7,6 +7,51 @@ final class RememberedReadingTests: XCTestCase {
     func testRememberAndResumeInDarkMode() throws { try resume("dark") }
     func testRememberAndResumeInLightMode() throws { try resume("light") }
 
+    func testLocatePDFRenewsAccessThroughTheFilePanel() throws {
+        let bytes = ReferenceManual.pdf(.original)
+        let directory = try ordinaryFolder(["From the harbor.pdf": bytes])
+        let source = directory.appending(component: "From the harbor.pdf")
+        let name = "Relocated-" + UUID().uuidString
+        let destination = directory.appending(component: name + ".pdf")
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "dark", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(source)
+        guard app.buttons["file.remember"].waitForExistence(timeout: 6) else {
+            return XCTFail("No retention control")
+        }
+        app.typeKey("s", modifierFlags: .command)
+        let confirm = app.buttons["Remember PDF"]
+        guard confirm.waitForExistence(timeout: 5) else { return XCTFail("Missing explanation") }
+        confirm.click()
+        let saved = app.buttons["file.saved"]
+        guard saved.waitForExistence(timeout: 6) else { return XCTFail("Position missing") }
+        app.terminate()
+        try bytes.write(to: destination, options: .withoutOverwriting)
+        try FileManager.default.removeItem(at: source)
+        app.launch()
+        let recent = app.buttons["resume.file.0"]
+        guard recent.waitForExistence(timeout: 6) else { return XCTFail("Missing recent file") }
+        recent.click()
+        let locate = app.buttons["open.relink"]
+        guard locate.waitForExistence(timeout: 6) else { return XCTFail("Missing recovery") }
+        locate.click()
+        let panel = app.sheets.firstMatch
+        guard panel.waitForExistence(timeout: 5) else { return XCTFail("Missing panel") }
+        let match = NSPredicate(
+            format: "label BEGINSWITH %@ OR value BEGINSWITH %@ OR title BEGINSWITH %@", name, name, name)
+        guard panel.textFields.matching(match).firstMatch.waitForExistence(timeout: 6) else {
+            return XCTFail("The selected folder is missing the new file")
+        }
+        app.typeText("Relocated-")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(saved.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.textViews["reader.passage"].waitForExistence(timeout: 5))
+        XCTAssertFalse(locate.exists)
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+    }
+
     private func capture(_ view: XCUIElement, _ name: String) {
         let attachment = XCTAttachment(screenshot: view.screenshot())
         attachment.name = name

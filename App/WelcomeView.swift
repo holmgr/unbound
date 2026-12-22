@@ -6,18 +6,34 @@ struct WelcomeView: View {
 
     let reader: ReaderWindow
 
+    private func icon(size: CGFloat) -> some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+
+    private func heading(size: CGFloat) -> some View {
+        Text("Unbound")
+            .font(.system(size: size, weight: .semibold, design: .serif))
+            .accessibilityIdentifier("welcome.title")
+            .accessibilityAddTraits(.isHeader)
+    }
+
     var body: some View {
         let recents = !reader.localItems.isEmpty
-        let icon: CGFloat = recents ? 68 : 104
         VStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: icon, height: icon)
-                .accessibilityHidden(true)
-            Text("Unbound")
-                .font(.system(size: 36, weight: .semibold, design: .serif))
-                .accessibilityIdentifier("welcome.title")
-                .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 10) {
+                    icon(size: recents ? 68 : 104)
+                    heading(size: 36)
+                }
+                HStack(spacing: 10) {
+                    icon(size: 36)
+                    heading(size: 26)
+                }
+            }
+            .layoutPriority(-1)
             if !recents {
                 Text("PDFs, made for reading.")
                     .font(.title3)

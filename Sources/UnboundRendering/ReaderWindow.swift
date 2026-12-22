@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress
+    case retention, progress, differentFile
 }
 
 @MainActor @Observable
@@ -20,7 +20,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var dimOriginal: Bool
     private enum Source {
         case file(URL)
-        case remembered(UUID, restoring: Bool)
+        case remembered(UUID, restoring: Bool, relink: URL? = nil)
     }
 
     private var retrySource: Source?
@@ -185,6 +185,21 @@ public final class ReaderWindow: ReadingSurface {
         open(.remembered(id, restoring: restoring))
     }
 
+    public var relinkTarget: UUID? {
+        guard case .remembered(let id, _, _) = retrySource, let problem, problem != .progress else {
+            return nil
+        }
+        return id
+    }
+
+    @discardableResult
+    public func relink(_ document: UUID, to file: URL) -> Task<Void, Never>? {
+        guard document == relinkTarget, case .remembered(_, let restoring, _) = retrySource else {
+            return nil
+        }
+        return open(.remembered(document, restoring: restoring, relink: file))
+    }
+
     private func load(_ source: Source) async throws {
         switch source {
         case .file(let url):
@@ -193,9 +208,13 @@ public final class ReaderWindow: ReadingSurface {
             if selection.retention == .remembered, let store {
                 try display.progress.begin(in: store)
             }
-        case .remembered(let id, let restoring):
+        case .remembered(let id, let restoring, let relink):
             guard let store else { throw StorageFailure.unavailable }
-            try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
+            if let relink {
+                try await session.relinkLocal(id, to: relink, in: store, using: files, restoring: restoring)
+            } else {
+                try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
+            }
             try display.progress.begin(in: store)
         }
     }
@@ -232,12 +251,19 @@ public final class ReaderWindow: ReadingSurface {
                 self.isOpening = false
                 if self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
+                if case .remembered(_, _, .some) = source { await self.loadRecentFiles() }
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
                     !(error is CancellationError), (error as? ReadingError) != .stale
                 else { return }
                 if self.isOpening {
-                    self.problem = ReaderProblem(opening: error)
+                    if case .remembered(_, _, .some) = source,
+                        (error as? LocalFailure) == .changed || (error as? StorageFailure) == .conflict
+                    {
+                        self.problem = .differentFile
+                    } else {
+                        self.problem = ReaderProblem(opening: error)
+                    }
                     self.retrySource = source
                 } else {
                     self.problem = .display

@@ -61,3 +61,39 @@ func ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage(
         #expect(scene.reader.display.progress.status == .saved)
     }
 }
+
+@Test @MainActor
+func ordinarySceneContinueReadingShowsRelinkAndEveryVisibleRecordInsideTheMinimumWindow() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .ordinary)
+    let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    for name in ["Harbors", "Winter tides", "By the ocean", "Gauges"] {
+        let file = directory.appending(component: name + ".pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        await setup.openFile(file).value
+        await setup.remember()?.value
+        try FileManager.default.removeItem(at: file)
+    }
+    let missing = try #require(setup.display.progress.document)
+    setup.close()
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
+        defer { scene.close() }
+        try await scene.settle { scene.element("resume.file.3") != nil }
+        await scene.reader.reopenLocal(missing).value
+        try await scene.settle { scene.element("open.problem") != nil }
+        try scene.snapshot("relocate")
+        let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        #expect(scene.view.bounds.size == NSSize(width: 480, height: 420))
+        for id in ["open.relink", "open.retry", "open.dismiss", "welcome.open", "resume.file.3"] {
+            let item = try #require(scene.element(id))
+            #expect(item.accessibilityRole?() == .button)
+            let bounds = try #require(item.accessibilityFrame?())
+            #expect(available.contains(bounds))
+        }
+        let locate = try #require(scene.element("open.relink"))
+        #expect(locate.accessibilityLabel?() == "Locate PDF…")
+    }
+}
