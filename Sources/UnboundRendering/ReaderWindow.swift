@@ -186,15 +186,21 @@ public final class ReaderWindow: ReadingSurface {
                     reply(.address(url.absoluteString))
                 }
             }
-            return item.loadObject(ofClass: String.self) { value, _ in
-                guard let value, value.utf8.prefix(16_385).count <= 16_384 else { return reply(nil) }
-                let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                let prefix = text.prefix(8).lowercased()
-                guard prefix == "https://" || prefix.hasPrefix("http://"),
-                    text.rangeOfCharacter(from: .newlines) == nil
-                else { return reply(nil) }
-                reply(.address(text))
-            }
+            return Self.readAddress(from: item, reply: reply)
+        }
+    }
+
+    private static func readAddress(
+        from item: NSItemProvider, reply: @escaping @Sendable (OfferedSource?) -> Void
+    ) -> Progress {
+        return item.loadObject(ofClass: String.self) { value, _ in
+            guard let value, value.utf8.prefix(16_385).count <= 16_384 else { return reply(nil) }
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let prefix = text.prefix(8).lowercased()
+            guard prefix == "https://" || prefix.hasPrefix("http://"),
+                text.rangeOfCharacter(from: .newlines) == nil
+            else { return reply(nil) }
+            reply(.address(text))
         }
     }
 
