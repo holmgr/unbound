@@ -264,6 +264,9 @@ extension NativeReader {
         // The text view is already clipped by the new window during setFrameSize.
         // The clip view still describes the actual pre-resize passage.
         let visible = contentView.documentVisibleRect
+        // TextKit can return the end of the document for a point above the
+        // first glyph. While the top inset is visible the first item is in view.
+        if visible.minY < text.textContainerOrigin.y { return flow.position(at: 0) }
         let point = NSPoint(
             x: text.textContainerOrigin.x + 1,
             y: visible.minY + min(20, visible.height * 0.1))

@@ -102,3 +102,43 @@ func reflowPreservesTheCurrentLineAcrossNeighborExtractionStyleAndResize() async
     #expect(reader.isUsingTextKit2)
     #expect(reader.text.selectedRange().length == 0)
 }
+
+@Test @MainActor
+func theTopInsetReportsTheFirstSourcePositionOfTheCurrentSlice() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let reading = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    let reader = NativeReader(frame: NSRect(x: 0, y: 0, width: 880, height: 640), owner: owner)
+    let host = NSWindow(contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    host.isReleasedWhenClosed = false
+    host.contentView = reader
+    defer {
+        owner.close()
+        host.close()
+    }
+    for lower in [0, 1] {
+        let slice = try await owner.slice(pages: lower..<4, for: reading.revision)
+        try reader.display(slice, scheme: .dark, increasedContrast: false)
+        let flow = try owner.read(slice)
+        let first = try #require(flow.position(at: 0))
+        let last = try #require(flow.items.last?.block?.id)
+        try reader.reveal(last)
+        #expect(reader.contentView.bounds.minY > 50)
+        var observed: SourcePosition?
+        reader.onPosition = { observed = $0 }
+        reader.text.scrollToBeginningOfDocument(nil)
+        reader.layoutSubtreeIfNeeded()
+        #expect(reader.visiblePosition == first)
+        #expect(observed == first)
+        // AppKit aligns keyboard scrolls to the device pixel. Also exercise an
+        // exact zero origin and a partially scrolled inset.
+        reader.contentView.setBoundsOrigin(.zero)
+        #expect(reader.contentView.bounds.minY == 0)
+        #expect(reader.visiblePosition == first)
+        #expect(observed == first)
+        reader.contentView.scroll(to: NSPoint(x: 0, y: 12))
+        #expect(reader.visiblePosition == first)
+        #expect(observed == first)
+        reader.onPosition = nil
+    }
+}
