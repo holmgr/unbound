@@ -1,0 +1,108 @@
+import Foundation
+import Observation
+import UnboundCore
+
+public enum ReaderProblem: Equatable {
+    case missing, permission, invalid, tooLarge, password, changed, unavailable, display
+}
+
+@MainActor @Observable
+public final class ReaderWindow {
+    public let display: ReadingPresentation
+    public var session: WindowSession { display.session }
+    public private(set) var isOpening = false
+    public private(set) var problem: ReaderProblem?
+    private var retryFile: URL?
+    public var canRetry: Bool { retryFile != nil }
+
+    public init(session: WindowSession) { display = ReadingPresentation(session: session) }
+
+    @ObservationIgnored private let files = LocalFiles()
+    @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var job: Task<Void, Never>?
+
+    @discardableResult
+    public func openFile(_ file: URL) -> Task<Void, Never> {
+        cancelOpen()
+        dismissProblem()
+        guard let grant = try? session.permit() else { return Task {} }
+        let id = UUID()
+        request = id
+        isOpening = true
+        let work = Task { [weak self] in
+            guard let self, self.request == id else { return }
+            defer {
+                if self.request == id {
+                    self.job = nil
+                    self.request = nil
+                    self.isOpening = false
+                }
+            }
+            do {
+                try self.session.validate(grant)
+                try await self.session.openFile(file, using: self.files)
+                guard self.request == id else { return }
+                self.isOpening = false
+                try await self.display.presentCurrent()
+            } catch {
+                guard self.request == id, (try? self.session.validate(grant)) != nil,
+                    !(error is CancellationError), (error as? ReadingError) != .stale
+                else { return }
+                if self.isOpening {
+                    self.problem = ReaderProblem(opening: error)
+                    self.retryFile = file
+                } else {
+                    self.problem = .display
+                }
+            }
+        }
+        job = work
+        return work
+    }
+
+    @discardableResult
+    public func retry() -> Task<Void, Never>? {
+        guard let retryFile else { return nil }
+        return openFile(retryFile)
+    }
+
+    public func dismissProblem() {
+        problem = nil
+        retryFile = nil
+    }
+
+    public func failedToRender() {
+        guard !session.isClosed, !session.isLocked else { return }
+        retryFile = nil
+        problem = .display
+    }
+
+    public func cancelOpen() {
+        guard request != nil else { return }
+        request = nil
+        job?.cancel()
+        job = nil
+        session.cancelOpen()
+        isOpening = false
+    }
+
+    public func close() {
+        session.close()
+        cancelOpen()
+        dismissProblem()
+    }
+}
+
+extension ReaderProblem {
+    init(opening error: any Error) {
+        switch error {
+        case LocalFailure.missing: self = .missing
+        case LocalFailure.permission, LocalFailure.staleGrant: self = .permission
+        case LocalFailure.tooLarge, PDFReadError.tooLarge: self = .tooLarge
+        case LocalFailure.changed: self = .changed
+        case PDFReadError.passwordRequired: self = .password
+        case PDFReadError.invalid, LocalFailure.notRegular: self = .invalid
+        default: self = .unavailable
+        }
+    }
+}
