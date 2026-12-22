@@ -41,3 +41,11 @@ When B follows A and the publisher returns to A, the link keeps A’s original r
 For a full body, compare the digest and byte count against the publisher copy and earlier retained copies at the same effective URL. All supported request variants have fixed header values. An identical consecutive 200 after a redirect replaces the current response and policy, including denial of storage. Historical matching across unrelated redirect destinations could apply a new host’s policy to an earlier distinct source. Validators are always replaced by the new 200 and never sent to another URL.
 
 A 304 names the exact conditional request. For old catalogs with duplicates, also require equal target, validator fields and bytes before applying it to another copy. Merge headers on each copy individually so an omitted directive cannot relax an older response. A storage withdrawal commits the removal of matching references and quoted text before unlinking, as in the [storage trial](storage-trial.md).
+
+## Automatic updates and retry timing
+
+Store the choice alongside a permitted link at first commit. A stored record without a choice predates the consent UI and falls back to manual checks. This avoids inferring ongoing permission from a one-time request.
+
+Use the latest verified publisher response for freshness, even when the reader deferred that revision. On open, a stale response is eligible. Scheduled work is eligible after one day and only once stale. If the publisher requires a separate online-only request, wait for the reader to choose it. No successful background check grants permission to reopen a restricted view. An explicit check can run during the retry delay.
+
+Treat an unacknowledged attempt as interrupted on restart. The next eligible retry starts at five minutes. Double the delay per failed attempt up to a day and reset it on a verified response. An immediate retry on every activation could repeatedly contact an unavailable host. A fixed daily delay would leave a short outage visible too long. Enumerate only document IDs from authorized metadata. Repeat the checks in the transaction reserving the request, since the user can change the preference or lock between enumeration and dispatch.

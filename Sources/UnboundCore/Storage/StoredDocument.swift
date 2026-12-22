@@ -54,6 +54,7 @@ struct StoredDocument: Codable, Sendable {
     var validatedBy: UUID?
     var lastAttempt: Date?
     var lastFailure: CheckFailure?
+    var failureStreak: Int?
     var onlineChange: Date?
     var deferred: [UUID: UUID]?
     var previousDefaults: [UUID]?

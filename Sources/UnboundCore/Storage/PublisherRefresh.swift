@@ -74,9 +74,13 @@ extension StoredDocument {
 }
 
 extension LibraryStore {
-    func prepareRefresh(_ id: UUID, permit: SessionPermit, automatic: Bool = false) throws -> RefreshAttempt {
+    func prepareRefresh(
+        _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil
+    ) throws -> RefreshAttempt {
         try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
+            let instant = now()
+            if let trigger, try !record.isDue(trigger, at: instant) { throw CheckDeferred() }
             guard !automatic || record.updates == .automatic else { throw ReadingError.restricted }
             let current = try record.revision(record.publisher)
             let attempt = RefreshAttempt(
@@ -84,7 +88,10 @@ extension LibraryStore {
                 response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
             record.refreshID = attempt.id
             record.validatedBy = nil
-            record.lastAttempt = now()
+            record.lastAttempt = instant
+            // An unacknowledged reservation counts as an interrupted check
+            // on restart. A successful response clears lastFailure.
+            record.failureStreak = min(10, record.consecutiveFailures + 1)
             record.lastFailure = .interrupted
             try db.save(record)
             return attempt
