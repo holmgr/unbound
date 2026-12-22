@@ -1,8 +1,24 @@
+import CryptoKit
 import UnboundCore
+
+@MainActor
+final class ScriptedAuth: SessionAuthenticating {
+    private let fixtureKey = SymmetricKey(size: .bits256)
+    var cancelNext = false
+
+    func authenticate() async throws -> SymmetricKey {
+        defer { cancelNext = false }
+        if cancelNext { throw CancellationError() }
+        return fixtureKey
+    }
+
+    func cancel() {}
+}
 
 @MainActor
 struct ScenarioRun {
     let session: WindowSession
+    let prompt: ScriptedAuth
     var trace: [[String: Any]] = []
     var elapsed = 0
 
@@ -11,11 +27,11 @@ struct ScenarioRun {
         return session.isLocked ? .locked : .empty
     }
 
-    mutating func execute(_ scenario: Scenario) -> String? {
+    mutating func execute(_ scenario: Scenario) async -> String? {
         for step in scenario.steps {
             if let event = step.wait, let limit = step.timeoutMS {
                 trace.append(["wait": event.rawValue, "state": state.rawValue])
-                // There are no scheduled events before the deadline in this synchronous slice.
+                // There are no scheduled events before the deadline between completed commands.
                 if state != event {
                     elapsed += limit
                     return "timeout"
@@ -23,7 +39,7 @@ struct ScenarioRun {
             } else if let operation = step.command {
                 var failure: String?
                 do {
-                    try apply(operation)
+                    try await apply(operation)
                 } catch {
                     failure = error.rawValue
                 }
@@ -36,12 +52,16 @@ struct ScenarioRun {
         return nil
     }
 
-    private func apply(_ operation: Operation) throws(ReadingError) {
+    private func apply(_ operation: Operation) async throws(ReadingError) {
         switch operation {
         case .read: try session.perform(.read)
         case .copy: try session.perform(.copy)
         case .inspect: try session.perform(.inspect)
         case .close: session.close()
+        case .lock: session.lock()
+        case .unlock, .cancelUnlock:
+            prompt.cancelNext = operation == .cancelUnlock
+            try await session.unlock()
         }
     }
 }

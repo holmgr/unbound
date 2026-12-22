@@ -59,7 +59,7 @@ swift run unbound-driver run - --seed 1 --json < Sources/UnboundDriver/Scenarios
 swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
 ```
 
-[Version 1](docs/decisions/004-headless-testing.md) accepts an allowlisted scenario or JSON from standard input. Commands are synchronous at this stage. Waits inspect the current window state and advance virtual time to the deadline on a miss. See `schema` for the supported fields and limits. Results use one-based step numbers. Exit 0 means success, 1 means an assertion or wait failed and 2 means invocation, profile or validation failure before a useful run. Replays contain only validated scenario values. No paths, user content or network access. Process restart and the broader command set remain M0 work.
+[Version 1](docs/decisions/004-headless-testing.md) accepts an allowlisted scenario or JSON from standard input. Commands complete in order. The private-lock scenario uses a driver-only scripted authenticator for cancellation, retry and revocation. Real device authentication needs hardware. Waits inspect the current window state and advance virtual time to the deadline on a miss. See `schema` for the supported fields and limits. Results use one-based step numbers. Exit 0 means success, 1 means an assertion or wait failed and 2 means invocation, profile or validation failure before a useful run. Replays contain only validated scenario values. No paths, user content or network access. Process restart and the broader command set remain M0 work.
 
 Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
 

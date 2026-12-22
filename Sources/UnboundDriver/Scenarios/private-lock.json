@@ -6,6 +6,12 @@
     {"command": "read", "expect": {"error": "locked"}},
     {"command": "copy", "expect": {"error": "locked"}},
     {"command": "inspect", "expect": {"error": "locked"}},
+    {"command": "cancelUnlock", "expect": {"error": "cancelled"}},
+    {"wait": "locked", "timeoutMS": 1},
+    {"command": "unlock"},
+    {"wait": "empty", "timeoutMS": 1},
+    {"command": "lock"},
+    {"command": "read", "expect": {"error": "locked"}},
     {"command": "close"},
     {"command": "read", "expect": {"error": "closed"}}
   ]

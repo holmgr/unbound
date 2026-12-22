@@ -6,9 +6,9 @@ import UnboundCore
 enum Driver {
     static let scenarios = ["private-lock"]
 
-    static func main() {
+    static func main() async {
         do {
-            try dispatch(Array(CommandLine.arguments.dropFirst()))
+            try await dispatch(Array(CommandLine.arguments.dropFirst()))
         } catch {
             let code = error as? InputError ?? .invalidInput
             emit(["outcome": "failed", "error": code.rawValue, "step": 0])
@@ -16,7 +16,7 @@ enum Driver {
         }
     }
 
-    static func dispatch(_ arguments: [String]) throws {
+    static func dispatch(_ arguments: [String]) async throws {
         guard arguments.last == "--json" else { throw InputError.invalidInput }
         let args = Array(arguments.dropLast())
         if args == ["list"] {
@@ -48,11 +48,11 @@ enum Driver {
             bytes = try Data(contentsOf: url)
         }
         let scenario = try Scenario.decode(bytes)
-        let failed = try run(scenario, name: name, seed: seed)
+        let failed = try await run(scenario, name: name, seed: seed)
         if failed { exit(1) }
     }
 
-    static func run(_ scenario: Scenario, name: String, seed: UInt64) throws -> Bool {
+    static func run(_ scenario: Scenario, name: String, seed: UInt64) async throws -> Bool {
         let files = FileManager.default
         let profile = files.temporaryDirectory.appending(
             path: "unbound-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -60,8 +60,11 @@ enum Driver {
             try files.createDirectory(
                 at: profile, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch { throw InputError.profileFailure }
-        var run = ScenarioRun(session: WindowSession(scope: scenario.scope ?? .ordinary))
-        let failure = run.execute(scenario)
+        let prompt = ScriptedAuth()
+        let session = WindowSession(scope: scenario.scope ?? .ordinary, authenticator: prompt)
+        var run = ScenarioRun(session: session, prompt: prompt)
+        let failure = await run.execute(scenario)
+        defer { session.close() }
         do {
             try files.removeItem(at: profile)
         } catch { throw InputError.profileFailure }

@@ -6,7 +6,7 @@ enum InputError: String, Error {
 }
 
 enum Operation: String, CaseIterable, Codable {
-    case read, copy, inspect, close
+    case read, copy, inspect, close, lock, unlock, cancelUnlock
 }
 
 enum State: String, CaseIterable, Codable {

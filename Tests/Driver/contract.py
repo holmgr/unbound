@@ -83,6 +83,17 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(invoke("run", "/etc/passwd", status=2)["error"], "unknownScenario")
         self.assertEqual(invoke("run", "-", "--seed", "-1", status=2)["error"], "invalidInput")
 
+    def test_private_grants_expire(self):
+        result = custom([
+            {"command": "cancelUnlock", "expect": {"error": "cancelled"}},
+            {"command": "inspect", "expect": {"error": "locked"}},
+            {"command": "unlock"},
+            {"wait": "empty", "timeoutMS": 1},
+            {"command": "lock"},
+            {"command": "copy", "expect": {"error": "locked"}},
+        ], scope="protected")
+        self.assertEqual(result["state"], "locked")
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))
