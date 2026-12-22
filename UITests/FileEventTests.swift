@@ -59,6 +59,11 @@ extension FileEventTests {
             XCTAssertEqual(app.windows.matching(NSPredicate(format: "title == %@", name)).count, 1)
             XCTAssertTrue(app.windows[name].textViews["reader.passage"].exists, "Missing \(name)")
         }
+        let file = app.menuBars.menuBarItems["File"]
+        let close = file.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Close")).firstMatch
+        XCTAssertTrue(close.exists && close.isEnabled, "File must keep its native Close command")
+        XCTAssertTrue(file.menuItems["Check for Changes"].exists)
+        XCTAssertTrue(file.menuItems["Remember This PDF…"].exists)
         for _ in 0..<3 { app.typeKey("w", modifierFlags: .command) }
         guard app.windows.firstMatch.waitForNonExistence(timeout: 5) else {
             return XCTFail("Expected all windows to close")

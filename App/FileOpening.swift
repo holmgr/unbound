@@ -52,7 +52,8 @@ struct DocumentCommands: Commands {
                     .disabled(protection.state != .unlocked)
             }
         }
-        CommandGroup(replacing: .saveItem) {
+        // The native save group also supplies Close Window in a WindowGroup.
+        CommandGroup(after: .saveItem) {
             Button("Remember This PDF…") { reader?.confirmRemember = true }
                 .keyboardShortcut("s")
                 .disabled(reader?.canRemember != true)
