@@ -13,6 +13,7 @@ extension LibraryStore {
             try db.save(document)
         }
         if preference == .manualOnly { await checks.stopAutomatic(for: id) }
+        await changes.changedLink(id, in: self)
         try permit.check()
     }
 }

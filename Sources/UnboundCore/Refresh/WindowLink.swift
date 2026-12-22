@@ -46,7 +46,7 @@ public final class WindowLink: ReadingSurface {
                 failure = error is CancellationError ? .interrupted : CheckFailure(error)
             }
             guard let self, self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
-            if attempted { await self.inspect()?.value }
+            if attempted || self.status == .inspecting { await self.inspect()?.value }
             guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             // Even reserving a request can fail, e.g. if the disk is full.
             // Show that failure even when no new attempt could be recorded.
@@ -59,6 +59,18 @@ public final class WindowLink: ReadingSurface {
     }
 
     public func cancelCheck() { checkWork?.cancel() }
+
+    package func publisherChanged() {
+        guard status != .inactive, status != .temporary else { return }
+        // Our own check re-reads the catalog on completion. Withdraw old
+        // assurances now without launching a second integrity scan.
+        if isChecking && inspecting == nil {
+            resetInspection()
+            status = .inspecting
+        } else {
+            inspect()
+        }
+    }
 
     private let display: ReadingPresentation
     private let client: LinkedLibrary?

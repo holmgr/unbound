@@ -46,12 +46,16 @@ extension LinkedLibrary {
                 let result = try await request(
                     attempt, conditional: conditional, automatic: automatic, progress: progress)
                 try permit.check()
-                if result != .retryUnconditionally { return result }
+                if result != .retryUnconditionally {
+                    await store.changes.changedLink(attempt.document, in: store)
+                    return result
+                }
             }
             throw TransportFailure.invalidResponse
         } catch {
             // Preserve the original failure even if revocation or a full disk prevents an update.
             try? await store.failed(attempt, problem: CheckFailure(error))
+            await store.changes.changedLink(attempt.document, in: store)
             throw error
         }
     }

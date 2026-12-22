@@ -147,6 +147,8 @@ extension LibraryStore {
             try? files.remove(receipt.id, staged: false)
             throw StorageFailure.conflict
         }
+        await changes.changedLink(record.id, in: self)
+        try ticket.permit.check()
         let item = try record.status(at: now(), intact: true)
         return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
     }
@@ -171,8 +173,8 @@ extension LibraryStore {
         } catch StorageFailure.corrupt { return false } catch StorageFailure.notFound { return false }
     }
 
-    public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit) throws -> LibraryItem {
-        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+    public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit) async throws -> LibraryItem {
+        let item = try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
             let current = try record.revision(record.defaultRevision)
             let intact: Bool
@@ -186,6 +188,9 @@ extension LibraryStore {
             try db.save(record)
             return try record.status(at: now(), intact: intact)
         }
+        await changes.changedLink(id, in: self)
+        try permit.check()
+        return item
     }
 
     func readEligible(_ revision: StoredRevision, permit: SessionPermit) throws -> Data {

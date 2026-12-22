@@ -150,3 +150,97 @@ func readerSkipsAnImmediateExtraRequestAfterDownloadOrForegroundRevalidation() a
     }
     #expect(server.requests.last?.fields["if-none-match"] == "\"a\"")
 }
+
+@Test @MainActor
+func readerUpdatesLinkStatusAcrossWindowsWithoutMovingAnotherViewport() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let server = try await LocalPublisher.start([
+        .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+        .init(404), .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let first = ReaderWindow(session: WindowSession(scope: .ordinary), client: client)
+    let second = ReaderWindow(session: WindowSession(scope: .ordinary), client: client)
+    defer {
+        first.close()
+        second.close()
+    }
+    for window in [first, second] {
+        let draft = try #require(window.enterLink(address))
+        try draft.choose(.manualOnly)
+        await window.submitLink(draft)?.value
+        try await recheckUntil { window.link.status == .ready }
+        #expect(await window.finishWrites())
+    }
+    let grant = try first.session.permit()
+    let a = try #require(first.link.item)
+    let focus = try #require(second.display.focus)
+    _ = try await store.pin(a.id, enabled: true, permit: grant)
+    try await recheckUntil { first.link.item?.isPinned == true && second.link.item?.isPinned == true }
+    let missing = try #require(first.link.check())
+    await missing.value
+    try await recheckUntil { second.link.failure == .notFound }
+    let retry = try #require(first.link.check())
+    await retry.value
+    try await recheckUntil { second.link.choices.first?.action == .viewUpdate }
+    let b = try #require(first.link.choices.first)
+    #expect(second.link.choices.first?.id == b.id && second.link.failure == nil)
+    #expect(second.display.reading?.revision == a.revision && second.display.focus?.id == focus.id)
+    let other = WindowSession(scope: .ordinary)
+    defer { other.close() }
+    try await other.openSaved(a.id, from: store)
+    let update = try #require(try await other.revisionChoices(in: store).first)
+    #expect(try await other.activate(update, in: store) == .displayed(b.id))
+    try await recheckUntil {
+        second.link.item?.defaultRevision == b.id && first.link.item?.defaultRevision == b.id
+    }
+    #expect(second.link.item?.revision == a.revision && second.link.item?.isPinned == false)
+    #expect(first.display.reading?.revision == a.revision && second.display.focus?.id == focus.id)
+    try await store.setUpdates(.automatic, for: a.id, permit: grant)
+    try await recheckUntil { second.link.item?.updates == .automatic }
+    #expect(server.requests.count == 3)
+}
+
+@Test @MainActor
+func readerReceivesPolicyWithdrawalOnlyForTheRightStoreAndActiveGrant() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .protected)
+    let server = try await LocalPublisher.start([
+        .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+        .init(304, headers: ["Cache-Control": "no-store"]),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let owner = RecheckOwner()
+    let one = ReaderWindow(session: WindowSession(scope: .protected, authenticator: owner), client: client)
+    let two = ReaderWindow(session: WindowSession(scope: .protected, authenticator: owner), client: client)
+    defer {
+        one.close()
+        two.close()
+    }
+    for window in [one, two] {
+        try await window.session.unlock()
+        let input = try #require(window.enterLink(address))
+        try input.choose(.manualOnly)
+        await window.submitLink(input)?.value
+        try await recheckUntil { window.link.status == .ready }
+        #expect(await window.finishWrites())
+    }
+    let a = try #require(one.link.item)
+    two.session.lock()
+    let authorized = WindowSession(scope: .protected, authenticator: owner)
+    defer { authorized.close() }
+    try await authorized.unlock()
+    #expect(try await client.check(a.id, permit: authorized.permit()) == .onlineOnly)
+    try await recheckUntil { one.link.item?.reuse == .onlineOnly }
+    #expect(one.display.progress.status == .inactive && one.display.reading?.revision == a.revision)
+    #expect(!one.link.canCheck && one.link.item?.byteCount == 0)
+    #expect(two.link.item == nil && two.link.host == nil && two.display.reading == nil)
+    try await two.session.unlock()
+    #expect(two.link.item == nil && two.link.host == nil && two.link.status == .inactive)
+    #expect(server.requests.count == 2)
+}

@@ -702,6 +702,10 @@ extension ReaderProblem {
 }
 
 extension ReaderWindow: LibraryObserver {
+    package func linkedDocumentChanged(_ document: UUID) {
+        if display.reading?.document == document { link.publisherChanged() }
+    }
+
     package func localFileChanged(_ document: UUID, removed: Bool) {
         guard let grant = try? session.permit() else { return }
         if !removed {
