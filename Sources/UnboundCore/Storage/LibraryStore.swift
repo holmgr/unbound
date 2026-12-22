@@ -102,7 +102,7 @@ public actor LibraryStore {
     }
 }
 
-struct VerifiedBody: Sendable {
+package struct VerifiedBody: Sendable {
     let ticket: TransferTicket
     let receipt: BodyReceipt
     let summary: PDFSummary
@@ -115,7 +115,7 @@ struct VerifiedBody: Sendable {
 }
 
 extension LibraryStore {
-    func verify(_ ticket: TransferTicket) async throws -> VerifiedBody {
+    package func verify(_ ticket: TransferTicket) async throws -> VerifiedBody {
         guard case .sealed(let receipt) = try draft(ticket).state else { throw StorageFailure.conflict }
         do {
             let source = try SourcePDF(data: staged(ticket), permit: ticket.permit)
@@ -133,7 +133,7 @@ extension LibraryStore {
 
     /// Installation alone never authorizes reuse. Only a subsequent committed catalog pointer can do so.
     @discardableResult
-    func install(_ body: VerifiedBody) throws -> Data {
+    package func install(_ body: VerifiedBody) throws -> Data {
         let ticket = body.ticket
         guard case .sealed(let receipt) = try draft(ticket).state, receipt == body.receipt
         else { throw StorageFailure.conflict }
