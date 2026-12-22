@@ -25,7 +25,10 @@ struct PrivateReader: View {
                     .task {
                         guard let grant = try? reading.reader.session.permit() else { return }
                         await Task.yield()
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled, (try? reading.reader.session.validate(grant)) != nil else {
+                            return
+                        }
+                        windows.afterUnlock?(grant)
                         reading.presentRequest(in: windows, authorizedBy: grant)
                     }
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {

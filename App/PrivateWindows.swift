@@ -86,6 +86,18 @@ import UnboundCore
 
 @MainActor final class PrivateWindows: NSObject {
     let requests = PrivateRequests()
+    var afterUnlock: (@MainActor (SessionPermit) -> Void)?
+
+    func activePermit() -> SessionPermit? {
+        for surface in surfaces.allObjects {
+            guard let protection = surface.protection, protection.state == .unlocked,
+                let grant = try? protection.session.permit()
+            else { continue }
+            return grant
+        }
+        return nil
+    }
+
     private let surfaces = NSHashTable<PrivateWindowSurface>.weakObjects()
     private let centers: [NotificationCenter]
     private var monitor: Any?
