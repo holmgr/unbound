@@ -77,6 +77,17 @@ final class LocalUpdateTests: XCTestCase {
         later.click()
         XCTAssertTrue(later.waitForNonExistence(timeout: 4))
         XCTAssertTrue(prior.exists)
+        let deferred = app.buttons["change.deferred"]
+        guard deferred.waitForExistence(timeout: 4) else { return XCTFail("No deferred update") }
+        XCTAssertTrue(deferred.isEnabled)
+        app.menuBars.menuBarItems["File"].click()
+        let check = app.menuItems["Check for Changes"]
+        guard check.waitForExistence(timeout: 4) else { return XCTFail("Missing refresh command") }
+        XCTAssertTrue(check.isEnabled)
+        let update = app.menuItems["View Update"]
+        guard update.waitForExistence(timeout: 4) else { return XCTFail("Missing File menu command") }
+        XCTAssertTrue(update.isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
         app.typeKey("r", modifierFlags: [.shift, .command])
         let after = app.staticTexts.matching(
             NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "3 of 5")

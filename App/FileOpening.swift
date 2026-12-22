@@ -52,7 +52,15 @@ struct DocumentCommands: Commands {
                     .disabled(protection.state != .unlocked)
             }
         }
-        CommandGroup(after: .saveItem) {
+        CommandGroup(replacing: .saveItem) {
+            Button("Remember This PDF…") { reader?.confirmRemember = true }
+                .keyboardShortcut("s")
+                .disabled(reader?.canRemember != true)
+            Button("Forget This PDF…") {
+                if let document = reader?.rememberedDocument { reader?.requestRemoval(document) }
+            }
+            .disabled(reader?.rememberedDocument == nil || reader?.isOpening == true)
+            Divider()
             Button("Check for Changes") {
                 reader?.changes.showNotice()
                 reader?.changes.check()
@@ -66,15 +74,6 @@ struct DocumentCommands: Commands {
                 .disabled(
                     reader?.changes.hasOffer != true || reader?.isOpening == true
                         || reader?.isRemembering == true)
-        }
-        CommandGroup(replacing: .saveItem) {
-            Button("Remember This PDF…") { reader?.confirmRemember = true }
-                .keyboardShortcut("s")
-                .disabled(reader?.canRemember != true)
-            Button("Forget This PDF…") {
-                if let document = reader?.rememberedDocument { reader?.requestRemoval(document) }
-            }
-            .disabled(reader?.rememberedDocument == nil || reader?.isOpening == true)
         }
     }
 }
