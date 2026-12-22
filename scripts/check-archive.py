@@ -5,9 +5,13 @@ import subprocess
 import sys
 
 
+class Rejection(ValueError):
+    """Only fixed, data-independent reason codes may leave the checker."""
+
+
 def require(condition, reason):
     if not condition:
-        raise ValueError(reason)
+        raise Rejection(reason)
 
 
 def inspect(app):
@@ -22,6 +26,8 @@ def inspect(app):
     forbidden = (
         b"unbounddriver", b"unbound-driver", b"unboundfixtures", b"loopbacktransport",
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
+        b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
+        b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
         b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):
@@ -50,6 +56,8 @@ def inspect(app):
 if __name__ == "__main__":
     try:
         inspect(Path(sys.argv[1]))
+    except Rejection as failure:
+        sys.exit(f"archive rejected ({failure})")
     except (OSError, ValueError, IndexError, plistlib.InvalidFileException, subprocess.SubprocessError):
         sys.exit("archive rejected")
     print("Release app passed local signature, capability and test-exclusion checks.")

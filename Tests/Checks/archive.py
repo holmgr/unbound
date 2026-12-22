@@ -33,6 +33,19 @@ class ArchiveChecks(unittest.TestCase):
             (app / "Contents" / "Resources" / "UnboundLab").touch()
             self.assertEqual(check(app).returncode, 1)
 
+    def test_rejects_resigned_fixture_resources(self):
+        for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json"):
+            with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
+                app = Path(root) / "Unbound.app"
+                subprocess.run(["ditto", ARCHIVE, app], check=True)
+                (app / "Contents" / "Resources" / name).write_bytes(b"fixture")
+                subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
+                                "--preserve-metadata=entitlements", app], check=True, capture_output=True)
+                subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+                result = check(app)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"test resource", result.stderr)
+
     def test_rejects_driver_artifact_without_logging_path(self):
         with tempfile.TemporaryDirectory() as root:
             app = Path(root) / "DO-NOT-LOG.app"
