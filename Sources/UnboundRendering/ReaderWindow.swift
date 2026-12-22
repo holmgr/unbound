@@ -19,14 +19,7 @@ public final class ReaderWindow: ReadingSurface {
     public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
     public private(set) var dimOriginal: Bool
-    private enum Source {
-        case file(URL)
-        case replacement(LocalReplacement, RevisionResolution)
-        case linked(UUID, restoring: Bool)
-        case remembered(UUID, restoring: Bool, relink: URL? = nil)
-    }
-
-    private var retrySource: Source?
+    private var retrySource: ReaderRequest?
     public var canRetry: Bool { retrySource != nil }
 
     @ObservationIgnored private let defaults: UserDefaults?
@@ -213,7 +206,7 @@ public final class ReaderWindow: ReadingSurface {
         return open(nil)
     }
 
-    private func previousSource() async throws -> Source? {
+    private func previousSource() async throws -> ReaderRequest? {
         guard let store else { return nil }
         switch try await session.destination(in: store) {
         case .local(let id): return .remembered(id, restoring: true)
@@ -228,39 +221,21 @@ public final class ReaderWindow: ReadingSurface {
         return open(.replacement(offer, resolution))
     }
 
-    private func load(_ source: Source) async throws -> PassageMatch? {
-        switch source {
-        case .replacement(let offer, let resolution):
-            let tracked = display.progress.document != nil
-            switch try await session.acceptReplacement(offer, using: files, resolution: resolution) {
-            case .needsChoice(let match): return match
-            case .displayed: if tracked, let store { try display.progress.begin(in: store) }
-            }
-        case .file(let url):
-            let selection = try await session.openSelection(url, using: files, matching: store)
-            filesUnavailable = selection.retention == .unavailable
-            if selection.retention == .remembered, let store {
-                try display.progress.begin(in: store)
-            }
-        case .linked(let id, let restoring):
-            guard let store else { throw StorageFailure.unavailable }
-            try await session.openSaved(id, from: store, restoring: restoring)
-            try display.progress.begin(in: store)
-        case .remembered(let id, let restoring, let relink):
-            guard let store else { throw StorageFailure.unavailable }
-            if let relink {
-                try await session.relinkLocal(id, to: relink, in: store, using: files, restoring: restoring)
-            } else {
-                try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
-            }
-            try display.progress.begin(in: store)
+    private func load(_ source: ReaderRequest) async throws -> PassageMatch? {
+        let outcome = try await source.load(
+            in: session, files: files, store: store, tracking: display.progress.document != nil)
+        switch outcome {
+        case .choose(let match): return match
+        case .displayed(let retention):
+            if case .file = source { filesUnavailable = retention == .unavailable }
+            if retention == .remembered, let store { try display.progress.begin(in: store) }
+            return nil
         }
-        return nil
     }
 
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
-    private func open(_ selection: Source?) -> Task<Void, Never> {
+    private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
         cancelOpen()
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
