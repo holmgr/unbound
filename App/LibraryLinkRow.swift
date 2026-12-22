@@ -109,7 +109,14 @@ struct LibraryLinkRow: View {
             .accessibilityLabel(Text(verbatim: entry.displayName))
             .accessibilityValue(Text(verbatim: details))
             .accessibilityIdentifier(identifier)
+            Button("Manage…") {
+                reader.manageLink(entry, from: token)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(Text("Manage \(entry.displayName)…"))
+            .accessibilityIdentifier(identifier + ".manage")
         }
+        .accessibilityElement(children: .contain)
         .padding(.vertical, 9)
         .padding(.horizontal, 10)
         .background(.primary.opacity(hovered ? 0.08 : 0), in: .rect(cornerRadius: 9))

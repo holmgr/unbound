@@ -367,3 +367,48 @@ func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock() asy
     #expect(host.element("library.link.0") == nil && host.element("resume.link.0") == nil)
     #expect(server.requests.count == 1)
 }
+
+@Test(.hostedScene) @MainActor
+func privateLinkManagementCoversTheConfirmationAndRefusesRetainedActionsAfterLock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let seed = WindowSession(scope: .protected, authenticator: profile.owner)
+    defer { seed.close() }
+    try await seed.unlock()
+    let server = try await LocalPublisher.start([
+        .init(200, body: ReferenceManual.pdf(.original, sentinel: profile.marker))
+    ])
+    defer { server.stop() }
+    let secret = UUID()
+    let source = try PublisherURL("https://manuals.example.com/current?v=" + secret.uuidString)
+    _ = try await seed.openLink(
+        source, using: LinkedLibrary(store: profile.store, route: server.route), updates: .manualOnly)
+    seed.close()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("resume.all") != nil }
+    try #require(host.press("resume.all"))
+    try await host.settle { host.element("library.link.0") != nil }
+    try #require(host.press("library.link.0.manage"))
+    try await host.settle { host.element("manage.forget") != nil }
+    #expect(host.exposes(profile.marker) && !host.exposes(secret))
+    #expect(host.element("manage.name")?.accessibilityHelp?() == nil)
+    try #require(host.press("manage.forget"))
+    try await host.settle { host.element("remove.confirm") != nil }
+    #expect(host.exposes(profile.marker) && !host.exposes(secret))
+    let review = try #require(book.reader.management.prompt)
+    profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    #expect(book.reader.management.id == nil && review.title == nil && review.host == nil)
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(!host.exposes(profile.marker) && !host.exposes(secret))
+    #expect(host.element("remove.confirm") == nil && host.element("manage.forget") == nil)
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("resume.link.0") != nil }
+    #expect(book.reader.management.confirm(review.id) == nil)
+    #expect(book.reader.library.linkedItems.count == 1 && server.requests.count == 1)
+}

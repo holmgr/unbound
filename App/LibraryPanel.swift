@@ -12,6 +12,14 @@ struct LibraryPanel: View {
     @State private var hover: UUID?
 
     var body: some View {
+        if let selection = reader.management.id {
+            LibraryLinkPanel(management: reader.management, token: selection, library: reader.library)
+        } else {
+            listing
+        }
+    }
+
+    private var listing: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Text("Library")
