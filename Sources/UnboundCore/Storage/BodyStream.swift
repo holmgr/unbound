@@ -92,21 +92,20 @@ extension BodyReceipt {
             return try permit.decode(next, for: record, in: scope)
         }
 
-        var bytes = Data()
-        bytes.reserveCapacity(byteCount)
+        guard var bytes = try? SnapshotBuffer(count: byteCount) else { throw StorageFailure.unavailable }
         var hash = SHA256()
         for index in 0..<chunks {
             let part = try frame(for: .chunk(id, index))
             guard !part.isEmpty, part.count <= BodyStream.chunkSize, part.count <= byteCount - bytes.count
             else { throw StorageFailure.corrupt }
             hash.update(data: part)
-            bytes.append(part)
+            try part.withUnsafeBytes { try bytes.append($0) }
         }
         guard bytes.count == byteCount, try frame(for: .end(id, chunks)) == digest,
             Data(hash.finalize()) == digest, try read(1).isEmpty
         else { throw StorageFailure.corrupt }
         try permit.check()
         try Task.checkCancellation()
-        return bytes
+        return try bytes.finish()
     }
 }

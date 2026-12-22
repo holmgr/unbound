@@ -164,7 +164,8 @@ def read_memory(binary):
     run("setup")
     try:
         result = footprint(run("read"))
-        print(f"Cached read n=20 process peak {result.peak/1e6:.2f} MB")
+        print(f"Cached read n=20 process peak {result.peak/1e6:.2f} MB   closed medians {result.groups}")
+        require(max(result.groups) < 100, "Cached reader kept a body-sized footprint after closing")
         require(result.peak < 2 * 100 * 1024 * 1024, "Cached reader retained a second body during extraction")
     finally:
         run("cleanup")

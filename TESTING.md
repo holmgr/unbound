@@ -131,7 +131,7 @@ Run `scripts/render-lab benchmark` while the Mac is idle. Two separate Release s
 
 ### Cached read memory
 
-Run `scripts/render-lab read-memory`. A separate setup process writes a disposable [100 MiB atlas](docs/fixtures.md#performance-inputs) and eligible ordinary cache entry. A fresh Release process checks the opening page and graphics warning on 20 consecutive cached opens. Reject a high-water mark equivalent to two uncompressed bodies (200 MiB). This isolates storage and extraction from the display views. Compare with the full 1 GB process and renderer gate separately.
+Run `scripts/render-lab read-memory`. A separate setup process writes a disposable [100 MiB atlas](docs/fixtures.md#performance-inputs) and eligible ordinary cache entry. A fresh Release process checks the opening page and graphics warning on 20 consecutive cached opens. Reject a high-water mark equivalent to two uncompressed bodies (200 MiB) and any group of five closes with a median footprint of 100 MB or more. This isolates storage and extraction from the display views. Compare with the full 1 GB process and renderer gate separately.
 
 ### Sandboxed storage interruption
 

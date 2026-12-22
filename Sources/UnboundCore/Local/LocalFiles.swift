@@ -94,8 +94,9 @@ public actor LocalFiles {
             throw LocalFailure.tooLarge
         }
         var hash = SHA256()
-        var bytes = Data()
-        bytes.reserveCapacity(Int(initial.st_size))
+        guard var bytes = try? SnapshotBuffer(count: Int(initial.st_size)) else {
+            throw LocalFailure.unavailable
+        }
         var buffer = [UInt8](repeating: 0, count: 256 * 1024)
         while true {
             try permit.check()
@@ -105,10 +106,10 @@ public actor LocalFiles {
             guard count >= 0 else { throw failure(errno) }
             if count == 0 { break }
             guard bytes.count + count <= initial.st_size else { throw LocalFailure.changed }
-            buffer.withUnsafeBytes { region in
+            try buffer.withUnsafeBytes { region in
                 let chunk = UnsafeRawBufferPointer(rebasing: region.prefix(count))
                 hash.update(bufferPointer: chunk)
-                bytes.append(contentsOf: chunk)
+                try bytes.append(chunk)
             }
         }
         var end = stat()
@@ -120,7 +121,7 @@ public actor LocalFiles {
             initial.st_ctimespec.tv_nsec == end.st_ctimespec.tv_nsec
         else { throw LocalFailure.changed }
         let source = LocalSource(url: file, digest: Data(hash.finalize()))
-        return LocalSnapshot(source: source, bytes: bytes)
+        return LocalSnapshot(source: source, bytes: try bytes.finish())
     }
 }
 
