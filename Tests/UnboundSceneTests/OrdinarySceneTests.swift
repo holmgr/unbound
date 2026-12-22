@@ -14,12 +14,18 @@ final class OrdinaryScene {
     let view: NSView
     let dark: Bool
 
-    init(dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil) {
+    init(
+        dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
+        restoration: Binding<String?>? = nil
+    ) {
         _ = NSApplication.shared
-        reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+        let id = restoration?.wrappedValue.flatMap(UUID.init(uuidString:)) ?? UUID()
+        reader = ReaderWindow(session: WindowSession(scope: .ordinary, id: id), store: store)
         self.dark = dark
         let host = NSHostingController(
-            rootView: ReaderScene(reader: reader).environment(\.accessibilityEnabled, true).frame(
+            rootView: ReaderScene(reader: reader, restoration: restoration).environment(
+                \.accessibilityEnabled, true
+            ).frame(
                 minWidth: 480, minHeight: 420))
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(

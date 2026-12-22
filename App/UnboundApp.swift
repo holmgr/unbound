@@ -9,11 +9,9 @@ struct UnboundApp: App {
 
     var body: some Scene {
         WindowGroup("Unbound", id: "reader", for: UUID.self) { request in
-            ReaderScene(
-                reader: ReaderWindow(
-                    session: WindowSession(scope: .ordinary, id: request.wrappedValue ?? UUID()),
-                    defaults: .standard, store: delegate.library),
-                windows: delegate.windows, events: delegate.events, request: request.wrappedValue
+            RestorableReader(
+                store: delegate.library, events: delegate.events, windows: delegate.windows,
+                request: request.wrappedValue
             )
             .frame(minWidth: 480, minHeight: 420)
         }

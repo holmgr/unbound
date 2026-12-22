@@ -10,14 +10,17 @@ struct ReaderScene: View {
     @FocusState private var focus: Focus?
     private enum Focus { case welcome, recovery }
 
+    let restoration: Binding<String?>?
     let windows: ReaderWindows?
     let events: FileEvents?
     let request: UUID?
     init(
         reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: .standard),
-        windows: ReaderWindows? = nil, events: FileEvents? = nil, request: UUID? = nil
+        restoration: Binding<String?>? = nil, windows: ReaderWindows? = nil, events: FileEvents? = nil,
+        request: UUID? = nil
     ) {
         _reader = State(initialValue: reader)
+        self.restoration = restoration
         self.windows = windows
         self.events = events
         self.request = request
@@ -80,6 +83,20 @@ struct ReaderScene: View {
         .onAppear {
             windows?.attach(reader)
             events?.attach(reader, request: request)
+            if let value = restoration?.wrappedValue {
+                if let id = UUID(uuidString: value), id == reader.session.id {
+                    reader.restoreWindow(id)
+                } else {
+                    restoration?.wrappedValue = nil
+                }
+            }
+        }
+        .onChange(of: reader.restorationUpdate) { _, update in
+            switch update {
+            case .preserve: break
+            case .clear: restoration?.wrappedValue = nil
+            case .remember(let id): restoration?.wrappedValue = id.uuidString
+            }
         }
         .focusedSceneValue(reader)
         .focusedSceneValue(\.readingJump, jump)
