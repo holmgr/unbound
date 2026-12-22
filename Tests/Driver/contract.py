@@ -190,6 +190,24 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(failed["error"], "assertion")
         self.assertEqual(failed["step"], 1)
 
+    def test_local_restart_recovers_a_real_bookmark_and_never_accepts_paths(self):
+        report = invoke("run", "local-restart")
+        self.assertEqual(report, invoke("run", "local-restart"))
+        self.assertEqual(report["state"], "ready")
+        self.assertEqual(report["trace"][0]["command"], "recoverLocal")
+        self.assertNotIn(".pdf", json.dumps(report).lower())
+        self.assertNotIn("tides", json.dumps(report).lower())
+        custom([{"command": "recoverLocal", "expect": {"error": "locked"}}],
+               scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverLocal", "expect": {"error": "restricted"}}],
+               scope="protected")
+        denied = custom([{"command": "recoverLocal", "path": "DO-NOT-LOG"}], status=2)
+        self.assertEqual(denied["error"], "invalidInput")
+        failed = custom([{"command": "recoverLocal", "expect": {"atPassage": False}}], status=1)
+        self.assertEqual(failed["error"], "assertion")
+        self.assertEqual(failed["step"], 1)
+
     def test_policy_recovery_after_commit_and_after_unlink(self):
         report = invoke("run", "policy-restart")
         self.assertEqual(report, invoke("run", "policy-restart"))

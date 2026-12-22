@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverLocal", "expect": {"atPassage": true, "pointSize": 24, "mode": "original"}},
+    {"command": "reader", "expect": {"atPassage": true, "mode": "reader"}},
+    {"command": "prepareReader", "expect": {"atPassage": true}},
+    {"wait": "ready", "timeoutMS": 1}
+  ]
+}

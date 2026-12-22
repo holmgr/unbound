@@ -7,7 +7,7 @@ import UnboundFixtures
 /// can be supplied in the scenario. The child never attaches to a running GUI process.
 enum ColdRestart {
     static let operations: [Operation] = [
-        .recoverCommit, .recoverStage, .recoverRename, .recoverWithdrawal, .recoverPurge,
+        .recoverCommit, .recoverStage, .recoverRename, .recoverWithdrawal, .recoverPurge, .recoverLocal,
     ]
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
@@ -19,6 +19,11 @@ enum ColdRestart {
         for phase in [Phase.write, .inspect] {
             try await launch(operation, phase, profile)
             try session.validate(permit)
+        }
+        if operation == .recoverLocal {
+            try await LocalRestart.inspect(profile, session: session)
+            try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
+            return
         }
         if operation == .recoverWithdrawal || operation == .recoverPurge {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
@@ -83,6 +88,9 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if operation == .recoverLocal {
+            return try await LocalRestart.worker(phase, profile: profile)
+        }
         if operation == .recoverWithdrawal || operation == .recoverPurge {
             return try await PolicyRestart.worker(operation, phase: phase, profile: profile)
         }

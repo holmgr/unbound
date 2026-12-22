@@ -94,6 +94,9 @@ struct ScenarioRun {
             try await links.apply(operation)
         case .recoverWithdrawal, .recoverPurge:
             try await ColdRestart.run(operation, profile: profile, session: session)
+        case .recoverLocal:
+            try await ColdRestart.run(operation, profile: profile, session: session)
+            offline = false
         case .recoverCommit, .recoverStage, .recoverRename:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = true

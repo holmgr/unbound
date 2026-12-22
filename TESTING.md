@@ -80,6 +80,7 @@ swift run unbound-driver list --json
 swift run unbound-driver schema --json
 swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
+swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
 swift run unbound-driver run policy-restart --json
 swift run unbound-driver run linked-refresh --json
@@ -92,6 +93,8 @@ swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
 `visitChapter` resolves the second observation in the reference manual through the same window-bound table of contents used by the app. It requires the exact source line and omits titles from the trace. Exercise it in reader-smoke and verify locked denial in private-lock. Run `swift test -Xswiftc -warnings-as-errors --filter documentContents` for direct and nested PDF destinations, rejection of external actions, a bounded 2,049-entry fixture, cancellation, stale destinations and heading detection when there is no usable outline.
 
 `prepareReader` in reader-smoke and private-lock checks the visible page, monotonically expanding adjacent ranges, a maximum of seven pages and the unchanged source anchor. A locked replay must return `locked` without the text or a page range in the trace.
+
+The [local-restart scenario](Sources/UnboundDriver/Scenarios/local-restart.json) runs `recoverLocal` in an isolated ordinary profile. A child generates the manual, explicitly remembers its security bookmark, changes page, size and mode, and exits by SIGKILL after the progress commit. A fresh process and the parent independently resolve that bookmark, recover the original bytes at the saved passage and verify the source is unchanged. Switch to Reader and require the same passage in the first prepared region. The command accepts no path. A file on disk does not count as a pinned offline copy. A real sandboxed launch remains a separate check.
 
 The [cold-restart scenario](Sources/UnboundDriver/Scenarios/cold-restart.json) runs recoverCommit, recoverStage and recoverRename. Each operation starts a writer in the disposable ordinary profile. It dies by SIGKILL after the pinned pointer and position have committed, after sealing another body, or after exclusive rename. A separate child with no transport checks the expected recovery counts, exact PDF bytes, offline eligibility, pin, revision, Original mode and exact passage. The scenario then opens the recovered reading in the parent and checks state. Each child has an eight-second wall limit separate from virtual time. A child failure reports restartFailed. Protected authentication is never involved. Signed installed app restart remains a separate check.
 
