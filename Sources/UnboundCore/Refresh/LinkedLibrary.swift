@@ -14,8 +14,12 @@ public struct LinkOpening: Sendable {
 public struct LinkedLibrary: Sendable {
     public let store: LibraryStore
     let http: PublisherHTTP
+    let transportID: UUID?
+
     public init(store: LibraryStore) {
-        self.init(store: store, route: PublicRoute())
+        self.store = store
+        http = PublisherHTTP()
+        transportID = nil
     }
     package init(
         store: LibraryStore, route: any PublisherRoute, timeout: TimeInterval = 30,
@@ -23,6 +27,7 @@ public struct LinkedLibrary: Sendable {
     ) {
         self.store = store
         http = PublisherHTTP(route: route, timeout: timeout, limit: limit)
+        transportID = UUID()
     }
 }
 

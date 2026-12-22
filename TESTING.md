@@ -221,6 +221,8 @@ Run `scripts/render-lab storage` locally. A parent generates a fresh opaque dire
 
 ### Publisher transport
 
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|NetworkRefreshTests|ValidatedViewTests'` and repeat in the thread lane. Use the fixture’s connecting callback to hold the first transfer while other readers subscribe, cancel or lock. Require one candidate and one request for eligible overlapping callers. Hold both check slots, cancel queued work and change the next link to manual before dispatch. See [simultaneous checks](docs/transport-trial.md#simultaneous-checks).
+
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RefreshScheduleTests|NetworkRefreshTests'`. Advance the fixture clock across expiry, the daily threshold and each retry interval. Keep the older default displayed while the publisher revision is fresh. Recreate the store after a failed or interrupted check, change consent after enumerating and revoke the private grant. Verify actual request counts and successful manual retry. See [retry timing](docs/transport-trial.md#automatic-updates-and-retry-timing).
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'UpdatePreferenceTests|ValidatedViewTests'`. Save a manual-only link in each scope and reconstruct the store. Automatic checks must neither contact the fixture nor change the attempt time. Confirm a requested check still works, turn automatic checks on, download a candidate, then turn them off again. A record without a saved choice defaults to manual checks. Background checks never authorize displaying restricted content.

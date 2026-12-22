@@ -26,9 +26,12 @@ extension LinkedLibrary {
         _ document: UUID, permit: SessionPermit, automatic: Bool = false,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> RefreshResult {
-        try permit.require(store.scope)
-        let attempt = try await store.prepareRefresh(document, permit: permit, automatic: automatic)
-        return try await check(attempt, automatic: automatic, progress: progress)
+        guard
+            let result = try await store.checks.run(
+                document, using: self, permit: permit, automatic: automatic, trigger: nil, progress: progress
+            )
+        else { throw ReadingError.restricted }
+        return result
     }
 
     func check(

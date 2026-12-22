@@ -1,0 +1,223 @@
+import Foundation
+import Testing
+import UnboundFixtures
+import os
+
+@testable import UnboundCore
+
+private final class CheckPause: Sendable {
+    private let paused = OSAllocatedUnfairLock(initialState: false)
+    private let gate = AsyncStream<Void>.makeStream()
+    var waiting: Bool { paused.withLock { $0 } }
+
+    func stop(_ event: TransferProgress) async {
+        guard event == .connecting else { return }
+        paused.withLock { $0 = true }
+        for await _ in gate.stream { break }
+    }
+
+    func resume() { gate.continuation.finish() }
+}
+
+private func observeCheck(_ ready: @Sendable () async -> Bool) async throws {
+    let end = ContinuousClock.now.advanced(by: .seconds(3))
+    while !(await ready()) {
+        try Task.checkCancellation()
+        guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
+        await Task.yield()
+    }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func overlappingOrdinaryChecksShareOneResponseAndOneRevision(scheduled: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .manual(.inserted, etag: "\"b\""), .init(304),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let one = WindowSession(scope: .ordinary)
+    let two = WindowSession(scope: .ordinary)
+    defer {
+        one.close()
+        two.close()
+    }
+    let opened = try await one.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+        .reading
+    let id = opened.document
+    try await two.openSaved(id, from: store)
+    dates.advance(86_400)
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let seen = OSAllocatedUnfairLock(initialState: [TransferProgress]())
+    let a = try one.permit()
+    let b = try two.permit()
+    let first = Task<RefreshResult?, any Error> {
+        if scheduled {
+            return try await client.checkIfDue(id, on: .scheduled, permit: a, progress: pause.stop)
+        }
+        return try await client.check(id, permit: a, progress: pause.stop)
+    }
+    try await observeCheck { pause.waiting }
+    let progress: @Sendable (TransferProgress) async -> Void = { event in
+        seen.withLock { $0.append(event) }
+    }
+    let second = Task<RefreshResult?, any Error> {
+        if scheduled { return try await client.checkIfDue(id, on: .scheduled, permit: b, progress: progress) }
+        return try await client.check(id, permit: b, progress: progress)
+    }
+    try await observeCheck {
+        if server.requests.count > 1 { return true }
+        return await store.checks.subscribers(for: id) == 2
+    }
+    #expect(server.requests.count == 1)
+    pause.resume()
+    let firstResult = try? await first.value
+    let secondResult = try? await second.value
+    let offered = try #require(try await one.revisionChoices(in: store).first)
+    #expect(firstResult == .candidate(offered.id) && secondResult == firstResult)
+    #expect(try await two.revisionChoices(in: store).first?.id == offered.id)
+    #expect(try one.perform(.read).revision == opened.revision)
+    #expect(try two.perform(.read).revision == opened.revision)
+    #expect(seen.withLock { $0.last } == .verifying)
+    #expect(server.requests.count == 2)
+    #expect(try await client.check(id, permit: a) == .unchanged)
+    #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
+    #expect(await store.checks.subscribers(for: id) == 0)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let server = try await LocalPublisher.start([.manual(.original, etag: "\"a\""), .init(304)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let reader = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { reader.close() }
+    try await reader.unlock()
+    let grant = try reader.permit()
+    let id = try await reader.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+        .reading.document
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let first = Task { try await client.check(id, permit: grant, progress: pause.stop) }
+    try await observeCheck { pause.waiting }
+    let second = Task { try await client.check(id, permit: grant) }
+    try await observeCheck {
+        if server.requests.count > 1 { return true }
+        return await store.checks.subscribers(for: id) == 2
+    }
+    let cancelled = cancelLeader ? first : second
+    let survivor = cancelLeader ? second : first
+    cancelled.cancel()
+    try await observeCheck { await store.checks.subscribers(for: id) < 2 }
+    pause.resume()
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    #expect(try await survivor.value == .unchanged)
+    #expect(server.requests.count == 2)
+    #expect(try await store.item(id, permit: grant).lastFailure == nil)
+}
+
+@Test @MainActor
+func checkingWindowsKeepTheirPrivateGrantsIndependentAndCancelTheLastWaiter() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let owner = StorageOwner()
+    let one = WindowSession(scope: .protected, authenticator: owner)
+    let two = WindowSession(scope: .protected, authenticator: owner)
+    defer {
+        one.close()
+        two.close()
+    }
+    try await one.unlock()
+    try await two.unlock()
+    let a = try one.permit()
+    let b = try two.permit()
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .init(200, hold: true), .init(304), .init(200, hold: true),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route, timeout: 4)
+    let first = try await one.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+        .reading
+    let id = first.document
+    let stalled = Task { try await client.check(id, permit: a) }
+    try await server.waitForRequest(2)
+    let waiting = Task { try await client.check(id, permit: b) }
+    try await observeCheck {
+        if server.requests.count > 2 { return true }
+        return await store.checks.subscribers(for: id) == 2
+    }
+    #expect(server.requests.count == 2)
+    one.lock()
+    await #expect(throws: ReadingError.stale) { try await stalled.value }
+    #expect(try await waiting.value == .unchanged)
+    #expect(server.requests.count == 3)
+    let abandoned = Task { try await client.check(id, permit: b) }
+    try await server.waitForRequest(4)
+    abandoned.cancel()
+    await #expect(throws: CancellationError.self) { try await abandoned.value }
+    #expect(await store.checks.subscribers(for: id) == 0)
+    #expect(try await store.item(id, permit: b).revision == first.revision)
+    #expect(try await store.item(id, permit: b).lastFailure == .interrupted)
+}
+
+@Test @MainActor
+func checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let grant = try reader.permit()
+    var ids: [UUID] = []
+    for _ in 0..<4 {
+        let item = try await store.saveTestManual(
+            .original, response: dates.response("public"), permit: grant, sentinel: UUID()
+        ).item
+        ids.append(item.id)
+    }
+    dates.advance(86_400)
+    let server = try await LocalPublisher.start([.manual(.inserted), .manual(.inserted)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let pause = CheckPause()
+    let hold = CheckPause()
+    defer {
+        pause.resume()
+        hold.resume()
+    }
+    let first = Task { try await client.check(ids[0], permit: grant, progress: pause.stop) }
+    let second = Task { try await client.check(ids[1], permit: grant, progress: hold.stop) }
+    try await observeCheck { pause.waiting && hold.waiting }
+    let skip = ids[2]
+    let cancel = ids[3]
+    let background = Task { try await client.checkIfDue(skip, on: .scheduled, permit: grant) }
+    let abandoned = Task { try await client.check(cancel, permit: grant) }
+    try await observeCheck {
+        let pending = await store.checks.subscribers(for: skip)
+        return await store.checks.subscribers(for: cancel) == 1 && pending == 1
+    }
+    #expect(server.requests.isEmpty)
+    try await store.setUpdates(.manualOnly, for: skip, permit: grant)
+    abandoned.cancel()
+    await #expect(throws: CancellationError.self) { try await abandoned.value }
+    pause.resume()
+    hold.resume()
+    _ = try await first.value
+    _ = try await second.value
+    #expect(try await background.value == nil)
+    #expect(server.requests.count == 2)
+    for id in [skip, cancel] {
+        let item = try await store.item(id, permit: grant)
+        #expect(item.lastAttempt == item.verifiedAt && item.lastFailure == nil)
+        #expect(await store.checks.subscribers(for: id) == 0)
+    }
+}

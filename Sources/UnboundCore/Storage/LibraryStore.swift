@@ -18,6 +18,7 @@ public actor LibraryStore {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
+    nonisolated let checks = PublisherChecks()
     package nonisolated let changes = LibraryChanges()
     nonisolated let identity: CatalogDatabase.Identity
     let now: @Sendable () -> Date

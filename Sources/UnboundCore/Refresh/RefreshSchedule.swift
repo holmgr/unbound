@@ -7,15 +7,8 @@ extension LinkedLibrary {
         _ document: UUID, on event: RefreshTrigger, permit: SessionPermit,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> RefreshResult? {
-        try permit.require(store.scope)
-        try Task.checkCancellation()
-        do {
-            let attempt = try await store.prepareRefresh(
-                document, permit: permit, automatic: true, trigger: event)
-            return try await check(attempt, automatic: true, progress: progress)
-        } catch is CheckDeferred {
-            return nil
-        }
+        try await store.checks.run(
+            document, using: self, permit: permit, automatic: true, trigger: event, progress: progress)
     }
 }
 
