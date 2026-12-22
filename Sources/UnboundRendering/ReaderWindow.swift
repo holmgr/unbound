@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 public enum ReaderProblem: Equatable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
     case retention, progress, differentFile
+    case publisher(PublisherProblem)
 }
 
 @MainActor @Observable
@@ -17,6 +18,9 @@ public final class ReaderWindow: ReadingSurface {
     public let finder: WindowFind
     public let pages: WindowContents
     public var session: WindowSession { display.session }
+    public private(set) var linkDraft: LinkDraft?
+    public private(set) var transfer: TransferProgress?
+    public private(set) var openingHost: String?
     public private(set) var isOpening = false
     public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
@@ -44,7 +48,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var libraryID: UUID?
 
     public func showLibrary() {
-        guard store != nil, libraryID == nil, !isOpening, !isRemembering,
+        guard store != nil, libraryID == nil, linkDraft == nil, !isOpening, !isRemembering,
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
             (try? session.permit()) != nil
         else { return }
@@ -76,14 +80,24 @@ public final class ReaderWindow: ReadingSurface {
         }
     }
     public var canRemember: Bool {
-        store != nil && display.reading?.origin == .local && display.progress.status == .inactive
+        store != nil && linkDraft == nil && display.reading?.origin == .local
+            && display.progress.status == .inactive
             && !isRemembering && !isOpening
     }
     @ObservationIgnored private let store: LibraryStore?
     @ObservationIgnored private var listing = UUID()
     @ObservationIgnored private var registration: Task<Void, Never>?
 
-    public init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil) {
+    @ObservationIgnored private let client: LinkedLibrary?
+
+    public convenience init(session: WindowSession, defaults: UserDefaults? = nil, store: LibraryStore? = nil)
+    {
+        self.init(session: session, defaults: defaults, client: store.map { LinkedLibrary(store: $0) })
+    }
+
+    package init(session: WindowSession, defaults: UserDefaults? = nil, client: LinkedLibrary?) {
+        self.client = client
+        let store = client?.store
         self.store = store
         recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
@@ -167,6 +181,33 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func openFile(_ file: URL) -> Task<Void, Never> {
         open(.file(file))
+    }
+
+    public var canEnterLink: Bool {
+        client != nil && linkDraft == nil && !isOpening && !isRemembering && !confirmRemember
+            && libraryID == nil && savedChange == nil && removal.prompt == nil && !pages.isPresented
+            && (try? session.permit()) != nil
+    }
+
+    @discardableResult
+    public func enterLink(_ text: String = "") -> LinkDraft? {
+        guard canEnterLink, let draft = try? LinkDraft(in: session, text: text) else { return nil }
+        finder.dismiss()
+        linkDraft = draft
+        return draft
+    }
+
+    public func dismissLink(_ draft: LinkDraft) {
+        guard linkDraft === draft else { return }
+        linkDraft = nil
+        draft.clearReading()
+    }
+
+    @discardableResult
+    public func submitLink(_ draft: LinkDraft) -> Task<Void, Never>? {
+        guard linkDraft === draft, let input = try? draft.submit() else { return nil }
+        linkDraft = nil
+        return open(.publisher(input))
     }
 
     public func refreshFiles() async throws {
@@ -288,8 +329,14 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     private func load(_ source: ReaderRequest) async throws -> PassageMatch? {
+        guard let id = request else { throw ReadingError.stale }
+        let grant = try session.permit()
+        if case .publisher(let input) = source { openingHost = input.host }
         let outcome = try await source.load(
-            in: session, files: files, store: store, tracking: display.progress.document != nil)
+            in: session, files: files, client: client, tracking: display.progress.document != nil
+        ) { [weak self] value in
+            await self?.receive(value, for: id, grant: grant)
+        }
         switch outcome {
         case .choose(let match): return match
         case .displayed(let retention):
@@ -299,9 +346,22 @@ public final class ReaderWindow: ReadingSurface {
         }
     }
 
+    private func receive(_ value: TransferProgress, for id: UUID, grant: SessionPermit) {
+        guard request == id, (try? session.validate(grant)) != nil else { return }
+        if case .receiving(let received, let total) = value,
+            case .receiving(let prior, let known) = transfer, known == total,
+            prior > 0, received > prior, received != total,
+            received - prior < (total.map { max(1, $0 / 100) } ?? 256 * 1024)
+        {
+            return
+        }
+        transfer = value
+    }
+
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
+        if let linkDraft { dismissLink(linkDraft) }
         guard interruptOpen() else {
             // Complete the already committed view before replacing it. Keep
             // only the latest request and discard it immediately on lock.
@@ -327,6 +387,8 @@ public final class ReaderWindow: ReadingSurface {
             defer {
                 if self.request == id {
                     self.job = nil
+                    self.transfer = nil
+                    self.openingHost = nil
                     self.request = nil
                     self.isOpening = false
                 }
@@ -390,6 +452,16 @@ public final class ReaderWindow: ReadingSurface {
         if failure is UnsavedProgress {
             problem = .progress
             retrySource = source?.original
+            return
+        }
+        if case .publisher = source, isOpening {
+            switch failure {
+            case TransportFailure.tooLarge, PDFReadError.tooLarge: problem = .tooLarge
+            case TransportFailure.notPDF, PDFReadError.invalid: problem = .invalid
+            case PDFReadError.passwordRequired: problem = .password
+            default: problem = .publisher(PublisherProblem(failure))
+            }
+            retrySource = source
             return
         }
         let stale = (failure as? ReadingError) == .stale
@@ -460,6 +532,8 @@ public final class ReaderWindow: ReadingSurface {
         deferred = nil
         guard request != nil else { return true }
         request = nil
+        transfer = nil
+        openingHost = nil
         drop?.cancel()
         drop = nil
         job?.cancel()
@@ -498,6 +572,9 @@ public final class ReaderWindow: ReadingSurface {
 
     public func clearReading() {
         removal.clear()
+        if let linkDraft { dismissLink(linkDraft) }
+        openingHost = nil
+        transfer = nil
         libraryID = nil
         showsDropTarget = false
         confirmRemember = false

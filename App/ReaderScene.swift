@@ -340,11 +340,31 @@ extension ReaderProblem {
         case .password: "This PDF needs a password. Open an unlocked copy to read it here."
         case .differentFile: "That file doesn’t match the saved PDF. Locate the original to keep your place."
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
+        case .publisher(let failure): failure.message
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
         case .drop: "Drop one PDF here, or choose it with Open PDF."
         case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
         case .progress: "Your position couldn’t be saved. Check available storage and try again."
+        }
+    }
+}
+
+extension PublisherProblem {
+    var message: LocalizedStringKey {
+        switch self {
+        case .offline: "Can’t reach the publisher. Check your connection and try again."
+        case .timeout: "The publisher took too long to respond. Try again in a moment."
+        case .missing: "The PDF is missing at this address. Check the link with the publisher."
+        case .authentication: "This link requires sign-in. Choose a public PDF link."
+        case .untrusted: "The publisher’s secure connection couldn’t be verified. Check the address."
+        case .destination: "The link leads to an unsupported address. Use a direct public HTTPS link."
+        case .incomplete: "The download was interrupted. Try again to get the complete PDF."
+        case .outOfSpace: "There isn’t enough space to save this PDF. Free up space and try again."
+        case .storage: "Unbound couldn’t access the saved PDF. Check your storage and try again."
+        case .changed: "The publisher has a newer version. Review the update before opening it."
+        case .restricted: "This copy can’t be reused. Reconnect to the publisher."
+        case .unavailable: "The publisher couldn’t provide the PDF. Check the link and try again."
         }
     }
 }

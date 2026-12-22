@@ -10,6 +10,7 @@ public enum SavedChangeNotice: Equatable {
 /// driver. Only the window decides when to publish a page or offer a retry.
 enum ReaderRequest {
     case file(URL)
+    case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
     case linked(UUID, restoring: Bool)
@@ -21,9 +22,15 @@ enum ReaderRequest {
     }
 
     @MainActor func load(
-        in session: WindowSession, files: LocalFiles, store: LibraryStore?, tracking: Bool
+        in session: WindowSession, files: LocalFiles, client: LinkedLibrary?, tracking: Bool,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> Outcome {
+        let store = client?.store
         switch self {
+        case .publisher(let link):
+            guard let client else { throw StorageFailure.unavailable }
+            let reading = try await session.openApproved(link, using: client, progress: progress)
+            return .displayed(reading.origin == .linked ? .remembered : .temporary)
         case .accepting(let offer, let original, let resolution):
             let result = try await session.acceptSavedChange(
                 offer, selecting: original.selection, using: files, resolution: resolution)
