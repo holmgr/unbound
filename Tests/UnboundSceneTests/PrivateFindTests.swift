@@ -1,0 +1,49 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+extension FieldEditorTests {
+    @Test
+    func privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock() async throws {
+        for lock in [false, true] {
+            let session = WindowSession(scope: .protected, authenticator: SceneOwner())
+            let reader = ReaderWindow(session: session)
+            try await session.unlock()
+            let marker = UUID()
+            try await session.open(OpenPDF(data: ReferenceManual.pdf(.original, sentinel: marker)))
+            try await reader.display.presentCurrent()
+            let finder = reader.finder
+            try finder.begin()
+            let host = ShieldedHost(dark: lock) { FindBar(finder: finder) }
+            defer {
+                session.close()
+                host.window.close()
+            }
+            try await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+            let editor = try #require(host.window.firstResponder as? NSTextView)
+            let field = try #require(
+                host.view.subviews.compactMap { $0 as? NSTextField }.first
+                    ?? editor.delegate as? NSTextField)
+            #expect(field.accessibilityIdentifier() == "find.query")
+            #expect(field.accessibilityLabel() == "Find in document")
+            #expect(host.element("find.query") != nil)
+            #expect(!editor.isAutomaticTextCompletionEnabled && !editor.isContinuousSpellCheckingEnabled)
+            editor.insertText(marker.uuidString, replacementRange: NSRange(location: 0, length: 0))
+            try await host.settle { finder.query == marker.uuidString }
+            try await finder.search().value
+            #expect(finder.state == .found(page: 0, wrapped: false))
+            let positive = !field.stringValue.isEmpty && !editor.string.isEmpty
+            #expect(positive)
+            if lock { session.lock() } else { finder.dismiss() }
+            let empty = field.stringValue.isEmpty && editor.string.isEmpty && finder.query.isEmpty
+            #expect(empty)
+            #expect(editor.undoManager?.canUndo != true)
+            #expect(finder.focus == nil)
+        }
+    }
+}

@@ -28,8 +28,26 @@ import Testing
 
     var available: NSRect { window.convertToScreen(view.convert(view.bounds, to: nil)) }
 
+    func elements(from root: NSView? = nil, windowRoot: Bool = false) -> [AnyObject] {
+        var queue: [AnyObject] = windowRoot ? [window] : [root ?? view]
+        var seen = Set<ObjectIdentifier>()
+        var result: [AnyObject] = []
+        while let node = queue.popLast(), seen.count < 1024 {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+            result.append(node)
+            let children: [Any]? = node.accessibilityChildren?()
+            if let children { queue += children.map { $0 as AnyObject } }
+            // AppKit sometimes returns SwiftUI accessibility objects that only
+            // implement the Objective-C selectors of the declared protocol.
+            if let navigation = node.accessibilityChildrenInNavigationOrder?() as NSArray? {
+                for element in navigation { queue.append(element as AnyObject) }
+            }
+        }
+        return result
+    }
+
     func element(_ identifier: String) -> AnyObject? {
-        for node in view.accessibilityChildrenInNavigationOrder() ?? [] {
+        for node in elements() {
             if node.accessibilityIdentifier?() == identifier { return node }
         }
         return nil
@@ -45,7 +63,9 @@ import Testing
         return button.accessibilityPerformPress?() == true
     }
 
-    func settle(line: Int = #line, until ready: @MainActor () -> Bool) async throws {
+    func settle(at location: SourceLocation = #_sourceLocation, until ready: @MainActor () -> Bool)
+        async throws
+    {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         repeat {
             view.layoutSubtreeIfNeeded()
@@ -53,6 +73,7 @@ import Testing
             if ready() { return }
             try await Task.sleep(for: .milliseconds(16))
         } while ContinuousClock.now < deadline
-        throw Failure.timeout(line)
+        Issue.record("The private scene did not reach the expected state.", sourceLocation: location)
+        throw Failure.timeout(location.line)
     }
 }

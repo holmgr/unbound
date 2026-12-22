@@ -22,6 +22,8 @@ public final class WindowFind: ReadingSurface {
         focus != nil && state != .tooLong && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var isProtected: Bool { display.session.scope == .protected }
+    @ObservationIgnored private weak var editor: (any ReadingSurface)?
     @ObservationIgnored private var last: SearchHit?
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -34,6 +36,14 @@ public final class WindowFind: ReadingSurface {
         guard reading.revision == display.reading?.revision else { throw .stale }
         try display.session.bind(self, to: reading.revision)
         focus = UUID()
+    }
+
+    /// A private editor can retain a separate value after its binding changes.
+    public func bindEditor(_ surface: any ReadingSurface) throws(ReadingError) {
+        _ = try display.session.permit()
+        guard isProtected, focus != nil else { throw .restricted }
+        if editor !== surface { editor?.clearReading() }
+        editor = surface
     }
 
     public func edit(_ text: String) throws(ReadingError) {
@@ -117,6 +127,8 @@ public final class WindowFind: ReadingSurface {
         last = nil
         focus = nil
         state = .ready
+        editor?.clearReading()
+        editor = nil
     }
 
     public func clearReading() { dismiss() }

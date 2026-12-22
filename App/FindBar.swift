@@ -27,29 +27,34 @@ struct FindBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            TextField(
-                "Find in document",
-                text: Binding(
-                    get: { finder.query },
-                    set: { text in
-                        if text != finder.query { try? finder.edit(text) }
-                    }
+            if finder.isProtected {
+                PrivateFindField(finder: finder)
+                    .frame(minWidth: 130)
+            } else {
+                TextField(
+                    "Find in document",
+                    text: Binding(
+                        get: { finder.query },
+                        set: { text in
+                            if text != finder.query { try? finder.edit(text) }
+                        }
+                    )
                 )
-            )
-            .textFieldStyle(.roundedBorder)
-            .autocorrectionDisabled()
-            .accessibilityLabel("Find in document")
-            .accessibilityIdentifier("find.query")
-            .frame(minWidth: 130)
-            .focused($active)
-            .task(id: finder.focus) {
-                // Allow the window to finish inserting its controls before taking
-                // the field editor. Otherwise the first space can activate Done.
-                await Task.yield()
-                guard !Task.isCancelled, finder.focus != nil else { return }
-                active = true
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Find in document")
+                .accessibilityIdentifier("find.query")
+                .frame(minWidth: 130)
+                .focused($active)
+                .task(id: finder.focus) {
+                    // Allow the window to finish inserting its controls before taking
+                    // the field editor. Otherwise the first space can activate Done.
+                    await Task.yield()
+                    guard !Task.isCancelled, finder.focus != nil else { return }
+                    active = true
+                }
+                .onSubmit { _ = try? finder.search() }
             }
-            .onSubmit { _ = try? finder.search() }
 
             if let message {
                 Text(message)
