@@ -1,0 +1,40 @@
+"""Integration tests against a local ad hoc Release archive and the UI test bundle."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ARCHIVE = Path(sys.argv.pop(1))
+TEST_APP = Path(sys.argv.pop(1))
+
+
+def check(app):
+    return subprocess.run(
+        [sys.executable, "scripts/check-archive.py", app],
+        check=False, capture_output=True, timeout=30
+    )
+
+
+class ArchiveChecks(unittest.TestCase):
+    def test_release(self):
+        result = check(ARCHIVE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_test_profile(self):
+        result = check(TEST_APP)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"archive rejected", result.stderr)
+
+    def test_rejects_driver_artifact_without_logging_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Path(root) / "DO-NOT-LOG.app"
+            subprocess.run(["ditto", ARCHIVE, app], check=True)
+            (app / "Contents" / "Resources" / "unbound-driver").write_text("unexpected")
+            result = check(app)
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn(b"DO-NOT-LOG", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
