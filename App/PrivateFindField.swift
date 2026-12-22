@@ -9,15 +9,8 @@ struct PrivateFindField: NSViewRepresentable {
     func makeNSView(context: Context) -> Field {
         let field = Field(frame: .zero)
         field.delegate = field
-        field.usesSingleLineMode = true
-        field.bezelStyle = .roundedBezel
-        field.isAutomaticTextCompletionEnabled = false
-        field.font = .systemFont(ofSize: NSFont.systemFontSize)
-        field.placeholderString = String(localized: "Find in document")
-        field.setAccessibilityIdentifier("find.query")
-        field.setAccessibilityLabel(String(localized: "Find in document"))
-        field.cell?.setAccessibilityIdentifier("find.query")
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let label = String(localized: "Find in document")
+        field.configure(identifier: "find.query", label: label, placeholder: label)
         return field
     }
 
@@ -39,23 +32,9 @@ struct PrivateFindField: NSViewRepresentable {
 
     static func dismantleNSView(_ field: Field, coordinator: ()) { field.clearReading() }
 
-    final class Field: NSTextField, NSTextFieldDelegate, ReadingSurface {
+    final class Field: TransientTextField, NSTextFieldDelegate {
         weak var finder: WindowFind?
         var request: UUID?
-
-        override func becomeFirstResponder() -> Bool {
-            let accepted = super.becomeFirstResponder()
-            if let editor = currentEditor() as? NSTextView {
-                editor.isContinuousSpellCheckingEnabled = false
-                editor.isAutomaticSpellingCorrectionEnabled = false
-                editor.isAutomaticTextCompletionEnabled = false
-                editor.isAutomaticTextReplacementEnabled = false
-                editor.isAutomaticDashSubstitutionEnabled = false
-                editor.isAutomaticQuoteSubstitutionEnabled = false
-                if #available(macOS 15, *) { editor.writingToolsBehavior = .none }
-            }
-            return accepted
-        }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let finder else {
@@ -77,15 +56,10 @@ struct PrivateFindField: NSViewRepresentable {
             return true
         }
 
-        func clearReading() {
+        override func clearReading() {
             request = nil
             finder = nil
-            let editor = currentEditor() as? NSTextView
-            let undo = editor?.undoManager
-            abortEditing()
-            editor?.string = ""
-            stringValue = ""
-            undo?.removeAllActions()
+            super.clearReading()
         }
     }
 }
