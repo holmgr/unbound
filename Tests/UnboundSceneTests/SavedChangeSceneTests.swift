@@ -1,0 +1,70 @@
+import AppKit
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@MainActor private func reviewButton(_ id: String, in scene: OrdinaryScene) throws -> AnyObject {
+    let control = try #require(scene.element(id))
+    #expect(control.accessibilityRole?() == .button)
+    let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+    let frame = try #require(control.accessibilityFrame?())
+    #expect(available.contains(frame))
+    #expect(frame.width >= 18 && frame.height >= 18)
+    return control
+}
+
+@Test @MainActor
+func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for dark in [false, true] {
+        let store = LibraryStore(root: directory.appending(component: UUID().uuidString), scope: .ordinary)
+        let file = directory.appending(
+            component: "Observations from the light stations on the northern coastline in winter.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+        await setup.openFile(file).value
+        try await setup.display.go(to: 1)
+        await setup.remember()?.value
+        let document = try #require(setup.display.progress.document)
+        setup.close()
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
+        defer { scene.close() }
+        try await scene.settle { scene.reader.localItems.count == 1 }
+        try ReferenceManual.pdf(.inserted).write(to: file)
+        await scene.reader.reopenLocal(document).value
+        try await scene.settle { scene.element("saved.accept") != nil }
+        #expect(scene.element("welcome.open") == nil && scene.element("resume.file.0") == nil)
+        #expect(scene.reader.display.reading == nil)
+        _ = try reviewButton("saved.locate", in: scene)
+        let cancel = try reviewButton("saved.cancel", in: scene)
+        try scene.snapshot("saved-offer")
+        #expect(cancel.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            scene.element("saved.accept") == nil && scene.element("welcome.open") != nil
+        }
+        await scene.reader.openFile(file).value
+        try await scene.settle { scene.element("saved.accept") != nil }
+        let accept = try reviewButton("saved.accept", in: scene)
+        #expect(accept.accessibilityLabel?() == "Open Updated PDF")
+        try ReferenceManual.pdf(.duplicated).write(to: file)
+        #expect(accept.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            scene.reader.savedChange == .superseded && scene.element("saved.accept") != nil
+        }
+        try scene.snapshot("saved-changed-again")
+        let updated = try reviewButton("saved.accept", in: scene)
+        #expect(updated.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("change.match.1") != nil }
+        try scene.snapshot("saved-matches")
+        #expect(scene.reader.display.reading == nil && scene.element("saved.accept") == nil)
+        _ = try reviewButton("change.beginning", in: scene)
+        let second = try reviewButton("change.match.1", in: scene)
+        #expect(second.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.reader.changes.isMonitoring && scene.child(NativeReader.self) != nil }
+        #expect(scene.reader.display.reading?.anchor.page == 2 && scene.reader.problem == nil)
+        #expect(scene.reader.display.progress.document == document)
+    }
+}

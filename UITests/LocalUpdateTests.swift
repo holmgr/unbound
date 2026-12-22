@@ -4,6 +4,46 @@ import XCTest
 
 @MainActor
 final class LocalUpdateTests: XCTestCase {
+    func testChangingAFileBetweenLaunchesRequiresAnotherDecision() throws {
+        let directory = try ordinaryFolder(["The shore.pdf": ReferenceManual.pdf(.original)])
+        let file = directory.appending(component: "The shore.pdf")
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(file)
+        guard app.buttons["file.remember"].waitForExistence(timeout: 8) else {
+            return XCTFail("No retention control")
+        }
+        app.typeKey(.downArrow, modifierFlags: [.option, .command])
+        let target = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        guard target.waitForExistence(timeout: 4) else { return XCTFail("No page turn") }
+        app.typeKey("s", modifierFlags: .command)
+        let confirm = app.buttons["Remember PDF"]
+        guard confirm.waitForExistence(timeout: 5) else { return XCTFail("No explanation") }
+        confirm.click()
+        guard app.buttons["file.saved"].waitForExistence(timeout: 6) else { return XCTFail("No save") }
+        app.terminate()
+        try ReferenceManual.pdf(.inserted).write(to: file)
+        app.launch()
+        let recent = app.buttons["resume.file.0"]
+        let accept = app.buttons["saved.accept"]
+        for key in [XCUIKeyboardKey.escape, .return] {
+            guard recent.waitForExistence(timeout: 6) else { return XCTFail("Missing recent file") }
+            recent.click()
+            guard accept.waitForExistence(timeout: 6) else { return XCTFail("Missing update decision") }
+            XCTAssertFalse(app.textViews["reader.passage"].exists)
+            app.typeKey(key, modifierFlags: [])
+            XCTAssertTrue(accept.waitForNonExistence(timeout: 4))
+        }
+        let result = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "3 of 5")
+        ).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+    }
+
     func testDeferAndAcceptAReplacementFromTheKeyboard() throws {
         let directory = try ordinaryFolder(["The shore.pdf": ReferenceManual.pdf(.original)])
         let file = directory.appending(component: "The shore.pdf")

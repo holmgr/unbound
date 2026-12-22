@@ -41,7 +41,7 @@ struct ReaderScene: View {
                 .padding(.vertical, 10)
                 Divider()
             }
-            if let problem = reader.problem {
+            if let problem = reader.problem, reader.savedChange == nil {
                 recovery(problem)
                 Divider()
             }
@@ -63,6 +63,11 @@ struct ReaderScene: View {
             }
         }
         .background(.background)
+        .disabled(reader.savedChange != nil)
+        .accessibilityHidden(reader.savedChange != nil)
+        .overlay {
+            if let notice = reader.savedChange { SavedChangePanel(reader: reader, notice: notice) }
+        }
         .background(ReaderFocus(reader: reader))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
             _ in
@@ -84,7 +89,9 @@ struct ReaderScene: View {
             }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
-        .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
+        .navigationTitle(
+            Text(verbatim: reader.savedChange == nil ? reader.display.fileName ?? "Unbound" : "Unbound")
+        )
         .onAppear {
             windows?.attach(reader)
             events?.attach(reader, request: request)
@@ -103,7 +110,7 @@ struct ReaderScene: View {
             case .remember(let id): restoration?.wrappedValue = id.uuidString
             }
         }
-        .focusedSceneValue(reader)
+        .focusedSceneValue(reader.savedChange == nil ? reader : nil)
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
             isPresented: Binding(
@@ -119,7 +126,7 @@ struct ReaderScene: View {
             }
         }
         .toolbar {
-            if let reading = reader.display.reading {
+            if let reading = reader.display.reading, reader.savedChange == nil {
                 ToolbarItem(placement: .navigation) {
                     Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
                         .accessibilityIdentifier("toolbar.open")
