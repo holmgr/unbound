@@ -4,8 +4,10 @@ import Foundation
 /// A store-owned directory on the target volume. Callers can supply only opaque object identities.
 struct ManagedFiles: Sendable {
     let directory: URL
+    let scope: Protection
 
     init(root: URL, scope: Protection) {
+        self.scope = scope
         directory = root.appending(component: scope == .ordinary ? "Ordinary.noindex" : "Protected.noindex")
     }
 
