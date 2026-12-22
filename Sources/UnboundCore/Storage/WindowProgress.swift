@@ -94,6 +94,9 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func clearReading() {
+        if session.scope == .protected, session.isLocked, status == .saving || status == .failed {
+            store?.changes.unsealedSave = UUID()
+        }
         generation = UUID()
         worker?.cancel()
         worker = nil
