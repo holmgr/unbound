@@ -71,9 +71,11 @@ struct DocumentCommands: Commands {
             Button("Check for Changes") { reader?.checkForChanges() }
                 .keyboardShortcut("r")
                 .disabled(reader?.canCheckForChanges != true)
-            Button("View Update") { reader?.viewUpdate() }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(reader?.canViewUpdate != true)
+            Button(reader?.link.onlineUpdate == nil ? "View Update" : "Open Update Online") {
+                reader?.viewUpdate()
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(reader?.canViewUpdate != true)
         }
     }
 }
@@ -85,7 +87,8 @@ extension ReaderWindow {
         else { return false }
         switch reading.origin {
         case .linked:
-            return versions.update != nil && !versions.isDeferring && !link.isChecking
+            return (versions.update != nil || link.onlineUpdate != nil) && !versions.isDeferring
+                && !link.isChecking
                 && !link.isSavingSetting
         case .local: return changes.hasOffer
         case .onlineOnly: return false
@@ -94,7 +97,9 @@ extension ReaderWindow {
 
     func viewUpdate() {
         guard canViewUpdate else { return }
-        if let offer = versions.update {
+        if let online = link.onlineUpdate {
+            acceptOnline(online)
+        } else if let offer = versions.update {
             acceptUpdate(offer)
         } else {
             acceptChange()

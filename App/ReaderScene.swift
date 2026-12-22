@@ -316,12 +316,23 @@ struct ReaderScene: View {
                         .accessibilityValue(Text(verbatim: host))
                         .accessibilityIdentifier("open.publisher")
                 }
-                Text(problem.message)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("open.problem")
+                if reader.savedOnline != nil {
+                    Text("This PDF is now online only. Open it from the beginning without saving your place.")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("open.onlineOnly")
+                } else {
+                    Text(problem.message)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("open.problem")
+                }
             }
             Spacer(minLength: 4)
-            if let document = reader.relinkTarget {
+            if let offer = reader.savedOnline {
+                Button("Open Online") { reader.acceptOnline(offer) }
+                    .focused($focus, equals: .recovery)
+                    .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
+                    .accessibilityIdentifier("open.online")
+            } else if let document = reader.relinkTarget {
                 Button("Locate PDF…") { reader.choosePDF(relinking: document) }
                     .focused($focus, equals: .recovery)
                     .accessibilityIdentifier("open.relink")

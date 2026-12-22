@@ -185,3 +185,76 @@ func ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry() async 
         #expect(scene.element("open.publisher") == nil && fixture.server.requests.count == 3)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneOnlineUpdateTakesNoActionUntilExplicitlyOpenedAndShowsWhatCanReopen() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+                .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let scene = fixture.scene
+        let reader = fixture.reader
+        try await reader.display.go(to: 1)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 1 }
+        let view = try #require(scene.child(NativeReader.self))
+        let visible = try #require(view.visiblePosition)
+        let focus = try #require(reader.display.focus)
+        let top = view.convert(view.bounds, to: nil).maxY
+        let check = try #require(reader.link.check())
+        await check.value
+        try await scene.settle { reader.link.onlineUpdate != nil }
+        #expect(reader.canViewUpdate && !reader.canCheckForChanges)
+        #expect(reader.display.focus?.id == focus.id && view.visiblePosition == visible)
+        #expect(view.convert(view.bounds, to: nil).maxY == top && fixture.server.requests.count == 2)
+        #expect(scene.element("link.online.notice") != nil && scene.element("link.update.view") == nil)
+        try scene.snapshot("online-change")
+        try choose("link.online.later", in: scene)
+        try await scene.settle {
+            reader.link.onlineUpdate?.isDeferred == true && !reader.link.isSavingSetting
+        }
+        #expect(fixture.server.requests.count == 2 && scene.element("link.online.notice") == nil)
+        try scene.snapshot("online-later")
+        try choose("link.online.open", in: scene)
+        try await scene.settle {
+            reader.link.status == .temporary && fixture.value("link.status") == "Online only"
+        }
+        #expect(
+            reader.display.reading?.summary.pageCount == 3 && reader.display.reading?.origin == .onlineOnly)
+        #expect(!reader.canViewUpdate && scene.element("link.online.open") == nil)
+        #expect(fixture.server.requests.count == 3)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneOnlineWithdrawalExplainsTheLossOfOfflineStorageBeforeANewRequest() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(304, headers: ["Cache-Control": "no-store"]),
+                .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let check = try #require(fixture.reader.link.check())
+        await check.value
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        try await scene.settle { scene.reader.savedOnline != nil }
+        #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
+        #expect(scene.element("open.onlineOnly") != nil && scene.element("open.retry") == nil)
+        #expect(scene.element("open.publisher") != nil)
+        try scene.snapshot("online-withdrawal")
+        try choose("open.online", in: scene)
+        try await scene.settle { scene.reader.link.status == .temporary }
+        #expect(scene.reader.display.reading?.origin == .onlineOnly && fixture.server.requests.count == 3)
+        #expect(scene.reader.display.progress.status == .inactive)
+    }
+}

@@ -7,7 +7,26 @@ struct LinkUpdateBar: View {
 
     var body: some View {
         let review = reader.versions
-        if let choice = review.update, !reader.isOpening, reader.problem == nil,
+        if let online = reader.link.onlineUpdate, let item = reader.link.item,
+            !online.isDeferred, !reader.isOpening, reader.problem == nil
+        {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: "globe").accessibilityHidden(true)
+                Text("Online-only update. Opens on page 1 without saving your place.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("link.online.notice")
+                Spacer(minLength: 0)
+                Button("Later") { reader.link.change(.later(online), for: item) }
+                    .help("Keep reading this copy and remember Later for this window")
+                    .accessibilityIdentifier("link.online.later")
+                OpenOnlineButton(reader: reader, offer: online)
+            }
+            .disabled(!reader.canViewUpdate)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(.primary.opacity(0.035))
+        } else if let choice = review.update, !reader.isOpening, reader.problem == nil,
             !choice.isDeferred || review.match != nil || review.problem != nil
         {
             Divider()
@@ -73,5 +92,18 @@ struct ViewLinkUpdate: View {
             )
             .accessibilityLabel(online ? "Verify and View Update" : "View Update")
             .accessibilityIdentifier("link.update.view")
+    }
+}
+
+struct OpenOnlineButton: View {
+    let reader: ReaderWindow
+    let offer: OnlineUpdate
+
+    var body: some View {
+        Button("Open Online") { reader.acceptOnline(offer) }
+            .disabled(!reader.canViewUpdate)
+            .help("Fetch the online update and start at the beginning. Your place won’t be saved.")
+            .accessibilityHint("Start at the beginning without saving a copy or your reading position.")
+            .accessibilityIdentifier("link.online.open")
     }
 }

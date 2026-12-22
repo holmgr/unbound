@@ -160,7 +160,9 @@ struct LinkStatusBar: View {
                     .accessibilityHint("Check the saved copy again.")
                     .accessibilityIdentifier("link.retryStatus")
             } else {
-                if let choice = reader.versions.update, choice.isDeferred,
+                if let online = link.onlineUpdate, online.isDeferred {
+                    OpenOnlineButton(reader: reader, offer: online).controlSize(.small)
+                } else if let choice = reader.versions.update, choice.isDeferred,
                     reader.versions.match == nil, reader.versions.problem == nil, !link.isChecking
                 {
                     ViewLinkUpdate(reader: reader, choice: choice).controlSize(.small)
