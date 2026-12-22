@@ -12,6 +12,7 @@ let package = Package(
         .target(name: "UnboundCore"),
         .target(name: "UnboundRendering", dependencies: ["UnboundCore"]),
         .target(name: "UnboundFixtures"),
+        .target(name: "RenderComparison", dependencies: ["UnboundCore", "UnboundRendering"]),
         .executableTarget(
             name: "UnboundDriver", dependencies: ["UnboundCore", "UnboundFixtures"],
             resources: [.copy("Scenarios")]
@@ -19,6 +20,10 @@ let package = Package(
         .testTarget(
             name: "UnboundRenderingTests",
             dependencies: ["UnboundRendering", "UnboundCore", "UnboundFixtures"]
+        ),
+        .testTarget(
+            name: "RenderComparisonTests",
+            dependencies: ["RenderComparison", "UnboundCore", "UnboundFixtures"]
         ),
         .testTarget(name: "UnboundCoreTests", dependencies: ["UnboundCore", "UnboundFixtures"]),
     ],
