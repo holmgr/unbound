@@ -50,6 +50,12 @@ Use the latest verified publisher response for freshness, even when the reader d
 
 Treat an unacknowledged attempt as interrupted on restart. The next eligible retry starts at five minutes. Double the delay per failed attempt up to a day and reset it on a verified response. An immediate retry on every activation could repeatedly contact an unavailable host. A fixed daily delay would leave a short outage visible too long. Enumerate only document IDs from authorized metadata. Repeat the checks in the transaction reserving the request, since the user can change the preference or lock between enumeration and dispatch.
 
+### Checks while the app is running
+
+Use [NSBackgroundActivityScheduler](https://developer.apple.com/documentation/foundation/nsbackgroundactivityscheduler) with the app’s bundle identifier and a constant suffix. The identifier contains no source, profile or window data. Request an hourly opportunity at background priority with fifteen minutes of tolerance. An early daily wake could otherwise leave a due document waiting for most of another day. Eligibility still comes from the daily threshold, freshness, retry delay and consent above. The system can defer work. Honor deferral between documents and complete each activity once.
+
+Catch up on launch and wake without opening a reader. A private window contributes its live authorization only after a successful unlock. No prompt, user activity credit, login item or helper is needed. Process at most one scheduled transfer in each library at once. This leaves capacity for direct actions. Cancel on quit, detach callbacks from the prior app lifetime and create fresh work only if quitting is cancelled. Use an injected clock, activity and loopback publisher to check ordering and cancellation without depending on the machine’s power state.
+
 ## Simultaneous checks
 
 One library store owns a queue with at most two publisher checks running. Keep one active check per document to protect the validator sequence. Join callers only for the same document, transport, trigger and network cost policy. All production clients for one store use its production route. Separately injected test transports have distinct identities. Ordinary windows can share a result. Private callers must also share the exact live authorization generation. A view validation still needs its own request and open ticket.

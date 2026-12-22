@@ -52,6 +52,15 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     let protectedLibrary = LibraryStore(root: ApplicationDelegate.profile, scope: .protected)
     let library = LibraryStore(root: ApplicationDelegate.profile, scope: .ordinary)
 
+    private lazy var checks = ScheduledChecks(
+        ordinary: LinkedLibrary(store: library), personal: LinkedLibrary(store: protectedLibrary),
+        windows: privateWindows, workspace: NSWorkspace.shared.notificationCenter,
+        activity: SystemPublisherActivity(identifier: Bundle.main.bundleIdentifier ?? "com.holmgr.Unbound"))
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        checks.start()
+    }
+
     static var profile: URL {
         #if ORDINARY_FIXTURE
             // Only a UUID from the test fixture may select a disposable profile.
@@ -69,6 +78,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         privateWindows.lockAll()
+        checks.stop()
         guard windows.needsTerminationWait(including: protectedLibrary) else { return .terminateNow }
         Task {
             if await windows.finishForTermination(including: protectedLibrary) {
@@ -81,7 +91,9 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
                 "Unbound couldn’t finish saving reading state. Cancel to check available storage and try quitting again."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
-            sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)
+            let quit = alert.runModal() == .alertSecondButtonReturn
+            if !quit { checks.start() }
+            sender.reply(toApplicationShouldTerminate: quit)
         }
         return .terminateLater
     }
