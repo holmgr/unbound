@@ -3,6 +3,7 @@ import Foundation
 /// A lightweight listing. Obtain a fresh LibraryItem for the visible row
 /// before making a claim about a body, its eligibility or its effective pin.
 public struct RememberedLink: Identifiable, Sendable {
+    package let inspection = UUID()
     public let id: UUID
     public let revision: UUID
     public let lastRead: Date

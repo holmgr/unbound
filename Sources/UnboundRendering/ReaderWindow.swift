@@ -343,6 +343,20 @@ public final class ReaderWindow: ReadingSurface {
         open(.remembered(id, restoring: restoring))
     }
 
+    @discardableResult
+    public func openEntry(_ entry: RememberedLink, from token: UUID? = nil) -> Task<Void, Never>? {
+        guard token == libraryID, library.contains(entry), !isOpening, !isRemembering,
+            linkDraft == nil, savedChange == nil, removal.prompt == nil,
+            (try? session.permit()) != nil
+        else { return nil }
+        if let token {
+            guard dismissLibrary(token) else { return nil }
+        } else if display.reading != nil {
+            return nil
+        }
+        return reopenLinked(entry.id)
+    }
+
     public private(set) var reconnectHost: String?
     @discardableResult
     public func reopenLinked(_ id: UUID) -> Task<Void, Never>? {
@@ -897,6 +911,7 @@ extension ReaderProblem {
 
 extension ReaderWindow: LibraryObserver {
     package func linkedDocumentChanged(_ document: UUID) {
+        library.reloadLinks()
         if display.reading?.document == document { link.publisherChanged() }
     }
 

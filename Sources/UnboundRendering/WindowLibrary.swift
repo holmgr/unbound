@@ -2,12 +2,87 @@ import Foundation
 import Observation
 import UnboundCore
 
+public enum RecentDocument: Identifiable, Sendable {
+    case file(RememberedFile)
+    case link(RememberedLink)
+
+    public var id: UUID {
+        switch self {
+        case .file(let entry): entry.id
+        case .link(let entry): entry.id
+        }
+    }
+
+    var lastRead: Date {
+        switch self {
+        case .file(let entry): entry.lastRead
+        case .link(let entry): entry.lastRead
+        }
+    }
+}
+
 /// The rows belong to one window and its current authorization. Never
 /// publish an older read after a committed removal or a lock.
 @MainActor @Observable
 public final class WindowLibrary {
     let session: WindowSession
     let store: LibraryStore?
+    public private(set) var linkedItems: [RememberedLink] = []
+    public private(set) var linksUnavailable = false
+    public var pinnedLinks: [RememberedLink] { linkedItems.filter(\.pinRequested) }
+    public var otherLinks: [RememberedLink] { linkedItems.filter { !$0.pinRequested } }
+    public var recents: [RecentDocument] {
+        let local = localItems.prefix(4).map(RecentDocument.file)
+        let linked = linkedItems.prefix(4).map(RecentDocument.link)
+        let ordered = (local + linked).sorted {
+            $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+        }
+        return Array(ordered.prefix(4))
+    }
+
+    @ObservationIgnored private var linksTask: Task<Void, Never>?
+    @ObservationIgnored private var linksTicket = UUID()
+
+    @discardableResult
+    func reloadLinks() -> Task<Void, Never>? {
+        guard let store, let grant = try? session.permit() else { return nil }
+        linksTask?.cancel()
+        let ticket = UUID()
+        linksTicket = ticket
+        let work = Task { [weak self] in
+            defer { if self?.linksTicket == ticket { self?.linksTask = nil } }
+            do {
+                let items = try await store.linkedItems(permit: grant)
+                guard !Task.isCancelled, let self, self.linksTicket == ticket else { return }
+                try self.session.validate(grant)
+                self.linkedItems = items
+                self.linksUnavailable = false
+            } catch {
+                guard !Task.isCancelled, let self, self.linksTicket == ticket,
+                    (try? self.session.validate(grant)) != nil
+                else { return }
+                self.linkedItems = []
+                self.linksUnavailable = true
+            }
+        }
+        linksTask = work
+        return work
+    }
+
+    func contains(_ entry: RememberedLink) -> Bool {
+        linkedItems.contains { $0.inspection == entry.inspection }
+    }
+
+    public func inspect(_ entry: RememberedLink) async throws -> LibraryItem {
+        let grant = try session.permit()
+        guard let store, contains(entry) else { throw ReadingError.stale }
+        let item = try await store.item(entry.id, permit: grant)
+        try session.validate(grant)
+        try Task.checkCancellation()
+        guard item.revision == entry.revision, contains(entry) else { throw ReadingError.stale }
+        return item
+    }
+
     public private(set) var localItems: [RememberedFile] = []
     public internal(set) var filesUnavailable = false
     @ObservationIgnored private var listing = UUID()
@@ -24,6 +99,8 @@ public final class WindowLibrary {
         } catch {
             if !Task.isCancelled, (try? session.validate(grant)) != nil { filesUnavailable = true }
         }
+        guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
+        await reloadLinks()?.value
     }
 
     func refreshFiles() async throws {
@@ -46,6 +123,11 @@ public final class WindowLibrary {
     }
 
     func clear() {
+        linksTask?.cancel()
+        linksTask = nil
+        linksTicket = UUID()
+        linkedItems = []
+        linksUnavailable = false
         filesUnavailable = false
         listing = UUID()
         localItems = []
