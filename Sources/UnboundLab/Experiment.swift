@@ -7,7 +7,7 @@ import UnboundRendering
 
 enum TrialError: String, Error {
     case setup, unsupported, original, web, native, snapshot, cleanup
-    case scope, inspection, leak, isolation, storage
+    case scope, inspection, leak, isolation, storage, transport
 }
 
 @main @MainActor

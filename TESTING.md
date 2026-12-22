@@ -123,3 +123,9 @@ Run `scripts/render-lab protected` separately. The supervisor pipes an ephemeral
 ### Sandboxed storage interruption
 
 Run `scripts/render-lab storage` locally. A parent generates a fresh opaque directory ID, marker and ephemeral 256-bit key for each case. Children receive them through pipes. They use the development-only injected key, the same library store as the app and generated input chunks. No server, personal profile, credentials on disk, screenshots or result bundle. The command checks mid-write revocation, SIGKILL after the completed stage, after rename and after the pinned pointer commit, followed by isolated process recovery. It also writes and reopens the 100 MiB illustrated atlas. After each trial a final child removes only its disposable UUID directory under the lab container. Keep real network interruption and device authentication as separate gates.
+
+### Publisher transport
+
+The core suite starts isolated Network.framework HTTP fixtures bound to the IPv4 loopback address. Only the fixture target maps validated logical URLs to a local port. Run `swift test --filter 'PublisherRouteTests|PublisherHTTPTests|HTTPStreamTests|NetworkOpenTests|NetworkRefreshTests'` for routing, headers, bounded streaming, cancellation, controller and storage checks. Keep all private values synthetic. Never enable HTTP diagnostics containing request headers or URLs.
+
+Run `scripts/render-lab network` to check a 100 MiB protected transfer in the signed local sandbox experiment. The supervisor gives the server entitlement only to this lab mode. Its in-process fixture listens on 127.0.0.1. The client follows the same URLSession data-task path as a real link. Inspect for markers during the transfer, after lock, after SIGKILL during staging and after a committed transfer with a saved page. Require cold recovery with the transport absent. Authentication uses a disposable injected key. This is separate from the HTTPS trust and hardware checks.

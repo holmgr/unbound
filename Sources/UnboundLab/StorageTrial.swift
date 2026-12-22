@@ -38,22 +38,26 @@ extension Experiment {
         try await owner.unlock()
         let grant = try owner.permit()
         switch mode {
-        case "reopen-lock", "reopen-staging", "reopen-renamed", "reopen-committed", "reopen-large":
+        case "write-network-lock", "write-network-staging", "write-network-committed":
+            try await network(mode, marker: marker, owner: owner, store: store)
+        case "reopen-network-lock", "reopen-network-staging", "reopen-network-committed",
+            "reopen-lock", "reopen-staging", "reopen-renamed", "reopen-committed", "reopen-large":
             try await inspect(marker: marker)
             let recovered = try await store.recover(permit: grant)
-            guard recovered.stages == (mode == "reopen-staging" ? 1 : 0),
+            guard recovered.stages == (mode.hasSuffix("-staging") ? 1 : 0),
                 recovered.orphans == (mode == "reopen-renamed" ? 1 : 0),
                 recovered.missing == 0
             else { throw TrialError.storage }
             let ids = try await store.documentIDs(permit: grant)
-            if mode == "reopen-committed" || mode == "reopen-large" {
+            if mode.hasSuffix("-committed") || mode == "reopen-large" {
                 guard ids.count == 1, let id = ids.first else { throw TrialError.storage }
                 let item = try await store.item(id, permit: grant)
                 guard item.isPinned, item.reuse == .offline else { throw TrialError.storage }
                 let reading = try await owner.openSaved(id, from: store)
                 guard reading.document == id, reading.revision == item.revision,
                     reading.summary.title == marker.uuidString,
-                    reading.summary.pageCount == (mode == "reopen-large" ? 32 : 4)
+                    reading.summary.pageCount == (mode == "reopen-committed" ? 4 : 32),
+                    mode != "reopen-network-committed" || reading.anchor.page == 16
                 else { throw TrialError.storage }
                 let host = window()
                 defer { host.close() }
