@@ -29,8 +29,12 @@ public final class OriginalReader: NSView, ReadingSurface {
         super.init(frame: frame)
         pdf.owner = owner
         pdf.delegate = self
-        pdf.setAccessibilityIdentifier("original.pages")
-        pdf.setAccessibilityLabel(String(localized: "Original PDF"))
+        // PDFKit exposes descendants in place of its own PDFView. Name their
+        // container so the document remains navigable as a group.
+        setAccessibilityRole(.group)
+        setAccessibilityIdentifier("original.pages")
+        setAccessibilityLabel(String(localized: "Original PDF"))
+        setAccessibilityElement(false)
         pdf.displayMode = .singlePageContinuous
         pdf.displayDirection = .vertical
         pdf.displayBox = .cropBox
@@ -86,6 +90,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         if initial || pageIndex != position.page { pdf.go(to: page) }
         pdf.currentSelection = selection
         pdf.isHidden = false
+        setAccessibilityElement(true)
         pdf.layoutSubtreeIfNeeded()
         guard let surface = pdf.documentView else { throw PDFReadError.invalid }
         let bounds = page.bounds(for: pdf.displayBox)
@@ -120,6 +125,7 @@ public final class OriginalReader: NSView, ReadingSurface {
 
     public func clearReading() {
         onPosition = nil
+        setAccessibilityElement(false)
         pdf.isHidden = true
         pdf.revision = nil
         pdf.clearSelection()

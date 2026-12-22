@@ -21,6 +21,11 @@ func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async th
     let gauge = SourcePosition(page: 2, offset: 0)
     #expect(throws: ReadingError.stale) { try reader.display(UUID(), at: gauge, scheme: .light) }
     try reader.display(reading.revision, at: gauge, scheme: .dark)
+    #expect(reader.isAccessibilityElement())
+    #expect(reader.accessibilityRole() == .group)
+    #expect(reader.accessibilityIdentifier() == "original.pages")
+    #expect(reader.accessibilityLabel() == String(localized: "Original PDF"))
+    #expect(reader.accessibilityChildren()?.isEmpty == false)
     #expect(!reader.pdf.acceptsDraggedFiles)
     #expect(
         reader.pdf.delegate?.responds(to: #selector(PDFViewDelegate.pdfViewOpenPDF(_:forRemoteGoToAction:)))
@@ -52,6 +57,7 @@ func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async th
     }
     #expect(reader.pageIndex == 1)
     owner.close()
+    #expect(!reader.isAccessibilityElement())
     #expect(reader.pdf.document == nil)
     #expect(reader.pdf.currentSelection == nil)
     #expect(reader.pageIndex == nil)
