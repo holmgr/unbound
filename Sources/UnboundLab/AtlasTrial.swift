@@ -1,7 +1,9 @@
+import AppKit
 import Darwin
-import Foundation
+import RenderComparison
 import UnboundCore
 import UnboundFixtures
+import UnboundRendering
 
 private struct MemorySample {
     let current: UInt64
@@ -46,17 +48,26 @@ extension Experiment {
             let ids = try await store.documentIDs(permit: bootstrap.permit())
             bootstrap.close()
             guard ids.count == 1, let document = ids.first else { throw TrialError.setup }
-            guard mode == "atlas-read" else { throw TrialError.unsupported }
+            let files = LocalFiles()
+            let cache = mode.hasSuffix("-cache") ? document : nil
             for index in 1...20 {
-                let owner = WindowSession(scope: .ordinary)
-                let reading = try await owner.openSaved(document, from: store)
-                guard reading.page.warning == .graphics, reading.summary.pageCount == 32 else {
-                    throw TrialError.storage
+                let active: UInt64
+                if mode == "atlas-read" {
+                    let owner = WindowSession(scope: .ordinary)
+                    let reading = try await owner.openSaved(document, from: store)
+                    guard reading.page.warning == .graphics, reading.summary.pageCount == 32 else {
+                        throw TrialError.storage
+                    }
+                    active = try MemorySample().current
+                    owner.close()
+                } else {
+                    active = try await readAtlas(
+                        file: file, files: files, store: store, cache: cache, web: mode.contains("-web-"),
+                        scheme: index.isMultiple(of: 2) ? .dark : .light)
+                    try await Task.sleep(for: .milliseconds(120))
                 }
-                let active = try MemorySample()
-                owner.close()
                 let closed = try MemorySample()
-                print("LAB:memory:\(index):\(active.current):\(closed.current):\(closed.peak)")
+                print("LAB:memory:\(index):\(active):\(closed.current):\(closed.peak)")
             }
         }
         print("LAB:atlas")
@@ -82,4 +93,69 @@ extension Experiment {
         guard saved.item.reuse == .offline else { throw TrialError.storage }
     }
 
+    private static func readAtlas(
+        file: URL, files: LocalFiles, store: LibraryStore, cache: UUID?, web: Bool, scheme: Scheme
+    ) async throws -> UInt64 {
+        let host = window()
+        let owner = WindowSession(scope: .ordinary)
+        defer {
+            owner.close()
+            host.close()
+        }
+        host.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        let reading: ReadingSnapshot
+        if let cache {
+            reading = try await owner.openSaved(cache, from: store)
+        } else {
+            reading = try await owner.openFile(file, using: files)
+        }
+        guard reading.summary.pageCount == 32, reading.page.warning == .graphics else {
+            throw TrialError.setup
+        }
+        let slice = try await owner.slice(pages: 0..<4, for: reading.revision)
+        let surface: NSView
+        if web {
+            let view = WebReaderTrial(frame: bounds, owner: owner)
+            surface = view
+            host.contentView = view
+            try view.display(slice, scheme: scheme, increasedContrast: false)
+            try await awaitWeb(view)
+            guard try await view.find("Chart 4") else { throw TrialError.web }
+        } else {
+            let view = NativeReader(frame: bounds, owner: owner)
+            surface = view
+            host.contentView = view
+            try view.display(slice, scheme: scheme, increasedContrast: false)
+            try checkInk(draw(view), scheme: scheme)
+        }
+        let original = OriginalReader(frame: bounds, owner: owner)
+        host.contentView = original
+        for index in [0, 31] {
+            let page = try await owner.showPage(index)
+            guard page.page.warning == .graphics else { throw TrialError.original }
+            try original.display(reading.revision, at: page.anchor, scheme: scheme)
+            guard original.pageIndex == index else { throw TrialError.original }
+            try autoreleasepool { try checkChart(draw(original)) }
+        }
+        // Both views are retained for immediate toggling when the reading sample is taken.
+        return try withExtendedLifetime(surface) { try MemorySample().current }
+    }
+
+    private static func checkChart(_ bitmap: NSBitmapImageRep) throws {
+        guard bitmap.bitsPerSample == 8, (3...4).contains(bitmap.samplesPerPixel) else {
+            throw TrialError.snapshot
+        }
+        let offset = bitmap.hasAlpha && bitmap.bitmapFormat.contains(.alphaFirst) ? 1 : 0
+        var pixel = [Int](repeating: 255, count: 4)
+        var blue = 0
+        for y in stride(from: 40, to: bitmap.pixelsHigh - 40, by: 10) {
+            for x in stride(from: bitmap.pixelsWide / 4, to: bitmap.pixelsWide * 3 / 4, by: 10) {
+                bitmap.getPixel(&pixel, atX: x, y: y)
+                if pixel[offset + 2] > pixel[offset] + 50 && pixel[offset + 1] > pixel[offset] + 25 {
+                    blue += 1
+                }
+            }
+        }
+        guard blue > 80 else { throw TrialError.original }
+    }
 }

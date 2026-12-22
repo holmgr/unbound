@@ -1,5 +1,10 @@
 """Reject incomplete or wrongly ranked performance evidence."""
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+import runpy
+import subprocess
+from unittest.mock import patch
 import sys
 import unittest
 
@@ -48,6 +53,37 @@ class FootprintChecks(unittest.TestCase):
         self.assertFalse(footprint(self.rows(peak=1_000_000_000)).within_budget)
         self.assertFalse(footprint(self.rows(growth=500_000)).within_budget)
         self.assertEqual(footprint(self.rows(growth=1_000_000)).groups, (33, 38, 43, 48))
+
+
+class DisplayTrialChecks(unittest.TestCase):
+    def run_lab(self, *, growing=None, stopped=None):
+        self.modes = []
+        lab = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts" / "render-lab"))
+
+        def synthetic(args, *, input, timeout, capture_output):
+            mode = args[1].removeprefix("atlas-")
+            self.modes.append(mode)
+            self.assertTrue(input.endswith(b"\n") and capture_output and timeout > 0)
+            rows = FootprintChecks.rows(growth=16_384 if mode == growing else 0)
+            output = b"\n".join([b"LAB:sandboxed", *rows, b"LAB:atlas"])
+            return subprocess.CompletedProcess(args, int(mode == stopped), output)
+
+        with patch.object(subprocess, "run", side_effect=synthetic), redirect_stdout(StringIO()):
+            lab["memory"]("synthetic")
+
+    def test_requires_both_engines_and_sources_then_cleans_up(self):
+        self.run_lab()
+        expected = ["setup", "text-local", "text-cache", "web-local", "web-cache", "cleanup"]
+        self.assertEqual(self.modes, expected)
+        for mode in expected[1:5]:
+            with self.assertRaisesRegex(SystemExit, "Sustained growth"):
+                self.run_lab(growing=mode)
+            self.assertEqual(self.modes, expected)
+
+    def test_aborted_trial_fails_even_with_a_complete_report(self):
+        with self.assertRaisesRegex(SystemExit, "incomplete"):
+            self.run_lab(stopped="text-cache")
+        self.assertEqual(self.modes, ["setup", "text-local", "text-cache", "cleanup"])
 
 
 if __name__ == "__main__":

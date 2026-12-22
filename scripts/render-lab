@@ -148,7 +148,7 @@ def benchmark(binary):
     require(within_budget, "First readable content exceeded the budget")
 
 
-def read_memory(binary):
+def atlas(binary, rendering=False):
     identifier = str(uuid.uuid4()).encode() + b"\n"
 
     def run(mode):
@@ -161,22 +161,38 @@ def read_memory(binary):
                 f"Atlas {mode} incomplete ({trial.returncode})")
         return records
 
+    within_budget = True
     run("setup")
     try:
-        result = footprint(run("read"))
-        print(f"Cached read n=20 process peak {result.peak/1e6:.2f} MB   closed medians {result.groups}")
-        require(max(result.groups) < 100, "Cached reader kept a body-sized footprint after closing")
-        require(result.peak < 2 * 100 * 1024 * 1024, "Cached reader retained a second body during extraction")
+        if not rendering:
+            result = footprint(run("read"))
+            print(f"Cached read n=20 process peak {result.peak/1e6:.2f} MB   closed medians {result.groups}")
+            require(max(result.groups) < 100, "Cached reader kept a body-sized footprint after closing")
+            require(result.peak < 2 * 100 * 1024 * 1024, "Cached reader retained a second body during extraction")
+            return
+        for engine in ("text", "web"):
+            for source in ("local", "cache"):
+                mode = engine + "-" + source
+                result = footprint(run(mode))
+                print(f"{mode:>12} n=20 process MB   peak {result.peak/1e6:7.2f}"
+                      f"   reading {result.reading/1e6:7.2f}   closed medians {result.groups}", flush=True)
+                within_budget &= result.within_budget
     finally:
         run("cleanup")
+    print("WebKit helpers are outside the process. Combined WebKit peak remains unverified.")
+    require(within_budget, "Sustained growth or excessive peak in a reader process")
+
+
+def memory(binary):
+    atlas(binary, rendering=True)
 
 
 if __name__ == "__main__":
     os.chdir(ROOT)
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
     actions = {"ordinary": ordinary, "protected": protected, "storage": storage, "network": network,
-               "benchmark": benchmark, "read-memory": read_memory}
-    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|read-memory")
+               "benchmark": benchmark, "read-memory": atlas, "memory": memory}
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|read-memory|memory")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
         actions[sys.argv[1]](build(Path(root), serve=sys.argv[1] == "network"))

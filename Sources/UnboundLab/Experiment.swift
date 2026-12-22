@@ -27,7 +27,8 @@ enum Experiment {
         do {
             switch Array(CommandLine.arguments.dropFirst()) {
             case ["ordinary"]: try await ordinary()
-            case ["atlas-setup"], ["atlas-cleanup"], ["atlas-read"]:
+            case ["atlas-setup"], ["atlas-cleanup"], ["atlas-read"],
+                ["atlas-text-local"], ["atlas-text-cache"], ["atlas-web-local"], ["atlas-web-cache"]:
                 try await atlas(CommandLine.arguments[1])
             case ["timing-text"]: try await latency(web: false)
             case ["timing-web"]: try await latency(web: true)
