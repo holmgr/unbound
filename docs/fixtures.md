@@ -35,6 +35,10 @@ The tests compare each clean document with a separate transcript and verify ever
 | D03 | Floating gardens. Word 10 allows a line break in “foot-paths”. Retain the genuine hyphens in “hand-painted”, “flat-bottomed” and “well-worn”. |
 | D04 | A short story with quoted dialogue, punctuation, time and a chapter title. |
 | D05 | A 96-page workshop journal with a heading, quantities and required observations on every page. All entries belong to one family. |
+| D06–D07 | Preserve the order of three rain gauge instructions and the logbook interpreter's two indented lines, including punctuation. |
+| D08 | The map contains a blue stream, a path and the bridge. Require the exact page in Original even when all labels are selectable. |
+| D09 | A Quartz document made with Times and Core Text. Fewer glyphs than characters must be drawn for the first line. The transcript uses ordinary letter sequences. |
+| D10 | Quartz produces an opening page, a simulated scan with two entries and a page with the same bitmap plus a selectable caption. Require both gaps. |
 
 ## Performance inputs
 
