@@ -63,3 +63,39 @@ func onlyTheBoundOriginalLinkCanNavigate() async throws {
     reader.text.clicked(onLink: 2, at: link.range.location)
     #expect(pages == [2])
 }
+
+@Test @MainActor
+func textKitReleasesDrawnLayoutsWhenAReaderWindowCloses() async throws {
+    _ = NSApplication.shared
+    let layouts = NSHashTable<NSTextLayoutManager>.weakObjects()
+    let storage = NSHashTable<NSTextContentManager>.weakObjects()
+    for _ in 1...4 {
+        let owner = WindowSession(scope: .ordinary)
+        let reading = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+        let slice = try await owner.slice(pages: 0..<4, for: reading.revision)
+        try autoreleasepool {
+            let frame = NSRect(x: 0, y: 0, width: 820, height: 740)
+            let window = NSWindow(
+                contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let reader = NativeReader(frame: frame, owner: owner)
+            window.contentView = reader
+            try reader.display(slice, scheme: .dark, increasedContrast: false)
+            let manager = try #require(reader.text.textLayoutManager)
+            layouts.add(manager)
+            let content = try #require(manager.textContentManager)
+            storage.add(content)
+            let bitmap = try #require(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
+            reader.cacheDisplay(in: reader.bounds, to: bitmap)
+            window.contentView = nil
+            owner.close()
+            window.close()
+        }
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while !layouts.allObjects.isEmpty && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(layouts.allObjects.count == 0)
+    #expect(storage.allObjects.count == 0)
+}

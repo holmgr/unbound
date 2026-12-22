@@ -51,6 +51,13 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    isolated deinit {
+        text.delegate = nil
+        if let layout = text.textLayoutManager {
+            layout.textContentManager?.removeTextLayoutManager(layout)
+        }
+    }
+
     public override func tile() {
         super.tile()
         if documentView === text { setMargins() }
