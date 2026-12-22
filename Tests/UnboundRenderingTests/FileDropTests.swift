@@ -113,3 +113,61 @@ func browserDropCreatesOneLocalDraftAndNeverUpgradesAnOfferIntoAFileGrant() asyn
     #expect(reader.display.reading?.revision == reading.revision)
     #expect(await reader.finishWrites())
 }
+
+@Test @MainActor
+func welcomePasteReviewsOneTextOrBrowserAddressWithoutConsumingTheSystemClipboard() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    defer { server.stop() }
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let link = try #require(URL(string: "https://manuals.example.com/book?version=1"))
+    let text = NSItemProvider(object: "  \(link.absoluteString)\n" as NSString)
+    let web = NSItemProvider(object: link as NSURL)
+    let file = NSItemProvider(object: root.appending(component: "book.pdf") as NSURL)
+    let invalid = NSItemProvider(object: "https://localhost/book" as NSString)
+    let words = NSItemProvider(object: "plain clipboard text" as NSString)
+    for offers in [[], [web, text], [file], [NSItemProvider()]] {
+        #expect(!reader.pasteLink(offers))
+        #expect(reader.problem == .paste && !reader.isOpening && reader.linkDraft == nil)
+        reader.dismissProblem()
+    }
+    let multiple = NSItemProvider(object: "\(link.absoluteString)\r\n\(link.absoluteString)" as NSString)
+    let oversized = NSItemProvider(
+        object: (link.absoluteString + String(repeating: "a", count: 16_384)) as NSString)
+    let misleading = NSItemProvider()
+    misleading.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .all) {
+        reply in
+        reply(Data("file:///must-never-be-read.pdf".utf8), nil)
+        return nil
+    }
+    for unsupported in [words, multiple, oversized, misleading] {
+        try #require(reader.pasteLink([unsupported]))
+        try await waitForDrop(reader)
+        #expect(reader.problem == .paste && !reader.canRetry && reader.linkDraft == nil)
+    }
+    try #require(reader.pasteLink([invalid]))
+    try await waitForDrop(reader)
+    let rejected = try #require(reader.linkDraft)
+    #expect(reader.submitLink(rejected) == nil && rejected.failure == .nonpublic)
+    reader.dismissLink(rejected)
+    try #require(reader.pasteLink([text]))
+    try await waitForDrop(reader)
+    let draft = try #require(reader.linkDraft)
+    #expect(draft.text == link.absoluteString && draft.host == "manuals.example.com")
+    #expect(!reader.pasteLink([web]) && reader.linkDraft === draft)
+    reader.dismissLink(draft)
+    try #require(reader.pasteLink([web]))
+    try await waitForDrop(reader)
+    let address = try #require(reader.linkDraft)
+    #expect(address.text == link.absoluteString && reader.problem == nil && server.requests.isEmpty)
+    try address.choose(.manualOnly)
+    let transfer = try #require(reader.submitLink(address))
+    await transfer.value
+    #expect(reader.display.reading?.origin == .linked && server.requests.count == 1)
+    #expect(!reader.pasteLink([text]) && reader.problem == nil && reader.linkDraft == nil)
+    #expect(await reader.finishWrites())
+}

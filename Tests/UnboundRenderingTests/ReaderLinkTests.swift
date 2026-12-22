@@ -198,3 +198,31 @@ func browserDropClearsItsOfferOnCancellationOrRevocation() async throws {
     #expect(reader.linkDraft == nil && reader.problem == nil && !reader.isOpening)
     #expect(server.requests.isEmpty)
 }
+
+@Test @MainActor
+func welcomePasteIsLimitedToOnePrivateGrant() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .protected)
+    let owner = WindowSession(scope: .protected, authenticator: LinkOwner())
+    let reader = ReaderWindow(session: owner, store: store)
+    defer { reader.close() }
+    let text = NSItemProvider(object: manualAddress as NSString)
+    #expect(!reader.pasteLink([text]))
+    try await owner.unlock()
+    try #require(reader.pasteLink([text]))
+    owner.lock()
+    try await owner.unlock()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(reader.linkDraft == nil && reader.problem == nil && !reader.isOpening)
+    try #require(reader.pasteLink([text]))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let draft = try #require(reader.linkDraft)
+    #expect(draft.host == "manuals.example.com")
+    owner.lock()
+    #expect(reader.linkDraft == nil && draft.text.isEmpty && draft.host == nil)
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}

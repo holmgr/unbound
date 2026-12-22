@@ -1,5 +1,6 @@
 import SwiftUI
 import UnboundRendering
+import UniformTypeIdentifiers
 
 struct WelcomeView: View {
     @Environment(\.colorSchemeContrast) private var contrast
@@ -55,7 +56,7 @@ struct WelcomeView: View {
                 }
                 .disabled(!reader.canEnterLink)
                 .accessibilityIdentifier("welcome.link")
-                .accessibilityHint("Enter a public PDF link (⇧⌘O)")
+                .accessibilityHint("Enter a public PDF link (⇧⌘O) or paste one here (⌘V)")
             }
             .controlSize(.large)
             .padding(.top, recents ? 4 : 16)
@@ -73,5 +74,8 @@ struct WelcomeView: View {
         .padding(recents ? 16 : 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
+        .onPasteCommand(of: [.plainText, .url]) { providers in
+            reader.pasteLink(providers)
+        }
     }
 }

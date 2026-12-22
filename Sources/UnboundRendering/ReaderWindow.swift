@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, differentFile, webLocation
+    case retention, progress, differentFile, webLocation, paste
     case publisher(PublisherProblem)
 }
 
@@ -159,6 +159,41 @@ public final class ReaderWindow: ReadingSurface {
             item.loadObject(ofClass: URL.self) { url, _ in
                 guard let url, url.isFileURL == expectsFile else { return reply(nil) }
                 reply(expectsFile ? .file(url) : .address(url.absoluteString))
+            }
+        }
+    }
+
+    /// Called only by the welcome view's Paste command. A file representation
+    /// on the clipboard never becomes permission to open a local document.
+    @discardableResult
+    public func pasteLink(_ providers: [NSItemProvider]) -> Bool {
+        guard display.reading == nil, canEnterLink, let grant = try? session.permit() else { return false }
+        guard providers.count == 1, let item = providers.first,
+            !item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+            item.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+                || item.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+        else {
+            dismissProblem()
+            problem = .paste
+            return false
+        }
+        return receive(grant: grant, failure: .paste) { reply in
+            // AppKit can infer public.url from plain text, even when the
+            // original contains multiple lines. Validate the literal input.
+            if !item.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                return item.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url, !url.isFileURL else { return reply(nil) }
+                    reply(.address(url.absoluteString))
+                }
+            }
+            return item.loadObject(ofClass: String.self) { value, _ in
+                guard let value, value.utf8.prefix(16_385).count <= 16_384 else { return reply(nil) }
+                let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                let prefix = text.prefix(8).lowercased()
+                guard prefix == "https://" || prefix.hasPrefix("http://"),
+                    text.rangeOfCharacter(from: .newlines) == nil
+                else { return reply(nil) }
+                reply(.address(text))
             }
         }
     }
