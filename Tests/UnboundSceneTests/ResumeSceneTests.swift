@@ -97,3 +97,70 @@ func ordinarySceneContinueReadingShowsRelinkAndEveryVisibleRecordInsideTheMinimu
         #expect(locate.accessibilityLabel?() == "Locate PDF…")
     }
 }
+
+@Test @MainActor
+func ordinarySceneLibraryOffersEverySavedFileInBothAppearances() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .ordinary)
+    let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    for name in [
+        "A guide to tides and tide tables for the complete western coastline of Sweden",
+        "Harbor maps", "Årets sista resa", "The wind at sea", "A Field Guide to Tides",
+    ] {
+        let file = directory.appending(component: name + ".pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        await setup.openFile(file).value
+        await setup.remember()?.value
+    }
+    setup.close()
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
+        defer { scene.close() }
+        try await scene.settle { scene.element("resume.file.3") != nil }
+        let all = try #require(scene.element("resume.all"))
+        #expect(all.accessibilityRole?() == .button)
+        try scene.snapshot("resume-all")
+        try #require(all.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("library.done") != nil }
+        let done = try #require(scene.element("library.done"))
+        #expect(done.accessibilityLabel?() == "Done")
+        try scene.snapshot("library")
+        try #require(done.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("resume.file.3") != nil }
+        #expect(scene.element("library.done") == nil)
+    }
+}
+
+@Test @MainActor
+func ordinarySceneLibraryRetriesStorageAndKeepsItsHeaderFixed() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for dark in [false, true] {
+        let root = directory.appending(component: UUID().uuidString)
+        try Data([1]).write(to: root)
+        let store = LibraryStore(root: root, scope: .ordinary)
+        let scene = OrdinaryScene(dark: dark, store: store)
+        defer { scene.close() }
+        try await scene.settle { scene.element("save.retry") != nil && scene.reader.filesUnavailable }
+        scene.reader.showLibrary()
+        try await scene.settle { scene.element("library.retry") != nil }
+        let top = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil)).maxY
+        let heading = try #require(scene.element("library.title")?.accessibilityFrame?())
+        #expect(top - heading.maxY < 30)
+        try scene.snapshot("library-unavailable")
+        let retry = try #require(scene.element("library.retry"))
+        try FileManager.default.removeItem(at: root)
+        try #require(retry.accessibilityPerformPress?() == true)
+        try await scene.settle { !scene.reader.filesUnavailable && scene.element("library.retry") == nil }
+        #expect(scene.element("library.empty") != nil)
+        #expect(scene.element("library.title")?.accessibilityFrame?() == heading)
+        try scene.snapshot("library-empty")
+        let done = try #require(scene.element("library.done"))
+        try #require(done.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("welcome.open") != nil }
+        #expect(scene.element("save.retry") == nil)
+    }
+}

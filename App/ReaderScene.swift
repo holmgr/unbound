@@ -53,7 +53,7 @@ struct ReaderScene: View {
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
-                        && !reader.pages.isPresented,
+                        && !reader.pages.isPresented && reader.libraryID == nil,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
                 FileUpdateBar(reader: reader)
@@ -64,10 +64,14 @@ struct ReaderScene: View {
             SaveRecoveryBar(reader: reader)
         }
         .background(.background)
-        .disabled(reader.savedChange != nil)
-        .accessibilityHidden(reader.savedChange != nil)
+        .disabled(reader.savedChange != nil || reader.libraryID != nil)
+        .accessibilityHidden(reader.savedChange != nil || reader.libraryID != nil)
         .overlay {
-            if let notice = reader.savedChange { SavedChangePanel(reader: reader, notice: notice) }
+            if let token = reader.libraryID {
+                LibraryPanel(reader: reader, token: token).id(token)
+            } else if let notice = reader.savedChange {
+                SavedChangePanel(reader: reader, notice: notice)
+            }
         }
         .background(ReaderFocus(reader: reader))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
@@ -120,7 +124,7 @@ struct ReaderScene: View {
             case .remember(let id): restoration?.wrappedValue = id.uuidString
             }
         }
-        .focusedSceneValue(reader.savedChange == nil ? reader : nil)
+        .focusedSceneValue(reader.savedChange == nil && reader.libraryID == nil ? reader : nil)
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
             isPresented: Binding(
@@ -136,7 +140,7 @@ struct ReaderScene: View {
             }
         }
         .toolbar {
-            if let reading = reader.display.reading, reader.savedChange == nil {
+            if let reading = reader.display.reading, reader.savedChange == nil, reader.libraryID == nil {
                 ToolbarItem(placement: .navigation) {
                     Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
                         .accessibilityIdentifier("toolbar.open")
@@ -256,7 +260,7 @@ struct ReaderScene: View {
     }
 
     private func jump(_ destination: ReadingJump) {
-        guard let revision = reader.display.reading?.revision else { return }
+        guard reader.libraryID == nil, let revision = reader.display.reading?.revision else { return }
         move {
             let current = try reader.session.perform(.inspect)
             guard current.revision == revision else { return }

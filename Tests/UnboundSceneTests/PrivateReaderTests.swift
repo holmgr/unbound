@@ -253,3 +253,72 @@ func privateReaderSurvivesTenSimulatedDeactivationsWithTwoCancelledPrompts() asy
     }
     #expect(profile.owner.prompts == 13)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool) async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let store = profile.store
+    let setup = ReaderWindow(
+        session: WindowSession(scope: .protected, authenticator: profile.owner), store: store)
+    try await setup.session.unlock()
+    await setup.openFile(profile.manual).value
+    try await setup.display.go(to: 1)
+    await setup.remember()?.value
+    let oldest = try #require(setup.rememberedDocument)
+    let bytes = try Data(contentsOf: profile.manual)
+    for index in 1...4 {
+        let file = profile.directory.appending(component: "Record \(index).pdf")
+        try ReferenceManual.pdf(.inserted).write(to: file)
+        await setup.openFile(file).value
+        await setup.remember()?.value
+    }
+    let retained = Set(setup.localItems.prefix(4).map(\.id))
+    try #require(retained.count == 4 && !retained.contains(oldest))
+    setup.close()
+    try FileManager.default.removeItem(at: profile.manual)
+    let (book, host) = try profile.create(dark: true)
+    let reader = book.reader
+    defer {
+        reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { reader.localItems.count == 5 && host.element("resume.file.3") != nil }
+    #expect(reader.menuFiles.isEmpty && host.element("resume.file.4") == nil)
+    try #require(host.press("resume.all"))
+    try await host.settle { host.element("library.done") != nil }
+    try await host.settle { host.element("library.open.4") != nil }
+    #expect(host.exposes(profile.marker) && reader.menuFiles.isEmpty)
+    let oldButton = try #require(host.element("library.forget.4"))
+    book.protection.lock()
+    #expect(reader.localItems.isEmpty && host.view.isHidden)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker) && host.element("library.open.4") == nil)
+    try #require(host.press("private.unlock"))
+    try await host.settle { reader.localItems.count == 5 && host.element("resume.all") != nil }
+    #expect(host.element("library.open.4") == nil)
+    try #require(host.press("resume.all"))
+    try await host.settle { host.element("library.open.4") != nil }
+    _ = oldButton.accessibilityPerformPress?()
+    #expect(reader.removal.prompt == nil)
+    if forget {
+        try #require(host.press("library.forget.4"))
+        try await host.settle { reader.removal.prompt?.document == oldest }
+        let token = try #require(reader.removal.prompt?.id)
+        await reader.removal.confirm(token)?.value
+        try await host.settle { reader.localItems.count == 4 && host.element("library.open.4") == nil }
+        #expect(Set(reader.localItems.map(\.id)) == retained)
+        #expect(try await store.localItems(permit: reader.session.permit()).count == 4)
+    } else {
+        try #require(host.press("library.open.4"))
+        try await host.settle { reader.relinkTarget == oldest && host.element("open.relink") != nil }
+        let moved = profile.directory.appending(component: "Located.pdf")
+        try bytes.write(to: moved)
+        await reader.relink(oldest, to: moved)?.value
+        #expect(reader.display.reading?.document == oldest && reader.display.reading?.anchor.page == 1)
+        #expect(Set(reader.localItems.map(\.id)) == retained.union([oldest]))
+    }
+    #expect(reader.menuFiles.isEmpty)
+}

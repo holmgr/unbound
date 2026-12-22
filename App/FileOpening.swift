@@ -20,6 +20,9 @@ struct DocumentCommands: Commands {
             Button("Open in Private Window…") {
                 openWindow(id: "private", value: privateWindows.requests.reserve(.choosePDF))
             }
+            Button("Show Library") { reader?.showLibrary() }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                .disabled(reader == nil || reader?.isOpening == true || reader?.isRemembering == true)
             Menu("Open Recent") {
                 if let reader {
                     ForEach(reader.menuFiles) { item in

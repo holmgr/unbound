@@ -41,6 +41,25 @@ public final class ReaderWindow: ReadingSurface {
         display.isFocused = isFocused
     }
 
+    public private(set) var libraryID: UUID?
+
+    public func showLibrary() {
+        guard store != nil, libraryID == nil, !isOpening, !isRemembering,
+            savedChange == nil, removal.prompt == nil, !pages.isPresented,
+            (try? session.permit()) != nil
+        else { return }
+        libraryID = UUID()
+    }
+
+    /// A button retained by AppKit from a previous presentation must not
+    /// operate on the next unlocked view, even in the same window.
+    @discardableResult
+    public func dismissLibrary(_ token: UUID) -> Bool {
+        guard libraryID == token, removal.prompt == nil, (try? session.permit()) != nil else { return false }
+        libraryID = nil
+        return true
+    }
+
     public func checkLibrary() async {
         guard let grant = try? session.permit() else { return }
         await recovery.check()
@@ -117,6 +136,7 @@ public final class ReaderWindow: ReadingSurface {
         guard interruptOpen() else { return false }
         dismissProblem()
         let id = UUID()
+        libraryID = nil
         request = id
         priorOpening = session.installedOpening
         isOpening = true
@@ -298,6 +318,7 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
         let id = UUID()
+        libraryID = nil
         request = id
         priorOpening = session.installedOpening
         isOpening = true
@@ -477,6 +498,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public func clearReading() {
         removal.clear()
+        libraryID = nil
         showsDropTarget = false
         confirmRemember = false
         filesUnavailable = false

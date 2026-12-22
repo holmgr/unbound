@@ -80,15 +80,23 @@ struct ContinueReading: View {
     let items: [RememberedFile]
     let open: (UUID) -> Void
     let forget: (UUID) -> Void
+    let showAll: () -> Void
     @State private var hovered: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Continue Reading")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
+            HStack {
+                Text("Continue Reading")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Show All", action: showAll)
+                    .buttonStyle(.bordered)
+                    .help("Show Library (⌥⌘L)")
+                    .accessibilityIdentifier("resume.all")
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
             ForEach(Array(items.prefix(4).enumerated()), id: \.element.id) { index, item in
                 Button {
                     open(item.id)

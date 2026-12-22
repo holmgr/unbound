@@ -54,7 +54,7 @@ struct WelcomeView: View {
             } else if recents {
                 ContinueReading(
                     items: reader.localItems, open: { reader.reopenLocal($0) },
-                    forget: { reader.requestRemoval($0) }
+                    forget: { reader.requestRemoval($0) }, showAll: reader.showLibrary
                 )
                 .padding(.top, 14)
             }

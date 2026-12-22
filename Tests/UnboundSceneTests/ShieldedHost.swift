@@ -35,6 +35,11 @@ import Testing
         while let node = queue.popLast(), seen.count < 1024 {
             guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
             result.append(node)
+            // A native scroll view can host each SwiftUI list row in a separate
+            // NSView. Offscreen AppKit does not always publish its AX children.
+            if let view = node as? NSView, !view.isHiddenOrHasHiddenAncestor {
+                queue.append(contentsOf: view.subviews)
+            }
             let children: [Any]? = node.accessibilityChildren?()
             if let children { queue += children.map { $0 as AnyObject } }
             // AppKit sometimes returns SwiftUI accessibility objects that only
