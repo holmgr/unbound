@@ -1,0 +1,131 @@
+import AppKit
+import PDFKit
+import UnboundCore
+
+/// PDFKit owns a separate in-memory document on the UI actor. Never give it a source URL.
+@MainActor
+public final class OriginalReader: NSView, ReadingSurface {
+    private weak var owner: WindowSession?
+    let pdf = SnapshotPDFView()
+    private let shade = PageShade()
+
+    public var pageIndex: Int? {
+        guard let owner, let current = try? owner.perform(.read), current.revision == pdf.revision,
+            let doc = pdf.document, let page = pdf.currentPage
+        else { return nil }
+        let index = doc.index(for: page)
+        return index < doc.pageCount ? index : nil
+    }
+
+    public var isDimmed: Bool {
+        get { !shade.isHidden }
+        set { shade.isHidden = !newValue }
+    }
+
+    public init(frame: NSRect, owner: WindowSession) {
+        self.owner = owner
+        super.init(frame: frame)
+        pdf.owner = owner
+        pdf.delegate = self
+        pdf.setAccessibilityIdentifier("original.pages")
+        pdf.setAccessibilityLabel(String(localized: "Original PDF"))
+        pdf.displayMode = .singlePageContinuous
+        pdf.displayDirection = .vertical
+        pdf.displayBox = .cropBox
+        pdf.acceptsDraggedFiles = false
+        pdf.autoScales = true
+        pdf.displaysPageBreaks = true
+        pdf.pageBreakMargins = NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18)
+        shade.isHidden = true
+        shade.setAccessibilityElement(false)
+        for view in [pdf, shade] as [NSView] {
+            view.autoresizingMask = [.width, .height]
+            view.frame = bounds
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    public func display(_ revision: UUID, at position: SourcePosition, scheme: Scheme) throws {
+        guard let owner else { throw ReadingError.closed }
+        let bytes = try owner.originalBytes(for: revision)
+        guard let doc = (pdf.revision == revision ? pdf.document : nil) ?? PDFDocument(data: bytes),
+            !doc.isLocked
+        else { throw PDFReadError.invalid }
+        guard (0..<doc.pageCount).contains(position.page),
+            let page = doc.page(at: position.page), position.offset >= 0,
+            position.offset == 0 || (doc.allowsCopying && position.offset <= page.numberOfCharacters)
+        else { throw ReadingError.invalidPosition }
+        try owner.bind(self, to: revision)
+        pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
+        if pdf.document !== doc {
+            pdf.revision = revision
+            pdf.document = doc
+            pdf.autoScales = true
+        }
+        pdf.go(to: page)
+        pdf.isHidden = false
+        if position.offset > 0, position.offset < page.numberOfCharacters {
+            let rect = page.characterBounds(at: position.offset)
+            if !rect.isEmpty && !rect.isInfinite {
+                pdf.go(to: rect.insetBy(dx: -8, dy: -36), on: page)
+            }
+        }
+    }
+
+    public func clearReading() {
+        pdf.isHidden = true
+        pdf.revision = nil
+        pdf.clearSelection()
+        pdf.highlightedSelections = nil
+        pdf.document = nil
+        isDimmed = false
+    }
+}
+
+private final class PageShade: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.23).setFill()
+        dirtyRect.fill()
+    }
+}
+
+final class SnapshotPDFView: PDFView {
+    weak var owner: WindowSession?
+    var revision: UUID?
+
+    // The Original surface is read-only. PDF actions never control the app or open external content.
+    override func perform(_ action: PDFAction) {}
+    override func print(with printInfo: NSPrintInfo, autoRotate doRotate: Bool) {}
+    override func print(
+        with printInfo: NSPrintInfo, autoRotate doRotate: Bool, pageScaling scale: PDFPrintScalingMode
+    ) {}
+
+    override func copy(_ sender: Any?) {
+        guard let owner, let revision, let snapshot = try? owner.perform(.copy),
+            snapshot.revision == revision,
+            let value = currentSelection?.string, !value.isEmpty
+        else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(value, forType: .string)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let owner, let revision, let snapshot = try? owner.perform(.copy), snapshot.revision == revision
+        else { return nil }
+        let menu = NSMenu()
+        menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "c")
+        return menu
+    }
+}
+
+extension OriginalReader: PDFViewDelegate {
+    public nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
+    public nonisolated func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo)
+    {}
+    public nonisolated func pdfViewPerformPrint(_ sender: PDFView) {}
+}
