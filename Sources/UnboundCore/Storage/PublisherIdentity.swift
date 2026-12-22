@@ -32,3 +32,13 @@ extension LibraryStore {
         }
     }
 }
+
+extension LibraryStore {
+    /// Resolve only the host for the progress indicator. The full source
+    /// stays inside the library and the authorized transfer.
+    package func publisherHost(_ document: UUID, permit: SessionPermit) throws -> String {
+        try CatalogDatabase.transaction(files, .read, permit: permit) {
+            try $0.document(document).source.host
+        }
+    }
+}

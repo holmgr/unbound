@@ -356,6 +356,15 @@ public final class ReaderWindow: ReadingSurface {
         open(.remembered(id, restoring: restoring))
     }
 
+    public private(set) var reconnectHost: String?
+    @discardableResult
+    public func reopenLinked(_ id: UUID) -> Task<Void, Never>? {
+        guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,
+            removal.prompt == nil, (try? session.permit()) != nil
+        else { return nil }
+        return open(.linked(id, restoring: false, reconnect: true))
+    }
+
     public private(set) var savedChange: SavedChangeNotice?
     private var savedOffer: LocalReplacement?
 
@@ -423,6 +432,12 @@ public final class ReaderWindow: ReadingSurface {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
         if case .publisher(let input) = source { openingHost = input.host }
+        if case .linked(let document, _, true) = source, let store {
+            let host = try await store.publisherHost(document, permit: grant)
+            try session.validate(grant)
+            guard request == id else { throw ReadingError.stale }
+            openingHost = host
+        }
         if case .revision(let choice, _, _, let focus) = source {
             guard display.focus?.id == focus else { throw ReadingError.stale }
             if choice.reuse == .connectionRequired { openingHost = link.host }
@@ -591,6 +606,26 @@ public final class ReaderWindow: ReadingSurface {
             }
             return
         }
+        if case .linked(let document, let restoring, let explicit) = source, isOpening, let store {
+            if explicit {
+                reconnectHost = openingHost
+                problem = .publisher(PublisherProblem(failure))
+                retrySource = source
+                return
+            }
+            // Only a deliberate retry can reconnect a restored window.
+            let item = try? await store.item(document, permit: grant, restoring: restoring ? session.id : nil)
+            guard request == id, (try? session.validate(grant)) != nil else { return }
+            if let item, item.reuse == .connectionRequired {
+                reconnectHost = item.host
+                problem = .publisher(.restricted)
+                retrySource = .linked(document, restoring: restoring, reconnect: true)
+            } else {
+                problem = .publisher(.storage)
+                retrySource = source
+            }
+            return
+        }
         if case .publisher = source, isOpening {
             switch failure {
             case TransportFailure.tooLarge, PDFReadError.tooLarge: problem = .tooLarge
@@ -658,6 +693,7 @@ public final class ReaderWindow: ReadingSurface {
         if savedOffer != nil { session.cancelOpen() }
         savedOffer = nil
         savedChange = nil
+        reconnectHost = nil
         problem = nil
         retrySource = nil
     }
