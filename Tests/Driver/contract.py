@@ -292,6 +292,33 @@ class DriverContract(unittest.TestCase):
         for field in ("edition", "check", "update", "pinned"):
             custom([{"command": "read", "expect": {field: "DO-NOT-LOG"}}], status=2)
 
+    def test_schedule_replay_checks_consent_cooldown_and_scope(self):
+        names = ["manualUpdates", "automaticUpdates", "runSchedule"]
+        listing = invoke("list")
+        self.assertIn("linked-schedule", listing["scenarios"])
+        for name in names:
+            self.assertIn(name, listing["commands"])
+        journey = invoke("run", "linked-schedule")
+        self.assertEqual(journey, invoke("run", "linked-schedule"))
+        self.assertEqual(journey["elapsedMS"], 86700000)
+        checks = [step for step in journey["trace"] if step.get("command") == "runSchedule"]
+        self.assertEqual([step["update"] for step in checks], ["none", "none", "available"])
+        self.assertEqual([step["check"] for step in checks], ["verified", "offline", "verified"])
+        self.assertEqual([step["automaticUpdates"] for step in checks], [False, True, True])
+        self.assertTrue(all(not step["checkDue"] for step in checks))
+        self.assertEqual(checks[-1]["edition"], "original")
+        for field in ("automaticUpdates", "checkDue"):
+            custom([{"command": "read", "expect": {field: "DO-NOT-LOG"}}], status=2)
+            result = custom([{"command": "linkManual", "expect": {field: field == "checkDue"}}],
+                            status=1)
+            self.assertEqual(result["error"], "assertion")
+        locked = custom([{"command": "unlock"}, {"command": "linkManual"}, {"command": "lock"}]
+                        + [{"command": name, "expect": {"error": "locked"}} for name in names],
+                        scope="protected")
+        self.assertEqual(len(locked["trace"]), 3 + len(names))
+        for name, event in zip(names, locked["trace"][3:]):
+            self.assertEqual(event, {"command": name, "state": "locked", "error": "locked"})
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))

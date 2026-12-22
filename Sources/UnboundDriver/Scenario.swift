@@ -10,7 +10,7 @@ enum Operation: String, CaseIterable, Codable {
     case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge, recoverLocal
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
-        rollback, reopenLink
+        rollback, reopenLink, manualUpdates, automaticUpdates, runSchedule
     case prepareReader, selectPassage, visitChapter, findPassage, findAbsent, dark, larger, original, reader
 }
 
@@ -39,12 +39,16 @@ struct Scenario: Codable {
         let atPassage: Bool?
         let offlineReady: Bool?
         let pinned: Bool?
+        let automaticUpdates: Bool?
+        let checkDue: Bool?
         let edition: LinkState.Edition?
         let check: LinkState.Check?
         let update: LinkState.Update?
 
         func matches(_ reading: ReadingSnapshot?, offline: Bool, link: LinkState?) -> Bool {
             if let pinned, pinned != link?.pinned { return false }
+            if let automaticUpdates, automaticUpdates != link?.automaticUpdates { return false }
+            if let checkDue, checkDue != link?.checkDue { return false }
             if let edition, edition != link?.edition { return false }
             if let check, check != link?.check { return false }
             if let update, update != link?.update { return false }
@@ -87,7 +91,7 @@ struct Scenario: Codable {
                 if let value = row["expect"] {
                     let keys = [
                         "error", "mode", "appearance", "pointSize", "atPassage", "offlineReady", "edition",
-                        "pinned", "check", "update",
+                        "pinned", "check", "update", "automaticUpdates", "checkDue",
                     ]
                     guard let fields = value as? [String: Any], !fields.isEmpty,
                         fields.keys.allSatisfy(keys.contains),
@@ -123,6 +127,8 @@ struct Scenario: Codable {
                         "atPassage": ["type": "boolean"],
                         "offlineReady": ["type": "boolean"],
                         "pinned": ["type": "boolean"],
+                        "automaticUpdates": ["type": "boolean"],
+                        "checkDue": ["type": "boolean"],
                         "edition": ["enum": LinkState.Edition.allCases.map(\.rawValue)],
                         "check": ["enum": LinkState.Check.allCases.map(\.rawValue)],
                         "update": ["enum": LinkState.Update.allCases.map(\.rawValue)],

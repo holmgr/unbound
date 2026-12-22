@@ -11,6 +11,8 @@ struct LinkState {
     let update: Update
     let check: Check
     let pinned: Bool
+    let automaticUpdates: Bool
+    let checkDue: Bool
     let offline: Bool
 }
 
@@ -37,6 +39,10 @@ final class LinkedScenario {
         store = LibraryStore(root: root, scope: session.scope, now: { [date] in date.withLock { $0 } })
     }
 
+    func advance(_ milliseconds: Int) {
+        date.withLock { $0.addTimeInterval(TimeInterval(milliseconds) / 1000) }
+    }
+
     func observe() async throws -> LinkState? {
         guard let document, let reading = try? session.perform(.inspect), reading.document == document else {
             return nil
@@ -44,6 +50,7 @@ final class LinkedScenario {
         let grant = try session.permit()
         let item = try await store.item(document, permit: grant)
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
+        let due = try await store.dueDocuments(permit: grant).contains(document)
         try session.validate(grant)
         let check: LinkState.Check
         switch item.lastFailure {
@@ -55,7 +62,8 @@ final class LinkedScenario {
         let update: LinkState.Update = offer.map { $0.isDeferred ? .deferred : .available } ?? .none
         return LinkState(
             edition: reading.summary.pageCount == 4 ? .original : .inserted,
-            update: update, check: check, pinned: item.isPinned, offline: item.reuse == .offline)
+            update: update, check: check, pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
+            checkDue: due, offline: item.reuse == .offline)
     }
 
     func apply(_ operation: Operation) async throws {
@@ -80,6 +88,22 @@ final class LinkedScenario {
         }
         guard try session.perform(.inspect).document == document else { throw ReadingError.stale }
         switch operation {
+        case .manualUpdates, .automaticUpdates:
+            try await store.setUpdates(
+                operation == .manualUpdates ? .manualOnly : .automatic, for: document, permit: permit)
+        case .runSchedule:
+            let server = try await LocalPublisher.start([
+                .init(
+                    200, headers: ["ETag": "\"b\"", "Cache-Control": "max-age=3600"],
+                    body: ReferenceManual.pdf(.inserted))
+            ])
+            defer { server.stop() }
+            let client = LinkedLibrary(store: store, route: server.route)
+            let result = try await client.checkIfDue(document, on: .scheduled, permit: permit)
+            let requests = server.requests
+            guard requests.count == (result == nil ? 0 : 1),
+                requests.allSatisfy({ $0.fields["if-none-match"] != nil })
+            else { throw InputError.profileFailure }
         case .pin: _ = try await store.pin(document, enabled: true, permit: permit)
         case .saveProgress: try await store.save(session.captureProgress(.focusedNavigation))
         case .checkOutage:

@@ -120,6 +120,7 @@ swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
 swift run unbound-driver run policy-restart --json
 swift run unbound-driver run linked-refresh --json
+swift run unbound-driver run linked-schedule --json
 swift run unbound-driver run - --seed 1 --json < Sources/UnboundDriver/Scenarios/private-lock.json
 swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
 ```
@@ -141,6 +142,8 @@ The [cold-restart scenario](Sources/UnboundDriver/Scenarios/cold-restart.json) r
 The [policy-restart scenario](Sources/UnboundDriver/Scenarios/policy-restart.json) starts ordinary writers with a pinned manual, a saved passage and a positive check for its quote in the catalog. A local fixture withdraws storage permission. The recoverWithdrawal command kills the writer at SQLite commit on a 304. The recoverPurge command kills it after unlink on an identical 200 response. Separate offline children check the expected orphan counts, confirm the absence of the quote and PDF in regular files and verify that an attempted open is denied. These commands exercise independent profiles and leave the parent window unchanged.
 
 The [linked-refresh scenario](Sources/UnboundDriver/Scenarios/linked-refresh.json) uses the application’s URLSession path with scripted loopback HTTP responses and an injected outage. It opens, pins, saves the passage, validates with a 304, reopens offline, interrupts a transfer, defers and accepts an insertion, rechecks and rolls back. Assert edition, check, pinned and update fields only while authorized. A locked step can report denial without emitting these fields. The reopenLink command uses a new store with the same window and no transport. Use cold-restart for separate processes.
+
+The [linked-schedule scenario](Sources/UnboundDriver/Scenarios/linked-schedule.json) shares the virtual clock used for window deadlines. Use `manualUpdates` or `automaticUpdates` to change consent for the displayed link. Use `advance` to move time and `runSchedule` to ask the app whether to send a conditional request to the loopback publisher. Check `automaticUpdates` and `checkDue` under the same authorization as other link observations. This journey covers an opt-out across reopen, a full day, a failed check, both sides of the five-minute retry threshold and a deferred update.
 
 Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
 

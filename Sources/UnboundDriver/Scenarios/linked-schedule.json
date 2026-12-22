@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "steps": [
+    {"command":"linkManual","expect":{"automaticUpdates":true,"checkDue":false}},
+    {"command":"manualUpdates","expect":{"automaticUpdates":false}},
+    {"command":"advance","milliseconds":86400000},
+    {"command":"runSchedule","expect":{"checkDue":false,"check":"verified","update":"none"}},
+    {"command":"reopenLink","expect":{"automaticUpdates":false,"checkDue":false}},
+    {"command":"automaticUpdates","expect":{"automaticUpdates":true,"checkDue":true}},
+    {"command":"checkOutage","expect":{"check":"offline","checkDue":false}},
+    {"command":"advance","milliseconds":299999},
+    {"command":"runSchedule","expect":{"checkDue":false,"check":"offline","update":"none"}},
+    {"command":"advance","milliseconds":1},
+    {"command":"inspect","expect":{"checkDue":true}},
+    {"command":"runSchedule","expect":{"check":"verified","checkDue":false,"update":"available","edition":"original"}},
+    {"command":"later","expect":{"update":"deferred"}},
+    {"command":"reopenLink","expect":{"update":"deferred","edition":"original","checkDue":false}}
+  ]
+}

@@ -73,6 +73,8 @@ struct ScenarioRun {
                     entry["update"] = link.update.rawValue
                     entry["check"] = link.check.rawValue
                     entry["pinned"] = link.pinned
+                    entry["automaticUpdates"] = link.automaticUpdates
+                    entry["checkDue"] = link.checkDue
                 }
                 let ready = link?.offline ?? (offline && state == .ready)
                 if ready { entry["offlineReady"] = true }
@@ -90,6 +92,7 @@ struct ScenarioRun {
 
     private mutating func advance(_ milliseconds: Int) {
         elapsed += milliseconds
+        links.advance(milliseconds)
         clock.advance(.milliseconds(milliseconds))
         // Check the deadline synchronously, including when a timer wake is still queued.
         _ = try? session.permit()
@@ -109,7 +112,7 @@ struct ScenarioRun {
         case .activate:
             prompt.visible = true
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
-            .viewUpdate, .rollback, .reopenLink:
+            .viewUpdate, .rollback, .reopenLink, .manualUpdates, .automaticUpdates, .runSchedule:
             try await links.apply(operation)
         case .recoverWithdrawal, .recoverPurge:
             try await ColdRestart.run(operation, profile: profile, session: session)

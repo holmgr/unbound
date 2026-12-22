@@ -6,7 +6,8 @@ import UnboundFixtures
 @MainActor
 enum Driver {
     static let scenarios = [
-        "cold-restart", "linked-refresh", "local-restart", "policy-restart", "private-lock", "reader-smoke",
+        "cold-restart", "linked-refresh", "linked-schedule", "local-restart", "policy-restart",
+        "private-lock", "reader-smoke",
     ]
 
     static func main() async {
