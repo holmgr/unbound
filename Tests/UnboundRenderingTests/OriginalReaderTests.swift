@@ -129,3 +129,31 @@ func scrollingToTheDiagramActuallyPaintsTheExpectedPage(index: Int) async throws
     #expect(pixel[2] > pixel[0] + 60)
     #expect(pixel[2] > pixel[1] + 30)
 }
+
+@Test @MainActor
+func originalKeepsTheChosenPageAtTheCenterWhenTheWindowSpansSeveralPages() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let opened = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 1180)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    let reader = OriginalReader(frame: frame, owner: owner)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    for position in [
+        SourcePosition(page: 1, offset: 322), SourcePosition(page: 2, offset: 0),
+        SourcePosition(page: 0, offset: 0), SourcePosition(page: 3, offset: 0),
+    ] {
+        try reader.display(opened.revision, at: position, scheme: .dark)
+        reader.layoutSubtreeIfNeeded()
+        #expect(reader.pageIndex == position.page)
+        let page = try #require(reader.pdf.document?.page(at: position.page))
+        let selection = try #require(page.selection(for: NSRange(location: position.offset, length: 1)))
+        let line = reader.pdf.convert(selection.bounds(for: page), from: page)
+        #expect(reader.pdf.visibleRect.contains(line))
+    }
+}

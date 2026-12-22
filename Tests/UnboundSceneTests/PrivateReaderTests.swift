@@ -185,3 +185,71 @@ func privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock() async throw
     try await recent.settle { recent.element("private.unlock") != nil }
     #expect(!recent.exposes(profile.marker))
 }
+
+@Test @MainActor
+func privateReaderSurvivesTenSimulatedDeactivationsWithTwoCancelledPrompts() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: true)
+    let reader = book.reader
+    let ordinary = WindowSession(scope: .ordinary)
+    defer {
+        reader.close()
+        host.window.close()
+        ordinary.close()
+    }
+    let publicReading = try await ordinary.open(OpenPDF(data: ReferenceManual.pdf(.inserted)))
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    let hit = try #require(try await reader.session.find("Compare the two readings"))
+    try await reader.display.visit(hit)
+    let position = hit.position
+    try await host.settle { host.child(NativeReader.self)?.selectionStart == position }
+    await reader.remember()?.value
+    try await host.settle { profile.saved == reader.session.id.uuidString }
+    for cycle in 1...10 {
+        let mode: ReadingMode = cycle.isMultiple(of: 2) ? .original : .reader
+        try await reader.display.setMode(mode)
+        var style = try reader.session.perform(.inspect).style
+        style.pointSize = cycle.isMultiple(of: 3) ? 21 : 18
+        try reader.setStyle(style)
+        try await host.settle { !reader.display.isExpanding }
+        try #require(await reader.finishWrites())
+        #expect(reader.display.reading?.anchor == position)
+        let grant = try reader.session.permit()
+        profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+        #expect(host.view.isHidden && reader.session.isLocked)
+        #expect(throws: ReadingError.stale) { try grant.check() }
+        #expect(throws: ReadingError.locked) { _ = try reader.session.perform(.copy) }
+        try await host.settle { !host.view.isHidden && host.element("private.unlock") != nil }
+        #expect(!host.exposes(profile.marker) && reader.localItems.isEmpty)
+        #expect(try ordinary.perform(.read).revision == publicReading.revision)
+        profile.app.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        if cycle == 4 || cycle == 8 {
+            profile.owner.cancelled = true
+            try #require(host.press("private.unlock"))
+            try await host.settle {
+                book.protection.state == .locked(.cancelled) && host.element("private.issue") != nil
+            }
+            #expect(reader.display.reading == nil && !host.exposes(profile.marker))
+            profile.owner.cancelled = false
+        }
+        try #require(host.press("private.unlock"))
+        try await host.settle {
+            guard !reader.isOpening, !reader.display.isExpanding, reader.display.reading != nil else {
+                return false
+            }
+            return mode == .original
+                ? host.child(OriginalReader.self)?.pageIndex == position.page
+                : host.child(NativeReader.self)?.selectionStart == position
+        }
+        let restored = try reader.session.perform(.inspect)
+        #expect(restored.anchor == position)
+        #expect(restored.mode == mode)
+        #expect(restored.style == style)
+        #expect(reader.recovery.state == .clear)
+    }
+    #expect(profile.owner.prompts == 13)
+}

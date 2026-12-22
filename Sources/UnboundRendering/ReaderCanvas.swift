@@ -256,6 +256,20 @@ private struct OriginalSurface: NSViewRepresentable {
 
     func updateNSView(_ view: OriginalReader, context: Context) {
         let state = context.coordinator
+        // The size SwiftUI proposes before insertion can put the center of
+        // the viewport on an adjacent page. Wait for the first real layout.
+        guard view.window != nil, !view.bounds.isEmpty else {
+            view.whenSized = { [weak state] view in
+                if let state { update(view, state: state) }
+            }
+            view.needsLayout = true
+            return
+        }
+        view.whenSized = nil
+        update(view, state: state)
+    }
+
+    private func update(_ view: OriginalReader, state: Coordinator) {
         view.onPosition = nil
         do {
             if state.focus != focus.id || view.pdf.document == nil {

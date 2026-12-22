@@ -10,6 +10,20 @@ public final class OriginalReader: NSView, ReadingSurface {
     private let shade = PageShade()
     var onPosition: ((SourcePosition) -> Void)?
 
+    var whenSized: ((OriginalReader) -> Void)?
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil && whenSized != nil { needsLayout = true }
+    }
+
+    public override func layout() {
+        super.layout()
+        guard window != nil, !bounds.isEmpty, let pending = whenSized else { return }
+        whenSized = nil
+        pending(self)
+    }
+
     public var pageIndex: Int? {
         guard let owner, let current = try? owner.perform(.read), current.revision == pdf.revision,
             let doc = pdf.document,
@@ -107,7 +121,18 @@ public final class OriginalReader: NSView, ReadingSurface {
         }
         let rect = surface.convert(pdf.convert(target, from: page), from: pdf)
         let visible = surface.visibleRect
-        let y = surface.isFlipped ? rect.minY - context : rect.maxY - visible.height + context
+        // Keep the passage near the top when zoomed in. When more than
+        // one page fits, center the selected page itself so the next page
+        // does not become current merely because the window is tall.
+        let pageFrame = surface.convert(pdf.convert(bounds, from: page), from: pdf)
+        let y: CGFloat
+        if visible.height >= pageFrame.height {
+            y = pageFrame.midY - visible.height / 2
+        } else {
+            let ideal = surface.isFlipped ? rect.minY - context : rect.maxY - visible.height + context
+            let margin = pdf.pageBreakMargins.top
+            y = min(pageFrame.maxY - visible.height + margin, max(pageFrame.minY - margin, ideal))
+        }
         var x = visible.minX
         if rect.width < visible.width && (rect.minX < visible.minX || rect.maxX > visible.maxX) {
             x = rect.midX - visible.width / 2
@@ -124,6 +149,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     public func clearReading() {
+        whenSized = nil
         onPosition = nil
         setAccessibilityElement(false)
         pdf.isHidden = true
