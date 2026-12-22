@@ -19,6 +19,7 @@ case "${1:-}" in
         swift build -Xswiftc -warnings-as-errors
         swift test -Xswiftc -warnings-as-errors
         python3 Tests/Driver/contract.py .build/debug/unbound-driver
+        python3 Tests/Checks/measurements.py
         ;;
     app)
         xcodebuild -list -project Unbound.xcodeproj
