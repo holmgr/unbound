@@ -1,0 +1,242 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B00000000000000000000001 /* UnboundCore */ = {isa = PBXBuildFile; productRef = E00000000000000000000001; };
+		B00000000000000000000002 /* Unbound.icon */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002; };
+		B00000000000000000000003 /* Unbound.xcassets */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003; };
+/* End PBXBuildFile section */
+
+		C00000000000000000000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000000;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000001;
+			remoteInfo = Unbound;
+		};
+
+/* Begin PBXFileReference section */
+		F00000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Unbound.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Branding/Unbound.icon; sourceTree = "<group>"; };
+		F00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Branding/Unbound.xcassets; sourceTree = "<group>"; };
+		F00000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = UnboundUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Unbound.xcconfig; sourceTree = "<group>"; };
+		F00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Config/Unbound.entitlements; sourceTree = "<group>"; };
+		F00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text; path = Config/Ordinary.xctestplan; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		F10000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		F10000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+		B10000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+
+/* Begin PBXGroup section */
+		F20000000000000000000000 = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000001,
+				F10000000000000000000002,
+				F00000000000000000000002,
+				F00000000000000000000003,
+				F00000000000000000000005,
+				F00000000000000000000006,
+				F00000000000000000000007,
+				F20000000000000000000001,
+			);
+			sourceTree = "<group>";
+		};
+		F20000000000000000000001 = {
+			isa = PBXGroup;
+			children = (F00000000000000000000001, F00000000000000000000004,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00000000000000000000001 /* Unbound */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D00000000000000000000001;
+			buildPhases = (B20000000000000000000001, B10000000000000000000001, B30000000000000000000001,);
+			dependencies = ();
+			fileSystemSynchronizedGroups = (F10000000000000000000001,);
+			name = Unbound;
+			packageProductDependencies = (E00000000000000000000001,);
+			productName = Unbound;
+			productReference = F00000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		A00000000000000000000002 /* UnboundUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D00000000000000000000002;
+			buildPhases = (B20000000000000000000002, B10000000000000000000002,);
+			dependencies = (C00000000000000000000002,);
+			fileSystemSynchronizedGroups = (F10000000000000000000002,);
+			name = UnboundUITests;
+			productName = UnboundUITests;
+			productReference = F00000000000000000000004;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+		A00000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					A00000000000000000000001 = {CreatedOnToolsVersion = 27.3; };
+					A00000000000000000000002 = {CreatedOnToolsVersion = 27.3; TestTargetID = A00000000000000000000001; };
+				};
+			};
+			buildConfigurationList = D00000000000000000000000;
+			developmentRegion = en;
+			knownRegions = (en, Base,);
+			mainGroup = F20000000000000000000000;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (E00000000000000000000000,);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F20000000000000000000001;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A00000000000000000000001, A00000000000000000000002,);
+		};
+
+		B30000000000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000002, B00000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+		B20000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B20000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C00000000000000000000002 = {isa = PBXTargetDependency; target = A00000000000000000000001; targetProxy = C00000000000000000000001; };
+
+/* Begin XCBuildConfiguration section */
+		D10000000000000000000000 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D10000000000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		D10000000000000000000002 /* UITest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = UITest;
+		};
+		D11000000000000000000000 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F00000000000000000000005;
+			buildSettings = {
+				PROFILE_SUFFIX = ".Development";
+			};
+			name = Debug;
+		};
+		D11000000000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F00000000000000000000005;
+			buildSettings = {
+				PROFILE_SUFFIX = "";
+			};
+			name = Release;
+		};
+		D11000000000000000000002 /* UITest */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F00000000000000000000005;
+			buildSettings = {
+				PROFILE_SUFFIX = ".UIFixture";
+			};
+			name = UITest;
+		};
+		D12000000000000000000000 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.UnboundUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Unbound;
+			};
+			name = Debug;
+		};
+		D12000000000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.UnboundUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Unbound;
+			};
+			name = Release;
+		};
+		D12000000000000000000002 /* UITest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.UnboundUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Unbound;
+			};
+			name = UITest;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		D00000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D10000000000000000000000, D10000000000000000000001, D10000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (D11000000000000000000000, D11000000000000000000001, D11000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (D12000000000000000000000, D12000000000000000000001, D12000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+		E00000000000000000000000 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
+		E00000000000000000000001 = {isa = XCSwiftPackageProductDependency; package = E00000000000000000000000; productName = UnboundCore; };
+	};
+	rootObject = A00000000000000000000000;
+}

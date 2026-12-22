@@ -9,12 +9,23 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcodebuild -version
 swift build
 swift test
-xcrun swift-format lint --strict -r Sources Tests Package.swift
+xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
 ```
 
 Record additional clean-checkout commands as targets land. Add EPUBCheck when export lands. Keep local commands aligned with CI. Discover existing schemes with `xcodebuild -list` and use `swift test` for compatible Swift packages. Package tests alone cannot verify the app.
 
 Run all applicable rows. Add coverage at the lowest level that can detect the failure and exercise critical workflows across boundaries.
+
+### Native app
+
+```sh
+xcodebuild -list -project Unbound.xcodeproj
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Debug build
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData test -testPlan Ordinary -parallel-testing-enabled NO
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Release -archivePath .build/Unbound.xcarchive archive
+```
+
+Debug and UITest use separate bundle identifiers. The Ordinary plan requires a logged-in display. Its window screenshots and Xcode-generated diagnostics stay local. Keep protected tests out of this plan. Examine appearances in the resulting test bundle. To verify the raster catalog separately, use the Debug command with `-derivedDataPath .build/Raster` in place of its usual derived data directory and append `EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon`. Separate output directories prevent stale ICNS files from previous builds. Normal app builds use only the layered icon. Local archives use ad hoc signing. Never distribute them.
 
 ### Development driver
 

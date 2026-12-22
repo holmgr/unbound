@@ -1,0 +1,26 @@
+{
+  "configurations": [
+    { "id": "EEF1BBC3-611B-43E8-8BFD-E02C9CAA94A5", "name": "Ordinary", "options": {} }
+  ],
+  "defaultOptions": {
+    "testTimeoutsEnabled": true,
+    "defaultTestExecutionTimeAllowance": 60,
+    "maximumTestExecutionTimeAllowance": 120,
+    "targetForVariableExpansion": {
+      "containerPath": "container:Unbound.xcodeproj",
+      "identifier": "A00000000000000000000001",
+      "name": "Unbound"
+    }
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:Unbound.xcodeproj",
+        "identifier": "A00000000000000000000002",
+        "name": "UnboundUITests"
+      }
+    }
+  ],
+  "version": 1
+}
