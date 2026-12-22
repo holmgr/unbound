@@ -235,6 +235,7 @@ public final class WindowSession {
     @discardableResult
     public func open(_ request: OpenPDF, ticket: OpenTicket? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
+        try request.firstView?.require(grant, ticket: ticket)
         try request.cachedAccess?.check(grant, ticket: ticket)
         try request.activation?.validation?.require(grant, ticket: ticket)
         let ticket = try ticket ?? beginOpen()
@@ -251,6 +252,10 @@ public final class WindowSession {
         // and extraction. Drain edits made since the initial open request.
         // Recheck the catalog, grant and ticket after each suspension.
         while true {
+            if let installed = request.firstView?.installation {
+                try await installed.store.validateInstallation(
+                    installed, document: request.document, revision: request.revision, permit: grant)
+            }
             if let access = request.cachedAccess {
                 try await access.store.validateReopen(request, access: access)
             }

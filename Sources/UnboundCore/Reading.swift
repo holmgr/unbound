@@ -13,6 +13,7 @@ public struct OpenPDF: Sendable {
     var localChange: LocalChange?
     var style: ReaderStyle?
     var activation: RevisionActivation?
+    var firstView: FirstLinkView?
     var cachedAccess: CachedAccess?
     var onlineAccess: OnlineAccess?
     public let data: Data

@@ -33,7 +33,7 @@ public struct LinkedLibrary: Sendable {
 
 extension LinkedLibrary {
     func download(
-        _ source: PublisherURL, permit: SessionPermit, updates: UpdatePreference,
+        _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
@@ -50,11 +50,15 @@ extension LinkedLibrary {
                 let installed = try await store.finishLink(link)
                 var opening = installed.opening
                 opening.origin = .linked
+                opening.firstView = FirstLinkView(
+                    permit: permit, ticket: ticket.id,
+                    installation: .init(store: store, body: link.ticket.id, response: link.response))
                 return (opening, installed.item)
             case .online(_, let bytes):
                 _ = try await SourcePDF.validate(data: bytes, permit: permit)
                 var opening = OpenPDF(data: bytes)
                 opening.origin = .onlineOnly
+                opening.firstView = FirstLinkView(permit: permit, ticket: ticket.id, installation: nil)
                 return (opening, nil)
             }
         } catch {
@@ -74,7 +78,8 @@ extension WindowSession {
         try grant.require(library.store.scope)
         let ticket = try beginOpen()
         let (request, item) = try await duringOpen(ticket) {
-            try await library.download(url, permit: grant, updates: updates, progress: progress)
+            try await library.download(
+                url, permit: grant, ticket: ticket, updates: updates, progress: progress)
         }
         try Task.checkCancellation()
         try validate(grant)

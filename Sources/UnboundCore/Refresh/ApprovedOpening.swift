@@ -39,7 +39,7 @@ extension WindowSession {
             }
             do {
                 return try await client.download(
-                    input.source, permit: grant, updates: input.updates, progress: progress
+                    input.source, permit: grant, ticket: ticket, updates: input.updates, progress: progress
                 ).0
             } catch StorageFailure.conflict {
                 // A concurrent first open may have won the registration race.
