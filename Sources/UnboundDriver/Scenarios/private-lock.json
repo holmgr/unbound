@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "scope": "protected",
+  "steps": [
+    {"wait": "locked", "timeoutMS": 1},
+    {"command": "read", "expect": {"error": "locked"}},
+    {"command": "copy", "expect": {"error": "locked"}},
+    {"command": "inspect", "expect": {"error": "locked"}},
+    {"command": "close"},
+    {"command": "read", "expect": {"error": "closed"}}
+  ]
+}

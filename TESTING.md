@@ -16,7 +16,19 @@ Record additional clean-checkout commands as targets land. Add EPUBCheck when ex
 
 Run all applicable rows. Add coverage at the lowest level that can detect the failure and exercise critical workflows across boundaries.
 
-See [driver targets](docs/decisions/004-headless-testing.md). These are implementation targets until M0 records a successful clean run. Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
+### Development driver
+
+```sh
+swift run unbound-driver list --json
+swift run unbound-driver schema --json
+swift run unbound-driver run private-lock --json
+swift run unbound-driver run - --seed 1 --json < Sources/UnboundDriver/Scenarios/private-lock.json
+swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
+```
+
+[Version 1](docs/decisions/004-headless-testing.md) accepts an allowlisted scenario or JSON from standard input. Commands are synchronous at this stage. Waits inspect the current window state and advance virtual time to the deadline on a miss. See `schema` for the supported fields and limits. Results use one-based step numbers. Exit 0 means success, 1 means an assertion or wait failed and 2 means invocation, profile or validation failure before a useful run. Replays contain only validated scenario values. No paths, user content or network access. Process restart and the broader command set remain M0 work.
+
+Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
 
 | Change or checkpoint | Required evidence |
 | --- | --- |

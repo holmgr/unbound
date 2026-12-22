@@ -2,7 +2,7 @@ public enum Protection: String, Sendable, Codable {
     case ordinary, protected
 }
 
-public enum ReadingError: String, Error, Sendable {
+public enum ReadingError: String, Error, Sendable, CaseIterable {
     case locked, closed, empty
 }
 

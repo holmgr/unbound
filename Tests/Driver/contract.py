@@ -1,0 +1,97 @@
+"""Public driver contract. Use only a disposable parent directory and synthetic input."""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+
+DRIVER = Path(sys.argv.pop(1)).absolute()
+
+
+def invoke(*args, raw=b"", status=0):
+    with tempfile.TemporaryDirectory() as root:
+        run = subprocess.run(
+            [DRIVER, *args, "--json"], input=raw,
+            env={**os.environ, "TMPDIR": root},
+            capture_output=True, timeout=15, check=False,
+        )
+        assert not list(Path(root).glob("unbound-*")), "scenario profile left behind"
+    assert b"secret.invalid" not in run.stdout + run.stderr
+    assert b"DO-NOT-LOG" not in run.stdout + run.stderr
+    assert run.returncode == status, (run.returncode, run.stdout, run.stderr)
+    report = json.loads(run.stdout)
+    assert report["version"] == 1
+    return report
+
+
+def custom(steps, version=1, status=0, **extra):
+    scenario = {"version": version, "steps": steps, **extra}
+    return invoke("run", "-", raw=json.dumps(scenario).encode(), status=status)
+
+
+class DriverContract(unittest.TestCase):
+    def test_discovery_and_locked_access(self):
+        listing = invoke("list")
+        self.assertIn("private-lock", listing["scenarios"])
+        self.assertIn("read", listing["commands"])
+        schema = invoke("schema")["schema"]
+        self.assertEqual(schema["properties"]["version"]["const"], 1)
+        for scenario in listing["scenarios"]:
+            result = invoke("run", scenario)
+            self.assertEqual(result["outcome"], "passed")
+            self.assertTrue(result["trace"])
+        locked = invoke("run", "private-lock")
+        self.assertIn("locked", [event.get("error") for event in locked["trace"]])
+
+    def test_replay_and_event_timeout(self):
+        result = custom([{"wait": "empty", "timeoutMS": 5}])
+        self.assertEqual(result["outcome"], "passed")
+        steps = [{"command": "read", "expect": {"error": "empty"}},
+                 {"wait": "locked", "timeoutMS": 12}]
+        failed = custom(steps, status=1)
+        self.assertEqual((failed["error"], failed["step"]), ("timeout", 2))
+        self.assertEqual(failed["elapsedMS"], 12)
+        self.assertEqual(failed, custom(steps, status=1))
+        self.assertIn("swift run unbound-driver run -", failed["replay"])
+        tokens = shlex.split(failed["replay"])
+        self.assertEqual(tokens[:2], ["printf", "%s"])
+        self.assertEqual(tokens[3:7], ["|", "swift", "run", "unbound-driver"])
+        self.assertEqual(tokens[-1], "--json")
+        self.assertEqual(tokens[-3:-1], ["--seed", "1"])
+        self.assertEqual(invoke(*tokens[7:-1], raw=tokens[2].encode(), status=1), failed)
+        mismatch = custom([{"command": "read"}], status=1)
+        self.assertEqual(mismatch["error"], "assertion")
+        self.assertEqual(mismatch["trace"][0]["error"], "empty")
+
+    def test_rejects_bad_inputs_without_echoing_details(self):
+        for raw in [b"DO-NOT-LOG", b"", b"[1]", b" " * 65537]:
+            error = invoke("run", "-", raw=raw, status=2)
+            self.assertEqual(error["error"], "invalidInput")
+        self.assertEqual(custom([], version=99, status=2)["error"], "unsupportedVersion")
+        self.assertEqual(custom([{"command": "https://secret.invalid"}], status=2)["error"],
+                         "unknownCommand")
+        for steps in [[], [{"command": "close", "path": "DO-NOT-LOG"}],
+                      [{"wait": "empty"}], [{"wait": "locked", "timeoutMS": 9999999}],
+                      [{"wait": "locked", "command": "read", "timeoutMS": 1}],
+                      [{"command": "read", "expect": {"unexpected": True}}]]:
+            self.assertEqual(custom(steps, status=2)["error"], "invalidInput")
+        self.assertEqual(invoke("run", "DO-NOT-LOG", status=2)["error"], "unknownScenario")
+        self.assertEqual(invoke("run", "/etc/passwd", status=2)["error"], "unknownScenario")
+        self.assertEqual(invoke("run", "-", "--seed", "-1", status=2)["error"], "invalidInput")
+
+    def test_isolated_parallel_runs(self):
+        def run(seed):
+            report = invoke("run", "private-lock", "--seed", str(seed))
+            self.assertEqual(report["seed"], seed)
+            return report["trace"]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            traces = list(pool.map(run, range(1, 7)))
+        self.assertTrue(all(trace == traces[0] for trace in traces))
+
+
+if __name__ == "__main__":
+    unittest.main()
