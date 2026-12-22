@@ -4,6 +4,8 @@ import os
 
 public enum TransportFailure: String, Error, Sendable {
     case timedOut, redirectLimit, invalidResponse
+    case notPDF, notFound, authentication, tooLarge, unavailable, truncated, offline, costRestricted,
+        untrusted
 }
 
 struct Redirects {
