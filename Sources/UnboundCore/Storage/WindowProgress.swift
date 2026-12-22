@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// A window cannot replace a revision while its progress still needs a retry.
+package struct UnsavedProgress: Error {}
+
 /// One queue per displayed opening. Capture the input order and anchor before
 /// handing work to storage. A passive update can never displace a pending jump.
 @MainActor @Observable

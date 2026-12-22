@@ -366,6 +366,11 @@ public final class ReaderWindow: ReadingSurface {
     private func recover(
         _ failure: Error, from source: ReaderRequest?, request id: UUID, grant: SessionPermit
     ) async {
+        if failure is UnsavedProgress {
+            problem = .progress
+            retrySource = source?.original
+            return
+        }
         let stale = (failure as? ReadingError) == .stale
         if stale, source?.accepting != true {
             if case .replacement = source { changes.check() }

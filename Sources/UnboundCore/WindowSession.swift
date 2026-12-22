@@ -247,12 +247,20 @@ public final class WindowSession {
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
         let page = try await source.readingPage(at: request.position?.page ?? 0)
-        if let access = request.cachedAccess {
-            try await access.store.validateReopen(request, access: access)
+        // The previous document stays interactive during coordinated reads
+        // and extraction. Drain edits made since the initial open request.
+        // Recheck the catalog, grant and ticket after each suspension.
+        while true {
+            if let access = request.cachedAccess {
+                try await access.store.validateReopen(request, access: access)
+            }
+            try Task.checkCancellation()
+            try validate(grant)
+            guard navigation == ticket.id else { throw ReadingError.stale }
+            guard let queue = surfaces.unfinishedProgress else { break }
+            guard queue.status != .failed else { throw UnsavedProgress() }
+            _ = await queue.flush()
         }
-        try Task.checkCancellation()
-        try validate(grant)
-        guard navigation == ticket.id else { throw ReadingError.stale }
         let start = request.position ?? page.start
         guard page.contains(start) else { throw ReadingError.invalidPosition }
         let preferredMode = request.mode ?? (page.blocks.isEmpty ? .original : .reader)
@@ -420,6 +428,13 @@ private final class ReadingSurfaces {
 
     func add(_ surface: any ReadingSurface) {
         views.add(surface)
+    }
+
+    var unfinishedProgress: WindowProgress? {
+        for case let queue as WindowProgress in views.allObjects {
+            if queue.status == .saving || queue.status == .failed { return queue }
+        }
+        return nil
     }
 
     func clear(keepingBindings: Bool = false) {

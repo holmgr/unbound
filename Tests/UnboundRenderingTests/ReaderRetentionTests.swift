@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import UnboundCore
 import UnboundFixtures
+import os
 
 @testable import UnboundRendering
 
@@ -230,4 +231,81 @@ func readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice() 
     #expect(reader.display.reading?.anchor.page == 2)
     #expect(reader.localItems.map(\.name) == ["Renamed.pdf"])
     #expect(try Data(contentsOf: next) == bytes)
+}
+
+private final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    private let holding = OSAllocatedUnfairLock(initialState: false)
+    private let resume = DispatchSemaphore(value: 0)
+
+    init(_ url: URL) {
+        presentedItemURL = url
+        super.init()
+        presentedItemOperationQueue.maxConcurrentOperationCount = 1
+    }
+
+    func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+        let first = holding.withLock { busy -> Bool in
+            defer { busy = true }
+            return !busy
+        }
+        if first { #expect(resume.wait(timeout: .now() + 6) == .success) }
+        reader(nil)
+    }
+
+    func waitForRead() async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !holding.withLock({ $0 }) {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    func releaseRead() { resume.signal() }
+}
+
+@Test @MainActor
+func readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let one = directory.appending(component: "Gauge.pdf")
+    let two = directory.appending(component: "Another.pdf")
+    try ReferenceManual.pdf(.original).write(to: one)
+    try ReferenceManual.pdf(.inserted).write(to: two)
+    let root = directory.appending(component: "store")
+    let aside = directory.appending(component: "aside")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    await reader.openFile(one).value
+    await reader.remember()?.value
+    let document = try #require(reader.display.progress.document)
+    reader.display.isFocused = { true }
+    let writer = BlockedDocument(two)
+    NSFileCoordinator.addFilePresenter(writer)
+    defer {
+        writer.releaseRead()
+        NSFileCoordinator.removeFilePresenter(writer)
+    }
+    let pending = reader.openFile(two)
+    try await writer.waitForRead()
+    try #require(reader.isOpening && reader.display.progress.status == .saved)
+    try FileManager.default.moveItem(at: root, to: aside)
+    try Data([1]).write(to: root)
+    try await reader.display.go(to: 2)
+    try #require(await reader.display.progress.flush() == .failed)
+    writer.releaseRead()
+    await pending.value
+    #expect(reader.display.reading?.document == document && reader.display.reading?.anchor.page == 2)
+    #expect(reader.problem == .progress && reader.canRetry && reader.display.progress.status == .failed)
+    #expect(reader.changes.isMonitoring)
+    try FileManager.default.removeItem(at: root)
+    try FileManager.default.moveItem(at: aside, to: root)
+    await reader.retry()?.value
+    #expect(reader.display.fileName == "Another.pdf" && reader.problem == nil)
+    #expect(reader.display.progress.status == .inactive)
+    await reader.reopenLocal(document).value
+    #expect(reader.display.reading?.anchor.page == 2)
 }
