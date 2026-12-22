@@ -19,6 +19,7 @@ public actor LibraryStore {
 
     public nonisolated let scope: Protection
     package nonisolated let changes = LibraryChanges()
+    nonisolated let identity: CatalogDatabase.Identity
     let now: @Sendable () -> Date
     let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles
@@ -60,6 +61,7 @@ public actor LibraryStore {
         self.now = now
         self.scope = scope
         files = ManagedFiles(root: root, scope: scope)
+        identity = files.identity
     }
 
     public func begin(permit: SessionPermit, limit: Int = SourcePDF.byteLimit) throws -> TransferTicket {

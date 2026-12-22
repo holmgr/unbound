@@ -7,28 +7,26 @@ package struct SaveInterruption: Sendable {
     fileprivate let store: LibraryStore
     fileprivate let permit: SessionPermit
     fileprivate let markers: [UUID: UUID]
-    fileprivate let queued: UUID?
 }
 
 extension WindowSession {
     package func interruptions(in store: LibraryStore) async throws -> SaveInterruption? {
         let grant = try permit()
+        try grant.require(store.scope)
+        guard await store.finishWarnings() else { throw StorageFailure.unavailable }
+        try validate(grant)
         let markers = try await store.interruptedSaves(permit: grant)
         try validate(grant)
         try Task.checkCancellation()
-        let queued = store.changes.unsealedSave
-        guard !markers.isEmpty || queued != nil else { return nil }
-        return SaveInterruption(store: store, permit: grant, markers: markers, queued: queued)
+        guard !markers.isEmpty else { return nil }
+        return SaveInterruption(store: store, permit: grant, markers: markers)
     }
 
     package func acknowledge(_ notice: SaveInterruption) async throws {
         try validate(notice.permit)
         try Task.checkCancellation()
-        if !notice.markers.isEmpty { try await notice.store.acknowledge(notice) }
+        try await notice.store.acknowledge(notice)
         try validate(notice.permit)
-        if notice.store.changes.unsealedSave == notice.queued {
-            notice.store.changes.unsealedSave = nil
-        }
     }
 }
 

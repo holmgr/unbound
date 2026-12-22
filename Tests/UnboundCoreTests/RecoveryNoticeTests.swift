@@ -111,3 +111,105 @@ func recoveryNoticeRemembersAQueuedPrivateMoveEvenBeforeAnyWriteStarts() async t
     let restored = try await owner.openSaved(entry.item.id, from: store)
     #expect(restored.anchor.page == 0)
 }
+
+@Test @MainActor
+func cleanQuitKeepsAnEncryptedWarningForAPrivateEditLockedBeforeItsWorkerStarts() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let credentials = StorageOwner()
+    let owner = WindowSession(scope: .protected, authenticator: credentials)
+    try await owner.unlock()
+    let entry = try await store.saveTestManual(
+        .original, response: TestDates().response("private"), permit: owner.permit())
+    let id = entry.item.id
+    try await owner.openSaved(id, from: store)
+    let progress = WindowProgress(session: owner)
+    try progress.begin(in: store)
+    try await owner.showPage(1)
+    progress.note(.focusedNavigation)
+    try #require(await progress.flush() == .saved)
+    try await owner.showPage(3)
+    let grant = try owner.permit()
+    progress.note(.focusedNavigation)
+    owner.lock()
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    #expect(progress.status == .inactive && progress.document == nil)
+    #expect(store.hasPendingWarnings)
+    owner.close()
+    #expect(await store.finishWarnings())
+    #expect(!store.hasPendingWarnings)
+    let fresh = LibraryStore(root: space.root, scope: .protected)
+    let session = WindowSession(scope: .protected, id: owner.id, authenticator: credentials)
+    defer { session.close() }
+    await #expect(throws: ReadingError.locked) { try await session.interruptions(in: fresh) }
+    try await session.unlock()
+    #expect(try await fresh.recover(permit: session.permit()).interrupted == 1)
+    let warning = try #require(try await session.interruptions(in: fresh))
+    let reading = try await session.openSaved(id, from: fresh, restoring: true)
+    #expect(reading.anchor.page == 1)
+    try await session.acknowledge(warning)
+    #expect(try await session.interruptions(in: fresh) == nil)
+}
+
+@Test @MainActor
+func sealedRecoveryCanOnlyAppendOnceToTheAuthenticatedCatalogAndCanRetryUnavailableStorage() async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let alternate = try ScratchSpace()
+    defer { try? alternate.remove() }
+    let primary = LibraryStore(root: source.root, scope: .protected)
+    let other = LibraryStore(root: alternate.root, scope: .protected)
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let wrong = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer {
+        owner.close()
+        wrong.close()
+    }
+    try await owner.unlock()
+    try await wrong.unlock()
+    let grant = try owner.permit()
+    let marker = UUID()
+    #expect(throws: StorageFailure.corrupt) { try primary.identity.warning(for: marker, permit: grant) }
+    _ = try await primary.recover(permit: grant)
+    _ = try await other.recover(permit: grant)
+    #expect(throws: StorageFailure.corrupt) {
+        try primary.identity.warning(for: marker, permit: wrong.permit())
+    }
+    #expect(throws: ReadingError.restricted) {
+        try primary.identity.warning(for: marker, permit: SessionPermit())
+    }
+    let notice = try primary.identity.warning(for: marker, permit: grant)
+    owner.lock()
+    #expect(throws: ReadingError.stale) { try primary.identity.warning(for: marker, permit: grant) }
+    let unrelated = await other.files
+    #expect(throws: StorageFailure.conflict) { try notice.append(to: unrelated) }
+    let ordinary = ManagedFiles(root: alternate.root, scope: .ordinary)
+    #expect(throws: ReadingError.restricted) { try notice.append(to: ordinary) }
+    let files = await primary.files
+    let database = files.directory.appending(component: "catalog.sqlite")
+    let aside = source.root.appending(component: "previous")
+    try FileManager.default.moveItem(at: database, to: aside)
+    primary.changes.warnings.enqueue(notice, in: primary)
+    #expect(await !primary.finishWarnings())
+    #expect(primary.hasPendingWarnings && !FileManager.default.fileExists(atPath: database.path))
+    try FileManager.default.createSymbolicLink(at: database, withDestinationURL: aside)
+    #expect(await !primary.finishWarnings())
+    try FileManager.default.removeItem(at: database)
+    try FileManager.default.moveItem(at: aside, to: database)
+    try FileManager.default.moveItem(at: files.directory, to: aside)
+    try FileManager.default.createSymbolicLink(at: files.directory, withDestinationURL: aside)
+    #expect(await !primary.finishWarnings())
+    try FileManager.default.removeItem(at: files.directory)
+    try FileManager.default.moveItem(at: aside, to: files.directory)
+    #expect(await primary.finishWarnings())
+    #expect(throws: StorageFailure.conflict) { try notice.append(to: files) }
+    let hidden = try !MarkerCheck(marker).detectsFiles(in: source.root)
+    #expect(hidden)
+    try await owner.unlock()
+    #expect(try await other.recover(permit: owner.permit()).interrupted == 0)
+    #expect(try await primary.recover(permit: owner.permit()).interrupted == 1)
+    let pending = try #require(try await owner.interruptions(in: primary))
+    try await owner.acknowledge(pending)
+    #expect(try await owner.interruptions(in: primary) == nil)
+}

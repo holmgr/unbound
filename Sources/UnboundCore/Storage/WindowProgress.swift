@@ -14,6 +14,7 @@ public final class WindowProgress: ReadingSurface {
 
     private let session: WindowSession
     @ObservationIgnored private var store: LibraryStore?
+    @ObservationIgnored private var warning: CatalogDatabase.SealedWarning?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var focused: ProgressEdit?
     @ObservationIgnored private var preferences: ProgressEdit?
@@ -27,9 +28,14 @@ public final class WindowProgress: ReadingSurface {
     package func begin(in store: LibraryStore) throws {
         let reading = try session.perform(.inspect)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
-        try session.permit().require(store.scope)
+        let grant = try session.permit()
+        try grant.require(store.scope)
         guard document == nil else { throw ReadingError.stale }
+        let warning =
+            store.scope == .protected
+            ? try store.identity.warning(for: reading.document, permit: grant) : nil
         try session.bind(self, to: reading.revision)
+        self.warning = warning
         self.store = store
         document = reading.document
         status = .saved
@@ -106,9 +112,10 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func clearReading() {
-        if session.scope == .protected, session.isLocked, status == .saving || status == .failed {
-            store?.changes.unsealedSave = UUID()
+        if let warning, let store, session.isLocked, status == .saving || status == .failed {
+            store.changes.warnings.enqueue(warning, in: store)
         }
+        warning = nil
         generation = UUID()
         worker?.cancel()
         worker = nil

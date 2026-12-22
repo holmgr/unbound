@@ -5,6 +5,7 @@ import Foundation
 struct ManagedFiles: Sendable {
     let directory: URL
     let scope: Protection
+    let identity = CatalogDatabase.Identity()
 
     init(root: URL, scope: Protection) {
         self.scope = scope

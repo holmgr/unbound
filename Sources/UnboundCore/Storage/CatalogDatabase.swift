@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import SQLite3
+import os
 
 enum CatalogKind: Int, Sendable {
     case document = 1
@@ -62,7 +63,10 @@ final class CatalogDatabase {
         try catalog.execute(access == .write ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             try catalog.validate()
-            if files.scope == .protected { try catalog.verifyLibraryKey() }
+            if files.scope == .protected {
+                let proof = try catalog.verifyLibraryKey()
+                files.identity.remember(proof)
+            }
             let result = try work(catalog)
             try catalog.validate()
             try catalog.execute("COMMIT")
@@ -137,18 +141,21 @@ final class CatalogDatabase {
         }
     }
 
-    private func verifyLibraryKey() throws {
+    private func verifyLibraryKey() throws -> Data {
         guard try number("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='library_key'") == 1
         else { throw StorageFailure.incompatible }
-        var matched = false
+        var matched: Data?
         try rows("SELECT proof FROM library_key WHERE id=1") { row in
             let count = Int(sqlite3_column_bytes(row, 0))
-            guard !matched, count == Self.proof.count + 28, let bytes = sqlite3_column_blob(row, 0)
+            guard matched == nil, count == Self.proof.count + 28, let bytes = sqlite3_column_blob(row, 0)
             else { throw StorageFailure.corrupt }
-            let opened = try permit.decode(Data(bytes: bytes, count: count), for: .library, in: scope)
-            matched = opened == Self.proof
+            let sealed = Data(bytes: bytes, count: count)
+            guard try permit.decode(sealed, for: .library, in: scope) == Self.proof
+            else { throw StorageFailure.corrupt }
+            matched = sealed
         }
-        guard matched else { throw StorageFailure.corrupt }
+        guard let matched else { throw StorageFailure.corrupt }
+        return matched
     }
 
     /// Derive the inventory from the database, so a damaged discriminator
@@ -262,6 +269,87 @@ final class CatalogDatabase {
         case SQLITE_FULL: .outOfSpace
         case SQLITE_TOOBIG: .tooLarge
         default: .unavailable
+        }
+    }
+}
+
+extension CatalogDatabase {
+    /// This cache holds only the random encrypted library proof from an
+    /// authenticated transaction. It grants no ability to open the catalog.
+    struct Identity: Sendable {
+        private let sealed = OSAllocatedUnfairLock(initialState: Data?.none)
+
+        fileprivate func remember(_ proof: Data) {
+            sealed.withLock { $0 = proof }
+        }
+
+        func warning(for document: UUID, permit: SessionPermit) throws -> SealedWarning {
+            try permit.require(.protected)
+            guard let proof = sealed.withLock({ $0 }),
+                try permit.decode(proof, for: .library, in: .protected) == CatalogDatabase.proof
+            else { throw StorageFailure.corrupt }
+            let id = UUID()
+            let payload = try permit.encode(
+                Data(document.uuidString.utf8), for: .recovery(id), in: .protected)
+            return SealedWarning(id: id, proof: proof, payload: payload)
+        }
+    }
+
+    /// The entire write is sealed while authorized. After lock this operation
+    /// can only insert that exact marker into the same, already existing
+    /// protected catalog. It cannot create the database, fetch documents or replace data.
+    struct SealedWarning: Sendable {
+        let id: UUID
+        fileprivate let proof: Data
+        fileprivate let payload: Data
+
+        func append(to files: ManagedFiles) throws {
+            guard files.scope == .protected else { throw ReadingError.restricted }
+            let directory = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
+            guard directory >= 0 else { throw StorageFailure.unavailable }
+            defer { Darwin.close(directory) }
+            // Resolve system aliases using the opened directory. Do not follow
+            // a replacement symlink at the protected directory or catalog.
+            var parent = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(directory, F_GETPATH, &parent) == 0 else { throw StorageFailure.unavailable }
+            var connection: OpaquePointer?
+            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_NOFOLLOW
+            let path =
+                String(decoding: parent.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                + "/catalog.sqlite"
+            let status = sqlite3_open_v2(path, &connection, flags, nil)
+            defer { if let connection { sqlite3_close_v2(connection) } }
+            guard status == SQLITE_OK, let connection else { throw CatalogDatabase.failure(status) }
+            sqlite3_busy_timeout(connection, 1500)
+            let settings = """
+                PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY;
+                PRAGMA fullfsync = ON; PRAGMA synchronous = FULL;
+                """
+            let configure = sqlite3_exec(connection, settings, nil, nil, nil)
+            guard configure == SQLITE_OK else { throw CatalogDatabase.failure(configure) }
+            let sql = """
+                INSERT INTO objects (kind, id, payload)
+                SELECT \(CatalogKind.recovery.rawValue), '\(id.uuidString)', ?
+                FROM library_key WHERE id = 1 AND proof = ?
+                AND (SELECT application_id FROM pragma_application_id) = \(CatalogDatabase.applicationID)
+                AND (SELECT user_version FROM pragma_user_version) = 1
+                """
+            try payload.withUnsafeBytes { bytes in
+                try proof.withUnsafeBytes { seal in
+                    var statement: OpaquePointer?
+                    let prepare = sqlite3_prepare_v2(connection, sql, -1, &statement, nil)
+                    defer { sqlite3_finalize(statement) }
+                    guard prepare == SQLITE_OK, let statement else { throw CatalogDatabase.failure(prepare) }
+                    guard
+                        sqlite3_bind_blob(statement, 1, bytes.baseAddress, Int32(bytes.count), nil)
+                            == SQLITE_OK,
+                        sqlite3_bind_blob(statement, 2, seal.baseAddress, Int32(seal.count), nil) == SQLITE_OK
+                    else { throw StorageFailure.unavailable }
+                    let result = sqlite3_step(statement)
+                    guard result == SQLITE_DONE else { throw CatalogDatabase.failure(result) }
+                    guard sqlite3_changes(connection) == 1 else { throw StorageFailure.conflict }
+                }
+            }
         }
     }
 }

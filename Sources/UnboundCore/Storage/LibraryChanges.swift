@@ -9,9 +9,7 @@ import Foundation
 /// private document IDs and observing a store cannot extend a window's life.
 @MainActor package final class LibraryChanges {
     nonisolated init() {}
-    // A window can lock before queued progress reaches its first storage transaction.
-    // Keep only an opaque warning generation for the lifetime of this library.
-    var unsealedSave: UUID?
+    let warnings = WarningWrites()
     private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
 
     private lazy var observers = NSHashTable<AnyObject>.weakObjects()
