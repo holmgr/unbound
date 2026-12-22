@@ -35,12 +35,53 @@ public actor LocalFiles {
     public init() { self.scopes = SystemGrant() }
     init(scopes: any FileGrant) { self.scopes = scopes }
 
-    func read(_ url: URL, permit: SessionPermit) throws -> LocalSnapshot {
+    static let maximumBookmarkBytes = 1_048_576
+
+    func makeBookmark(for source: LocalSource, permit: SessionPermit) throws -> Data {
+        try permit.check()
+        try Task.checkCancellation()
+        let url = source.url
+        try Self.validate(url)
+        let acquired = scopes.begin(url)
+        defer { if acquired { scopes.end(url) } }
+        guard
+            let data = try? url.bookmarkData(
+                options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                includingResourceValuesForKeys: nil, relativeTo: nil),
+            !data.isEmpty, data.count <= Self.maximumBookmarkBytes
+        else { throw LocalFailure.permission }
+        try permit.check()
+        try Task.checkCancellation()
+        return data
+    }
+
+    static func validateResolved(_ file: URL, stale: Bool) throws {
+        guard !stale else { throw LocalFailure.staleGrant }
+        try validate(file)
+    }
+
+    func read(bookmark: Data, permit: SessionPermit) throws -> LocalSnapshot {
+        try permit.check()
+        try Task.checkCancellation()
+        var stale = false
+        guard !bookmark.isEmpty, bookmark.count <= Self.maximumBookmarkBytes,
+            let url = try? URL(
+                resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                relativeTo: nil, bookmarkDataIsStale: &stale)
+        else { throw LocalFailure.staleGrant }
+        try Self.validateResolved(url, stale: stale)
+        return try read(url, permit: permit, explicitGrant: true)
+    }
+
+    func read(_ url: URL, permit: SessionPermit, explicitGrant: Bool = false) throws -> LocalSnapshot {
         try permit.check()
         try Task.checkCancellation()
         try Self.validate(url)
         let acquired = scopes.begin(url)
         defer { if acquired { scopes.end(url) } }
+        // A system picker can already have extended the sandbox. A bookmark
+        // retrieved from our catalog must successfully acquire its own scope.
+        guard acquired || !explicitGrant else { throw LocalFailure.staleGrant }
         var error: NSError?
         var result: Result<LocalSnapshot, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) {
