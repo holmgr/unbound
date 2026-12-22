@@ -303,6 +303,28 @@ public final class ReaderWindow: ReadingSurface {
         isOpening = false
     }
 
+    public var hasPendingWrites: Bool {
+        registration != nil || display.progress.status == .saving || display.progress.status == .failed
+    }
+
+    /// Wait only for explicit retention or captured edits. A close or redraw
+    /// never manufactures new input or promotes a background reader.
+    public func finishWrites() async -> Bool {
+        if let registration {
+            await registration.value
+            if problem == .retention { return false }
+        }
+        return await display.progress.flush() != .failed
+    }
+
+    public func retryWrite() {
+        if problem == .retention && canRemember {
+            remember()
+        } else {
+            display.progress.retry()
+        }
+    }
+
     public func close() {
         session.close()
     }

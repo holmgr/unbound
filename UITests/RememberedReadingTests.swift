@@ -7,6 +7,38 @@ final class RememberedReadingTests: XCTestCase {
     func testRememberAndResumeInDarkMode() throws { try resume("dark") }
     func testRememberAndResumeInLightMode() throws { try resume("light") }
 
+    func testQuitAfterClosingAWindowKeepsTheLastPage() throws {
+        let directory = try ordinaryFolder(["The coast.pdf": ReferenceManual.pdf(.original)])
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(directory.appending(component: "The coast.pdf"))
+        guard app.buttons["file.remember"].waitForExistence(timeout: 6) else {
+            return XCTFail("No retention control")
+        }
+        app.typeKey("s", modifierFlags: .command)
+        let confirm = app.buttons["Remember PDF"]
+        guard confirm.waitForExistence(timeout: 5) else { return XCTFail("Missing explanation") }
+        confirm.click()
+        guard app.buttons["file.saved"].waitForExistence(timeout: 6) else {
+            return XCTFail("Position missing")
+        }
+        let page = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        app.typeKey(.downArrow, modifierFlags: [.option, .command])
+        guard page.waitForExistence(timeout: 4) else { return XCTFail("No page turn") }
+        app.typeKey("w", modifierFlags: .command)
+        app.typeKey("q", modifierFlags: .command)
+        guard app.wait(for: .notRunning, timeout: 6) else { return XCTFail("Application did not quit") }
+        app.launch()
+        let recent = app.buttons["resume.file.0"]
+        guard recent.waitForExistence(timeout: 6) else { return XCTFail("Missing recent file") }
+        recent.click()
+        XCTAssertTrue(page.waitForExistence(timeout: 6))
+    }
+
     func testLocatePDFRenewsAccessThroughTheFilePanel() throws {
         let bytes = ReferenceManual.pdf(.original)
         let directory = try ordinaryFolder(["From the harbor.pdf": bytes])

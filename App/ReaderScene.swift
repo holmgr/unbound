@@ -10,13 +10,15 @@ struct ReaderScene: View {
     @FocusState private var focus: Focus?
     private enum Focus { case welcome, recovery }
 
+    let windows: ReaderWindows?
     let events: FileEvents?
     let request: UUID?
     init(
         reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: .standard),
-        events: FileEvents? = nil, request: UUID? = nil
+        windows: ReaderWindows? = nil, events: FileEvents? = nil, request: UUID? = nil
     ) {
         _reader = State(initialValue: reader)
+        self.windows = windows
         self.events = events
         self.request = request
     }
@@ -75,7 +77,10 @@ struct ReaderScene: View {
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
-        .onAppear { events?.attach(reader, request: request) }
+        .onAppear {
+            windows?.attach(reader)
+            events?.attach(reader, request: request)
+        }
         .focusedSceneValue(reader)
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
@@ -163,7 +168,7 @@ struct ReaderScene: View {
         }
         .onDisappear {
             navigation?.cancel()
-            reader.close()
+            if let windows { windows.close(reader) } else { reader.close() }
         }
     }
 

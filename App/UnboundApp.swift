@@ -13,7 +13,7 @@ struct UnboundApp: App {
                 reader: ReaderWindow(
                     session: WindowSession(scope: .ordinary, id: request.wrappedValue ?? UUID()),
                     defaults: .standard, store: delegate.library),
-                events: delegate.events, request: request.wrappedValue
+                windows: delegate.windows, events: delegate.events, request: request.wrappedValue
             )
             .frame(minWidth: 480, minHeight: 420)
         }
@@ -37,6 +37,7 @@ struct UnboundApp: App {
 
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+    let windows = ReaderWindows()
     let events = FileEvents()
     let library = LibraryStore(root: ApplicationDelegate.profile, scope: .ordinary)
 
@@ -53,6 +54,24 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         events.receive(urls)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard windows.hasPendingWrites else { return .terminateNow }
+        Task {
+            if await windows.finishWrites() {
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Quit without saving?"
+            alert.informativeText =
+                "Unbound couldn’t save every reading position. Cancel to check available storage and try saving again."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
+            sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)
+        }
+        return .terminateLater
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
