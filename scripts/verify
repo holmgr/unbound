@@ -17,7 +17,7 @@ case "${1:-}" in
     core)
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
         swift build -Xswiftc -warnings-as-errors
-        swift test -Xswiftc -warnings-as-errors
+        swift test -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
         python3 Tests/Driver/contract.py .build/debug/unbound-driver
         python3 Tests/Checks/measurements.py
         ;;
@@ -48,11 +48,11 @@ case "${1:-}" in
         UNBOUND_REQUIRE_TRUSTED_FIXTURE=1 swift test -Xswiftc -warnings-as-errors --filter platformTLSRejects
         ;;
     address|thread)
-        swift test --scratch-path ".build/sanitizer-$1" --sanitize "$1"
+        swift test --scratch-path ".build/sanitizer-$1" --sanitize "$1" 2>&1 | python3 scripts/measurements.py "$1"
         ;;
     release)
         swift build -c release -Xswiftc -warnings-as-errors
-        swift test -c release -Xswiftc -warnings-as-errors
+        swift test -c release -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
         python3 Tests/Driver/contract.py .build/release/unbound-driver
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;

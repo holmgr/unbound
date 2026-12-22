@@ -6,15 +6,41 @@ import runpy
 import subprocess
 from unittest.mock import patch
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from measurements import footprint, timings, traversal
+from measurements import corpus_counts, footprint, timings, traversal
 
 
 def samples():
     return [f"LAB:timing:{source}-{scheme}:{n}:{n * 1000}".encode()
             for source in ("local", "cache") for scheme in ("light", "dark") for n in range(20, 0, -1)]
+
+
+class CorpusChecks(unittest.TestCase):
+    def test_only_complete_anonymous_quality_counts_can_be_kept(self):
+        rows = [f"Corpus H0{i} pages 1 passages 4 warnings 0 errors 0/19".encode() for i in range(1, 6)]
+        self.assertEqual(corpus_counts([b"noise", *reversed(rows)]), rows)
+        for broken in [rows[:-1], rows + rows[:1], rows[1:] + [rows[0] + b" unexpected text"]]:
+            with self.assertRaises(ValueError):
+                corpus_counts(broken)
+
+
+    def test_command_keeps_only_counts_in_a_new_file_per_run(self):
+        rows = [f"Corpus H0{i} pages 1 passages 4 warnings 0 errors manual".encode() for i in range(1, 6)]
+        payload = b"private-placeholder\n" + b"\r\n".join(rows) + b"\n"
+        command = Path(__file__).resolve().parents[2] / "scripts" / "measurements.py"
+        with tempfile.TemporaryDirectory() as work:
+            for _ in range(2):
+                result = subprocess.run([sys.executable, command, "core"], cwd=work, input=payload,
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, payload)
+            files = list((Path(work) / ".build" / "Quality").glob("*-core-*.txt"))
+            self.assertEqual(len(files), 2)
+            for record in files:
+                self.assertEqual(record.read_bytes().splitlines(), rows)
 
 
 class LatencyChecks(unittest.TestCase):

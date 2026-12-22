@@ -169,3 +169,5 @@ On a dedicated Mac test account, use a provisioned, sandboxed development app wi
 ### Reading-quality checks
 
 Run `swift test -Xswiftc -warnings-as-errors --filter 'Corpus|DocumentProofTests|WordScoreTests'` for the [corpus and negative controls](docs/fixtures.md#reading-quality-corpus). The same cases run in `scripts/verify core` and the optimized and sanitizer suites. Read each document's word errors and count separately. A short document cannot be offset by high accuracy in a longer one. Keep the separately required order, source geometry and Original checks even when word accuracy passes.
+
+The core, release and sanitizer lanes keep individual held-out regression counts under ignored `.build/Quality/` with UTC, lane and unique suffix. Only the five allowlisted numeric result lines enter those files. Incomplete and duplicate counts fail verification. Counts by themselves do not establish that the associated run passed. Check the command's exit status and remaining tests.

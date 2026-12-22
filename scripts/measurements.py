@@ -77,3 +77,41 @@ def traversal(rows):
     if any(len(group) != 20 for group in groups.values()):
         raise ValueError("Incomplete traversal")
     return {name: tuple(sorted(column)[18] for column in zip(*group)) for name, group in groups.items()}
+
+
+def corpus_counts(lines):
+    found = {}
+    for line in lines:
+        if not line.startswith(b"Corpus H"):
+            continue
+        match = re.fullmatch(
+            rb"Corpus (H0[1-5]) pages [1-9][0-9]{0,3} passages [0-9]{1,5} warnings [0-9]{1,4} "
+            rb"errors (manual|[0-9]{1,6}/[0-9]{1,6})", line)
+        if not match or match[1] in found:
+            raise ValueError("Malformed or repeated held-out counts")
+        found[match[1]] = line
+    if len(found) != 5:
+        raise ValueError("Missing held-out counts")
+    return [found[key] for key in sorted(found)]
+
+
+if __name__ == "__main__":
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+    import sys
+
+    if len(sys.argv) != 2 or sys.argv[1] not in ("core", "release", "address", "thread"):
+        raise SystemExit("Expected one Swift verification lane")
+    rows = []
+    for line in sys.stdin.buffer:
+        sys.stdout.buffer.write(line)
+        if line.startswith(b"Corpus H"):
+            rows.append(line.rstrip(b"\r\n"))
+    counts = corpus_counts(rows)
+    folder = Path(".build/Quality")
+    folder.mkdir(parents=True, exist_ok=True)
+    date = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    with NamedTemporaryFile(dir=folder, prefix=f"{date}-{sys.argv[1]}-", suffix=".txt",
+                            delete=False) as report:
+        report.write(b"\n".join(counts) + b"\n")
