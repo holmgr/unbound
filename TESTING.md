@@ -42,6 +42,8 @@ Debug and UITest use separate bundle identifiers. The Ordinary plan requires a l
 
 The Ordinary plan includes `LocalReadingTests`. In its isolated target only, the system Open sheet starts inside a freshly generated folder. Use ⌘O to open the four-page Guide in both appearances. Confirm the named Reader text view, canvas pixels, cancellation with Escape, invalid-file recovery, and a working Open action after dismissing the problem. Inspect the ordinary Reader window captures for layout and contrast. In a separate hands-on run check changing views, both page boundaries and focus returning to the document. Never point the fixture runner at personal files.
 
+The core lane also hosts the same SwiftUI scene without driving system UI. In a local checkout use `UNBOUND_ORDINARY_PREVIEWS=1 swift test -Xswiftc -warnings-as-errors --filter ordinaryScene` to inspect eight ordinary content previews under `.build/OrdinaryScene/`. Check the wide and minimum window, ink, adaptive backgrounds, retained reading on failure and the narrow recovery bar. The SwiftPM host uses the system's placeholder app icon. These views omit the title bar and cannot verify real input delivery, first-frame timing, installed branding or the file panel.
+
 After archiving and building the UITest configuration, use the profile check and its negative controls.
 
 ```sh

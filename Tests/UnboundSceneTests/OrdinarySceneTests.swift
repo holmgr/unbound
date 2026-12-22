@@ -1,0 +1,126 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+@MainActor
+final class OrdinaryScene {
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    let window: NSWindow
+    let view: NSView
+    let dark: Bool
+
+    init(dark: Bool, width: CGFloat = 840, height: CGFloat = 680) {
+        _ = NSApplication.shared
+        self.dark = dark
+        let host = NSHostingController(
+            rootView: ReaderScene(reader: reader).frame(minWidth: 480, minHeight: 420))
+        let frame = NSRect(x: 0, y: 0, width: width, height: height)
+        window = NSWindow(
+            contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isRestorable = false
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentViewController = host
+        window.setContentSize(frame.size)
+        view = host.view
+    }
+
+    func close() {
+        reader.close()
+        window.close()
+    }
+
+    func child<T: NSView>(_ type: T.Type, in parent: NSView? = nil) -> T? {
+        let root = parent ?? view
+        if let match = root as? T { return match }
+        for subview in root.subviews {
+            if let match = child(type, in: subview) { return match }
+        }
+        return nil
+    }
+
+    func settle(until ready: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        repeat {
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(16))
+        } while ContinuousClock.now < deadline
+        throw Failure.timeout
+    }
+
+    enum Failure: Error { case timeout, snapshot }
+
+    func snapshot(_ name: String) throws {
+        guard reader.session.scope == .ordinary,
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { throw Failure.snapshot }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard bitmap.colorSpace.colorSpaceModel == .rgb, bitmap.bitsPerSample == 8,
+            (3...4).contains(bitmap.samplesPerPixel), bitmap.pixelsWide >= 470, bitmap.pixelsHigh >= 350
+        else { throw Failure.snapshot }
+        if ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1" {
+            let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try #require(bitmap.representation(using: .png, properties: [:]))
+            try data.write(to: directory.appending(component: name + (dark ? "-dark.png" : "-light.png")))
+        }
+        var pixel = [Int](repeating: 255, count: 4)
+        bitmap.getPixel(&pixel, atX: bitmap.pixelsWide / 48, y: bitmap.pixelsHigh / 2)
+        #expect(pixel[3] == 255)
+        #expect(dark ? pixel[0] < 70 : pixel[0] > 225)
+        var ink = 0
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                bitmap.getPixel(&pixel, atX: x, y: y)
+                if dark ? pixel[0] > 128 : pixel[0] < 128 { ink += 1 }
+            }
+        }
+        #expect(ink > 100)
+    }
+}
+
+@Test @MainActor
+func ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: String(repeating: "A long name ", count: 12) + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark)
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { scene.view.bounds.width >= 800 }
+        try scene.snapshot("welcome")
+        await reader.openFile(file).value
+        try await scene.settle { scene.child(NSTextView.self)?.string.contains("Keeping a notebook") == true }
+        #expect(scene.child(NativeReader.self)?.isUsingTextKit2 == true)
+        try scene.snapshot("reading")
+        let prior = try #require(reader.display.reading?.revision)
+        let height = try #require(scene.child(NativeReader.self)?.frame.height)
+        let initialHeight = scene.view.bounds.height
+        await reader.openFile(directory.appending(component: "Missing.pdf")).value
+        try await scene.settle { (scene.child(NativeReader.self)?.frame.height ?? height) < height }
+        #expect(scene.view.frame.height == initialHeight)
+        #expect(reader.problem == .missing && reader.canRetry)
+        #expect(reader.display.reading?.revision == prior)
+        try scene.snapshot("recovery")
+        scene.window.setContentSize(NSSize(width: 480, height: 420))
+        try await scene.settle { scene.view.bounds.size == NSSize(width: 480, height: 420) }
+        try scene.snapshot("narrow")
+        reader.dismissProblem()
+        try await reader.display.go(to: 2, mode: .original)
+        try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 2 }
+        #expect(scene.child(NativeReader.self) == nil)
+        #expect(reader.display.reading?.anchor.page == 2)
+        #expect(reader.problem == nil)
+    }
+}

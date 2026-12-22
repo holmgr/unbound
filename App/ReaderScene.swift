@@ -3,10 +3,14 @@ import UnboundCore
 import UnboundRendering
 
 struct ReaderScene: View {
-    @State private var reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    @State private var reader: ReaderWindow
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
     private enum Focus { case welcome, recovery }
+
+    init(reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary))) {
+        _reader = State(initialValue: reader)
+    }
 
     var body: some View {
         VStack(spacing: 0) {

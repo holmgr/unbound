@@ -14,6 +14,11 @@ let package = Package(
     targets: [
         .target(name: "UnboundCore"),
         .target(name: "UnboundRendering", dependencies: ["UnboundCore"]),
+        // The Xcode target compiles these same view files with its app entry point.
+        .target(
+            name: "UnboundViews", dependencies: ["UnboundCore", "UnboundRendering"],
+            path: "App", exclude: ["UnboundApp.swift"]
+        ),
         .target(name: "UnboundFixtures", dependencies: ["UnboundCore"]),
         .target(name: "RenderComparison", dependencies: ["UnboundCore", "UnboundRendering"]),
         .executableTarget(
@@ -27,6 +32,10 @@ let package = Package(
         .testTarget(
             name: "UnboundRenderingTests",
             dependencies: ["UnboundRendering", "UnboundCore", "UnboundFixtures"]
+        ),
+        .testTarget(
+            name: "UnboundSceneTests",
+            dependencies: ["UnboundViews", "UnboundRendering", "UnboundCore", "UnboundFixtures"]
         ),
         .testTarget(
             name: "RenderComparisonTests",
