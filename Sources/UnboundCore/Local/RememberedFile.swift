@@ -118,12 +118,6 @@ extension LibraryStore {
         try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.local(id) }
     }
 
-    func validateFile(_ request: OpenPDF, access: LocalAccess, permit: SessionPermit) throws {
-        let saved = try localFile(request.document, permit: permit)
-        guard saved.access == access.generation, let source = request.local,
-            saved.revisions[request.revision] == source.digest
-        else { throw ReadingError.stale }
-    }
 }
 
 extension WindowSession {

@@ -20,6 +20,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var dimOriginal: Bool
     private enum Source {
         case file(URL)
+        case linked(UUID, restoring: Bool)
         case remembered(UUID, restoring: Bool, relink: URL? = nil)
     }
 
@@ -200,6 +201,23 @@ public final class ReaderWindow: ReadingSurface {
         return open(.remembered(document, restoring: restoring, relink: file))
     }
 
+    @discardableResult
+    public func restoreWindow(_ id: UUID) -> Task<Void, Never>? {
+        guard session.id == id, (try? session.permit()) != nil, store != nil,
+            !isOpening, display.reading == nil
+        else { return nil }
+        return open(nil)
+    }
+
+    private func previousSource() async throws -> Source? {
+        guard let store else { return nil }
+        switch try await session.destination(in: store) {
+        case .local(let id): return .remembered(id, restoring: true)
+        case .linked(let id): return .linked(id, restoring: true)
+        case nil: return nil
+        }
+    }
+
     private func load(_ source: Source) async throws {
         switch source {
         case .file(let url):
@@ -208,6 +226,10 @@ public final class ReaderWindow: ReadingSurface {
             if selection.retention == .remembered, let store {
                 try display.progress.begin(in: store)
             }
+        case .linked(let id, let restoring):
+            guard let store else { throw StorageFailure.unavailable }
+            try await session.openSaved(id, from: store, restoring: restoring)
+            try display.progress.begin(in: store)
         case .remembered(let id, let restoring, let relink):
             guard let store else { throw StorageFailure.unavailable }
             if let relink {
@@ -219,7 +241,9 @@ public final class ReaderWindow: ReadingSurface {
         }
     }
 
-    private func open(_ source: Source) -> Task<Void, Never> {
+    /// With no explicit selection, resolve the saved destination only after
+    /// reserving the request. New input supersedes a slow lookup.
+    private func open(_ selection: Source?) -> Task<Void, Never> {
         cancelOpen()
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
@@ -235,7 +259,10 @@ public final class ReaderWindow: ReadingSurface {
                     self.isOpening = false
                 }
             }
+            var source = selection
             do {
+                if source == nil { source = try await self.previousSource() }
+                guard let source, self.request == id else { return }
                 await self.registration?.value
                 try Task.checkCancellation()
                 let saved = await self.display.progress.flush()
@@ -251,6 +278,7 @@ public final class ReaderWindow: ReadingSurface {
                 self.isOpening = false
                 if self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
+                guard self.request == id else { return }
                 if case .remembered(_, _, .some) = source { await self.loadRecentFiles() }
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,

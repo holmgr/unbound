@@ -27,25 +27,29 @@ extension WindowSession {
 extension LibraryStore {
     /// Never change a grant until the source, saved page and access generation
     /// have been verified. Re-read inside the write to preserve concurrent edits.
-    func relink(_ request: OpenPDF, bookmark: Data, permit: SessionPermit) throws {
-        guard let source = request.local, let access = request.remembered, access.store === self else {
-            throw ReadingError.stale
-        }
-        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
-            var latest = try db.local(request.document)
-            guard latest.access == access.generation, latest.current == request.revision,
-                latest.revisions[request.revision] == source.digest
-            else { throw ReadingError.stale }
-            let key = StoredFile.key(for: source.url)
-            for other in try db.ids(.local) where other != latest.id {
-                guard try db.local(other).pathKey != key else { throw StorageFailure.conflict }
+    func resumeFile(_ request: OpenPDF, edit: ProgressEdit) throws {
+        guard let source = request.local, let access = request.remembered, access.store === self,
+            let file = edit.file, edit.document == request.document, edit.record.revision == request.revision,
+            file.digest == source.digest, edit.intent == .restoreWindow
+        else { throw ReadingError.stale }
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+            var latest = try file.document(for: edit, in: db)
+            guard latest.access == access.generation else { throw ReadingError.stale }
+            if let bookmark = access.renewedBookmark {
+                guard latest.current == request.revision else { throw ReadingError.stale }
+                let key = StoredFile.key(for: source.url)
+                for other in try db.ids(.local) where other != latest.id {
+                    guard try db.local(other).pathKey != key else { throw StorageFailure.conflict }
+                }
+                latest.pathKey = key
+                latest.name = source.url.lastPathComponent
+                latest.bookmark = bookmark
+                latest.access = UUID()
+                latest.lastRead = now()
             }
-            latest.pathKey = key
-            latest.name = source.url.lastPathComponent
-            latest.bookmark = bookmark
-            latest.access = UUID()
-            latest.lastRead = now()
+            latest.history.record(edit, allowText: file.allowsCopy)
             try db.save(latest)
+            try db.follow(edit)
         }
     }
 }

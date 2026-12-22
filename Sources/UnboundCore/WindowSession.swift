@@ -174,9 +174,6 @@ public final class WindowSession {
         if let access = request.cachedAccess {
             try await access.store.validateReopen(request, access: access)
         }
-        if let access = request.remembered {
-            try await access.store.validateFile(request, access: access, permit: grant)
-        }
         try Task.checkCancellation()
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
@@ -219,10 +216,18 @@ public final class WindowSession {
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
-        if let access = request.remembered, let bookmark = access.renewedBookmark {
+        if let access = request.remembered, let local = request.local {
+            // A restored reader can quit without ever moving the viewport.
+            // Persist that window's starting point with the final grant check.
+            let record = ReadingRecord(
+                order: InputOrder(.restoreWindow), revision: reading.revision,
+                passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
+            let edit = ProgressEdit(
+                window: id, permit: grant, document: reading.document, intent: .restoreWindow,
+                record: record, file: .init(digest: local.digest, allowsCopy: summary.allowsCopy))
             committingRevision = true
             defer { committingRevision = false }
-            try await access.store.relink(request, bookmark: bookmark, permit: grant)
+            try await access.store.resumeFile(request, edit: edit)
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
