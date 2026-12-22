@@ -68,3 +68,41 @@ func ordinarySceneSavedLinkReviewsTheHostAndAsksWhereToStartWithoutAStoredQuote(
         #expect(scene.reader.savedUpdate == nil && scene.element("saved.publisher") == nil)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneSavedLinkDoesNotOfferAMissingPageTwiceOrSilentlyStartElsewhere() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.deleted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        try await fixture.reader.display.go(to: 3)
+        #expect(await fixture.reader.finishWrites())
+        let check = try #require(fixture.reader.link.check())
+        await check.value
+        let b = try #require(fixture.reader.versions.update)
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        try await scene.settle { scene.element("saved.viewUpdate") != nil }
+        try choose("saved.viewUpdate", in: scene)
+        try await scene.settle { scene.element("saved.samePage") != nil }
+        try choose("saved.samePage", in: scene)
+        try await scene.settle { scene.reader.savedChange != nil && !scene.reader.isOpening }
+        #expect(scene.reader.display.reading == nil && scene.element("saved.samePage") == nil)
+        #expect(scene.element("saved.missingPage") != nil && scene.element("saved.viewUpdate") == nil)
+        let choice = try #require(scene.reader.savedUpdate)
+        #expect(scene.reader.acceptSavedUpdate(choice, resolution: .samePage) == nil)
+        try scene.snapshot("saved-link-missing")
+        try choose("change.beginning", in: scene)
+        try await scene.settle {
+            scene.reader.display.reading?.revision == b.id && scene.reader.link.status == .ready
+        }
+        #expect(scene.reader.display.reading?.page.index == 0 && fixture.server.requests.count == 2)
+    }
+}

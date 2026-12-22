@@ -33,7 +33,8 @@ struct SavedLinkPanel: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
-                .accessibilityIdentifier("saved.explanation")
+                .accessibilityIdentifier(
+                    reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
             choices.padding(.top, 22)
             Button("Cancel") { reader.dismissProblem() }
                 .keyboardShortcut(.cancelAction)
@@ -50,7 +51,7 @@ struct SavedLinkPanel: View {
     @ViewBuilder private var choices: some View {
         if case .choose(let match) = notice {
             HStack(spacing: 8) {
-                if !update.hasTextContext, let page = update.savedPage {
+                if !reader.savedPageUnavailable, !update.hasTextContext, let page = update.savedPage {
                     Button("Page \(page+1)") { reader.acceptSavedUpdate(update, resolution: .samePage) }
                         .accessibilityIdentifier("saved.samePage")
                 }
@@ -76,6 +77,10 @@ struct SavedLinkPanel: View {
 
     private var explanation: LocalizedStringKey {
         switch notice {
+        case .choose where reader.savedPageUnavailable:
+            return requiresConnection
+                ? "The update ends before your saved page. Reconnect to start at the beginning, or cancel to keep your place."
+                : "The update ends before your saved page. You can start at the beginning or cancel to keep your place."
         case .choose where !update.hasTextContext && update.savedPage != nil:
             if requiresConnection {
                 return

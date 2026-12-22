@@ -366,6 +366,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var savedUpdate: SavedUpdate?
+    public private(set) var savedPageUnavailable = false
     @discardableResult
     public func acceptSavedUpdate(
         _ update: SavedUpdate, resolution: RevisionResolution = .automatic
@@ -375,7 +376,8 @@ public final class ReaderWindow: ReadingSurface {
         else { return nil }
         switch (savedChange, resolution) {
         case (.available, .automatic), (.superseded, .automatic), (.choose, .beginning): break
-        case (.choose, .samePage) where !update.hasTextContext && update.savedPage != nil: break
+        case (.choose, .samePage)
+        where !update.hasTextContext && update.savedPage != nil && !savedPageUnavailable: break
         case (.choose(.ambiguous(let points)), .match(let point)) where points.contains(point): break
         case (.choose(.missing(let section)), .match(let point)) where point == section: break
         default: return nil
@@ -619,6 +621,18 @@ public final class ReaderWindow: ReadingSurface {
             retrySource = source
             return
         }
+        if case .savedRevision(let offer, .samePage) = source, isOpening,
+            (failure as? ReadingError) == .invalidPosition
+        {
+            // The ticket remains valid. Do not send the reader through the
+            // same page choice again or invent a nearest page.
+            savedUpdate = offer
+            savedPageUnavailable = true
+            savedChange = .choose(.missing(section: nil))
+            reconnectHost = openingHost
+            problem = .publisher(.changed)
+            return
+        }
         if case .revision = source, isOpening {
             await link.inspect()?.value
             guard request == id, (try? session.validate(grant)) != nil else { return }
@@ -700,6 +714,7 @@ public final class ReaderWindow: ReadingSurface {
         if savedOffer != nil || savedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
         savedUpdate = nil
+        savedPageUnavailable = false
         savedChange = nil
         reconnectHost = nil
         problem = nil
