@@ -1,0 +1,166 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+struct ReaderScene: View {
+    @State private var reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    @State private var navigation: Task<Void, Never>?
+    @FocusState private var focus: Focus?
+    private enum Focus { case welcome, recovery }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if reader.isOpening {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Opening PDF…")
+                    Spacer()
+                    Button("Cancel") { reader.cancelOpen() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("open.cancel")
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                Divider()
+            }
+            if let problem = reader.problem {
+                recovery(problem)
+                Divider()
+            }
+            if reader.display.reading != nil {
+                ReaderCanvas(
+                    display: reader.display, dimOriginal: false,
+                    onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
+                    onFailure: reader.failedToRender)
+            } else {
+                WelcomeView(openPDF: reader.choosePDF)
+                    .focused($focus, equals: .welcome)
+            }
+        }
+        .background(.background)
+        .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
+        .focusedSceneValue(reader)
+        .toolbar {
+            if let reading = reader.display.reading {
+                ToolbarItem(placement: .navigation) {
+                    Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
+                        .accessibilityIdentifier("toolbar.open")
+                        .help("Open PDF (⌘O)")
+                }
+                ToolbarItem(placement: .principal) {
+                    Picker(
+                        "Reading view",
+                        selection: Binding(
+                            get: { reading.mode },
+                            set: { mode in move { try await reader.display.setMode(mode) } }
+                        )
+                    ) {
+                        if reading.summary.allowsCopy { Text("Reader").tag(ReadingMode.reader) }
+                        Text("Original").tag(ReadingMode.original)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .accessibilityIdentifier("toolbar.mode")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    pageControls(reading)
+                }
+            }
+        }
+        .onChange(of: reader.problem) { _, problem in
+            if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }
+        }
+        .onDisappear {
+            navigation?.cancel()
+            reader.close()
+        }
+    }
+
+    private func pageControls(_ reading: ReadingSnapshot) -> some View {
+        let index = reading.anchor.page
+        let count = reading.summary.pageCount
+        return HStack(spacing: 8) {
+            Button {
+                move { try await reader.display.go(to: index - 1) }
+            } label: {
+                Label("Previous page", systemImage: "chevron.backward")
+            }
+            .disabled(index == 0)
+            .accessibilityIdentifier("page.previous")
+            .help("Previous page")
+            Text("\(index + 1) of \(count)")
+                .monospacedDigit()
+                .accessibilityLabel("Page \(index + 1) of \(count)")
+                .accessibilityIdentifier("page.current")
+                .fixedSize()
+            Button {
+                move { try await reader.display.go(to: index + 1) }
+            } label: {
+                Label("Next page", systemImage: "chevron.forward")
+            }
+            .disabled(index + 1 >= count)
+            .accessibilityIdentifier("page.next")
+            .help("Next page")
+        }
+    }
+
+    private func move(_ action: @escaping @MainActor () async throws -> Void) {
+        navigation?.cancel()
+        navigation = Task {
+            do {
+                try Task.checkCancellation()
+                try await action()
+            } catch is CancellationError {
+            } catch ReadingError.stale {
+            } catch {
+                reader.failedToRender()
+            }
+        }
+    }
+
+    private func recovery(_ problem: ReaderProblem) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .imageScale(.large)
+                .accessibilityHidden(true)
+            Text(problem.message)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("open.problem")
+            Spacer(minLength: 4)
+            if reader.canRetry {
+                Button("Try Again") { reader.retry() }
+                    .focused($focus, equals: .recovery)
+                    .accessibilityIdentifier("open.retry")
+            } else {
+                Button("Open PDF…", action: reader.choosePDF)
+                    .focused($focus, equals: .recovery)
+            }
+            Button {
+                reader.dismissProblem()
+            } label: {
+                Label("Dismiss", systemImage: "xmark")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("open.dismiss")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+}
+
+extension ReaderProblem {
+    var message: LocalizedStringKey {
+        switch self {
+        case .missing: "The file has moved or is missing. Choose it again to continue."
+        case .permission: "Access has expired. Choose the PDF again to allow reading."
+        case .invalid: "This file isn’t a readable PDF. Check that the download finished."
+        case .tooLarge: "This PDF exceeds the limit of 192 MiB or 20,000 pages."
+        case .password: "This PDF needs a password. Open an unlocked copy to read it here."
+        case .changed: "The PDF changed while opening. Try again when it has finished saving."
+        case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
+        case .display: "This page couldn’t be displayed. Try another page or view."
+        }
+    }
+}

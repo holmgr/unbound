@@ -6,11 +6,12 @@ struct UnboundApp: App {
     @NSApplicationDelegateAdaptor(ApplicationDelegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup("Unbound") {
-            WelcomeView()
+        WindowGroup("Unbound", id: "reader") {
+            ReaderScene()
                 .frame(minWidth: 480, minHeight: 420)
         }
         .defaultSize(width: 880, height: 720)
+        .commands { DocumentCommands() }
 
         Settings {
             AppearanceSettings()

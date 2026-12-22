@@ -40,6 +40,8 @@ xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=mac
 
 Debug and UITest use separate bundle identifiers. The Ordinary plan requires a logged-in display. Its window screenshots and Xcode-generated diagnostics stay local. Keep protected tests out of this plan. Examine appearances in the resulting test bundle. To verify the raster catalog separately, use the Debug command with `-derivedDataPath .build/Raster` in place of its usual derived data directory and append `EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon`. Separate output directories prevent stale ICNS files from previous builds. Normal app builds use only the layered icon. Local archives use ad hoc signing. Never distribute them.
 
+The Ordinary plan includes `LocalReadingTests`. In its isolated target only, the system Open sheet starts inside a freshly generated folder. Use ⌘O to open the four-page Guide in both appearances. Confirm the named Reader text view, canvas pixels, cancellation with Escape, invalid-file recovery, and a working Open action after dismissing the problem. Inspect the ordinary Reader window captures for layout and contrast. In a separate hands-on run check changing views, both page boundaries and focus returning to the document. Never point the fixture runner at personal files.
+
 After archiving and building the UITest configuration, use the profile check and its negative controls.
 
 ```sh
