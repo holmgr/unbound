@@ -26,6 +26,10 @@ public actor LibraryStore {
     let files: ManagedFiles
     private var checkedStartup = false
 
+    func needsCleanup() {
+        checkedStartup = false
+    }
+
     func prepareForReading(permit: SessionPermit) throws {
         try permit.require(scope)
         guard !checkedStartup else { return }

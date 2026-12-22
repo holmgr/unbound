@@ -146,20 +146,12 @@ extension LibraryStore {
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)
-        // If a commit reports an ambiguous I/O failure, never unlink the possibly referenced body.
-        // Authenticated recovery reconciles unreachable objects against committed metadata.
-        let inserted = try CatalogDatabase.transaction(files, .write, permit: ticket.permit) { db in
+        try await admitDownload(receipt, permit: ticket.permit) { db in
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
             // Two windows may have looked up the same new link before either
             // finished downloading it. The first commit owns that source.
-            guard try db.linkedDocument(for: record.source) == nil else { return false }
+            guard try db.linkedDocument(for: record.source) == nil else { throw StorageFailure.conflict }
             try db.save(record)
-            return true
-        }
-        guard inserted else {
-            // Only a confirmed no-op can discard this specific new object.
-            try? files.remove(receipt.id, staged: false)
-            throw StorageFailure.conflict
         }
         await changes.changedLink(record.id, in: self)
         try ticket.permit.check()

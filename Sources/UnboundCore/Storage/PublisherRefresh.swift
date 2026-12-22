@@ -132,8 +132,13 @@ extension LibraryStore {
             id: existing?.id ?? UUID(),
             title: policy.allowsQuotedAnchors ? verified.summary.title : nil,
             response: transfer.response, body: intact ? existing?.body : receipt)
-        return try CatalogDatabase.transaction(files, .write, permit: attempt.permit) { db in
+        return try await admitDownload(intact ? nil : receipt, permit: attempt.permit) { db in
             var record = try db.current(attempt)
+            // A second process may have reclaimed this old copy while
+            // validation ran. Never restore a pointer from an earlier read.
+            if intact, try record.revision(revision.id).body?.id != revision.body?.id {
+                throw ReadingError.stale
+            }
             let unchanged = revision.id == record.publisher || revision.id == record.defaultRevision
             if record.publisher != revision.id { record.deferred = nil }
             for alias in matches.dropFirst() {
