@@ -1,0 +1,93 @@
+import Foundation
+import Observation
+
+/// An entry belongs to a single authorization. Neither a retained sheet nor
+/// an old Retry button may start a transfer after the next unlock.
+public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let source: PublisherURL
+    let updates: UpdatePreference
+    fileprivate let grant: SessionPermit
+    public var host: String? { (try? grant.check()) != nil ? source.host : nil }
+    public var description: String { "[approved link]" }
+    public var debugDescription: String { description }
+
+    @MainActor public func validate(in session: WindowSession) throws(ReadingError) {
+        try session.validate(grant)
+    }
+}
+
+/// Validation here is entirely local. No DNS, file, catalog or publisher
+/// access is required to show the host and ask for the reader's decision.
+@MainActor @Observable public final class LinkDraft: Identifiable, ReadingSurface {
+    public let id = UUID()
+    public private(set) var text = ""
+    public private(set) var host: String?
+    public private(set) var failure: LinkFailure?
+    public private(set) var updates = UpdatePreference.automatic
+
+    @ObservationIgnored private weak var session: WindowSession?
+    @ObservationIgnored private var grant: SessionPermit?
+    @ObservationIgnored private weak var editor: (any ReadingSurface)?
+
+    public init(in session: WindowSession, text: String = "") throws(ReadingError) {
+        self.session = session
+        self.grant = try session.permit()
+        session.bindWindow(self)
+        try edit(text)
+    }
+
+    private func authorize() throws(ReadingError) -> SessionPermit {
+        guard let session, let grant else { throw .stale }
+        try session.validate(grant)
+        return grant
+    }
+
+    public func edit(_ text: String) throws(ReadingError) {
+        _ = try authorize()
+        guard text.utf8.prefix(16_385).count <= 16_384 else {
+            self.text = ""
+            host = nil
+            failure = .invalidLink
+            return
+        }
+        self.text = text
+        host = try? PublisherURL(text).host
+        failure = nil
+    }
+
+    public func choose(_ preference: UpdatePreference) throws(ReadingError) {
+        _ = try authorize()
+        updates = preference
+    }
+
+    public func bindEditor(_ surface: any ReadingSurface) throws(ReadingError) {
+        _ = try authorize()
+        if editor !== surface { editor?.clearReading() }
+        editor = surface
+    }
+
+    public func submit() throws -> ApprovedLink {
+        let permit = try authorize()
+        do {
+            let input = try PublisherURL(text)
+            let result = ApprovedLink(source: input, updates: updates, grant: permit)
+            clearReading()
+            return result
+        } catch let error as LinkFailure {
+            failure = error
+            throw error
+        }
+    }
+
+    public func clearReading() {
+        grant = nil
+        session = nil
+        text = ""
+        host = nil
+        failure = nil
+        updates = .automatic
+        let control = editor
+        editor = nil
+        control?.clearReading()
+    }
+}
