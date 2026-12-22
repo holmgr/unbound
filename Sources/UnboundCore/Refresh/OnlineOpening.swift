@@ -4,6 +4,7 @@ import Foundation
 public struct OnlineUpdate: Identifiable, Sendable {
     public let id = UUID()
     public let document: UUID
+    public let isDeferred: Bool
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     fileprivate let publisher: String
     fileprivate let generation: UUID
@@ -31,15 +32,30 @@ struct OnlineAccess: Sendable {
 }
 
 extension LibraryStore {
-    fileprivate func onlineOffer(_ document: UUID, opening: UUID?, permit: SessionPermit) throws
+    fileprivate func onlineOffer(_ document: UUID, window: UUID, opening: UUID?, permit: SessionPermit) throws
         -> OnlineUpdate?
     {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             let record = try db.document(document)
             guard let generation = try record.pendingOnlineVersion() else { return nil }
             return OnlineUpdate(
-                document: document, publisher: record.source.host, generation: generation,
+                document: document, isDeferred: record.deferred?[window] == generation,
+                publisher: record.source.host, generation: generation,
                 permit: permit, opening: opening, store: self)
+        }
+    }
+
+    fileprivate func postponeOnline(_ offer: OnlineUpdate, for window: UUID) throws {
+        try CatalogDatabase.transaction(files, .write, permit: offer.permit) { db in
+            var record = try db.document(offer.document)
+            guard record.onlineChange != nil, try record.pendingOnlineVersion() == offer.generation else {
+                throw ReadingError.stale
+            }
+            // Only a per-window choice and an opaque token are retained.
+            var deferred = record.deferred ?? [:]
+            deferred[window] = offer.generation
+            record.deferred = deferred
+            try db.save(record)
         }
     }
 
@@ -90,11 +106,21 @@ extension WindowSession {
         let grant = try permit()
         try grant.require(store.scope)
         let opening = installedOpening
-        let result = try await store.onlineOffer(document, opening: opening, permit: grant)
+        let result = try await store.onlineOffer(document, window: id, opening: opening, permit: grant)
         try validate(grant)
         try Task.checkCancellation()
         guard opening == installedOpening else { throw ReadingError.stale }
         return result
+    }
+
+    public func later(_ offer: OnlineUpdate) async throws {
+        try validate(offer.permit)
+        guard !offer.isDeferred, offer.opening == installedOpening,
+            try perform(.inspect).document == offer.document
+        else { throw ReadingError.stale }
+        try await offer.store.postponeOnline(offer, for: id)
+        try validate(offer.permit)
+        guard offer.opening == installedOpening else { throw ReadingError.stale }
     }
 
     @discardableResult public func openOnline(

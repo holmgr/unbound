@@ -14,6 +14,7 @@ public final class WindowLink: ReadingSurface {
     public enum Setting: Sendable {
         case pin(Bool)
         case updates(UpdatePreference)
+        case later(OnlineUpdate)
     }
     public enum SettingFailure: Equatable { case changed, unavailable }
     public private(set) var settingFailure: SettingFailure?
@@ -28,6 +29,8 @@ public final class WindowLink: ReadingSurface {
         guard status == .ready, item?.inspection == expected.inspection, !hasPendingWrites
         else { return nil }
         switch setting {
+        case .later(let offer):
+            guard !isChecking, !offer.isDeferred, onlineUpdate?.id == offer.id else { return nil }
         case .pin(let enabled):
             guard enabled != expected.pinRequested, !enabled || expected.canPin else { return nil }
         case .updates(let preference):
@@ -48,6 +51,9 @@ public final class WindowLink: ReadingSurface {
             do {
                 try Task.checkCancellation()
                 switch setting {
+                case .later(let offer):
+                    guard let self else { return }
+                    try await self.session.later(offer)
                 case .pin(let enabled):
                     _ = try await store.pin(expected.id, enabled: enabled, permit: grant, expecting: expected)
                 case .updates(let preference):

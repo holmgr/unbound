@@ -445,3 +445,46 @@ func readerOnlineUpdateRequiresConsentAgainIfThePublisherOffersASavedCandidate()
     reader.close()
     #expect(reader.versions.problem == nil && reader.versions.update == nil)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerOnlineUpdateRemembersLaterOnlyForTheChoosingWindowAndOnlyForThisCheck(scope: Protection)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)),
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let a = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    await reader.link.inspect()?.value
+    let offer = try #require(reader.link.onlineUpdate)
+    let item = try #require(reader.link.item)
+    let later = try #require(reader.link.change(.later(offer), for: item))
+    #expect(reader.hasPendingWrites && reader.acceptOnline(offer) == nil)
+    #expect(await reader.finishWrites())
+    await later.value
+    #expect(reader.link.onlineUpdate?.isDeferred == true && reader.display.reading?.revision == a.revision)
+    #expect(reader.link.change(.later(offer), for: item) == nil && fixture.server.requests.count == 2)
+    reader.close()
+    let fresh = try await fixture.cold()
+    defer { fresh.close() }
+    await fresh.restoreWindow(fixture.window)?.value
+    await fresh.link.inspect()?.value
+    #expect(fresh.link.onlineUpdate?.isDeferred == true)
+    let peer = try await fixture.cold(UUID())
+    defer { peer.close() }
+    await peer.reopenLinked(a.document)?.value
+    await peer.link.inspect()?.value
+    #expect(peer.link.onlineUpdate?.isDeferred == false && fixture.server.requests.count == 2)
+    let store = LibraryStore(root: fixture.root, scope: scope)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let grant = try peer.session.permit()
+    #expect(try await client.check(a.document, permit: grant) == .onlineOnly)
+    await fresh.link.inspect()?.value
+    #expect(fresh.link.onlineUpdate?.isDeferred == false && fresh.display.reading?.revision == a.revision)
+    #expect(fixture.server.requests.count == 3)
+}
