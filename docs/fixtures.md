@@ -22,6 +22,20 @@ Freeze the [verification thresholds](../TESTING.md#evidence-by-milestone) before
 
 Normalize to NFC and split on Unicode whitespace. Join a wrap hyphen only at an explicitly annotated location. Preserve other punctuation, case, compounds and digits. Compare each clean document with its independently transcribed expected sequence using unit-cost word edit distance. Require at least 99% per document, all ordered passages, correct source links and no false fallback on designated clean passages. Score chapter order and diagram retention separately. Require all marked gaps to be identified. For supported manuals, require all marked structures or an explicit working Original fallback. Inspect figure meaning and reading order manually. Performance budgets in TESTING.md remain unchanged. Timing, renderer and held-out gates require their own evidence.
 
+## Reading-quality corpus
+
+The [corpus checks](../Tests/UnboundCoreTests/Corpus) create real PDFs locally. The prose, numbers, layout and diagrams were authored for these tests. No imported documents, private inputs or downloaded fonts. Keep T1–T4 together. The target set has 24 documents in 21 families. Reserve H01–H05 as five different families for evaluation after development. The scale inputs below do not count toward this split.
+
+The tests compare each clean document with a separate transcript and verify every required phrase in order on the specified page. Each phrase must round-trip through the shared Reader offset map, its matched source line must equal PDFKit's underlying text and its selection must cover the marked baseline within two PDF points. Manual labels can additionally require block kind, exact code spacing and warning reason. Check warning links at the page level and activation through the native view. The scorer has deliberately broken controls for missing pages, bad order, missing warnings, false fallback and incorrect links. It emits only document codes and counts.
+
+| Set | Reading evidence |
+| --- | --- |
+| T1–T4 | The four Field Guide revisions above. Count the inserted section once, both identical chapters in T3 and no water observations in T4. |
+| D01–D02 | A letter with a right-aligned date and a two-page essay with recurring running head and alternating outer page numbers. |
+| D03 | Floating gardens. Word 10 allows a line break in “foot-paths”. Retain the genuine hyphens in “hand-painted”, “flat-bottomed” and “well-worn”. |
+| D04 | A short story with quoted dialogue, punctuation, time and a chapter title. |
+| D05 | A 96-page workshop journal with a heading, quantities and required observations on every page. All entries belong to one family. |
+
 ## Performance inputs
 
 [ScaleManual](../Sources/UnboundFixtures/ScaleManual.swift) generates two development benchmarks. Do not count repetitions or these synthetic performance inputs as independent held-out documents.
