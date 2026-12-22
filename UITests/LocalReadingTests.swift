@@ -212,4 +212,20 @@ extension LocalReadingTests {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["page.current"].value as? String, "2 of 4")
     }
+
+    func testChooseChapterUsingArrowKeys() throws {
+        let app = try launch("dark")
+        let field = try contents(in: app, appearance: "dark")
+        XCTAssertEqual(field.label, "Go to page")
+        for _ in 0..<4 { app.typeKey(.downArrow, modifierFlags: []) }
+        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        capture.name = "Keyboard-contents"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["page.current"].value as? String, "2 of 4")
+    }
 }

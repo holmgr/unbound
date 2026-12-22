@@ -19,9 +19,9 @@ struct ContentsPanel: View {
     let currentPage: Int
     let go: (Int) -> Void
     let visit: (DocumentChapter) -> Void
+    @State private var fieldFocus = UUID()
     @FocusState private var focus: Focus?
     private enum Focus: Hashable {
-        case page
         case chapter(Int)
     }
 
@@ -36,19 +36,17 @@ struct ContentsPanel: View {
                     .accessibilityIdentifier("contents.cancel")
             }
             HStack(spacing: 8) {
-                TextField(
-                    "Go to page",
-                    text: Binding(
-                        get: { pages.input },
-                        set: { if $0 != pages.input { try? pages.edit($0) } }
-                    ), prompt: Text("\(currentPage + 1)")
+                Text("Go to page").accessibilityHidden(true)
+                PageNumberField(
+                    pages: pages, placeholder: String(currentPage + 1), focusRequest: fieldFocus,
+                    submit: submit,
+                    enterChapters: {
+                        guard let entries = pages.contents?.chapters, !entries.isEmpty else { return false }
+                        focus = .chapter(0)
+                        return true
+                    }
                 )
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .frame(width: 156)
-                .focused($focus, equals: .page)
-                .onSubmit(submit)
-                .accessibilityIdentifier("contents.page")
+                .frame(width: 78)
                 Text("of \(pages.count)").monospacedDigit()
                 Spacer()
                 Button("Go", action: submit)
@@ -68,10 +66,17 @@ struct ContentsPanel: View {
         }
         .padding(20)
         .frame(width: 392)
-        .defaultFocus($focus, .page, priority: .userInitiated)
-        .task {
-            await Task.yield()
-            if !Task.isCancelled { focus = .page }
+        .onMoveCommand { direction in
+            guard let chapters = pages.contents?.chapters, !chapters.isEmpty else { return }
+            switch (focus, direction) {
+            case (.chapter(0), .up):
+                focus = nil
+                fieldFocus = UUID()
+            case (.chapter(let index), .up): focus = .chapter(index - 1)
+            case (.chapter(let index), .down) where chapters.indices.contains(index + 1):
+                focus = .chapter(index + 1)
+            default: break
+            }
         }
     }
 
@@ -83,7 +88,7 @@ struct ContentsPanel: View {
         } else if let page = try? pages.submit() {
             go(page)
         } else {
-            focus = .page
+            fieldFocus = UUID()
         }
     }
 
@@ -142,6 +147,7 @@ struct ContentsPanel: View {
         } label: {
             HStack(spacing: 10) {
                 Text(verbatim: chapter.title)
+                    .fontWeight(chapter.level == 0 ? .medium : .regular)
                     .lineLimit(2)
                     .padding(.leading, CGFloat(min(chapter.level, 4)) * 14)
                 Spacer(minLength: 4)
@@ -150,14 +156,95 @@ struct ContentsPanel: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
+            .background {
+                if focus == .chapter(chapter.id) {
+                    RoundedRectangle(cornerRadius: 5).fill(.selection.opacity(0.18))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusable()
+        .focusable(true, interactions: .edit)
         .focused($focus, equals: .chapter(chapter.id))
         .accessibilityLabel(Text(verbatim: chapter.title))
         .accessibilityValue("Page \(chapter.page + 1)")
         .accessibilityIdentifier("contents.chapter.\(chapter.id)")
         .help(Text(verbatim: chapter.title))
+    }
+}
+
+/// Route the page field's movement command before the one-line field editor consumes it.
+private struct PageNumberField: NSViewRepresentable {
+    let pages: WindowContents
+    let placeholder: String
+    let focusRequest: UUID
+    let submit: () -> Void
+    let enterChapters: () -> Bool
+
+    func makeNSView(context: Context) -> Field {
+        let view = Field(frame: .zero)
+        view.isBezeled = true
+        view.bezelStyle = .roundedBezel
+        view.usesSingleLineMode = true
+        view.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        view.setAccessibilityIdentifier("contents.page")
+        view.setAccessibilityLabel(String(localized: "Go to page"))
+        view.setAccessibilityHelp(
+            String(localized: "Enter a page number or press Down Arrow to browse headings."))
+        view.delegate = view
+        return view
+    }
+
+    func updateNSView(_ view: Field, context: Context) {
+        view.pages = pages
+        view.submit = submit
+        view.enterChapters = enterChapters
+        view.placeholderString = placeholder
+        if view.stringValue != pages.input { view.stringValue = pages.input }
+        if view.request != focusRequest {
+            view.request = focusRequest
+            Task { @MainActor [weak view] in
+                guard let view, view.request == focusRequest, view.pages?.isPresented == true else { return }
+                view.window?.makeFirstResponder(view)
+            }
+        }
+    }
+
+    static func dismantleNSView(_ view: Field, coordinator: ()) {
+        view.pages = nil
+        view.submit = nil
+        view.enterChapters = nil
+        view.abortEditing()
+        view.stringValue = ""
+    }
+
+    final class Field: NSTextField, NSTextFieldDelegate {
+        weak var pages: WindowContents?
+        var request: UUID?
+        var submit: (() -> Void)?
+        var enterChapters: (() -> Bool)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { window.initialFirstResponder = self }
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let pages else { return }
+            try? pages.edit(stringValue)
+            if pages.input != stringValue { stringValue = pages.input }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            switch command {
+            case #selector(NSResponder.moveDown(_:)):
+                return enterChapters?() == true
+            case #selector(NSResponder.insertNewline(_:)):
+                submit?()
+                return true
+            default:
+                return false
+            }
+        }
     }
 }
