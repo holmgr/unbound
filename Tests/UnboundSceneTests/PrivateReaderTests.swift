@@ -328,3 +328,42 @@ func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool
     }
     #expect(reader.menuFiles.isEmpty)
 }
+
+@Test(.hostedScene) @MainActor
+func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let seed = WindowSession(scope: .protected, authenticator: profile.owner)
+    defer { seed.close() }
+    try await seed.unlock()
+    let server = try await LocalPublisher.start([
+        .init(200, body: ReferenceManual.pdf(.original, sentinel: profile.marker))
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: profile.store, route: server.route)
+    let secret = UUID()
+    let source = try PublisherURL("https://manuals.example.com/current?v=" + secret.uuidString)
+    _ = try await seed.openLink(source, using: client, updates: .manualOnly)
+    seed.close()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(!host.exposes(profile.marker) && !host.exposes(secret))
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("resume.link.0") != nil }
+    #expect(host.exposes(profile.marker) && !host.exposes(secret))
+    #expect(host.element("resume.link.0")?.accessibilityHelp?() == nil)
+    try #require(host.press("resume.all"))
+    try await host.settle { host.element("library.link.0") != nil }
+    #expect(host.exposes(profile.marker) && !host.exposes(secret))
+    #expect(host.element("library.link.0")?.accessibilityHelp?() == nil)
+    profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    #expect(book.reader.library.recents.isEmpty && book.reader.libraryID == nil)
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(!host.exposes(profile.marker) && !host.exposes(secret))
+    #expect(host.element("library.link.0") == nil && host.element("resume.link.0") == nil)
+    #expect(server.requests.count == 1)
+}

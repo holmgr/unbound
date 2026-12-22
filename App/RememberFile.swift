@@ -84,10 +84,7 @@ struct ReaderFocus: NSViewRepresentable {
 }
 
 struct ContinueReading: View {
-    let items: [RememberedFile]
-    let open: (UUID) -> Void
-    let forget: (UUID) -> Void
-    let showAll: () -> Void
+    let reader: ReaderWindow
     @State private var hovered: UUID?
 
     var body: some View {
@@ -99,48 +96,66 @@ struct ContinueReading: View {
                 Spacer()
                 // A bordered control in this header can swallow the next row click
                 // after Escape dismisses the saved revision panel on macOS 27.
-                Button("Show All", action: showAll)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.primary)
-                    .frame(minHeight: 24)
-                    .help("Show Library (⌥⌘L)")
-                    .accessibilityIdentifier("resume.all")
+                Button(action: reader.showLibrary) {
+                    Text("Show All")
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.primary)
+                .help("Show Library (⌥⌘L)")
+                .accessibilityIdentifier("resume.all")
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 6)
-            ForEach(Array(items.prefix(4).enumerated()), id: \.element.id) { index, item in
-                Button {
-                    open(item.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "doc.text")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                        Text(verbatim: item.name)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.forward")
-                            .font(.caption.weight(.medium))
-                            .accessibilityHidden(true)
+            ForEach(Array(reader.library.recents.enumerated()), id: \.element.id) { index, item in
+                switch item {
+                case .file(let file):
+                    recent(file.id, name: file.name, icon: "doc.text") {
+                        reader.reopenLocal(file.id)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .background(.primary.opacity(hovered == item.id ? 0.08 : 0), in: .rect(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-                .documentHelp(item.name)
-                .accessibilityIdentifier("resume.file.\(index)")
-                .contextMenu {
-                    Button("Forget This PDF…", role: .destructive) { forget(item.id) }
-                }
-                .accessibilityAction(named: Text("Forget This PDF…")) { forget(item.id) }
-                .onHover { inside in
-                    if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
+                    .accessibilityIdentifier("resume.file.\(index)")
+                    .contextMenu {
+                        Button("Forget This PDF…", role: .destructive) { reader.requestRemoval(file.id) }
+                    }
+                    .accessibilityAction(named: Text("Forget This PDF…")) { reader.requestRemoval(file.id) }
+                case .link(let link):
+                    recent(link.id, name: link.displayName, icon: "link") {
+                        reader.openEntry(link)
+                    }
+                    .accessibilityLabel(Text(verbatim: link.displayName))
+                    .accessibilityValue(Text("Linked PDF, \(link.host ?? "")"))
+                    .accessibilityIdentifier("resume.link.\(index)")
                 }
             }
         }
         .frame(maxWidth: 350)
+    }
+
+    private func recent(_ id: UUID, name: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .frame(width: 18)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.medium))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .background(.primary.opacity(hovered == id ? 0.08 : 0), in: .rect(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .documentHelp(name)
+        .onHover { inside in
+            if inside { hovered = id } else if hovered == id { hovered = nil }
+        }
     }
 }

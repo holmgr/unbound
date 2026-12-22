@@ -118,3 +118,61 @@ func ordinarySceneLinkedLibraryRechecksExpiryOnWakeAndKeepsThePinReachable() asy
         #expect(fixture.server.requests.count == 1)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneContinuesLinkedPDFsBesideLocalFilesAndNeverDisplaysTheQuery() async throws {
+    for dark in [false, true] {
+        let pdf = ReferenceManual.pdf(.original)
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, body: pdf), .init(200, headers: ["Cache-Control": "no-cache"], body: pdf),
+                .init(200, body: pdf),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        let file = fixture.root.appending(component: "The Harbor Almanac.pdf")
+        try pdf.write(to: file)
+        await fixture.reader.openFile(file).value
+        await fixture.reader.remember()?.value
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        try await fixture.open(1)
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        try await fixture.open(2)
+        let active = try #require(fixture.reader.display.reading?.document)
+        fixture.reader.checkFocus { true }
+        try await fixture.reader.display.go(to: 1)
+        #expect(await fixture.reader.finishWrites())
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.reader.library.recents.count == 4 }
+        try await scene.settle { scene.element("resume.link.0") != nil }
+        let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        for id in ["resume.link.0", "resume.link.1", "resume.file.2", "resume.link.3", "resume.all"] {
+            let item = try #require(scene.element(id))
+            #expect(item.accessibilityRole?() == .button)
+            let frame = try #require(item.accessibilityFrame?())
+            #expect(bounds.contains(frame))
+            #expect(frame.height >= 22)
+            let value: Any? = item.accessibilityValue?()
+            let safe = [item.accessibilityLabel?(), item.accessibilityHelp?(), value as? String]
+                .compactMap { $0 }.allSatisfy { !$0.contains("private=") }
+            #expect(safe)
+        }
+        let link = try #require(scene.element("resume.link.0"))
+        #expect(link.accessibilityLabel?() == "A Field Guide to Tides")
+        let detail: Any? = link.accessibilityValue?()
+        #expect((detail as? String)?.contains("manuals.example.com") == true)
+        #expect(scene.element("resume.link.1")?.accessibilityLabel?() == "manuals.example.com")
+        #expect(scene.element("resume.file.2")?.accessibilityLabel?() == file.lastPathComponent)
+        let pixels = try scene.snapshot("linked-continue")
+        let frame = try #require(link.accessibilityFrame?())
+        try scene.checkInk(in: frame, against: pixels, excludingLeading: 40, trailing: 28)
+        try #require(link.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.reader.display.reading?.document == active }
+        #expect(scene.reader.display.reading?.anchor.page == 1)
+        #expect(await scene.reader.finishWrites())
+        #expect(fixture.server.requests.count == 3)
+    }
+}

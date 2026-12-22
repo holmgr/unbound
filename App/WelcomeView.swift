@@ -22,7 +22,7 @@ struct WelcomeView: View {
     }
 
     var body: some View {
-        let recents = !reader.localItems.isEmpty
+        let recents = !reader.library.recents.isEmpty
         VStack(spacing: 10) {
             ViewThatFits(in: .vertical) {
                 VStack(spacing: 10) {
@@ -60,15 +60,14 @@ struct WelcomeView: View {
             }
             .controlSize(.large)
             .padding(.top, recents ? 4 : 16)
-            if reader.filesUnavailable && reader.recovery.state != .unavailable {
+            if (reader.filesUnavailable || reader.library.linksUnavailable && !recents)
+                && reader.recovery.state != .unavailable
+            {
                 Text("Recent PDFs couldn’t be loaded.")
                 Button("Try Again") { Task { await reader.loadRecentFiles() } }
             } else if recents {
-                ContinueReading(
-                    items: reader.localItems, open: { reader.reopenLocal($0) },
-                    forget: { reader.requestRemoval($0) }, showAll: reader.showLibrary
-                )
-                .padding(.top, 14)
+                ContinueReading(reader: reader)
+                    .padding(.top, 14)
             }
         }
         .padding(recents ? 16 : 32)
