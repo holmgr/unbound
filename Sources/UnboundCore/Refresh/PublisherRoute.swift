@@ -34,18 +34,23 @@ struct Redirects {
 /// The app exposes only PublicRoute. Test packages can route logical publishers to an isolated server.
 /// Return a bounded set of concrete endpoints. Never let a task resolve the hostname a second time.
 package protocol PublisherRoute: Sendable {
-    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
     func checkPeer(_ address: String?) throws
 }
 
 struct PublicRoute: PublisherRoute {
-    let resolve: @Sendable (String) async throws -> [String]
-    init(resolve: @escaping @Sendable (String) async throws -> [String] = AddressLookup.resolve) {
+    let resolve: @Sendable (String, SessionPermit) async throws -> [String]
+    init(
+        resolve: @escaping @Sendable (String, SessionPermit) async throws -> [String] = AddressLookup.resolve
+    ) {
         self.resolve = resolve
     }
 
-    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
-        try await endpoints(for: source).socket(automatic: automatic)
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
+        try await endpoints(for: source, permit: permit).socket(automatic: automatic)
     }
 
     func checkPeer(_ address: String?) throws {
@@ -64,8 +69,8 @@ enum AddressLookup {
         return queue
     }()
 
-    static func resolve(_ host: String) async throws -> [String] {
-        try await run(limit: .seconds(10)) {
+    static func resolve(_ host: String, permit: SessionPermit) async throws -> [String] {
+        try await run(limit: .seconds(10), permit: permit) {
             var hints = addrinfo()
             hints.ai_family = AF_UNSPEC
             hints.ai_socktype = SOCK_STREAM
@@ -94,28 +99,44 @@ enum AddressLookup {
         }
     }
 
-    static func run(limit: DispatchTimeInterval, _ body: @escaping @Sendable () throws -> [String])
-        async throws -> [String]
-    {
+    static func run(
+        limit: DispatchTimeInterval, permit: SessionPermit, queue: OperationQueue = workers,
+        _ body: @escaping @Sendable () throws -> [String]
+    ) async throws -> [String] {
         let pending = Pending()
-        return try await withTaskCancellationHandler {
+        // A standalone refresh can outlive a view. Register before enqueueing
+        // and check the absolute deadline again on the resolver worker.
+        let stop = try permit.cancelOnRevoke { pending.finish(.failure(ReadingError.stale)) }
+        defer { permit.finished(stop) }
+        let answers = try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
                 guard pending.install(continuation) else {
-                    continuation.resume(throwing: CancellationError())
+                    if (try? permit.check()) == nil {
+                        continuation.resume(throwing: ReadingError.stale)
+                    } else {
+                        continuation.resume(throwing: CancellationError())
+                    }
                     return
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + limit) {
                     pending.finish(.failure(TransportFailure.timedOut))
                 }
-                workers.addOperation {
+                queue.addOperation {
                     guard pending.active else { return }
-                    pending.finish(Result { try body() })
+                    pending.finish(
+                        Result {
+                            try permit.check()
+                            return try body()
+                        })
                 }
             }
         } onCancel: {
             pending.finish(.failure(CancellationError()))
         }
+        try Task.checkCancellation()
+        try permit.check()
+        return answers
     }
 
     private final class Pending: Sendable {

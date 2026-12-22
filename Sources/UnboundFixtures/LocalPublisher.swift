@@ -17,7 +17,9 @@ package struct FixtureRoute: PublisherRoute {
         guard let url = parts.url else { throw LinkFailure.invalidLink }
         return url
     }
-    package func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+    package func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
         let endpoint = NWEndpoint.hostPort(
             host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
         return PublisherSocket(endpoints: [endpoint]) { NWConnection(to: $0, using: .tcp) }

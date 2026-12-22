@@ -93,11 +93,13 @@ private actor Received {
 private struct ChangedAddress: PublisherRoute {
     let fixture: LocalPublisher
 
-    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
         // Model the stale connection factory entirely on loopback.
         let local = try await fixture.socket(for: source)
         guard let endpoint = local.endpoints.first else { throw LinkFailure.resolutionFailed }
-        let checked = try await PublicRoute { _ in ["8.8.8.8"] }.endpoints(for: source)
+        let checked = try await PublicRoute { _, _ in ["8.8.8.8"] }.endpoints(for: source, permit: permit)
         return PublisherSocket(endpoints: checked.destinations) { _ in
             NWConnection(to: endpoint, using: .tcp)
         }

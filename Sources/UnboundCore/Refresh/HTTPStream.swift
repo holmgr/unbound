@@ -29,7 +29,7 @@ extension PublisherHTTP {
             try permit.check()
             try Task.checkCancellation()
             let destination = redirects.current
-            let socket = try await route.socket(for: destination, automatic: automatic)
+            let socket = try await route.socket(for: destination, automatic: automatic, permit: permit)
             try socket.validate(using: route)
             let sent = attempt?.conditions(for: destination) ?? [:]
             try permit.check()

@@ -8,7 +8,9 @@ import UnboundFixtures
 /// Only the local destination changes. There is deliberately no trust delegate in this test.
 private struct TLSRoute: PublisherRoute {
     let port: UInt16
-    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
         let target = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
         return PublisherSocket(endpoints: [target]) { endpoint in
             NWConnection(

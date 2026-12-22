@@ -49,9 +49,11 @@ struct PublisherEndpoints: Sendable {
 }
 
 extension PublicRoute {
-    func endpoints(for source: PublisherURL) async throws -> PublisherEndpoints {
+    func endpoints(for source: PublisherURL, permit: SessionPermit) async throws -> PublisherEndpoints {
         try Task.checkCancellation()
-        let answers = try await resolve(source.host)
+        try permit.check()
+        let answers = try await resolve(source.host, permit)
+        try permit.check()
         try Task.checkCancellation()
         return try PublisherEndpoints(source: source, answers: answers)
     }

@@ -15,7 +15,9 @@ struct LinkState {
 }
 
 private struct Outage: PublisherRoute {
-    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
         throw TransportFailure.offline
     }
     func checkPeer(_ address: String?) throws { throw TransportFailure.offline }
