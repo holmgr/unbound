@@ -68,14 +68,9 @@ struct DocumentCommands: Commands {
             }
             .disabled(reader?.rememberedDocument == nil || reader?.isOpening == true)
             Divider()
-            Button("Check for Changes") {
-                reader?.changes.showNotice()
-                reader?.changes.check()
-            }
-            .keyboardShortcut("r")
-            .disabled(
-                reader?.changes.isMonitoring != true || reader?.changes.isChecking == true
-                    || reader?.isOpening == true)
+            Button("Check for Changes") { reader?.checkForChanges() }
+                .keyboardShortcut("r")
+                .disabled(reader?.canCheckForChanges != true)
             Button("View Update") { reader?.acceptChange() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(
@@ -86,6 +81,27 @@ struct DocumentCommands: Commands {
 }
 
 extension ReaderWindow {
+    var canCheckForChanges: Bool {
+        guard !isOpening, savedChange == nil, libraryID == nil, linkDraft == nil,
+            let reading = display.reading
+        else { return false }
+        switch reading.origin {
+        case .linked: return link.canCheck
+        case .local: return changes.isMonitoring && !changes.isChecking
+        case .onlineOnly: return false
+        }
+    }
+
+    func checkForChanges() {
+        guard canCheckForChanges else { return }
+        if display.reading?.origin == .linked {
+            link.check()
+        } else {
+            changes.showNotice()
+            changes.check()
+        }
+    }
+
     static func fileTypes(relinking document: UUID?) -> [UTType] {
         guard document == nil, let location = UTType(filenameExtension: "webloc") else { return [.pdf] }
         return [.pdf, location]

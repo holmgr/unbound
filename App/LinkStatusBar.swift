@@ -39,6 +39,19 @@ struct OfflineSummary {
         self.explanation = explanation
     }
 
+    func compact(_ item: UnboundCore.LibraryItem?) -> String {
+        guard let item else { return title }
+        switch item.reuse {
+        case .offline where !item.isFresh || item.lastFailure != nil:
+            let date = item.verifiedAt.formatted(date: .numeric, time: .shortened)
+            return String(localized: "Offline copy · Verified \(date)")
+        case .offlineUntil(let deadline):
+            let time = deadline.formatted(date: .numeric, time: .standard)
+            return String(localized: "Offline until \(time)")
+        default: return title
+        }
+    }
+
     init(_ item: UnboundCore.LibraryItem) {
         switch item.reuse {
         case .offline:
@@ -101,7 +114,11 @@ struct LinkStatusBar: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: summary.icon)
-                    Text(verbatim: summary.title).fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: summary.title).fixedSize()
+                        Text(verbatim: summary.compact(link.item))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Image(systemName: "chevron.up").font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(.primary)
@@ -127,6 +144,8 @@ struct LinkStatusBar: View {
                 Button("Try Again") { link.inspect() }
                     .accessibilityHint("Check the saved copy again.")
                     .accessibilityIdentifier("link.retryStatus")
+            } else {
+                PublisherCheckButton(reader: reader)
             }
         }
         .font(.callout)
@@ -168,7 +187,13 @@ struct LinkDetails: View {
             if let item = link.item {
                 Divider()
                 row("This copy verified", item.verifiedAt, "link.verified")
-                row("Publisher checked", item.publisherVerifiedAt, "link.sourceVerified")
+                row("Publisher verified", item.publisherVerifiedAt, "link.sourceVerified")
+                if let failure = link.failure, !link.isChecking {
+                    row("Last attempt", item.lastAttempt, "link.attempt")
+                    Text(verbatim: failure.explanation)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("link.failureReason")
+                }
             }
         }
         .frame(width: 316, alignment: .leading)
@@ -177,11 +202,14 @@ struct LinkDetails: View {
 
     private func row(_ label: LocalizedStringKey, _ date: Date, _ id: String) -> some View {
         let value = date.formatted(date: .abbreviated, time: .shortened)
-        return LabeledContent(label) { Text(verbatim: value).foregroundStyle(.primary) }
-            .font(.callout)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(label))
-            .accessibilityValue(Text(verbatim: value))
-            .accessibilityIdentifier(id)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Text(verbatim: value)
+                .accessibilityLabel(Text(label))
+                .accessibilityValue(Text(verbatim: value))
+                .accessibilityIdentifier(id)
+        }
+        .font(.callout)
     }
 }
