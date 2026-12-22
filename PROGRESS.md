@@ -2,7 +2,7 @@
 
 **Status** M2 started on validated paths. M0 and M1 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M2 · Resolve R1–R7 in the independent reviews. Cover linked R8 and R9 on validated M3 paths. Signing, real authentication, desktop UI, VoiceOver and hosted CI remain open.
+**Next action** M2 · Resolve R6 and R7. Keep authorization and persistence provisional. Address linked R8 and R9 on validated M3 paths. Signing, real authentication, desktop UI, VoiceOver and hosted CI remain open.
 
 ## M0 · Evidence before adoption
 
@@ -153,3 +153,6 @@ For each checkpoint record date, milestone, commit, completed work, exact comman
 
 - 2026-12-22 · M2 · Clean staged tree of `23124fe`. `scripts/verify release`, `scripts/verify address` and `scripts/verify thread` passed 334 Swift tests each. Optimized driver passed 15 cases with zero reported reader-smoke leaks. Self-review included the cumulative M2 diff, package boundaries, diagnostics and the archive controls. Both [independent reviews](docs/m2-review.md) completed. Nine distinct findings remain open, including queued DNS on lock, destructive recovery of malformed rows and cancellation across commit. Keep authorization and persistence provisional.
 - 2026-12-22 · M2 · `a9a991d`, `b667ff7`. The first simulated ten-switch run failed on the restored passage. Reproduced in an ordinary host. AppKit sent transient clip origins while rebasing to the window. A clean core run passed 335 Swift tests after fixing that case. Original then advanced to the next page in a tall window. A 480 × 1180 regression failed before changing layout and alignment. The ten-switch check passed four consecutive times with 13 injected prompts per run, including two cancelled attempts, no committed state loss, immediate denial, both modes, type size changes and an independent ordinary session. `scripts/verify core` passed 337 Swift, 15 driver, ten measurement and five diagnostic tests. `scripts/render-lab protected` passed, including SIGKILL. **Pending** actual editor switching and user feedback with Touch ID and password fallback. The Mac remains locked.
+
+- 2026-12-22 · M2 · `f9c3869`, `96ec2a2`, `3094dcf`, `383c0f3`, `dddd4b8`. [R1–R5 regression evidence](docs/m2-review.md#retests) covers late resolver dispatch, malformed inventory, cancellation at commit, a late failed save during a coordinated open and focus ordering across two windows. Ran affected filtered Swift tests with warnings as errors and all 15 driver cases before each commit. Clean staged tree of `dddd4b8` passed `scripts/verify core` with 343 Swift tests, 15 driver cases, ten measurement and five diagnostic controls.
+- 2026-12-22 · M2 · Clean staged tree of `dddd4b8` also passed `scripts/verify app` including the Debug, test and raster builds, local ad hoc Release archive and seven negative controls.

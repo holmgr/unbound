@@ -19,3 +19,23 @@ Neither boundary is frozen. A means authorization reviewer and P means persisten
 ## Retests
 
 All nine remain open as of the initial review. Hardware authentication, signed Keychain access, actual sandboxed restoration, first-frame cover, VoiceOver, low disk space and migration checks remain separate evidence requirements.
+
+### R1 · Queued DNS
+
+`f9c3869` passes the session grant to every resolver, registers revocation before enqueueing, checks on the resolver worker and checks again before using answers. A system lookup already in progress may complete, but cannot start a request after revocation. The suspended synthetic resolver first reported three failures. The rerun covered lock while queued, dispatch immediately after lock and idle expiry before timer delivery. No rejected lookup reached the resolver. All 23 focused checks and 15 driver cases passed.
+
+### R2 · Orphan cleanup
+
+`96ec2a2` enumerates stored kinds inside the read transaction and requires every kind to be recognized before cleanup. The regression reported 22 issues before the fix. Tested three invalid kinds including a value with the low 32 bits of a valid kind. Both libraries retained the pinned bytes and unrelated stage until the catalog was repaired. All 37 focused checks and 15 driver cases passed.
+
+### R3 · Cancellation after commit
+
+`3094dcf` respects the session commit barrier and checks for newly installed content. Direct requests during publication wait for the committed presentation. Revocation still clears the window and pending request synchronously. The test stopped the store at the committed checkpoint, then used the actual cancel, drop, direct open and lock paths. Eleven initial assertions failed. Two existing drop feedback assertions then caught validation in the wrong order. The corrected run passed 43 focused checks and 15 driver cases. The displayed, monitored and cold-opened revisions agreed.
+
+### R4 · Late failed save
+
+`383c0f3` drains progress again just before publication. After a suspension the grant, ticket and any catalog access are rechecked. The regression used a file presenter to pause a second read, made storage unavailable and navigated in the first reader. Three initial assertions failed. The first PDF now keeps its passage and Retry until the write succeeds. All 60 focused checks and 15 driver cases passed.
+
+### R5 · Navigation order
+
+`dddd4b8` separates focused preferences from navigation and background saves. Only navigation advances the preferred passage. Newer preferences on the same passage still apply to future opens. Three assertions failed initially. The corrected run covered two restored windows, a fresh open and late saves delivered in reverse order. All 74 focused checks and 15 driver cases passed.
