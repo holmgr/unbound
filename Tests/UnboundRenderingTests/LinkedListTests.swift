@@ -23,9 +23,12 @@ import os
     let reader: ReaderWindow
     let welcome: ReaderWindow
 
-    init(_ scope: Protection, count: Int = 1) async throws {
+    init(_ scope: Protection, count: Int = 1, policy: String = "public") async throws {
         server = try await LocalPublisher.start(
-            Array(repeating: .init(200, body: ReferenceManual.pdf(.original)), count: count))
+            Array(
+                repeating: .init(
+                    200, headers: ["Cache-Control": policy], body: ReferenceManual.pdf(.original)),
+                count: count))
         store = LibraryStore(root: root, scope: scope, now: { [clock] in clock.withLock { $0 } })
         client = LinkedLibrary(store: store, route: server.route)
         reader = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), client: client)
@@ -154,5 +157,67 @@ func linkedListRechecksTheVisibleDownloadAndRecoversAfterCatalogFailure() async 
     try FileManager.default.moveItem(at: copy, to: root)
     await p.welcome.loadRecentFiles()
     #expect(!list.linksUnavailable && list.linkedItems.first?.id == first)
+    #expect(p.server.requests.count == 1)
+}
+
+@Test @MainActor
+func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
+    let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")
+    defer { p.close() }
+    let id = try await p.link(0)
+    _ = try await p.store.pin(id, enabled: true, permit: p.reader.session.permit())
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let row = try #require(list.pinnedLinks.first)
+    let wake = AsyncStream<Void>.makeStream()
+    defer { wake.continuation.finish() }
+    let delay = OSAllocatedUnfairLock(initialState: TimeInterval.zero)
+    let status = LibraryDownload { seconds in
+        delay.withLock { $0 = seconds }
+        for await _ in wake.stream { return }
+    }
+    await status.inspect(row, in: list)
+    try #require(status.item?.isPinned == true)
+    #expect(!status.failed)
+    try await p.waitForList { delay.withLock { $0 == 120 } }
+    p.clock.withLock { $0.addTimeInterval(120) }
+    wake.continuation.yield()
+    try await p.waitForList { status.item?.reuse == .connectionRequired }
+    #expect(status.item?.pinRequested == true && status.item?.isPinned == false)
+    #expect(p.server.requests.count == 1)
+    p.welcome.session.lock()
+    #expect(status.item == nil && !status.failed)
+    await status.inspect(row, in: list)
+    #expect(status.item == nil && !status.failed)
+}
+
+@Test @MainActor
+func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    _ = try await p.link(0)
+    let list = p.welcome.library
+    await p.welcome.checkLibrary()
+    let original = try #require(list.linkedItems.first)
+    let status = LibraryDownload()
+    await status.inspect(original, in: list)
+    try #require(status.item?.canPin == true)
+    await p.welcome.loadRecentFiles()
+    let current = try #require(list.linkedItems.first)
+    await status.inspect(original, in: list)
+    #expect(status.item == nil && !status.failed)
+    let root = p.root.appending(component: "Ordinary.noindex")
+    let backup = p.root.appending(component: "backup")
+    try FileManager.default.moveItem(at: root, to: backup)
+    try Data([0]).write(to: root)
+    await status.inspect(current, in: list)
+    #expect(status.item == nil && status.failed)
+    try FileManager.default.removeItem(at: root)
+    try FileManager.default.moveItem(at: backup, to: root)
+    await status.inspect(current, in: list)
+    #expect(status.item?.canPin == true && !status.failed)
+    status.clearReading()
+    #expect(status.item == nil && !status.failed)
     #expect(p.server.requests.count == 1)
 }

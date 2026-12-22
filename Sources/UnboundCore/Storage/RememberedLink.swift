@@ -3,7 +3,7 @@ import Foundation
 /// A lightweight listing. Obtain a fresh LibraryItem for the visible row
 /// before making a claim about a body, its eligibility or its effective pin.
 public struct RememberedLink: Identifiable, Sendable {
-    package let inspection = UUID()
+    public let inspection = UUID()
     public let id: UUID
     public let revision: UUID
     public let lastRead: Date
@@ -21,6 +21,10 @@ public struct RememberedLink: Identifiable, Sendable {
 }
 
 extension LibraryStore {
+    package nonisolated func delayUntilRefresh(_ deadline: Date) -> TimeInterval {
+        min(86_400, max(0, deadline.timeIntervalSince(now())))
+    }
+
     public func linkedItems(permit: SessionPermit) throws -> [RememberedLink] {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             try db.ids(.document).map { id in
