@@ -37,6 +37,27 @@ extension CatalogDatabase {
 }
 
 extension StoredDocument {
+    /// A full 200 confirming the current publisher bytes replaces their policy
+    /// even across a redirect. Look farther back only within the same effective
+    /// URL. Accept and Accept-Encoding are fixed. Other Vary responses cannot
+    /// be retained. No validator is inherited from any matching digest.
+    func matchingBodies(at effective: PublisherURL, digest: Data, byteCount: Int) throws -> [StoredRevision] {
+        let matches = try revisions.compactMap { key, revision -> StoredRevision? in
+            guard key == publisher || revision.response.effective == effective,
+                revision.body?.digest == digest,
+                revision.body?.byteCount == byteCount
+            else { return nil }
+            guard key == revision.id, revision.response.policy.allowsStorage else {
+                throw StorageFailure.corrupt
+            }
+            return revision
+        }
+        // Earlier catalogs can contain duplicate bodies. Prefer the reader's
+        // default, then the publisher's most recent copy, with a stable tie break.
+        func rank(_ id: UUID) -> Int { id == defaultRevision ? 0 : (id == publisher ? 1 : 2) }
+        return matches.sorted { (rank($0.id), $0.id.uuidString) < (rank($1.id), $1.id.uuidString) }
+    }
+
     mutating func limitMetadata(for revision: UUID) {
         revisions[revision]?.title = nil
         guard var history else { return }
@@ -86,30 +107,36 @@ extension LibraryStore {
         let verified = try await verify(ticket)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
-        let current = try CatalogDatabase.transaction(files, .read, permit: attempt.permit) {
-            try $0.current(attempt).revision(attempt.publisher)
+        let matches = try CatalogDatabase.transaction(files, .read, permit: attempt.permit) {
+            try $0.current(attempt).matchingBodies(
+                at: transfer.response.effective, digest: receipt.digest, byteCount: receipt.byteCount)
         }
-
-        let same = current.body?.digest == receipt.digest && current.body?.byteCount == receipt.byteCount
-        let intact = try same && hasBody(current, permit: attempt.permit)
+        let existing = matches.first
+        let intact = try existing.map { try hasBody($0, permit: attempt.permit) } ?? false
         if !intact { try install(verified) }
 
         let policy = transfer.response.policy
         let revision = StoredRevision(
-            id: same ? current.id : UUID(),
+            id: existing?.id ?? UUID(),
             title: policy.allowsQuotedAnchors ? verified.summary.title : nil,
-            response: transfer.response, body: intact ? current.body : receipt)
+            response: transfer.response, body: intact ? existing?.body : receipt)
         return try CatalogDatabase.transaction(files, .write, permit: attempt.permit) { db in
             var record = try db.current(attempt)
+            let unchanged = revision.id == record.publisher || revision.id == record.defaultRevision
+            if record.publisher != revision.id { record.deferred = nil }
+            for alias in matches.dropFirst() {
+                record.revisions[alias.id]?.response = transfer.response
+                if !policy.allowsQuotedAnchors { record.limitMetadata(for: alias.id) }
+            }
             record.revisions[revision.id] = revision
             record.publisher = revision.id
-            record.validatedBy = same ? attempt.id : nil
+            record.validatedBy = unchanged ? attempt.id : nil
             record.refreshID = nil
             record.lastFailure = nil
             record.onlineChange = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
             try db.save(record)
-            return same ? .unchanged : .candidate(revision.id)
+            return unchanged ? .unchanged : .candidate(revision.id)
         }
     }
 }

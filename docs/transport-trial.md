@@ -33,3 +33,11 @@ For an explicit open or View Update that requires validation, bind an unchanged 
 ## Scope of evidence
 
 See [controlled transport tests](../TESTING.md#publisher-transport) and [system TLS checks](../TESTING.md#system-tls-checks). Loopback routing, server capability, test keys and scripted replies belong to development targets. The sandboxed interruption trial uses 100 MiB of synthetic PDF data and an in-process server, so its process memory includes the sender. Measure reader memory separately. No app test needs a public destination. Positive platform trust needs an isolated preprovisioned test identity.
+
+## Publishers returning to earlier bytes
+
+When B follows A and the publisher returns to A, the link keeps A’s original revision ID, window positions and immutable file where intact. The user’s accepted default can still be B. A response that matches the default can validate that view. It never gives a different revision the right to open. Each validated view remains tied to one request and one window ticket.
+
+For a full body, compare the digest and byte count against the publisher copy and earlier retained copies at the same effective URL. All supported request variants have fixed header values. An identical consecutive 200 after a redirect replaces the current response and policy, including denial of storage. Historical matching across unrelated redirect destinations could apply a new host’s policy to an earlier distinct source. Validators are always replaced by the new 200 and never sent to another URL.
+
+A 304 names the exact conditional request. For old catalogs with duplicates, also require equal target, validator fields and bytes before applying it to another copy. Merge headers on each copy individually so an omitted directive cannot relax an older response. A storage withdrawal commits the removal of matching references and quoted text before unlinking, as in the [storage trial](storage-trial.md).

@@ -20,39 +20,44 @@ extension LibraryStore {
             start = end
         }
         return try finishRestricted(
-            attempt, verified: response.policy.verifiedAt, match: .bytes(Data(hash.finalize())))
+            attempt, verified: response.policy.verifiedAt,
+            match: .bytes(response.effective, Data(hash.finalize()), bytes.count))
     }
 
     enum RestrictedMatch {
         case validator
-        case bytes(Data)
+        case bytes(PublisherURL, Data, Int)
 
-        func identifies(_ revision: StoredRevision) -> Bool {
+        func revisions(in record: StoredDocument, current: StoredRevision) throws -> [StoredRevision] {
             switch self {
-            case .validator: true
-            case .bytes(let digest):
-                revision.body?.digest == digest || !revision.response.policy.allowsStorage
+            case .validator:
+                return try record.copiesValidated(with: current)
+            case .bytes(let target, let digest, let count):
+                let matches = try record.matchingBodies(at: target, digest: digest, byteCount: count)
+                if matches.isEmpty && !current.response.policy.allowsStorage { return [current] }
+                return matches
             }
         }
     }
 
-    /// Commit the denial, delete quotes and detach the only body reference atomically.
+    /// Commit the denial, delete quotes and detach each matching body atomically.
     /// A crash or failed unlink then leaves an unreachable object for authenticated recovery.
     func finishRestricted(_ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch) throws
         -> RefreshResult
     {
         let recorded = { [checkpoint] in checkpoint(.recordedOnlinePolicy) }
-        let orphan: UUID? = try CatalogDatabase.transaction(
+        let orphans: Set<UUID> = try CatalogDatabase.transaction(
             files, .write, permit: attempt.permit, didCommit: recorded
         ) { db in
             var record = try db.current(attempt)
-            var previous = try record.revision(attempt.publisher)
-            guard previous.response == attempt.response else { throw ReadingError.stale }
-            var body: UUID?
-            if match.identifies(previous) {
+            let current = try record.revision(attempt.publisher)
+            guard current.response == attempt.response else { throw ReadingError.stale }
+            let matches = try match.revisions(in: record, current: current)
+            var bodies = Set<UUID>()
+            for var previous in matches {
                 if let receipt = previous.body {
                     guard receipt.scope == scope else { throw StorageFailure.corrupt }
-                    body = receipt.id
+                    bodies.insert(receipt.id)
                 }
                 previous.body = nil
                 previous.response = Representation(
@@ -61,16 +66,16 @@ extension LibraryStore {
                 record.revisions[previous.id] = previous
                 if record.defaultRevision == previous.id { record.pinned = false }
                 record.limitMetadata(for: previous.id)
-                record.onlineChange = nil
-            } else {
-                record.onlineChange = verified
             }
+            if let matched = matches.first { record.publisher = matched.id }
+            record.onlineChange = matches.first?.id == record.defaultRevision ? nil : verified
+            record.deferred = nil
             record.refreshID = nil
             record.lastFailure = nil
             try db.save(record)
-            return body
+            return bodies
         }
-        if let orphan {
+        for orphan in orphans {
             try files.remove(orphan, staged: false)
             checkpoint(.removedRevokedBody)
         }

@@ -5,8 +5,10 @@ import Foundation
 struct ViewValidation: Sendable {
     private let attempt: RefreshAttempt
     private let ticket: UUID
+    private let validatedRevision: UUID
 
-    fileprivate init(attempt: RefreshAttempt, ticket: OpenTicket) {
+    fileprivate init(attempt: RefreshAttempt, ticket: OpenTicket, validatedRevision: UUID) {
+        self.validatedRevision = validatedRevision
         self.attempt = attempt
         self.ticket = ticket.id
     }
@@ -18,11 +20,23 @@ struct ViewValidation: Sendable {
 
     func require(_ document: StoredDocument, revision: StoredRevision, permit: SessionPermit) throws {
         guard permit === attempt.permit, document.id == attempt.document,
-            revision.id == attempt.publisher, document.publisher == revision.id,
+            revision.id == validatedRevision, document.publisher == revision.id,
             document.validatedBy == attempt.id
         else { throw ReadingError.stale }
         guard revision.response.policy.allowsStorage else { throw ReadingError.restricted }
         try permit.check()
+    }
+}
+
+extension LibraryStore {
+    /// A 200 can return the default again after an unaccepted update.
+    /// Bind this ticket to the actual verified bytes, never to the earlier request's validator.
+    fileprivate func validatedRevision(for attempt: RefreshAttempt) throws -> UUID {
+        try CatalogDatabase.transaction(files, .read, permit: attempt.permit) { db in
+            let record = try db.document(attempt.document)
+            guard record.validatedBy == attempt.id else { throw ReadingError.stale }
+            return try record.revision(record.publisher).id
+        }
     }
 }
 
@@ -33,7 +47,9 @@ extension LinkedLibrary {
     ) async throws -> ViewValidation {
         let attempt = try await store.prepareRefresh(document, permit: permit)
         switch try await check(attempt, automatic: false, progress: progress) {
-        case .unchanged: return ViewValidation(attempt: attempt, ticket: ticket)
+        case .unchanged:
+            let target = try await store.validatedRevision(for: attempt)
+            return ViewValidation(attempt: attempt, ticket: ticket, validatedRevision: target)
         case .candidate: throw ReadingError.stale
         case .onlineOnly: throw ReadingError.restricted
         case .retryUnconditionally: throw TransportFailure.invalidResponse
