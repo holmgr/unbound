@@ -179,3 +179,21 @@ private func drawingWarning(_ page: PDFPage) -> PageWarning? {
     guard completed else { return .complexLayout }
     return painted ? .graphics : nil
 }
+
+extension SourcePDF {
+    public func readingPage(at index: Int) throws -> ReadingPage {
+        let positioned = try page(at: index)
+        let pdf = try document()
+        var neighbor: String?
+        if pdf.allowsCopying, pdf.pageCount > 1, let first = positioned.lines.first,
+            first.bounds.midY > positioned.bounds.maxY - 0.09 * positioned.bounds.height,
+            let adjacent = pdf.page(at: index == 0 ? 1 : index - 1),
+            adjacent.numberOfCharacters <= 80_000
+        {
+            neighbor = adjacent.string?.split(whereSeparator: \.isNewline).first.map(String.init)
+        }
+        let result = positioned.assemble(neighborFirstLine: neighbor)
+        try checkAccess()
+        return result
+    }
+}
