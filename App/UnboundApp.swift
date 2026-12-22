@@ -14,6 +14,7 @@ struct UnboundApp: App {
         .commands {
             DocumentCommands()
             FindCommands()
+            NavigationCommands()
             ReadingAppearanceCommands()
         }
 

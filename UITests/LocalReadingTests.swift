@@ -37,7 +37,7 @@ final class LocalReadingTests: XCTestCase {
         XCTAssertTrue(panel.waitForNonExistence(timeout: 6))
     }
 
-    private enum Missing: Error { case sheet, guide }
+    private enum Missing: Error { case sheet, guide, contents, chapter }
 
     func testOpenOrdinaryManualUsingTheFileMenuInBothAppearances() throws {
         for name in ["light", "dark"] {
@@ -167,5 +167,49 @@ extension LocalReadingTests {
         checkPage(2)
         app.typeKey(.upArrow, modifierFlags: .command)
         checkPage(1)
+    }
+}
+
+extension LocalReadingTests {
+    private func contents(in app: XCUIApplication, appearance: String) throws -> XCUIElement {
+        try chooseManual(in: app)
+        let button = app.buttons["toolbar.contents"]
+        guard button.waitForExistence(timeout: 5) else { throw Missing.contents }
+        if appearance == "dark" {
+            app.typeKey("l", modifierFlags: .command)
+        } else {
+            button.click()
+        }
+        let field = app.textFields["contents.page"]
+        guard field.waitForExistence(timeout: 5) else { throw Missing.contents }
+        let chapter = app.buttons["contents.chapter.3"]
+        guard chapter.waitForExistence(timeout: 5) else { throw Missing.chapter }
+        XCTAssertEqual(chapter.label, "A second observation")
+        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        capture.name = "Contents-\(appearance)"
+        capture.lifetime = .keepAlways
+        add(capture)
+        return field
+    }
+
+    func testGoToPageByKeyboard() throws {
+        let app = try launch("dark")
+        let field = try contents(in: app, appearance: "dark")
+        app.typeText("5")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["contents.error"].waitForExistence(timeout: 4))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("3")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["page.current"].value as? String, "3 of 4")
+    }
+
+    func testOpenChapterFromTheToolbar() throws {
+        let app = try launch("light")
+        let field = try contents(in: app, appearance: "light")
+        app.buttons["contents.chapter.3"].click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["page.current"].value as? String, "2 of 4")
     }
 }

@@ -39,7 +39,8 @@ struct ReaderScene: View {
                 }
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
-                    wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance,
+                    wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
+                        && !reader.pages.isPresented,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
             } else {
@@ -50,12 +51,34 @@ struct ReaderScene: View {
         .background(.background)
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
         .focusedSceneValue(reader)
+        .sheet(
+            isPresented: Binding(
+                get: { reader.pages.isPresented },
+                set: { if !$0 { reader.pages.dismiss() } }
+            )
+        ) {
+            if let reading = reader.display.reading {
+                ContentsPanel(
+                    pages: reader.pages, currentPage: reading.anchor.page,
+                    go: { index in move { try await reader.display.go(to: index) } },
+                    visit: { chapter in move { try await reader.display.visit(chapter) } })
+            }
+        }
         .toolbar {
             if let reading = reader.display.reading {
                 ToolbarItem(placement: .navigation) {
                     Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
                         .accessibilityIdentifier("toolbar.open")
                         .help("Open PDF (⌘O)")
+                }
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        _ = try? reader.pages.show()
+                    } label: {
+                        Label("Contents", systemImage: "list.bullet")
+                    }
+                    .accessibilityIdentifier("toolbar.contents")
+                    .help("Contents and Go to Page (⌘L)")
                 }
                 ToolbarItem(placement: .principal) {
                     Picker(

@@ -10,6 +10,7 @@ public enum ReaderProblem: Equatable {
 public final class ReaderWindow {
     public let display: ReadingPresentation
     public let finder: WindowFind
+    public let pages: WindowContents
     public var session: WindowSession { display.session }
     public private(set) var isOpening = false
     public private(set) var problem: ReaderProblem?
@@ -22,6 +23,7 @@ public final class ReaderWindow {
     public init(session: WindowSession, defaults: UserDefaults? = nil) {
         display = ReadingPresentation(session: session)
         finder = WindowFind(display: display)
+        pages = WindowContents(display: display)
         // Never consult or mutate ordinary preferences for protected reading.
         self.defaults = session.scope == .ordinary ? defaults : nil
         dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
