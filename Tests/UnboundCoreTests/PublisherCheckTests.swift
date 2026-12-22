@@ -221,3 +221,42 @@ func checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch() async throws {
         #expect(await store.checks.subscribers(for: id) == 0)
     }
 }
+
+@Test(arguments: [false, true]) @MainActor
+func switchingToManualDuringAJobStopsOnlyAutomaticWork(automatic: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let grant = try reader.permit()
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .manual(.inserted, etag: "\"b\""),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let first = try await reader.openLink(
+        PublisherURL("https://manuals.example.com/current"), using: client
+    ).reading
+    let id = first.document
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let pending = Task {
+        try await client.check(id, permit: grant, automatic: automatic, progress: pause.stop)
+    }
+    try await observeCheck { pause.waiting }
+    try await store.setUpdates(.manualOnly, for: id, permit: grant)
+    pause.resume()
+    if automatic {
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        #expect(server.requests.count == 1)
+        #expect(try await reader.revisionChoices(in: store).isEmpty)
+    } else {
+        let result = try await pending.value
+        let offer = try #require(try await reader.revisionChoices(in: store).first)
+        #expect(result == .candidate(offer.id))
+        #expect(server.requests.count == 2)
+    }
+    #expect(try await store.item(id, permit: grant).updates == .manualOnly)
+    #expect(try reader.perform(.read).revision == first.revision)
+}

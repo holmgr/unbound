@@ -33,6 +33,14 @@ actor PublisherChecks {
 
     private var jobs: [Work] = []
 
+    /// Queued checks will read the preference when their slot opens.
+    /// Cancel only the automatic transfer that has already reserved a slot.
+    func stopAutomatic(for document: UUID) {
+        for job in jobs where job.document == document && job.automatic {
+            job.worker?.cancel()
+        }
+    }
+
     func subscribers(for id: UUID) -> Int {
         jobs.reduce(0) { $0 + ($1.document == id ? $1.waiting.count : 0) }
     }

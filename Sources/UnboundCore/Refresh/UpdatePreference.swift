@@ -5,13 +5,15 @@ public enum UpdatePreference: String, Codable, Sendable {
 }
 
 extension LibraryStore {
-    public func setUpdates(_ preference: UpdatePreference, for id: UUID, permit: SessionPermit) throws {
+    public func setUpdates(_ preference: UpdatePreference, for id: UUID, permit: SessionPermit) async throws {
         try permit.require(scope)
         try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var document = try db.document(id)
             document.updatePreference = preference
             try db.save(document)
         }
+        if preference == .manualOnly { await checks.stopAutomatic(for: id) }
+        try permit.check()
     }
 }
 
