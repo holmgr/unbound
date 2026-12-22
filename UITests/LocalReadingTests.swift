@@ -4,8 +4,10 @@ import XCTest
 
 @MainActor
 final class LocalReadingTests: XCTestCase {
+    private let guide = "Guide-" + UUID().uuidString
+
     func launch(_ appearance: String, data: Data = ReferenceManual.pdf(.original)) throws -> XCUIApplication {
-        let directory = try ordinaryFolder(["Guide.pdf": data])
+        let directory = try ordinaryFolder([guide + ".pdf": data])
         let app = XCUIApplication()
         app.launchArguments = ["-appearance", appearance, "-ApplePersistenceIgnoreState", "YES"]
         app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
@@ -20,14 +22,19 @@ final class LocalReadingTests: XCTestCase {
     private func chooseManual(in app: XCUIApplication) throws {
         app.typeKey("o", modifierFlags: .command)
         let panel = app.sheets.firstMatch
-        guard panel.waitForExistence(timeout: 5) else { return XCTFail("Missing open sheet") }
-        let file = panel.staticTexts.matching(NSPredicate(format: "value == 'Guide.pdf' OR value == 'Guide'"))
-            .firstMatch
-        guard file.waitForExistence(timeout: 5) else {
-            return XCTFail("Missing sample inside the isolated folder")
-        }
-        file.doubleClick()
+        guard panel.waitForExistence(timeout: 5) else { throw Missing.sheet }
+        let match = NSPredicate(
+            format: "label BEGINSWITH %@ OR value BEGINSWITH %@ OR title BEGINSWITH %@", guide, guide, guide)
+        let file = panel.textFields.matching(match).firstMatch
+        guard file.waitForExistence(timeout: 8) else { throw Missing.guide }
+        // In column view XCTest locates items in document coordinates, sometimes
+        // far beyond the display. Use the panel's native keyboard type selection.
+        app.typeText("Guide-")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 6))
     }
+
+    private enum Missing: Error { case sheet, guide }
 
     func testOpenOrdinaryManualUsingTheFileMenuInBothAppearances() throws {
         for name in ["light", "dark"] {
