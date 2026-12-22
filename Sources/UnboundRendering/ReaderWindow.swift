@@ -12,10 +12,36 @@ public final class ReaderWindow {
     public var session: WindowSession { display.session }
     public private(set) var isOpening = false
     public private(set) var problem: ReaderProblem?
+    public private(set) var dimOriginal: Bool
     private var retryFile: URL?
     public var canRetry: Bool { retryFile != nil }
 
-    public init(session: WindowSession) { display = ReadingPresentation(session: session) }
+    @ObservationIgnored private let defaults: UserDefaults?
+
+    public init(session: WindowSession, defaults: UserDefaults? = nil) {
+        display = ReadingPresentation(session: session)
+        // Never consult or mutate ordinary preferences for protected reading.
+        self.defaults = session.scope == .ordinary ? defaults : nil
+        dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
+    }
+
+    public func setStyle(_ style: ReaderStyle) throws {
+        try display.setStyle(style)
+        if let defaults { defaults.set(try JSONEncoder().encode(style), forKey: "readerStyle") }
+    }
+
+    public func setDimming(_ value: Bool) throws {
+        try session.perform(.inspect)
+        dimOriginal = value
+        defaults?.set(value, forKey: "dimOriginal")
+    }
+
+    private func applyDefaults() throws {
+        guard let data = defaults?.data(forKey: "readerStyle"), data.count <= 1024,
+            let style = try? JSONDecoder().decode(ReaderStyle.self, from: data), style.isValid
+        else { return }
+        try session.perform(.style(style))
+    }
 
     @ObservationIgnored private let files = LocalFiles()
     @ObservationIgnored private var request: UUID?
@@ -43,6 +69,7 @@ public final class ReaderWindow {
                 try await self.session.openFile(file, using: self.files)
                 guard self.request == id else { return }
                 self.isOpening = false
+                try self.applyDefaults()
                 try await self.display.presentCurrent()
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
