@@ -11,7 +11,7 @@ import tempfile
 import signal
 import uuid
 
-from measurements import footprint, timings
+from measurements import footprint, timings, traversal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build" / "RenderProof"
@@ -148,6 +148,21 @@ def benchmark(binary):
     require(within_budget, "First readable content exceeded the budget")
 
 
+def traverse(binary):
+    for engine in ("text", "web"):
+        trial = subprocess.run([binary, "traverse-" + engine], capture_output=True, timeout=180, check=False)
+        records = trial.stdout.splitlines()
+        for code in ("setup", "web", "original", "native", "snapshot", "scope", "scroll", "find"):
+            if f"LAB:failure:{code}".encode() in records:
+                count = sum(row.startswith(b"LAB:travel:") for row in records)
+                raise SystemExit(f"{engine} failed {code} after {count} sections")
+        require(trial.returncode == 0 and b"LAB:sandboxed" in records and b"LAB:traversed" in records,
+                f"Incomplete {engine} traversal ({trial.returncode})")
+        for scheme, (draw, page, find) in traversal(records).items():
+            print(f"{engine:>4} {scheme:>5} n=20 ms p95   draw {draw/1000:7.2f}"
+                  f"   page down {page/1000:7.2f}   find {find/1000:7.2f}", flush=True)
+
+
 def atlas(binary, rendering=False):
     identifier = str(uuid.uuid4()).encode() + b"\n"
 
@@ -191,8 +206,8 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
     actions = {"ordinary": ordinary, "protected": protected, "storage": storage, "network": network,
-               "benchmark": benchmark, "read-memory": atlas, "memory": memory}
-    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|read-memory|memory")
+               "benchmark": benchmark, "traverse": traverse, "read-memory": atlas, "memory": memory}
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|read-memory|memory")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
         actions[sys.argv[1]](build(Path(root), serve=sys.argv[1] == "network"))

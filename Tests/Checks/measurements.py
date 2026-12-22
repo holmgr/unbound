@@ -9,7 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from measurements import footprint, timings
+from measurements import footprint, timings, traversal
 
 
 def samples():
@@ -53,6 +53,17 @@ class FootprintChecks(unittest.TestCase):
         self.assertFalse(footprint(self.rows(peak=1_000_000_000)).within_budget)
         self.assertFalse(footprint(self.rows(growth=500_000)).within_budget)
         self.assertEqual(footprint(self.rows(growth=1_000_000)).groups, (33, 38, 43, 48))
+
+
+class TraversalChecks(unittest.TestCase):
+    def test_requires_full_300_page_runs_and_takes_the_nineteenth_sample_per_operation(self):
+        rows = [f"LAB:travel:{scheme}:{n*15}:{n}:{100-n}:{n*6}".encode()
+                for scheme in ("light", "dark") for n in range(1, 21)]
+        for batch in [rows[:-1], rows + rows[:1], rows[:-1] + [b"LAB:travel:dark:299:1:2:3"],
+                      [b"LAB:travel:light:15:0:1:2"] + rows[1:]]:
+            with self.assertRaises(ValueError):
+                traversal(batch)
+        self.assertEqual(traversal(rows), {"light": (19, 98, 114), "dark": (19, 98, 114)})
 
 
 class DisplayTrialChecks(unittest.TestCase):

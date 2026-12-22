@@ -6,7 +6,7 @@ import UnboundFixtures
 import UnboundRendering
 
 enum TrialError: String, Error {
-    case setup, unsupported, original, web, native, snapshot, cleanup
+    case setup, unsupported, original, web, native, snapshot, cleanup, scroll, find
     case scope, inspection, leak, isolation, storage, transport
 }
 
@@ -30,6 +30,8 @@ enum Experiment {
             case ["atlas-setup"], ["atlas-cleanup"], ["atlas-read"],
                 ["atlas-text-local"], ["atlas-text-cache"], ["atlas-web-local"], ["atlas-web-cache"]:
                 try await atlas(CommandLine.arguments[1])
+            case ["traverse-text"]: try await traverse(web: false)
+            case ["traverse-web"]: try await traverse(web: true)
             case ["timing-text"]: try await latency(web: false)
             case ["timing-web"]: try await latency(web: true)
             case ["protected"]: try await protected(interrupt: false)

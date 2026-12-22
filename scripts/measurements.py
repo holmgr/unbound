@@ -60,3 +60,20 @@ def footprint(rows):
     medians = [sorted(cycles[i:i+5])[2] for i in range(0, 20, 5)]
     sustained = all(later > earlier for earlier, later in zip(medians, medians[1:]))
     return Footprint(peak, reading, tuple(round(v/1e6, 3) for v in medians), peak < 1e9 and not sustained)
+
+
+def traversal(rows):
+    groups = {"light": [], "dark": []}
+    for row in rows:
+        if not row.startswith(b"LAB:travel:"):
+            continue
+        if not re.fullmatch(rb"LAB:travel:(light|dark):[0-9]{2,3}(:[1-9][0-9]{0,9}){3}", row):
+            raise ValueError("Malformed traversal sample")
+        parts = row.split(b":")
+        group = groups[parts[2].decode("ascii")]
+        if int(parts[3]) != 15 * (len(group) + 1):
+            raise ValueError("Missing or repeated section")
+        group.append(tuple(map(int, parts[4:])))
+    if any(len(group) != 20 for group in groups.values()):
+        raise ValueError("Incomplete traversal")
+    return {name: tuple(sorted(column)[18] for column in zip(*group)) for name, group in groups.items()}
