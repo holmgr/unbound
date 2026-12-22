@@ -137,7 +137,20 @@ public actor LocalFiles {
         return try read(url, permit: permit, explicitGrant: true)
     }
 
-    func read(_ url: URL, permit: SessionPermit, explicitGrant: Bool = false) throws -> LocalSnapshot {
+    package func webLocation(at file: URL, permit: SessionPermit) throws -> PublisherURL {
+        try permit.check()
+        try Task.checkCancellation()
+        guard file.pathExtension.lowercased() == "webloc" else { throw LinkFailure.invalidLink }
+        let snapshot = try read(file, permit: permit, byteLimit: PublisherURL.locationByteLimit)
+        let destination = try PublisherURL(webLocation: snapshot.bytes)
+        try permit.check()
+        try Task.checkCancellation()
+        return destination
+    }
+
+    func read(
+        _ url: URL, permit: SessionPermit, explicitGrant: Bool = false, byteLimit: Int = SourcePDF.byteLimit
+    ) throws -> LocalSnapshot {
         try permit.check()
         try Task.checkCancellation()
         try Self.validate(url)
@@ -150,7 +163,7 @@ public actor LocalFiles {
         var result: Result<LocalSnapshot, Error>?
         NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) {
             file in
-            result = Result { try Self.readContents(file, permit: permit) }
+            result = Result { try Self.readContents(file, permit: permit, byteLimit: byteLimit) }
         }
         try permit.check()
         try Task.checkCancellation()
@@ -181,7 +194,9 @@ public actor LocalFiles {
         }
     }
 
-    private static func readContents(_ file: URL, permit: SessionPermit) throws -> LocalSnapshot {
+    private static func readContents(_ file: URL, permit: SessionPermit, byteLimit: Int) throws
+        -> LocalSnapshot
+    {
         try validate(file)
         try permit.check()
         try Task.checkCancellation()
@@ -195,7 +210,7 @@ public actor LocalFiles {
         var initial = stat()
         guard fstat(fd, &initial) == 0 else { throw failure(errno) }
         guard initial.st_mode & S_IFMT == S_IFREG else { throw LocalFailure.notRegular }
-        guard initial.st_size >= 0, initial.st_size <= SourcePDF.byteLimit else {
+        guard initial.st_size >= 0, initial.st_size <= min(byteLimit, SourcePDF.byteLimit) else {
             throw LocalFailure.tooLarge
         }
         var hash = SHA256()

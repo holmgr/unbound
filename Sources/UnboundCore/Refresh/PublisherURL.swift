@@ -41,8 +41,10 @@ public struct PublisherURL: Sendable, Hashable, Codable, CustomStringConvertible
         self.host = host
     }
 
+    static let locationByteLimit = 65_536
+
     public init(webLocation: Data) throws {
-        guard webLocation.count <= 65_536,
+        guard webLocation.count <= Self.locationByteLimit,
             let dictionary = try? PropertyListSerialization.propertyList(from: webLocation, format: nil)
                 as? [String: Any], let string = dictionary["URL"] as? String
         else { throw LinkFailure.invalidLink }
