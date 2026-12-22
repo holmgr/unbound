@@ -32,10 +32,11 @@ public final class ReaderWindow: ReadingSurface {
 
     @ObservationIgnored private let defaults: UserDefaults?
 
-    public private(set) var localItems: [RememberedFile] = []
+    public let library: WindowLibrary
+    public var localItems: [RememberedFile] { library.localItems }
     public private(set) var isRemembering = false
     public var confirmRemember = false
-    public private(set) var filesUnavailable = false
+    public var filesUnavailable: Bool { library.filesUnavailable }
     public private(set) var removedDestination = false
 
     public var canPresentFilePanel: Bool {
@@ -74,20 +75,15 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func loadRecentFiles() async {
-        guard let grant = try? session.permit() else { return }
-        do {
-            try await refreshFiles()
-        } catch {
-            if !Task.isCancelled, (try? session.validate(grant)) != nil { filesUnavailable = true }
-        }
+        await library.loadRecentFiles()
     }
+
     public var canRemember: Bool {
         store != nil && linkDraft == nil && display.reading?.origin == .local
             && display.progress.status == .inactive
             && !isRemembering && !isOpening
     }
     @ObservationIgnored private let store: LibraryStore?
-    @ObservationIgnored private var listing = UUID()
     @ObservationIgnored private var registration: Task<Void, Never>?
 
     @ObservationIgnored private let client: LinkedLibrary?
@@ -101,6 +97,7 @@ public final class ReaderWindow: ReadingSurface {
         self.client = client
         let store = client?.store
         self.store = store
+        library = WindowLibrary(session: session, store: store)
         recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
@@ -288,17 +285,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func refreshFiles() async throws {
-        let grant = try session.permit()
-        guard let store else { return }
-        let ticket = UUID()
-        listing = ticket
-        let items = try await store.localItems(permit: grant)
-        try session.validate(grant)
-        try Task.checkCancellation()
-        if listing == ticket {
-            localItems = items
-            filesUnavailable = false
-        }
+        try await library.refreshFiles()
     }
 
     @discardableResult
@@ -528,7 +515,7 @@ public final class ReaderWindow: ReadingSurface {
         switch outcome {
         case .choose(let match): return match
         case .displayed(let retention):
-            if case .file = source { filesUnavailable = retention == .unavailable }
+            if case .file = source { library.filesUnavailable = retention == .unavailable }
             if retention == .remembered, let store { try display.progress.begin(in: store) }
             return nil
         }
@@ -883,10 +870,8 @@ public final class ReaderWindow: ReadingSurface {
         libraryID = nil
         showsDropTarget = false
         confirmRemember = false
-        filesUnavailable = false
+        library.clear()
         removedDestination = false
-        listing = UUID()
-        localItems = []
         isRemembering = false
         registration?.cancel()
         registration = nil
@@ -924,9 +909,7 @@ extension ReaderWindow: LibraryObserver {
             }
             return
         }
-        // Invalidate a list read that started before the removal committed.
-        listing = UUID()
-        localItems.removeAll { $0.id == document }
+        library.forgotFile(document)
         removal.forgot(document)
         if display.reading?.document == document {
             removedDestination = true
