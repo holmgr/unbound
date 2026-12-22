@@ -32,7 +32,7 @@ public final class WindowSession {
     private var navigation: UUID?
     private var committingRevision = false
     private var content: WindowContent?
-    private let surfaces = NSHashTable<AnyObject>.weakObjects()
+    private let surfaces = ReadingSurfaces()
 
     public init(scope: Protection, id: UUID = UUID(), authenticator: (any SessionAuthenticating)? = nil) {
         self.scope = scope
@@ -91,7 +91,7 @@ public final class WindowSession {
         current?.revoke()
         current = nil
         content = nil
-        clearSurfaces()
+        surfaces.clear()
         cancelOpen()
         let pending = attempt != nil
         attempt = nil
@@ -204,7 +204,7 @@ public final class WindowSession {
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
-        clearSurfaces()
+        surfaces.clear()
         try validate(grant)
         return reading
     }
@@ -277,10 +277,23 @@ extension WindowSession {
         guard try perform(.read).revision == revision else { throw .stale }
         surfaces.add(surface)
     }
+}
 
-    private func clearSurfaces() {
-        let bound = surfaces.allObjects
-        surfaces.removeAllObjects()
+// Keep permit revocation synchronous on the releasing thread. Only view cleanup
+// needs to hop to the main actor if the last owner disappears on another executor.
+@MainActor
+private final class ReadingSurfaces {
+    private let views = NSHashTable<AnyObject>.weakObjects()
+
+    isolated deinit { clear() }
+
+    func add(_ surface: any ReadingSurface) {
+        views.add(surface)
+    }
+
+    func clear() {
+        let bound = views.allObjects
+        views.removeAllObjects()
         for case let surface as any ReadingSurface in bound {
             surface.clearReading()
         }

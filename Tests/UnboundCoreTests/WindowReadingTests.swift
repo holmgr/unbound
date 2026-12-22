@@ -163,3 +163,26 @@ func adjacentPagesNeverMoveTheViewportOrEscapeTheCurrentOpening() async throws {
     a.close()
     #expect(throws: ReadingError.closed) { try a.read(slice) }
 }
+
+@Test @MainActor
+func retainedSurfacesAreClearedWhenTheLastWindowOwnerDisappears() async throws {
+    let reader = Canvas()
+    let original = Canvas()
+    weak var released: WindowSession?
+    let permit: SessionPermit
+    do {
+        let owner = WindowSession(scope: .protected, authenticator: FixtureOwner())
+        released = owner
+        try await owner.unlock()
+        permit = try owner.permit()
+        let reading = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+        try owner.bind(reader, to: reading.revision)
+        try owner.bind(original, to: reading.revision)
+        reader.verify = { #expect(throws: ReadingError.stale) { try permit.check() } }
+        #expect(reader.resets == 0 && original.resets == 0)
+        withExtendedLifetime(owner) {}
+    }
+    #expect(released == nil)
+    #expect(throws: ReadingError.stale) { try permit.check() }
+    #expect(reader.resets == 1 && original.resets == 1)
+}

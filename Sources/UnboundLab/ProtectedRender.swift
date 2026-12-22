@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import PDFKit
 import RenderComparison
 import UnboundCore
 import UnboundFixtures
@@ -105,6 +106,43 @@ extension Experiment {
         try await inspect(marker: marker)
         try await owner.unlock()
         guard (try? owner.read(slice)) == nil, web.web == nil, !web.ready else { throw TrialError.isolation }
+        try await verifyDisposal(marker: marker)
+        try await inspect(marker: marker)
         print("LAB:verified")
+    }
+
+    private static func verifyDisposal(marker: UUID) async throws {
+        let text: NativeReader
+        let web: WebReaderTrial
+        let original: OriginalReader
+        let pdf: PDFView
+        let passageView: NSTextView
+        let permit: SessionPermit
+        weak var disposed: WindowSession?
+        do {
+            let session = WindowSession(scope: .protected, authenticator: FixtureSession())
+            disposed = session
+            try await session.unlock()
+            permit = try session.permit()
+            let book = try await session.open(OpenPDF(data: ReferenceManual.pdf(.original, sentinel: marker)))
+            let slice = try await session.slice(pages: 0..<4, for: book.revision)
+            text = NativeReader(frame: bounds, owner: session)
+            web = WebReaderTrial(frame: bounds, owner: session)
+            original = OriginalReader(frame: bounds, owner: session)
+            try text.display(slice, scheme: .dark, increasedContrast: false)
+            try web.display(slice, scheme: .dark, increasedContrast: false)
+            try original.display(book.revision, at: passage, scheme: .dark)
+            guard let pageView = original.subviews.compactMap({ $0 as? PDFView }).first,
+                pageView.document != nil, let view = text.documentView as? NSTextView,
+                view.string.contains(marker.uuidString), web.web != nil
+            else { throw TrialError.setup }
+            pdf = pageView
+            passageView = view
+            withExtendedLifetime(session) {}
+        }
+        guard disposed == nil, (try? permit.check()) == nil, passageView.string.isEmpty,
+            (passageView.accessibilityValue() ?? "").isEmpty, text.selectionStart == nil,
+            web.web == nil, web.subviews.isEmpty, pdf.document == nil, original.pageIndex == nil
+        else { throw TrialError.cleanup }
     }
 }
