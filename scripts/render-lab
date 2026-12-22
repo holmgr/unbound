@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import signal
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build" / "RenderProof"
@@ -70,10 +72,43 @@ def ordinary(binary):
     print("Ordinary sandbox controls passed. Review six synthetic previews under .build/RenderProof.")
 
 
+def sensitive_run(binary, mode, marker, *, killed=False):
+    # No shell, user-visible arguments, XCTest diagnostics or persisted process output.
+    trial = subprocess.run([binary, mode], input=marker + b"\n", capture_output=True,
+                           timeout=90, check=False)
+    output = trial.stdout + trial.stderr
+    for value in (marker, marker.lower()):
+        for encoding in ("utf-8", "utf-16-le", "utf-16-be"):
+            require(value.decode().encode(encoding) not in output, "sensitive output rejected")
+    require(b"LAB:image:" not in output, "unexpected image")
+    if mode == "positive-control":
+        require(trial.returncode == 1 and b"LAB:failure:leak" in trial.stdout,
+                "expected deliberate memory probe failure")
+        return
+    expected = -signal.SIGKILL if killed else 0
+    if trial.returncode != expected:
+        for reason in ("setup", "web", "original", "native", "snapshot", "cleanup", "scope",
+                       "inspection", "leak", "isolation", "unsupported", "storage"):
+            if f"LAB:failure:{reason}".encode() in trial.stdout:
+                raise SystemExit("lab " + mode + " failed " + reason)
+        raise SystemExit("lab " + mode + " failed")
+    require(b"LAB:verified" in trial.stdout, "sensitive checks incomplete")
+
+
+def protected(binary):
+    sensitive_run(binary, "positive-control", str(uuid.uuid4()).upper().encode())
+    for mode in ("protected", "interrupt-render"):
+        marker = str(uuid.uuid4()).upper().encode()
+        sensitive_run(binary, mode, marker, killed=mode.startswith("interrupt-"))
+        sensitive_run(binary, "inspect", marker)
+    print("Protected renderer checks passed during access, after lock and on fresh launches after exit and SIGKILL.")
+
+
 if __name__ == "__main__":
     os.chdir(ROOT)
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
-    require(sys.argv[1:] == ["ordinary"], "usage: scripts/render-lab ordinary")
+    actions = {"ordinary": ordinary, "protected": protected}
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
-        ordinary(build(Path(root)))
+        actions[sys.argv[1]](build(Path(root)))

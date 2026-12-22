@@ -7,6 +7,7 @@ import UnboundRendering
 
 enum TrialError: String, Error {
     case setup, unsupported, original, web, native, snapshot, cleanup
+    case scope, inspection, leak, isolation
 }
 
 @main @MainActor
@@ -26,6 +27,15 @@ enum Experiment {
         do {
             switch Array(CommandLine.arguments.dropFirst()) {
             case ["ordinary"]: try await ordinary()
+            case ["protected"]: try await protected(interrupt: false)
+            case ["interrupt-render"]: try await protected(interrupt: true)
+            case ["inspect"]:
+                try await inspect(marker: readMarker())
+                print("LAB:verified")
+            case ["positive-control"]:
+                let marker = try readMarker()
+                if MarkerCheck(marker).detects(Data(marker.uuidString.utf8)) { throw TrialError.leak }
+                throw TrialError.setup
             default: throw TrialError.unsupported
             }
         } catch {
