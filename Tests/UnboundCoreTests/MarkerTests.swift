@@ -40,3 +40,14 @@ import UnboundFixtures
     #expect(try check.detectsFiles(in: root))
     #expect(throws: (any Error).self) { try check.detectsFiles(in: outside) }
 }
+
+@Test func interruptedTransfersIncludeThePositiveControlInTheirFirstBytes() {
+    let token = UUID()
+    let check = MarkerCheck(token)
+    let guide = ReferenceManual.pdf(.original, sentinel: token)
+    let atlas = ScaleManual.illustrated(sentinel: token)
+    let shortPrefix = check.detects(guide.prefix(512))
+    let networkPrefix = check.detects(atlas.prefix(64))
+    let negative = check.detects(ReferenceManual.pdf(.original).prefix(512))
+    #expect(shortPrefix && networkPrefix && !negative)
+}

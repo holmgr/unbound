@@ -95,6 +95,7 @@ extension Experiment {
                 try await store.append(bytes[offset..<end], to: transfer.ticket)
                 offset = end
                 if offset == stride {
+                    guard MarkerCheck(marker).detects(bytes.prefix(offset)) else { throw TrialError.setup }
                     try await inspect(marker: marker)
                     if mode == "write-lock" {
                         owner.lock()

@@ -8,7 +8,7 @@ private final class StreamProbe {
     var failure: TrialError?
 
     func check(_ event: TransferProgress, mode: String, marker: UUID, owner: WindowSession) async {
-        guard !inspected, case .receiving(let bytes, let total) = event, let total, bytes > 0, bytes < total
+        guard !inspected, case .receiving(let bytes, let total) = event, let total, bytes >= 64, bytes < total
         else { return }
         inspected = true
         do {
@@ -32,6 +32,7 @@ extension Experiment {
     {
         let trial = StreamProbe()
         let bytes = await Task.detached { ScaleManual.illustrated(sentinel: marker) }.value
+        guard MarkerCheck(marker).detects(bytes.prefix(64)) else { throw TrialError.setup }
         let server = try await LocalPublisher.start([
             .init(
                 200,

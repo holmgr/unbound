@@ -25,7 +25,10 @@ struct ProofPage {
 }
 
 enum SyntheticPDF {
-    static func render(_ pages: [ProofPage], title: String = "A Field Guide to Tides", charts: Bool = false)
+    static func render(
+        _ pages: [ProofPage], title: String = "A Field Guide to Tides", charts: Bool = false,
+        sentinel: UUID? = nil
+    )
         -> Data
     {
         precondition(!pages.isEmpty)
@@ -56,6 +59,8 @@ enum SyntheticPDF {
         objects.append("<< /Title (\(title)) /Author (Unbound Fixtures) >>")
 
         var result = Data("%PDF-1.4\n".utf8)
+        // A PDF comment gives even very early interruption trials an observable positive control.
+        if let sentinel { result.append(contentsOf: "%\(sentinel.uuidString)\n".utf8) }
         result.reserveCapacity(4096 + imageCount * Chart.size)
         var xref = "xref\n0 \(objects.count + 1 + imageCount)\n0000000000 65535 f \n"
         for (index, object) in objects.enumerated() {

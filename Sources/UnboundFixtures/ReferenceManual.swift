@@ -16,7 +16,8 @@ public enum ReferenceManual: String, Sendable {
             pages[index].line("THE HARBOR SERIES", y: 750, size: 9, face: .heading)
             pages[index].line("\(index + 1)", y: 40, x: 300, size: 10)
         }
-        return SyntheticPDF.render(pages, title: sentinel?.uuidString ?? "A Field Guide to Tides")
+        return SyntheticPDF.render(
+            pages, title: sentinel?.uuidString ?? "A Field Guide to Tides", sentinel: sentinel)
     }
 
     private static var introduction: ProofPage {

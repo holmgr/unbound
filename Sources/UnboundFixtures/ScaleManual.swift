@@ -30,7 +30,8 @@ public enum ScaleManual {
             if let sentinel { page.line(sentinel.uuidString, y: 58, size: 11, face: .code) }
             return page
         }
-        return SyntheticPDF.render(pages, title: sentinel?.uuidString ?? "Tidal Atlas", charts: true)
+        return SyntheticPDF.render(
+            pages, title: sentinel?.uuidString ?? "Tidal Atlas", charts: true, sentinel: sentinel)
     }
 }
 
