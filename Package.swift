@@ -10,10 +10,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "UnboundCore"),
+        .target(name: "UnboundFixtures"),
         .executableTarget(
-            name: "UnboundDriver", dependencies: ["UnboundCore"], resources: [.copy("Scenarios")]
+            name: "UnboundDriver", dependencies: ["UnboundCore", "UnboundFixtures"],
+            resources: [.copy("Scenarios")]
         ),
-        .testTarget(name: "UnboundCoreTests", dependencies: ["UnboundCore"]),
+        .testTarget(name: "UnboundCoreTests", dependencies: ["UnboundCore", "UnboundFixtures"]),
     ],
     swiftLanguageModes: [.v6]
 )
