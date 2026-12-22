@@ -103,6 +103,19 @@ public final class LocalReview: ReadingSurface {
         return check
     }
 
+    @discardableResult
+    public func checkOnReturn() -> Task<Bool, Never>? {
+        guard let monitor, monitor.isActive, notice != .moved, !isChecking else { return nil }
+        let id = current
+        return Task { [weak self] in
+            guard await monitor.hasChanged(), let self, self.current == id,
+                let review = self.check()
+            else { return false }
+            await review.value
+            return monitor.isActive
+        }
+    }
+
     public func later() {
         guard offer != nil else { return }
         notice = .later

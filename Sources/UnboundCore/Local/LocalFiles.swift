@@ -43,13 +43,13 @@ struct FileStamp: Equatable, Sendable {
         changedFraction = info.st_ctimespec.tv_nsec
     }
 
-    func matches(_ url: URL) -> Bool {
+    static func read(at url: URL) -> FileStamp? {
         url.withUnsafeFileSystemRepresentation { path in
             var latest = stat()
             guard let path, lstat(path, &latest) == 0, latest.st_mode & S_IFMT == S_IFREG else {
-                return false
+                return nil
             }
-            return self == FileStamp(latest)
+            return FileStamp(latest)
         }
     }
 }
@@ -78,8 +78,20 @@ public actor LocalFiles {
         let acquired = scopes.begin(url)
         NSFileCoordinator.addFilePresenter(presenter)
         // Catch replacements during extraction, before this observer existed.
-        if !source.stamp.matches(url) { presenter.presentedItemDidChange() }
+        if source.stamp != FileStamp.read(at: url) { presenter.presentedItemDidChange() }
         return acquired
+    }
+
+    /// Only the original presented file can be checked under the active grant.
+    func currentStamp(_ presenter: LocalPresenter, at url: URL, permit: SessionPermit) throws -> FileStamp? {
+        try permit.check()
+        try Task.checkCancellation()
+        guard presenter.presentedItemURL == url else { throw ReadingError.stale }
+        let current = FileStamp.read(at: url)
+        try permit.check()
+        try Task.checkCancellation()
+        guard presenter.presentedItemURL == url else { throw ReadingError.stale }
+        return current
     }
 
     func stopPresenting(_ presenter: LocalPresenter, at url: URL, acquired: Bool) {

@@ -141,3 +141,47 @@ func localReviewClearsPrivateOffersAndIgnoresDelayedChecksAfterLock() async thro
     await late?.value
     #expect(reader.changes.notice == .none && reader.changes.check() == nil)
 }
+
+@Test @MainActor
+func localReviewOnReturnChecksAnUncoordinatedEditAndPreservesDeferral() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let before = try #require(reader.display.reading?.revision)
+    let review = reader.changes
+    #expect(await review.checkOnReturn()?.value == false)
+    try ReferenceManual.pdf(.inserted).write(to: fixture.file, options: .atomic)
+    #expect(await review.checkOnReturn()?.value == true)
+    #expect(review.notice == .available)
+    review.later()
+    #expect(await review.checkOnReturn()?.value == false)
+    #expect(review.notice == .later)
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    #expect(await review.checkOnReturn()?.value == true)
+    #expect(review.notice == .available)
+    #expect(reader.display.reading?.revision == before)
+    try FileManager.default.removeItem(at: fixture.file)
+    #expect(await review.checkOnReturn()?.value == true)
+    #expect(review.notice == .removed)
+    #expect(await review.checkOnReturn()?.value == false)
+    try ReferenceManual.pdf(.original).write(to: fixture.file)
+    #expect(await review.checkOnReturn()?.value == true)
+    #expect(review.notice == .none)
+    reader.close()
+    #expect(review.checkOnReturn() == nil)
+}
+
+@Test @MainActor
+func localReviewOnReturnDoesNotCheckAPrivateFileAfterRevocation() async throws {
+    let fixture = try await ReviewFixture(scope: .protected)
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try ReferenceManual.pdf(.inserted).write(to: fixture.file)
+    let pending = reader.changes.checkOnReturn()
+    let check = try #require(pending)
+    reader.session.lock()
+    #expect(await check.value == false)
+    let denied = reader.changes.checkOnReturn() == nil
+    #expect(denied)
+    #expect(reader.changes.notice == .none)
+}

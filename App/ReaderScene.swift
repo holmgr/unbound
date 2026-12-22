@@ -64,6 +64,10 @@ struct ReaderScene: View {
         }
         .background(.background)
         .background(ReaderFocus(reader: reader))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+            _ in
+            reader.changes.checkOnReturn()
+        }
         .task { await reader.loadRecentFiles() }
         .alert("Remember this PDF?", isPresented: $reader.confirmRemember) {
             Button("Cancel", role: .cancel) {}

@@ -8,7 +8,18 @@ public enum LocalFileEvent: Sendable { case changed, moved, removed }
     private var unbind: (() -> Void)?
     private var listener: Task<Void, Never>?
 
-    fileprivate init(presenter: LocalPresenter, files: LocalFiles, url: URL, acquired: Bool) {
+    private var inspect: (@Sendable () async throws -> FileStamp?)?
+    private var lastStamp: FileStamp?
+
+    fileprivate init(
+        presenter: LocalPresenter, files: LocalFiles, source: LocalSource,
+        permit: SessionPermit, acquired: Bool
+    ) {
+        let url = source.url
+        lastStamp = source.stamp
+        inspect = {
+            try await files.currentStamp(presenter, at: url, permit: permit)
+        }
         unbind = {
             presenter.stop()
             Task { await files.stopPresenting(presenter, at: url, acquired: acquired) }
@@ -29,7 +40,19 @@ public enum LocalFileEvent: Sendable { case changed, moved, removed }
         }
     }
 
+    package func hasChanged() async -> Bool {
+        guard let inspect else { return false }
+        do {
+            let present = try await inspect()
+            guard isActive, present != lastStamp else { return false }
+            lastStamp = present
+            return true
+        } catch { return false }
+    }
+
     public func clearReading() {
+        inspect = nil
+        lastStamp = nil
         listener?.cancel()
         listener = nil
         unbind?()
@@ -84,7 +107,7 @@ extension WindowSession {
         let presenter = LocalPresenter(current.file.url, events: stream.continuation)
         let acquired = try await files.startPresenting(presenter, source: current.file, permit: grant)
         let monitor = LocalMonitor(
-            presenter: presenter, files: files, url: current.file.url, acquired: acquired)
+            presenter: presenter, files: files, source: current.file, permit: grant, acquired: acquired)
         do {
             try validate(grant)
             try Task.checkCancellation()
