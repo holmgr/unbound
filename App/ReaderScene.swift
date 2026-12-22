@@ -51,6 +51,7 @@ struct ReaderScene: View {
         .background(.background)
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
         .focusedSceneValue(reader)
+        .focusedSceneValue(\.readingJump, jump)
         .sheet(
             isPresented: Binding(
                 get: { reader.pages.isPresented },
@@ -60,7 +61,7 @@ struct ReaderScene: View {
             if let reading = reader.display.reading {
                 ContentsPanel(
                     pages: reader.pages, currentPage: reading.anchor.page,
-                    go: { index in move { try await reader.display.go(to: index) } },
+                    go: { index in jump(.page(index)) },
                     visit: { chapter in move { try await reader.display.visit(chapter) } })
             }
         }
@@ -85,7 +86,7 @@ struct ReaderScene: View {
                         "Reading view",
                         selection: Binding(
                             get: { reading.mode },
-                            set: { mode in move { try await reader.display.setMode(mode) } }
+                            set: { mode in jump(.mode(mode)) }
                         )
                     ) {
                         if reading.summary.allowsCopy { Text("Reader").tag(ReadingMode.reader) }
@@ -139,13 +140,13 @@ struct ReaderScene: View {
         let count = reading.summary.pageCount
         return HStack(spacing: 8) {
             Button {
-                move { try await reader.display.go(to: index - 1) }
+                jump(.page(index - 1))
             } label: {
                 Label("Previous page", systemImage: "chevron.backward")
             }
             .disabled(index == 0)
             .accessibilityIdentifier("page.previous")
-            .help("Previous page")
+            .help("Previous page (⌥⌘↑)")
             Text("\(index + 1) of \(count)")
                 .monospacedDigit()
                 .accessibilityLabel("Current page")
@@ -153,15 +154,30 @@ struct ReaderScene: View {
                 .accessibilityIdentifier("page.current")
                 .fixedSize()
             Button {
-                move { try await reader.display.go(to: index + 1) }
+                jump(.page(index + 1))
             } label: {
                 Label("Next page", systemImage: "chevron.forward")
             }
             .disabled(index + 1 >= count)
             .accessibilityIdentifier("page.next")
-            .help("Next page")
+            .help("Next page (⌥⌘↓)")
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func jump(_ destination: ReadingJump) {
+        guard let revision = reader.display.reading?.revision else { return }
+        move {
+            let current = try reader.session.perform(.inspect)
+            guard current.revision == revision else { return }
+            switch destination {
+            case .page(let page):
+                guard (0..<current.summary.pageCount).contains(page) else { return }
+                try await reader.display.go(to: page)
+            case .mode(let mode):
+                try await reader.display.setMode(mode)
+            }
+        }
     }
 
     private func move(_ action: @escaping @MainActor () async throws -> Void) {

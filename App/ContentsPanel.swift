@@ -2,14 +2,50 @@ import SwiftUI
 import UnboundCore
 import UnboundRendering
 
+enum ReadingJump: Sendable {
+    case page(Int)
+    case mode(ReadingMode)
+}
+
+private struct JumpKey: FocusedValueKey {
+    typealias Value = @MainActor (ReadingJump) -> Void
+}
+
+extension FocusedValues {
+    var readingJump: (@MainActor (ReadingJump) -> Void)? {
+        get { self[JumpKey.self] }
+        set { self[JumpKey.self] = newValue }
+    }
+}
+
 struct NavigationCommands: Commands {
     @FocusedValue(ReaderWindow.self) private var reader
+    @FocusedValue(\.readingJump) private var jump
 
     var body: some Commands {
+        let current = reader?.display.reading
+        let page = current?.anchor.page ?? 0
+        let unavailable = jump == nil || current == nil || reader?.pages.isPresented == true
+        CommandGroup(before: .toolbar) {
+            Button("Show Reader") { jump?(.mode(.reader)) }
+                .keyboardShortcut("1")
+                .disabled(unavailable || current?.summary.allowsCopy != true || current?.mode == .reader)
+            Button("Show Original") { jump?(.mode(.original)) }
+                .keyboardShortcut("2")
+                .disabled(unavailable || current?.mode == .original)
+            Divider()
+        }
         CommandMenu("Go") {
+            Button("Previous Page") { jump?(.page(page - 1)) }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(unavailable || page == 0)
+            Button("Next Page") { jump?(.page(page + 1)) }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(unavailable || page + 1 >= (current?.summary.pageCount ?? 0))
+            Divider()
             Button("Go to Page…") { _ = try? reader?.pages.show() }
                 .keyboardShortcut("l")
-                .disabled(reader?.display.reading == nil || reader?.pages.isPresented == true)
+                .disabled(unavailable)
         }
     }
 }

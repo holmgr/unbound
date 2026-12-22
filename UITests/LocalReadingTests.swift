@@ -229,3 +229,37 @@ extension LocalReadingTests {
         XCTAssertEqual(app.staticTexts["page.current"].value as? String, "2 of 4")
     }
 }
+
+extension LocalReadingTests {
+    func testKeyboardSwitchesBetweenTheDiagramAndReading() throws {
+        let app = try launch("light")
+        try chooseManual(in: app)
+        let text = app.textViews["reader.passage"]
+        guard text.waitForExistence(timeout: 6) else { return XCTFail("Missing Reader") }
+        func expectPage(_ index: Int, line: UInt = #line) {
+            let item = app.staticTexts.matching(
+                NSPredicate(
+                    format: "identifier == %@ AND value == %@", "page.current", "\(index) of 4"))
+            XCTAssertTrue(item.firstMatch.waitForExistence(timeout: 4), "Expected \(index)", line: line)
+        }
+        let turn: XCUIElement.KeyModifierFlags = [.command, .option]
+        app.typeKey(.downArrow, modifierFlags: turn)
+        expectPage(2)
+        app.typeKey(.downArrow, modifierFlags: turn)
+        expectPage(3)
+        app.typeKey("2", modifierFlags: .command)
+        guard text.waitForNonExistence(timeout: 5) else { return XCTFail("Still in Reader") }
+        expectPage(3)
+        let original = app.descendants(matching: .any)["original.pages"]
+        XCTAssertTrue(original.waitForExistence(timeout: 4))
+        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        capture.name = "Keyboard-Original"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        expectPage(3)
+        app.typeKey(.upArrow, modifierFlags: turn)
+        expectPage(2)
+    }
+}
