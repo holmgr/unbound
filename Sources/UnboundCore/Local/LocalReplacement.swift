@@ -5,9 +5,18 @@ public struct LocalReplacement: Identifiable, Sendable {
     public let id: UUID
     let context: RevisionContext
     let digest: Data
-    let opening: UUID
+    enum Basis: Sendable {
+        case displayed(UUID)
+        case saved(ticket: OpenTicket, restoring: Bool, order: InputOrder)
+    }
+    let basis: Basis
+    public var document: UUID { context.document }
+
     package func matches(_ other: Self) -> Bool {
-        opening == other.opening && digest == other.digest && access?.generation == other.access?.generation
+        guard case .displayed(let opening) = basis, case .displayed(opening) = other.basis else {
+            return false
+        }
+        return digest == other.digest && access?.generation == other.access?.generation
     }
 
     let access: LocalAccess?
@@ -42,7 +51,8 @@ extension WindowSession {
             return offer
         }
         return LocalReplacement(
-            id: UUID(), context: context, digest: candidate.source.digest, opening: current.id, access: nil)
+            id: UUID(), context: context, digest: candidate.source.digest, basis: .displayed(current.id),
+            access: nil)
     }
 
     @discardableResult
@@ -51,7 +61,7 @@ extension WindowSession {
     ) async throws -> RevisionResult {
         try require(offer.context)
         let current = try localOpening()
-        guard current.id == offer.opening, current.library === offer.access?.store else {
+        guard case .displayed(current.id) = offer.basis, current.library === offer.access?.store else {
             throw ReadingError.stale
         }
         let previous = try captureProgress(.restoreWindow).record

@@ -12,7 +12,7 @@ extension LibraryStore {
         // even when one has already accepted the change.
         let id = saved.revisions.first(where: { $0.value == digest })?.key ?? UUID()
         return LocalReplacement(
-            id: id, context: context, digest: digest, opening: opening,
+            id: id, context: context, digest: digest, basis: .displayed(opening),
             access: LocalAccess(store: self, generation: saved.access))
     }
 
@@ -34,6 +34,10 @@ extension LibraryStore {
                 latest.revisions[context.displayed] != nil,
                 latest.revisions[offer.id].map({ $0 == file.digest }) ?? true
             else { throw ReadingError.stale }
+            if case .saved = offer.basis { _ = try latest.previousReading(for: offer) }
+            var departures = latest.history.departures ?? [:]
+            departures[context.window, default: [:]][context.displayed] = change.previous.passage.position
+            latest.history.departures = departures
             latest.access = UUID()
             latest.bookmark = bookmark
             latest.current = offer.id

@@ -194,15 +194,22 @@ public final class WindowSession {
         )
         try request.cachedAccess?.check(grant, ticket: ticket)
         if let change = request.localChange {
-            try require(change.offer.context)
-            let prior = try perform(.inspect)
-            guard try localOpening().id == change.offer.opening,
-                try localOpening().library === change.offer.access?.store,
-                request.local?.digest == change.offer.digest,
-                prior.anchor == change.previous.passage.position, prior.mode == change.previous.mode,
-                prior.style == change.previous.style
-            else { throw ReadingError.stale }
-            reading.appearance = prior.appearance
+            guard request.local?.digest == change.offer.digest else { throw ReadingError.stale }
+            switch change.offer.basis {
+            case .displayed(let opening):
+                try require(change.offer.context)
+                let prior = try perform(.inspect)
+                guard try localOpening().id == opening,
+                    try localOpening().library === change.offer.access?.store,
+                    prior.anchor == change.previous.passage.position, prior.mode == change.previous.mode,
+                    prior.style == change.previous.style
+                else { throw ReadingError.stale }
+                reading.appearance = prior.appearance
+            case .saved(let review, _, _):
+                guard ticket.id == review.id, change.offer.context.permit === grant,
+                    change.offer.context.window == id, request.remembered != nil
+                else { throw ReadingError.stale }
+            }
         }
         if let change = request.activation {
             try require(change.choice.context)
