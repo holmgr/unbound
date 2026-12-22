@@ -260,3 +260,43 @@ func switchingToManualDuringAJobStopsOnlyAutomaticWork(automatic: Bool) async th
     #expect(try await store.item(id, permit: grant).updates == .manualOnly)
     #expect(try reader.perform(.read).revision == first.revision)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func closingTheFirstOrdinaryReaderLeavesOnlyAuthorizedSubscribers(closeBoth: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let server = try await LocalPublisher.start([.manual(.original, etag: "\"a\""), .init(304)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let first = WindowSession(scope: .ordinary)
+    let second = WindowSession(scope: .ordinary)
+    defer {
+        first.close()
+        second.close()
+    }
+    let opened = try await first.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+    let id = opened.reading.document
+    try await second.openSaved(id, from: store)
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let firstGrant = try first.permit()
+    let secondGrant = try second.permit()
+    let one = Task { try await client.check(id, permit: firstGrant, progress: pause.stop) }
+    try await observeCheck { pause.waiting }
+    let two = Task { try await client.check(id, permit: secondGrant) }
+    try await observeCheck { await store.checks.subscribers(for: id) == 2 }
+    first.close()
+    if closeBoth { second.close() }
+    pause.resume()
+    await #expect(throws: ReadingError.stale) { try await one.value }
+    if closeBoth {
+        await #expect(throws: ReadingError.stale) { try await two.value }
+        #expect(server.requests.count == 1)
+    } else {
+        #expect(try await two.value == .unchanged)
+        #expect(server.requests.count == 2)
+        #expect(try await store.item(id, permit: secondGrant).lastFailure == nil)
+    }
+    #expect(await store.checks.subscribers(for: id) == 0)
+}

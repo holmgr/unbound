@@ -1,4 +1,26 @@
 import Foundation
+import os
+
+/// A shared ordinary transfer must not borrow the lifetime of the first
+/// reader. Revoke its work-only permit synchronously with the last reader.
+/// Private transfers always run with the originating session's exact grant.
+private final class OrdinarySubscribers: Sendable {
+    let permit = SessionPermit()
+    private let members = OSAllocatedUnfairLock<Set<UUID>?>(initialState: [])
+
+    func join(_ id: UUID) -> Bool {
+        members.withLock { $0?.insert(id).inserted == true }
+    }
+
+    func leave(_ id: UUID) {
+        let last = members.withLock { group in
+            guard group?.remove(id) != nil, group?.isEmpty == true else { return false }
+            group = nil
+            return true
+        }
+        if last { permit.revoke() }
+    }
+}
 
 /// One queue per store. A request can feed multiple readers, but it never
 /// grants a new view. An explicit validation still needs its own open ticket.
@@ -10,6 +32,7 @@ actor PublisherChecks {
         let permit: SessionPermit
         let progress: Progress
         let continuation: CheckedContinuation<RefreshResult?, any Error>
+        let hook: UUID
     }
 
     private struct Work {
@@ -18,7 +41,8 @@ actor PublisherChecks {
         let document: UUID
         let automatic: Bool
         let trigger: RefreshTrigger?
-        var owner: SessionPermit
+        let owner: SessionPermit
+        let ordinary: OrdinarySubscribers?
         var waiting: [UUID: Subscriber] = [:]
         var worker: Task<Void, Never>?
 
@@ -51,21 +75,33 @@ actor PublisherChecks {
     ) async throws -> RefreshResult? {
         try permit.require(client.store.scope)
         let subscriber = UUID()
-        let hook = try permit.cancelOnRevoke { [weak self] in
-            Task { await self?.withdraw(subscriber) }
-        }
-        defer { permit.finished(hook) }
         let result: RefreshResult? = try await withTaskCancellationHandler {
             try Task.checkCancellation()
             try permit.check()
             return try await withCheckedThrowingContinuation { continuation in
+                let ordinary = client.store.scope == .ordinary ? OrdinarySubscribers() : nil
                 let request = Work(
-                    client: client, document: document, automatic: automatic, trigger: trigger, owner: permit)
-                let index = jobs.firstIndex { $0.accepts(request) } ?? jobs.endIndex
-                if index == jobs.endIndex { jobs.append(request) }
-                jobs[index].waiting[subscriber] = Subscriber(
-                    permit: permit, progress: progress, continuation: continuation)
-                startReady()
+                    client: client, document: document, automatic: automatic, trigger: trigger,
+                    owner: ordinary?.permit ?? permit, ordinary: ordinary)
+                let index =
+                    jobs.firstIndex {
+                        $0.accepts(request) && ($0.ordinary?.join(subscriber) ?? true)
+                    } ?? jobs.endIndex
+                if index == jobs.endIndex { _ = ordinary?.join(subscriber) }
+                let group = index == jobs.endIndex ? ordinary : jobs[index].ordinary
+                do {
+                    let hook = try permit.cancelOnRevoke { [weak self] in
+                        group?.leave(subscriber)
+                        Task { await self?.withdraw(subscriber) }
+                    }
+                    if index == jobs.endIndex { jobs.append(request) }
+                    jobs[index].waiting[subscriber] = Subscriber(
+                        permit: permit, progress: progress, continuation: continuation, hook: hook)
+                    startReady()
+                } catch {
+                    group?.leave(subscriber)
+                    continuation.resume(throwing: error)
+                }
             }
         } onCancel: { [weak self] in
             Task { await self?.withdraw(subscriber) }
@@ -85,12 +121,10 @@ actor PublisherChecks {
             worker.cancel()
             return
         }
+        leaving.permit.finished(leaving.hook)
+        jobs[index].ordinary?.leave(subscriber)
         jobs[index].waiting[subscriber] = nil
-        if jobs[index].waiting.isEmpty {
-            jobs.remove(at: index)
-        } else if jobs[index].worker == nil, let next = jobs[index].waiting.values.first {
-            jobs[index].owner = next.permit
-        }
+        if jobs[index].waiting.isEmpty { jobs.remove(at: index) }
         do {
             try leaving.permit.check()
             leaving.continuation.resume(throwing: CancellationError())
@@ -136,7 +170,9 @@ actor PublisherChecks {
     private func finish(_ id: UUID, outcome: Outcome) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         let work = jobs.remove(at: index)
-        for consumer in work.waiting.values {
+        for (subscriber, consumer) in work.waiting {
+            consumer.permit.finished(consumer.hook)
+            work.ordinary?.leave(subscriber)
             do {
                 try consumer.permit.check()
                 try Task.checkCancellation()
