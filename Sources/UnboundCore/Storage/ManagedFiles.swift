@@ -47,13 +47,17 @@ struct ManagedFiles: Sendable {
             throw StorageFailure.corrupt
         }
         return try receipt.open(permit: permit) { count in
-            var data = Data()
-            do {
-                while data.count < count, let part = try handle.read(upToCount: count - data.count),
-                    !part.isEmpty
-                { data.append(part) }
-            } catch { throw Self.failure(error) }
-            return data
+            // FileHandle can autorelease a full frame. Bound temporary storage to
+            // one read even when the calling executor has a long-lived pool.
+            try autoreleasepool {
+                do {
+                    var data = try handle.read(upToCount: count) ?? Data()
+                    while !data.isEmpty, data.count < count,
+                        let next = try handle.read(upToCount: count - data.count), !next.isEmpty
+                    { data.append(next) }
+                    return data
+                } catch { throw Self.failure(error) }
+            }
         }
     }
 
