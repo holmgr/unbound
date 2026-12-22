@@ -2,6 +2,15 @@ import Foundation
 
 public struct LibraryItem: Identifiable, Sendable {
     public let id: UUID
+    /// Per-inspection identity for one-use controls. Never persist it in the catalog.
+    let inspection = UUID()
+    public var canPin: Bool {
+        guard revision == defaultRevision, byteCount > 0 else { return false }
+        switch reuse {
+        case .offline, .offlineUntil: return true
+        case .connectionRequired, .onlineOnly: return false
+        }
+    }
     public let title: String?
     public let host: String?
     public let revision: UUID

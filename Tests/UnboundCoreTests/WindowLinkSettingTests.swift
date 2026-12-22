@@ -1,0 +1,93 @@
+import Foundation
+import Testing
+import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test @MainActor
+func windowLinkSettingsPersistOnlyAcknowledgedChangesAndRejectReplayedControls() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let identity = StorageOwner()
+    let reader = WindowSession(scope: .protected, authenticator: identity)
+    defer { reader.close() }
+    try await reader.unlock()
+    let initial = try await store.saveTestManual(
+        .original, response: dates.response("must-revalidate, max-age=60"), permit: reader.permit()
+    ).item
+    try await reader.openSaved(initial.id, from: store)
+    let display = ReadingPresentation(session: reader)
+    try await display.presentCurrent()
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let link = WindowLink(display: display, client: LinkedLibrary(store: store, route: server.route))
+    await link.attach()?.value
+    let before = try #require(link.item)
+    #expect(before.canPin && !before.pinRequested && !link.isSavingSetting)
+    let pin = try #require(link.change(.pin(true), for: before))
+    #expect(link.isSavingSetting && link.item?.isPinned != true)
+    #expect(link.change(.pin(false), for: before) == nil)
+    await pin.value
+    let pinned = try #require(link.item)
+    #expect(pinned.isPinned && pinned.pinRequested && pinned.updates == .automatic)
+    #expect(!link.isSavingSetting && link.settingFailure == nil)
+    #expect(link.change(.updates(.manualOnly), for: before) == nil)
+    let update = try #require(link.change(.updates(.manualOnly), for: pinned))
+    await update.value
+    #expect(link.item?.updates == .manualOnly && !link.isSavingSetting)
+    let old = try #require(link.item)
+    reader.lock()
+    #expect(link.change(.pin(false), for: old) == nil && !link.isSavingSetting)
+    try await reader.unlock()
+    try await reader.openSaved(initial.id, from: store)
+    try await display.presentCurrent()
+    await link.attach()?.value
+    #expect(link.change(.updates(.automatic), for: old) == nil)
+    #expect(link.change(.pin(false), for: old) == nil)
+    let fresh = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let stored = try await fresh.item(initial.id, permit: reader.permit())
+    #expect(stored.isPinned && stored.updates == .manualOnly)
+    dates.advance(60)
+    await link.inspect()?.value
+    let expired = try #require(link.item)
+    #expect(!expired.canPin && !expired.isPinned && expired.pinRequested)
+    let unpin = try #require(link.change(.pin(false), for: expired))
+    await unpin.value
+    let item = try #require(link.item)
+    #expect(!item.pinRequested && !item.canPin)
+    #expect(link.change(.pin(true), for: item) == nil)
+    #expect(server.requests.isEmpty)
+}
+
+@Test @MainActor
+func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let grant = try reader.permit()
+    let initial = try await store.saveTestManual(
+        .original, response: dates.response("public"), permit: grant
+    ).item
+    try await reader.openSaved(initial.id, from: store)
+    let display = ReadingPresentation(session: reader)
+    try await display.presentCurrent()
+    let link = WindowLink(display: display, client: LinkedLibrary(store: store))
+    await link.attach()?.value
+    let first = try #require(link.item)
+    let attempt = try await store.prepareRefresh(initial.id, permit: grant)
+    _ = try await store.validateFixture(
+        attempt, dates: dates, headers: ["Cache-Control": "must-revalidate, max-age=120"])
+    let action = try #require(link.change(.pin(true), for: first))
+    await action.value
+    let revised = try #require(link.item)
+    #expect(link.settingFailure == .changed && !revised.pinRequested)
+    #expect(revised.reuse == .offlineUntil(dates.now.addingTimeInterval(120)))
+    let retry = try #require(link.change(.pin(true), for: revised))
+    await retry.value
+    #expect(link.item?.isPinned == true && link.settingFailure == nil)
+}

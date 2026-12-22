@@ -9,8 +9,58 @@ public final class WindowLink: ReadingSurface {
     public private(set) var choices: [RevisionChoice] = []
     public private(set) var host: String?
 
+    public enum Setting: Sendable {
+        case pin(Bool)
+        case updates(UpdatePreference)
+    }
+    public enum SettingFailure: Equatable { case changed, unavailable }
+    public private(set) var settingFailure: SettingFailure?
+    public var isSavingSetting: Bool { settingID != nil }
+    private var settingID: UUID?
+    @ObservationIgnored private var settingWork: Task<Void, Never>?
+
+    @discardableResult public func change(_ setting: Setting, for expected: LibraryItem) -> Task<Void, Never>?
+    {
+        guard status == .ready, item?.inspection == expected.inspection, !isSavingSetting,
+            let store = client?.store, let grant = try? session.permit()
+        else { return nil }
+        switch setting {
+        case .pin(let enabled):
+            guard enabled != expected.pinRequested, !enabled || expected.canPin else { return nil }
+        case .updates(let preference):
+            guard preference != expected.updates, expected.reuse != .onlineOnly else { return nil }
+        }
+        let id = UUID()
+        settingID = id
+        settingFailure = nil
+        let work = Task { [weak self] in
+            var failure: SettingFailure?
+            do {
+                try Task.checkCancellation()
+                switch setting {
+                case .pin(let enabled):
+                    _ = try await store.pin(expected.id, enabled: enabled, permit: grant, expecting: expected)
+                case .updates(let preference):
+                    try await store.setUpdates(preference, for: expected.id, permit: grant)
+                }
+            } catch {
+                failure = error is ReadingError ? .changed : .unavailable
+            }
+            guard let self, self.settingID == id, (try? self.session.validate(grant)) != nil else { return }
+            await self.inspect()?.value
+            guard self.settingID == id, (try? self.session.validate(grant)) != nil else { return }
+            self.settingFailure = failure
+            self.settingID = nil
+            self.settingWork = nil
+        }
+        settingWork = work
+        return work
+    }
+
     public var canCheck: Bool {
-        guard status == .ready, let item, !isChecking, item.reuse != .onlineOnly else { return false }
+        guard status == .ready, let item, !isChecking, !isSavingSetting, item.reuse != .onlineOnly else {
+            return false
+        }
         return !item.hasOnlineUpdate && (try? session.permit()) != nil
     }
     public private(set) var failure: CheckFailure?
@@ -64,7 +114,7 @@ public final class WindowLink: ReadingSurface {
         guard status != .inactive, status != .temporary else { return }
         // Our own check re-reads the catalog on completion. Withdraw old
         // assurances now without launching a second integrity scan.
-        if isChecking && inspecting == nil {
+        if (isChecking || isSavingSetting) && inspecting == nil {
             resetInspection()
             status = .inspecting
         } else {
@@ -171,6 +221,10 @@ public final class WindowLink: ReadingSurface {
     }
 
     public func clearReading() {
+        settingID = nil
+        settingWork?.cancel()
+        settingWork = nil
+        settingFailure = nil
         checkID = nil
         checkWork?.cancel()
         checkWork = nil
