@@ -10,6 +10,7 @@ public struct LibraryItem: Identifiable, Sendable {
     public let isFresh: Bool
     public let isPinned: Bool
     public let verifiedAt: Date
+    public let publisherVerifiedAt: Date
     public let byteCount: Int
 }
 
@@ -40,6 +41,7 @@ struct StoredDocument: Codable, Sendable {
     var revisions: [UUID: StoredRevision]
     var pinned = false
     var history: ReadingHistory?
+    var refreshID: UUID?
 
     func revision(_ id: UUID) throws -> StoredRevision {
         guard let revision = revisions[id], revision.id == id else { throw StorageFailure.corrupt }
@@ -53,6 +55,7 @@ struct StoredDocument: Codable, Sendable {
             id: id, title: current.title, host: source.host, revision: current.id,
             publisher: publisher, reuse: intact ? policy.reuse(at: date) : .connectionRequired,
             isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
+            publisherVerifiedAt: try revision(publisher).response.policy.verifiedAt,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0
         )
     }
@@ -118,7 +121,7 @@ extension LibraryStore {
         return try record.status(at: now(), intact: intact)
     }
 
-    private func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
+    func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
         guard let body = revision.body, revision.response.policy.allowsStorage else { return false }
         do {
             _ = try installed(body, permit: permit)
