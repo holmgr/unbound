@@ -1,7 +1,7 @@
 import Foundation
 
 public enum RevisionResolution: Sendable {
-    case automatic, beginning
+    case automatic, beginning, previousPosition
     case match(SourcePosition)
 }
 
@@ -13,6 +13,7 @@ public enum RevisionResult: Sendable, Equatable {
 struct RevisionActivation: Sendable {
     let choice: RevisionChoice
     let previous: ReadingRecord
+    let returnPosition: SourcePosition?
     let body: UUID
     let expectedDefault: UUID
     let store: LibraryStore
@@ -31,6 +32,9 @@ extension WindowSession {
         let target: SourcePosition?
         if case .beginning = resolution {
             target = nil
+        } else if case .previousPosition = resolution {
+            guard let saved = activation.returnPosition else { throw ReadingError.invalidPosition }
+            target = saved
         } else {
             let source = SourcePDF(data: bytes, permit: choice.context.permit)
             let result = try await source.resolve(current.passage)
@@ -58,8 +62,14 @@ extension WindowSession {
 
 extension StoredDocument {
     func target(of choice: RevisionChoice) throws -> StoredRevision {
-        guard choice.action == .viewUpdate, choice.id == publisher, try canOfferUpdate(to: choice.context)
-        else { throw ReadingError.stale }
+        switch choice.action {
+        case .viewUpdate:
+            guard choice.id == publisher, try canOfferUpdate(to: choice.context) else {
+                throw ReadingError.stale
+            }
+        case .rollback:
+            guard rollbackOptions(for: choice.context).contains(choice.id) else { throw ReadingError.stale }
+        }
         return try revision(choice.id)
     }
 }
@@ -76,7 +86,8 @@ extension LibraryStore {
         return (
             bytes,
             RevisionActivation(
-                choice: choice, previous: current, body: receipt.id,
+                choice: choice, previous: current,
+                returnPosition: document.history?.departures?[context.window]?[choice.id], body: receipt.id,
                 expectedDefault: document.defaultRevision, store: self)
         )
     }
@@ -98,12 +109,10 @@ extension LibraryStore {
             let policy = target.response.policy
             guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
             var history = document.history ?? ReadingHistory()
-            if history.focused[previous.id] == nil, previous.response.policy.allowsStorage {
-                var old = change.previous
-                if !previous.response.policy.allowsQuotedAnchors {
-                    old.passage = old.passage.coordinatesOnly()
-                }
-                history.focused[previous.id] = old
+            if previous.response.policy.allowsStorage {
+                var departures = history.departures ?? [:]
+                departures[context.window, default: [:]][previous.id] = change.previous.passage.position
+                history.departures = departures
             }
             history.record(edit, allowText: policy.allowsQuotedAnchors)
             document.history = history

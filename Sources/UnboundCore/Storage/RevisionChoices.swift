@@ -12,6 +12,7 @@ public struct RevisionChoice: Identifiable, Sendable {
     public let id: UUID
     public let action: Action
     public let isDeferred: Bool
+    public let hasPreviousPosition: Bool
     public let verifiedAt: Date
     public let reuse: Reuse
     let context: RevisionContext
@@ -43,6 +44,13 @@ extension WindowSession {
 }
 
 extension StoredDocument {
+    func rollbackOptions(for context: RevisionContext) -> [UUID] {
+        let eligible = ([defaultRevision] + (previousDefaults ?? [])).filter {
+            $0 != context.displayed && $0 != publisher && revisions[$0]?.body != nil
+        }
+        return Array(eligible.prefix(2))
+    }
+
     func canOfferUpdate(to context: RevisionContext) throws -> Bool {
         guard id == context.document else { throw ReadingError.stale }
         _ = try revision(context.displayed)
@@ -57,18 +65,22 @@ extension LibraryStore {
         let record = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
             try $0.document(context.document)
         }
-        guard try record.canOfferUpdate(to: context) else { return [] }
-        let target = try record.revision(record.publisher)
-        let policy = target.response.policy
-        let available = try hasBody(target, permit: context.permit)
-        try context.permit.check()
-        return [
-            RevisionChoice(
-                id: target.id, action: .viewUpdate, isDeferred: record.deferred?[context.window] == target.id,
+        var items: [(UUID, RevisionChoice.Action)] = []
+        if try record.canOfferUpdate(to: context) { items.append((record.publisher, .viewUpdate)) }
+        for previous in record.rollbackOptions(for: context) { items.append((previous, .rollback)) }
+        return try items.map { id, action in
+            let target = try record.revision(id)
+            let policy = target.response.policy
+            let available = try hasBody(target, permit: context.permit)
+            try context.permit.check()
+            return RevisionChoice(
+                id: target.id, action: action,
+                isDeferred: action == .viewUpdate && record.deferred?[context.window] == target.id,
+                hasPreviousPosition: record.history?.departures?[context.window]?[id] != nil,
                 verifiedAt: policy.verifiedAt,
                 reuse: available ? policy.reuse(at: now()) : .connectionRequired,
                 context: context)
-        ]
+        }
     }
 
     func postpone(_ choice: RevisionChoice) throws {

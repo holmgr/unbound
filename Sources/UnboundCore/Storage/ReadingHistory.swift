@@ -37,6 +37,8 @@ struct ReadingRecord: Codable, Sendable {
 
 struct ReadingHistory: Codable, Sendable {
     var windows: [UUID: ReadingRecord] = [:]
+    // Exact per-window return locations are independent of deliberate navigation in other windows.
+    var departures: [UUID: [UUID: SourcePosition]]?
     var focused: [UUID: ReadingRecord] = [:]
 
     mutating func record(_ edit: ProgressEdit, allowText: Bool) {
