@@ -74,9 +74,10 @@ extension StoredDocument {
 }
 
 extension LibraryStore {
-    func prepareRefresh(_ id: UUID, permit: SessionPermit) throws -> RefreshAttempt {
+    func prepareRefresh(_ id: UUID, permit: SessionPermit, automatic: Bool = false) throws -> RefreshAttempt {
         try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
+            guard !automatic || record.updates == .automatic else { throw ReadingError.restricted }
             let current = try record.revision(record.publisher)
             let attempt = RefreshAttempt(
                 permit: permit, document: id, source: record.source, publisher: current.id,

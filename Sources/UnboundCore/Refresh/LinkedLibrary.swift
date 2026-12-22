@@ -28,13 +28,13 @@ public struct LinkedLibrary: Sendable {
 
 extension LinkedLibrary {
     func download(
-        _ source: PublisherURL, permit: SessionPermit,
+        _ source: PublisherURL, permit: SessionPermit, updates: UpdatePreference,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
         try Task.checkCancellation()
         let sink = PDFResponse(store: store, permit: permit, progress: progress) { response in
-            try await store.startLink(source, response: response, permit: permit)
+            try await store.startLink(source, response: response, permit: permit, updates: updates)
         }
         do {
             await progress(.connecting)
@@ -62,14 +62,14 @@ extension LinkedLibrary {
 extension WindowSession {
     @discardableResult
     public func openLink(
-        _ url: PublisherURL, using library: LinkedLibrary,
+        _ url: PublisherURL, using library: LinkedLibrary, updates: UpdatePreference = .automatic,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> LinkOpening {
         let grant = try permit()
         try grant.require(library.store.scope)
         let ticket = try beginOpen()
         let (request, item) = try await duringOpen(ticket) {
-            try await library.download(url, permit: grant, progress: progress)
+            try await library.download(url, permit: grant, updates: updates, progress: progress)
         }
         try Task.checkCancellation()
         try validate(grant)

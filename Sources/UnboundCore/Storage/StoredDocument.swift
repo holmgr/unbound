@@ -6,6 +6,7 @@ public struct LibraryItem: Identifiable, Sendable {
     public let host: String?
     public let revision: UUID
     public let publisher: UUID
+    public let updates: UpdatePreference
     public let reuse: Reuse
     public let isFresh: Bool
     /// Remember the reader's preference through expiry or a missing body.
@@ -25,6 +26,7 @@ package struct LinkTransfer: Sendable {
     package let ticket: TransferTicket
     let response: Representation
     let source: PublisherURL
+    let updates: UpdatePreference
 }
 
 package struct InstalledLink: Sendable {
@@ -45,6 +47,7 @@ struct StoredDocument: Codable, Sendable {
     var defaultRevision: UUID
     var publisher: UUID
     var revisions: [UUID: StoredRevision]
+    var updatePreference: UpdatePreference?
     var pinned = false
     var history: ReadingHistory?
     var refreshID: UUID?
@@ -65,7 +68,7 @@ struct StoredDocument: Codable, Sendable {
         let policy = current.response.policy
         return LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
-            publisher: publisher,
+            publisher: publisher, updates: updates,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
             isFresh: intact && policy.isFresh(at: date), pinRequested: pinned,
             isPinned: pinned && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
@@ -94,14 +97,18 @@ extension CatalogDatabase {
 }
 
 extension LibraryStore {
-    package func startLink(_ source: PublisherURL, response: Representation, permit: SessionPermit) throws
+    package func startLink(
+        _ source: PublisherURL, response: Representation, permit: SessionPermit,
+        updates: UpdatePreference = .automatic
+    ) throws
         -> LinkTransfer
     {
         try permit.require(scope)
         guard response.policy.allowsStorage else { throw ReadingError.restricted }
         try CatalogDatabase.transaction(files, .read, permit: permit) { _ in }
         return LinkTransfer(
-            document: UUID(), ticket: try begin(permit: permit), response: response, source: source)
+            document: UUID(), ticket: try begin(permit: permit), response: response, source: source,
+            updates: updates)
     }
 
     package func finishLink(_ transfer: LinkTransfer) async throws -> InstalledLink {
@@ -115,7 +122,7 @@ extension LibraryStore {
             response: response, body: receipt)
         let record = StoredDocument(
             id: id, source: transfer.source, defaultRevision: revision.id,
-            publisher: revision.id, revisions: [revision.id: revision])
+            publisher: revision.id, revisions: [revision.id: revision], updatePreference: transfer.updates)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)

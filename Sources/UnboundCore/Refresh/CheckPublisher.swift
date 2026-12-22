@@ -27,7 +27,7 @@ extension LinkedLibrary {
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> RefreshResult {
         try permit.require(store.scope)
-        let attempt = try await store.prepareRefresh(document, permit: permit)
+        let attempt = try await store.prepareRefresh(document, permit: permit, automatic: automatic)
         return try await check(attempt, automatic: automatic, progress: progress)
     }
 
