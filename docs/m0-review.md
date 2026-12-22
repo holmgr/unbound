@@ -15,3 +15,15 @@ Keep the experiments provisional while the findings below remain open. No decisi
 | R7 | Medium | Early interruption tests can inspect a prefix containing no sentinel. | Detect a marker in the actual unencrypted prefix before relying on the protected staging inspection. |
 
 The later independent review before adopting production authorization and persistence remains separate from this checkpoint. The release candidate requires another review.
+
+## Responses and retests
+
+| ID | Disposition | Evidence |
+| --- | --- | --- |
+| R1 | Corrected in `159e7fd` | A proof sealed with the library key is created in the schema transaction, even for an empty library. Verify it before catalog work and protected staging. The unrelated key previously admitted another import. After the change it fails before staging, the first key can recover and a missing or damaged proof fails closed. Prototype protected stores without this proof are incompatible. |
+| R2 | Corrected in `70f23e3` | Cancellation injected at the end of COMMIT previously lost the consenting view. The postcommit check now requires live authority while acknowledging the completed write. Cancellation before COMMIT retains all three old pointers. Cancellation after COMMIT advances all three. Late revocation still denies publication. |
+| R3 | Corrected in `d9df49e`, `99988c8` | A failed unlink reproduced a prepared view reopening and stale quotes surviving. Commit policy, quote redaction, removal of response identity and detachment in one transaction. Retry interrupted deletion through normal orphan recovery. [policy-restart](../TESTING.md#development-driver) passed after SIGKILL at policy commit and after unlink. Both outcomes denied a new view. An I/O failure before a policy can be committed still needs pressure testing. |
+| R4 | Open | The DNS preflight and metrics alone cannot enforce the public address boundary. Keep the public path out of the app until the destination is bound before contact. |
+| R5 | Corrected in `8370994` | Closing the last strong owner without an explicit close previously left both bound surfaces uncleared. Keep immediate permit revocation and release a main-actor registry of weak views. Retained TextKit, PDFKit and WebKit views were empty in `scripts/render-lab protected`. Scripted authorization only. |
+| R6 | Open | A new online validation must authorize one view of exactly the matching response in the requesting window. |
+| R7 | Corrected in `3001fe7` | The new prefix test initially failed. Include the random marker in a PDF comment before any objects. Require a positive control on the actual unencrypted prefix before relying on a negative disk scan. The five storage trials and three network trials passed. |
