@@ -177,10 +177,11 @@ public final class WindowSession {
         guard navigation == ticket.id else { throw ReadingError.stale }
         let start = request.position ?? page.start
         guard page.contains(start) else { throw ReadingError.invalidPosition }
+        let preferredMode = request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         var reading = ReadingSnapshot(
             origin: request.cachedAccess != nil || request.activation != nil ? .linked : request.origin,
             summary: summary, document: request.document, revision: request.revision,
-            page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader),
+            page: page, anchor: start, mode: summary.allowsCopy ? preferredMode : .original,
             style: request.style ?? ReaderStyle()
         )
         try request.cachedAccess?.check(grant, ticket: ticket)
@@ -193,7 +194,6 @@ public final class WindowSession {
                 prior.style == change.previous.style
             else { throw ReadingError.stale }
             reading.appearance = prior.appearance
-            if !summary.allowsCopy { reading.mode = .original }
         }
         if let change = request.activation {
             try require(change.choice.context)
@@ -202,7 +202,6 @@ public final class WindowSession {
                 prior.mode == change.previous.mode, prior.style == change.previous.style
             else { throw ReadingError.stale }
             reading.appearance = prior.appearance
-            if !summary.allowsCopy { reading.mode = .original }
             let record = ReadingRecord(
                 order: InputOrder(.focusedNavigation), revision: reading.revision,
                 passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
