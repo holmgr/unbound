@@ -39,14 +39,25 @@ struct WelcomeView: View {
                     .font(.title3)
                     .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.8))
             }
-            Button(action: reader.choosePDF) {
-                Label("Open PDF…", systemImage: "folder")
-                    .frame(minWidth: 128)
+            HStack(spacing: 12) {
+                Button(action: reader.choosePDF) {
+                    Label("Open PDF…", systemImage: "folder")
+                        .frame(minWidth: 112)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("welcome.open")
+                .accessibilityHint("Choose a PDF to read (⌘O)")
+                Button {
+                    reader.enterLink()
+                } label: {
+                    Label("Open URL…", systemImage: "link")
+                        .frame(minWidth: 112)
+                }
+                .disabled(!reader.canEnterLink)
+                .accessibilityIdentifier("welcome.link")
+                .accessibilityHint("Enter a public PDF link (⇧⌘O)")
             }
-            .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .accessibilityIdentifier("welcome.open")
-            .accessibilityHint("Choose a PDF to read (⌘O)")
             .padding(.top, recents ? 4 : 16)
             if reader.filesUnavailable && reader.recovery.state != .unavailable {
                 Text("Recent PDFs couldn’t be loaded.")

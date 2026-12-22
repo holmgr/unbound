@@ -1,0 +1,99 @@
+import AppKit
+import XCTest
+
+/// Never submit a public address from a system UI test. Synthetic loopback
+/// transfers run through the same command in the hosted reader tests.
+final class LinkEntryTests: XCTestCase {
+    @MainActor
+    func testAddressPanelAccessibility() throws {
+        for name in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-appearance", name, "-ApplePersistenceIgnoreState", "YES"]
+            app.launch()
+            defer { app.terminate() }
+            let welcome = app.buttons["welcome.link"]
+            guard welcome.waitForExistence(timeout: 8) else { return XCTFail("Missing Open URL") }
+            welcome.click()
+            let panel = app.windows.firstMatch.groups["link.panel"]
+            guard panel.textFields["link.address"].waitForExistence(timeout: 5) else {
+                return XCTFail("Missing link field")
+            }
+            XCTAssertEqual(panel.label, "Open URL")
+            XCTAssertEqual(panel.textFields.count, 1)
+            XCTAssertTrue(panel.textFields["link.address"].isHittable)
+            XCTAssertFalse(welcome.exists)
+            try app.performAccessibilityAudit()
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 4))
+        }
+    }
+
+    @MainActor
+    func testOpenURLShortcutAndValidationInLightMode() throws {
+        try enterAddress("light")
+    }
+
+    @MainActor
+    func testOpenURLShortcutAndValidationInDarkMode() throws {
+        try enterAddress("dark")
+    }
+
+    @MainActor
+    private func enterAddress(_ name: String) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", name, "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        defer { app.terminate() }
+        let welcome = app.buttons["welcome.link"]
+        guard welcome.waitForExistence(timeout: 8) else { return XCTFail("Missing Open URL") }
+        XCTAssertEqual(welcome.label, "Open URL…")
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        let panel = app.windows.firstMatch.groups["link.panel"]
+        let field = panel.textFields["link.address"]
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("Missing link field") }
+        XCTAssertEqual(field.label, "PDF address")
+        XCTAssertFalse(panel.buttons["link.submit"].isEnabled)
+        app.typeText("http://manuals.example.com/book")
+        app.typeKey(.return, modifierFlags: [])
+        let error = panel.staticTexts["link.error"]
+        guard error.waitForExistence(timeout: 4) else { return XCTFail("Missing HTTPS guidance") }
+        XCTAssertEqual(error.label, "Address error")
+        XCTAssertEqual(error.value as? String, "Use a secure link beginning with https://")
+        try assertTextContrast(error)
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("https://manuals.example.com/book")
+        let publisher = panel.staticTexts["link.host"]
+        guard publisher.waitForExistence(timeout: 4) else { return XCTFail("Missing publisher") }
+        XCTAssertEqual(field.value as? String, "https://manuals.example.com/book")
+        XCTAssertEqual(publisher.label, "Publisher")
+        XCTAssertEqual(publisher.value as? String, "manuals.example.com")
+        XCTAssertFalse(error.exists)
+        try assertTextContrast(publisher)
+        let permission = panel.checkBoxes["link.automatic"]
+        XCTAssertTrue(try XCTUnwrap(permission.value as? Int) == 1)
+        let disclosure = panel.staticTexts["link.schedule"]
+        XCTAssertEqual(disclosure.label, "Update schedule")
+        XCTAssertEqual(
+            disclosure.value as? String,
+            "For new links, Unbound contacts the publisher on open and about once a day while the app is running."
+        )
+        try assertTextContrast(disclosure)
+        let capture = XCTAttachment(screenshot: panel.screenshot())
+        capture.name = "LinkEntry-\(name)"
+        capture.lifetime = .keepAlways
+        add(capture)
+        permission.click()
+        XCTAssertTrue(try XCTUnwrap(permission.value as? Int) == 0)
+        XCTAssertEqual(disclosure.label, "Update schedule")
+        XCTAssertEqual(
+            disclosure.value as? String, "For new links, check manually with Check for Changes (⌘R).")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(welcome.isEnabled)
+        welcome.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertEqual(field.value as? String, "")
+        panel.buttons["link.cancel"].click()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 4))
+    }
+}

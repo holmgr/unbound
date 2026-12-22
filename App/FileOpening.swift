@@ -17,6 +17,9 @@ struct DocumentCommands: Commands {
             Button("Open…") { reader?.choosePDF() }
                 .keyboardShortcut("o")
                 .disabled(reader == nil || reader?.isOpening == true)
+            Button("Open URL…") { reader?.enterLink() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(reader?.canEnterLink != true)
             Button("Open in Private Window…") {
                 openWindow(id: "private", value: privateWindows.requests.reserve(.choosePDF))
             }
