@@ -2,12 +2,12 @@
 
 **Status** M0 in progress. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M0.2 and M0.6. Persist navigation by window and revision. Exercise fresh driver processes, candidate acceptance and rollback, then controlled streaming. Measure both renderers at scale. Device authentication, dedicated hardware, full accessibility and independent reviews remain open.
+**Next action** M0.6. Implement and exercise candidate acceptance and rollback in two windows, policy changes and controlled streaming. Measure both renderers at scale. Device authentication, dedicated hardware, full accessibility and independent reviews remain open.
 
 ## M0 · Evidence before adoption
 
 - [ ] M0.1 Verify Branding/Unbound.icon in Icon Composer and integrate per Branding/README.md. Use the raster fallback if needed. Repository baseline, deployment floor, pinned toolchain, shared schemes, sandbox, CI and verified commands.
-- [ ] M0.2 Headless list, reader-smoke, private-lock, schema and replay tests. Independent cold processes share only an isolated scenario profile.
+- [x] M0.2 Headless list, reader-smoke, private-lock, schema and replay tests. Independent cold processes share only an isolated scenario profile.
 - [x] M0.3 Paired manual, marked mixed page, protected fixture, benchmark machine and frozen scoring rules.
 - [ ] M0.4 Compare TextKit 2 and WKWebView with Original, dark appearance, VoiceOver and protected rendering. Record 005 after M0.5.
 - [ ] M0.5 Protected stream and storage experiment, forced termination, sentinel checks, actual authentication and late callbacks.
@@ -52,3 +52,6 @@ For each checkpoint record date, milestone, commit, completed work, exact comman
 - 2026-12-22 · M0.5–6 · `4d1bab1`, `d236d4b`, `a6e46d3`. Exercised [offline policy](docs/decisions/003-offline-caching.md), public link parsing, destination checks, redirect validator boundaries and 304 metadata merging with virtual time and local inputs. No live network. The transport must apply those checks at each hop.
 - 2026-12-22 · M0.5 · `f1cdbf5`, `5d1c51f`, `fcc2dab`, `68b468d`. Verified authenticated discovery, pinning, expiry at publication, missing bodies and recovery excluding live transfers. `scripts/render-lab storage` passed five sandboxed trials including lock during an incremental write, SIGKILL after the stage, after rename and after the pinned pointer, and a 100 MiB protected cold open. Injected credentials and local bytes only. No protected UI capture. [Details and remaining risks](docs/storage-trial.md).
 - 2026-12-22 · M0.6 · `421ca8c`. Paired revisions initially failed eleven assertions in the passage checks. `scripts/verify core` passed 71 Swift and seven CLI tests after implementing exact source offsets, contextual disambiguation, explicit missing or duplicated outcomes and coordinates without copied text. Actual transition, consent and persistence are next.
+
+- 2026-12-22 · M0.2 · `f78ee1c`, `2cb8804`. Restoration initially failed nine assertions. Separate application sequence numbers for deliberate navigation and window restoration now preserve the focused position through out-of-order saves. A second transaction commits the progress with removal of its encrypted pending notice. Protected interruption restored the prior position and reported the notice. This assumes one primary app process per account, with a new ordering epoch at launch. Independent concurrently running app copies need a shared ordering service before support.
+- 2026-12-22 · M0.2 · Clean index checks as above. Through `421ca8c` both `scripts/verify app` and `scripts/verify core` passed. Through `2cb8804`, `scripts/verify core` passed 74 Swift and eight CLI tests. In a separate new checkout ran all five [named driver commands](TESTING.md#development-driver) with `swift run`. All passed, including three fresh-process interruption checks with no transport and isolated parallel profiles in the contract suite. No claim for installed app restart or linked refresh yet.
