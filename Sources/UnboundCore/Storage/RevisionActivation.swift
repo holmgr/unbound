@@ -16,6 +16,7 @@ struct RevisionActivation: Sendable {
     let returnPosition: SourcePosition?
     let body: UUID
     let expectedDefault: UUID
+    let validation: ViewValidation?
     let store: LibraryStore
 }
 
@@ -104,20 +105,22 @@ extension StoredDocument {
 }
 
 extension LibraryStore {
-    func prepare(_ choice: RevisionChoice, from current: ReadingRecord) throws -> (Data, RevisionActivation) {
+    func prepare(
+        _ choice: RevisionChoice, from current: ReadingRecord, validation: ViewValidation? = nil
+    ) throws -> (Data, RevisionActivation) {
         let context = choice.context
         let document = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
             try $0.document(context.document)
         }
         let target = try document.target(of: choice)
-        let bytes = try readEligible(target, permit: context.permit)
+        let bytes = try readForView(target, in: document, permit: context.permit, validation: validation)
         guard let receipt = target.body else { throw StorageFailure.notFound }
         return (
             bytes,
             RevisionActivation(
                 choice: choice, previous: current,
                 returnPosition: document.history?.departures?[context.window]?[choice.id], body: receipt.id,
-                expectedDefault: document.defaultRevision, store: self)
+                expectedDefault: document.defaultRevision, validation: validation, store: self)
         )
     }
 
@@ -137,7 +140,11 @@ extension LibraryStore {
             }
             let previous = try document.revision(context.displayed)
             let policy = target.response.policy
-            guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
+            if let validation = change.validation {
+                try validation.require(document, revision: target, permit: context.permit)
+            } else {
+                guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
+            }
             var history = document.history ?? ReadingHistory()
             if previous.response.policy.allowsStorage {
                 var departures = history.departures ?? [:]

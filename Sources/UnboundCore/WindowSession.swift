@@ -147,6 +147,7 @@ public final class WindowSession {
     public func open(_ request: OpenPDF, ticket: OpenTicket? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
         try request.cachedAccess?.check(grant, ticket: ticket)
+        try request.activation?.validation?.require(grant, ticket: ticket)
         let ticket = try ticket ?? beginOpen()
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
         pendingOpen = nil

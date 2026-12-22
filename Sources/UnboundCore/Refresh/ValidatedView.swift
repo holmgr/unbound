@@ -60,3 +60,25 @@ extension WindowSession {
         return try await open(request, ticket: ticket)
     }
 }
+
+extension WindowSession {
+    @discardableResult
+    public func activate(
+        _ choice: RevisionChoice, using client: LinkedLibrary, resolution: RevisionResolution = .automatic,
+        progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
+    ) async throws -> RevisionResult {
+        let context = choice.context
+        try require(context)
+        guard choice.action == .viewUpdate else { throw ReadingError.restricted }
+        let current = try captureProgress(.restoreWindow).record
+        let ticket = try beginOpen()
+        let (bytes, activation) = try await duringOpen(ticket) {
+            let validation = try await client.validateView(
+                context.document, permit: context.permit, ticket: ticket, progress: progress)
+            return try await client.store.prepare(choice, from: current, validation: validation)
+        }
+        try requirePending(ticket)
+        return try await displayRevision(
+            bytes, activation: activation, ticket: ticket, resolution: resolution)
+    }
+}
