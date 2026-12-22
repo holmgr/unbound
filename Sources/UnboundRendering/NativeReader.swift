@@ -188,3 +188,52 @@ final class PassageView: NSTextView {
         return menu
     }
 }
+
+extension NativeReader {
+    public var visiblePosition: SourcePosition? {
+        guard let owner, let slice, let flow = try? owner.read(slice),
+            !flow.text.isEmpty, !text.visibleRect.isEmpty
+        else { return nil }
+        let visible = text.visibleRect
+        let point = NSPoint(
+            x: text.textContainerOrigin.x + 1,
+            y: visible.minY + min(20, visible.height * 0.1))
+        let index = text.characterIndexForInsertion(at: point)
+        return flow.position(at: index)
+    }
+
+    private func lineFrame(at index: Int) -> NSRect? {
+        guard let layout = text.textLayoutManager, let content = layout.textContentManager,
+            let start = content.location(content.documentRange.location, offsetBy: index)
+        else { return nil }
+        let end = content.location(start, offsetBy: 1) ?? start
+        guard let range = NSTextRange(location: start, end: end) else { return nil }
+        layout.ensureLayout(for: range)
+        var frame: NSRect?
+        layout.enumerateTextSegments(in: range, type: .standard, options: [.rangeNotRequired]) {
+            _, box, _, _ in
+            frame = box.offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+            return false
+        }
+        return frame
+    }
+
+    public func reveal(_ position: SourcePosition, distanceFromTop: CGFloat = 46) throws {
+        guard let owner else { throw ReadingError.closed }
+        _ = try owner.permit()
+        guard let slice else { throw ReadingError.empty }
+        let flow = try owner.read(slice)
+        guard distanceFromTop.isFinite, let index = flow.offset(for: position) else {
+            throw ReadingError.invalidPosition
+        }
+        layoutSubtreeIfNeeded()
+        text.scrollRangeToVisible(NSRange(location: index, length: 0))
+        guard let frame = lineFrame(at: index), frame.minY.isFinite else {
+            throw ReadingError.invalidPosition
+        }
+        let top = min(contentSize.height, max(-contentSize.height, distanceFromTop))
+        let target = NSPoint(x: 0, y: frame.minY - top)
+        contentView.scroll(to: target)
+        reflectScrolledClipView(contentView)
+    }
+}
