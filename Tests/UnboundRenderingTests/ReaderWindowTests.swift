@@ -60,3 +60,34 @@ func abandonedOpensStayCancelledAndLaterChoicesWin() async throws {
     await closing.value
     #expect(window.display.reading == nil && window.problem == nil && !window.isOpening)
 }
+
+@Test @MainActor
+func readerRequestKeepsTheOriginalAndReplacesOnlyTheRetryTarget() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Original.pdf")
+    let broken = directory.appending(component: "Invalid.pdf")
+    let late = directory.appending(component: "Appears later.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try Data("invalid".utf8).write(to: broken)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    defer { reader.close() }
+    await reader.openFile(file).value
+    try await reader.display.go(to: 2, mode: .original)
+    let previous = try #require(reader.display.reading)
+    await reader.openFile(broken).value
+    #expect(reader.problem == .invalid && reader.canRetry)
+    await reader.openFile(late).value
+    #expect(reader.problem == .missing && reader.canRetry)
+    #expect(reader.display.reading?.anchor == previous.anchor)
+    #expect(reader.display.reading?.mode == previous.mode)
+    try ReferenceManual.pdf(.inserted).write(to: late)
+    let retry = try #require(reader.retry())
+    #expect(reader.isOpening && !reader.canRetry && reader.problem == nil)
+    await retry.value
+    #expect(reader.display.fileName == late.lastPathComponent)
+    #expect(reader.display.reading?.summary.pageCount == 5)
+    #expect(reader.display.reading?.mode == .reader)
+    #expect(reader.retry() == nil)
+}
