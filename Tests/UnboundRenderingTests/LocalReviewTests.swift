@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import UnboundCore
 import UnboundFixtures
+import os
 
 @testable import UnboundRendering
 
@@ -17,9 +18,13 @@ import UnboundFixtures
     let store: LibraryStore
     let reader: ReaderWindow
 
-    init(scope: Protection = .ordinary) async throws {
+    init(
+        scope: Protection = .ordinary, checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
+    ) async throws {
         file = directory.appending(component: "Guide.pdf")
-        store = LibraryStore(root: directory.appending(component: "store"), scope: scope)
+        store = LibraryStore(
+            root: directory.appending(component: "store"), scope: scope, now: { Date() },
+            checkpoint: checkpoint)
         reader = ReaderWindow(
             session: WindowSession(scope: scope, authenticator: ReviewOwner()), store: store)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -184,4 +189,70 @@ func localReviewOnReturnDoesNotCheckAPrivateFileAfterRevocation() async throws {
     let denied = reader.changes.checkOnReturn() == nil
     #expect(denied)
     #expect(reader.changes.notice == .none)
+}
+
+private enum LateAction: CaseIterable, Sendable {
+    case cancel, drop, anotherOpen, lock
+}
+
+@Test(arguments: LateAction.allCases) @MainActor
+private func committedReplacementRemainsVisibleAfterLateInput(_ action: LateAction) async throws {
+    let blocked = OSAllocatedUnfairLock(initialState: false)
+    let resume = DispatchSemaphore(value: 0)
+    defer { resume.signal() }
+    let fixture = try await ReviewFixture(scope: action == .lock ? .protected : .ordinary) { phase in
+        if phase == .committedActivation {
+            blocked.withLock { $0 = true }
+            #expect(resume.wait(timeout: .now() + 6) == .success)
+        }
+    }
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let document = try #require(reader.display.progress.document)
+    try fixture.replace(ReferenceManual.pdf(.inserted))
+    await reader.changes.check()?.value
+    let revision = try #require(reader.changes.offer?.id)
+    let accepting = try #require(reader.acceptChange())
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !blocked.withLock({ $0 }) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let missing = fixture.directory.appending(component: "Missing.pdf")
+    var pending: Task<Void, Never>?
+    switch action {
+    case .cancel: reader.cancelOpen()
+    case .drop:
+        let item = NSItemProvider(object: missing as NSURL)
+        #expect(!reader.acceptFileDrop([item]))
+    case .anotherOpen:
+        pending = reader.openFile(missing)
+        #expect(!reader.acceptFileDrop([NSItemProvider(object: missing as NSURL)]))
+    case .lock:
+        pending = reader.openFile(missing)
+        reader.session.lock()
+        #expect(reader.display.reading == nil && !reader.changes.isMonitoring)
+        #expect(throws: ReadingError.locked) { _ = try reader.session.perform(.copy) }
+    }
+    resume.signal()
+    await accepting.value
+    await pending?.value
+    #expect(!reader.isOpening)
+    if action == .lock {
+        #expect(reader.display.reading == nil && reader.session.isLocked)
+        #expect(!reader.changes.isMonitoring && reader.display.progress.status == .inactive)
+        return
+    }
+    #expect(reader.problem == (action == .anotherOpen ? .missing : nil))
+    #expect(try reader.session.perform(.inspect).revision == revision)
+    #expect(reader.display.reading?.revision == revision)
+    #expect(reader.display.reading?.anchor.page == 2 && reader.display.slice != nil)
+    #expect(reader.display.progress.document == document && reader.display.progress.status == .saved)
+    #expect(reader.changes.isMonitoring && reader.changes.notice == .none)
+    let fresh = LibraryStore(root: fixture.directory.appending(component: "store"), scope: .ordinary)
+    let next = WindowSession(scope: .ordinary)
+    defer { next.close() }
+    let cold = try await next.reopenLocal(document, from: fresh, using: LocalFiles())
+    #expect(cold.revision == revision && cold.anchor.page == 2)
 }

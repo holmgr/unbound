@@ -99,22 +99,26 @@ public final class ReaderWindow: ReadingSurface {
 
     @ObservationIgnored private let files = LocalFiles()
     @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var priorOpening: UUID?
+    @ObservationIgnored private var deferred: (id: UUID, selection: ReaderRequest?)?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var drop: Progress?
 
     public func acceptFileDrop(_ providers: [NSItemProvider]) -> Bool {
         showsDropTarget = false
         guard let grant = try? session.permit() else { return false }
-        cancelOpen()
-        dismissProblem()
         guard providers.count == 1, let item = providers.first,
             item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         else {
+            dismissProblem()
             problem = .drop
             return false
         }
+        guard interruptOpen() else { return false }
+        dismissProblem()
         let id = UUID()
         request = id
+        priorOpening = session.installedOpening
         isOpening = true
         // Request the Finder URL. A temporary copy supplied by a provider
         // cannot track a move or a later change to the original.
@@ -278,11 +282,24 @@ public final class ReaderWindow: ReadingSurface {
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
-        cancelOpen()
+        guard interruptOpen() else {
+            // Complete the already committed view before replacing it. Keep
+            // only the latest request and discard it immediately on lock.
+            let id = UUID()
+            deferred = (id, selection)
+            return Task { [weak self, job] in
+                await job?.value
+                guard let self, let next = self.deferred, next.id == id else { return }
+                self.deferred = nil
+                guard !Task.isCancelled else { return }
+                await self.open(next.selection).value
+            }
+        }
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
         let id = UUID()
         request = id
+        priorOpening = session.installedOpening
         isOpening = true
         let work = Task { [weak self] in
             guard let self, self.request == id else { return }
@@ -405,14 +422,24 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func cancelOpen() {
-        guard request != nil else { return }
+        deferred = nil
+        _ = interruptOpen()
+    }
+
+    private func interruptOpen() -> Bool {
+        if request != nil {
+            if let installed = session.installedOpening, installed != priorOpening { return false }
+            guard session.cancelOpen() else { return false }
+        }
+        deferred = nil
+        guard request != nil else { return true }
         request = nil
         drop?.cancel()
         drop = nil
         job?.cancel()
         job = nil
-        session.cancelOpen()
         isOpening = false
+        return true
     }
 
     public var hasPendingWrites: Bool {

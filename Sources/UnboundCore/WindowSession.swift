@@ -216,13 +216,19 @@ public final class WindowSession {
         }
     }
 
-    public func cancelOpen() {
+    /// A window can tell whether a pending open has already installed new
+    /// content, including a reopen of exactly the same document and revision.
+    package var installedOpening: UUID? { content?.id }
+
+    @discardableResult
+    public func cancelOpen() -> Bool {
         // Once the atomic acceptance transaction begins, only revocation may interrupt publication.
-        guard !committingRevision || isClosed || isLocked else { return }
+        guard !committingRevision || isClosed || isLocked else { return false }
         pendingOpen = nil
         stopPending?()
         stopPending = nil
         navigation = nil
+        return true
     }
 
     /// The old view stays readable until a complete first page is authorized for publication.
