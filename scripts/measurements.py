@@ -31,3 +31,32 @@ def timings(rows):
         budget = 1_000_000 if key.startswith("cache-") else 2_000_000
         results[key] = Latency(group[1], ordered[18], ordered[19], ordered[18] <= budget)
     return results
+
+
+class Footprint(NamedTuple):
+    peak: int
+    reading: int
+    groups: tuple
+    within_budget: bool
+
+
+def footprint(rows):
+    cycles = []
+    peak = 0
+    reading = 0
+    for row in rows:
+        if not row.startswith(b"LAB:memory:"):
+            continue
+        if not re.fullmatch(rb"LAB:memory:([1-9][0-9]?:)([1-9][0-9]{0,11}:){2}[1-9][0-9]{0,11}", row):
+            raise ValueError("Malformed memory sample")
+        number, active, closed, total = map(int, row.split(b":")[2:])
+        if number != len(cycles) + 1 or total < max(active, closed, peak):
+            raise ValueError("Inconsistent process high-water mark or sample number")
+        peak = total
+        reading = max(reading, active)
+        cycles.append(closed)
+    if len(cycles) != 20:
+        raise ValueError("Incomplete memory samples")
+    medians = [sorted(cycles[i:i+5])[2] for i in range(0, 20, 5)]
+    sustained = all(later > earlier for earlier, later in zip(medians, medians[1:]))
+    return Footprint(peak, reading, tuple(round(v/1e6, 3) for v in medians), peak < 1e9 and not sustained)

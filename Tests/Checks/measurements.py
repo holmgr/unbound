@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from measurements import timings
+from measurements import footprint, timings
 
 
 def samples():
@@ -31,6 +31,23 @@ class LatencyChecks(unittest.TestCase):
         result = timings(batch)
         self.assertFalse(result["cache-light"].within_budget)
         self.assertTrue(result["local-light"].within_budget)
+
+
+class FootprintChecks(unittest.TestCase):
+    @staticmethod
+    def rows(peak=480_000_000, growth=0):
+        return [f"LAB:memory:{n}:240000000:{30_000_000+n*growth}:{peak}".encode() for n in range(1, 21)]
+
+    def test_requires_realistic_high_water_mark_and_every_cycle(self):
+        for batch in [self.rows()[1:], self.rows() + self.rows()[:1], self.rows(peak=100)]:
+            with self.assertRaises(ValueError):
+                footprint(batch)
+
+    def test_flags_sustained_growth_and_exact_budget_boundary(self):
+        self.assertTrue(footprint(self.rows()).within_budget)
+        self.assertFalse(footprint(self.rows(peak=1_000_000_000)).within_budget)
+        self.assertFalse(footprint(self.rows(growth=500_000)).within_budget)
+        self.assertEqual(footprint(self.rows(growth=1_000_000)).groups, (33, 38, 43, 48))
 
 
 if __name__ == "__main__":
