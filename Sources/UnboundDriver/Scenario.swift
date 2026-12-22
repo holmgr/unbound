@@ -7,6 +7,7 @@ enum InputError: String, Error {
 
 enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
+    case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge, recoverLocal
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink
@@ -24,6 +25,7 @@ struct Scenario: Codable {
 
     struct Step: Codable {
         let command: Operation?
+        let milliseconds: Int?
         let expect: Expectation?
         let wait: State?
         let timeoutMS: Int?
@@ -73,6 +75,12 @@ struct Scenario: Codable {
         for row in rows {
             if let command = row["command"] as? String {
                 guard Operation(rawValue: command) != nil else { throw InputError.unknownCommand }
+                if command == Operation.advance.rawValue {
+                    guard Set(row.keys) == ["command", "milliseconds"],
+                        let amount = row["milliseconds"] as? Int, (1...86_400_000).contains(amount)
+                    else { throw InputError.invalidInput }
+                    continue
+                }
                 guard row.keys.allSatisfy(["command", "expect"].contains) else {
                     throw InputError.invalidInput
                 }
@@ -104,7 +112,7 @@ struct Scenario: Codable {
         let command: [String: Any] = [
             "type": "object", "required": ["command"], "additionalProperties": false,
             "properties": [
-                "command": ["enum": Operation.allCases.map(\.rawValue)],
+                "command": ["enum": Operation.allCases.filter { $0 != .advance }.map(\.rawValue)],
                 "expect": [
                     "type": "object", "additionalProperties": false, "minProperties": 1,
                     "properties": [
@@ -122,6 +130,13 @@ struct Scenario: Codable {
                 ],
             ],
         ]
+        let advance: [String: Any] = [
+            "type": "object", "required": ["command", "milliseconds"], "additionalProperties": false,
+            "properties": [
+                "command": ["const": Operation.advance.rawValue],
+                "milliseconds": ["type": "integer", "minimum": 1, "maximum": 86_400_000],
+            ],
+        ]
         let wait: [String: Any] = [
             "type": "object", "required": ["wait", "timeoutMS"], "additionalProperties": false,
             "properties": [
@@ -136,7 +151,8 @@ struct Scenario: Codable {
                 "version": ["const": 1],
                 "scope": ["enum": ["ordinary", "protected"]],
                 "steps": [
-                    "type": "array", "minItems": 1, "maxItems": 256, "items": ["oneOf": [command, wait]],
+                    "type": "array", "minItems": 1, "maxItems": 256,
+                    "items": ["oneOf": [command, wait, advance]],
                 ],
             ],
         ]

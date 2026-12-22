@@ -1,5 +1,6 @@
 import Foundation
 import UnboundCore
+import UnboundFixtures
 
 @main
 @MainActor
@@ -65,8 +66,11 @@ enum Driver {
         } catch { throw InputError.profileFailure }
         let prompt = ScriptedAuth()
         let session = WindowSession(scope: scenario.scope ?? .ordinary, authenticator: prompt)
+        let clock = FixtureWindowClock()
+        let protection = WindowProtection(
+            session: session, clock: clock, visible: { prompt.visible }, cover: {})
         var run = ScenarioRun(
-            session: session, prompt: prompt, profile: profile,
+            session: session, prompt: prompt, clock: clock, protection: protection, profile: profile,
             links: LinkedScenario(profile: profile, session: session))
         let failure = await run.execute(scenario)
         defer { session.close() }
@@ -81,7 +85,7 @@ enum Driver {
         if let failure {
             var replay = "swift run unbound-driver run \(name) --seed \(seed) --json"
             if name == "-" {
-                // Only canonical, allowlisted commands and enum values can enter a replay.
+                // Only canonical, allowlisted scenario values can enter a replay.
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = .sortedKeys
                 let input = String(decoding: try encoder.encode(scenario), as: UTF8.self)

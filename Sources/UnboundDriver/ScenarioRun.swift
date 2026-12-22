@@ -7,6 +7,7 @@ import UnboundFixtures
 final class ScriptedAuth: SessionAuthenticating {
     private let fixtureKey = SymmetricKey(size: .bits256)
     var cancelNext = false
+    var visible = true
 
     func authenticate() async throws -> SymmetricKey {
         defer { cancelNext = false }
@@ -21,6 +22,8 @@ final class ScriptedAuth: SessionAuthenticating {
 struct ScenarioRun {
     let session: WindowSession
     let prompt: ScriptedAuth
+    let clock: FixtureWindowClock
+    let protection: WindowProtection?
     let profile: URL
     let links: LinkedScenario
     var offline = false
@@ -36,16 +39,13 @@ struct ScenarioRun {
     mutating func execute(_ scenario: Scenario) async -> String? {
         for step in scenario.steps {
             if let event = step.wait, let limit = step.timeoutMS {
+                if state != event { advance(limit) }
                 trace.append(["wait": event.rawValue, "state": state.rawValue])
-                // There are no scheduled events before the deadline between completed commands.
-                if state != event {
-                    elapsed += limit
-                    return "timeout"
-                }
+                if state != event { return "timeout" }
             } else if let operation = step.command {
                 var failure: String?
                 do {
-                    try await apply(operation)
+                    try await apply(operation, milliseconds: step.milliseconds)
                 } catch {
                     switch error {
                     case let code as ReadingError: failure = code.rawValue
@@ -62,6 +62,7 @@ struct ScenarioRun {
                 }
                 var entry: [String: Any] = ["command": operation.rawValue, "state": state.rawValue]
                 entry["error"] = failure
+                entry["milliseconds"] = step.milliseconds
                 let link: LinkState?
                 do { link = try await links.observe() } catch {
                     trace.append(entry)
@@ -87,8 +88,26 @@ struct ScenarioRun {
         return nil
     }
 
-    private mutating func apply(_ operation: Operation) async throws {
+    private mutating func advance(_ milliseconds: Int) {
+        elapsed += milliseconds
+        clock.advance(.milliseconds(milliseconds))
+        // Check the deadline synchronously, including when a timer wake is still queued.
+        _ = try? session.permit()
+    }
+
+    private mutating func apply(_ operation: Operation, milliseconds: Int?) async throws {
         switch operation {
+        case .advance:
+            guard let milliseconds else { throw InputError.invalidInput }
+            advance(milliseconds)
+        case .activity:
+            _ = try session.permit()
+            protection?.recordActivity()
+        case .deactivate:
+            prompt.visible = false
+            protection?.lock()
+        case .activate:
+            prompt.visible = true
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
             .viewUpdate, .rollback, .reopenLink:
             try await links.apply(operation)
@@ -172,8 +191,16 @@ struct ScenarioRun {
         case .close: session.close()
         case .lock: session.lock()
         case .unlock, .cancelUnlock:
+            guard !session.isClosed else { throw ReadingError.closed }
+            guard let protection, session.isLocked else { return }
             prompt.cancelNext = operation == .cancelUnlock
-            try await session.unlock()
+            guard let work = protection.unlock() else { throw ReadingError.cancelled }
+            await work.value
+            switch protection.state {
+            case .unlocked: return
+            case .locked(.cancelled): throw ReadingError.cancelled
+            default: throw ReadingError.authenticationFailed
+            }
         }
     }
 }

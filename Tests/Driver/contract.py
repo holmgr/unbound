@@ -47,6 +47,47 @@ class DriverContract(unittest.TestCase):
         locked = invoke("run", "private-lock")
         self.assertIn("locked", [event.get("error") for event in locked["trace"]])
 
+    def test_private_idle_replay_uses_the_same_window_deadline(self):
+        names = invoke("list")["commands"]
+        for name in ["advance", "activity", "deactivate", "activate"]:
+            self.assertIn(name, names)
+        steps = [
+            {"command": "unlock"},
+            {"command": "openManual"},
+            {"command": "advance", "milliseconds": 299999},
+            {"command": "activity"},
+            {"command": "advance", "milliseconds": 299999},
+            {"command": "read"},
+            {"wait": "locked", "timeoutMS": 1},
+            {"command": "activity", "expect": {"error": "locked"}},
+            {"command": "inspect", "expect": {"error": "locked"}},
+            {"command": "unlock"},
+            {"command": "read", "expect": {"error": "empty"}},
+            {"command": "deactivate"},
+            {"command": "unlock", "expect": {"error": "cancelled"}},
+            {"command": "activate"},
+            {"command": "unlock"},
+        ]
+        result = custom(steps, scope="protected")
+        self.assertEqual(result["elapsedMS"], 599999)
+        self.assertEqual(result["state"], "empty")
+        self.assertEqual(result["trace"][6], {"wait": "locked", "state": "locked"})
+        self.assertEqual(result, custom(steps, scope="protected"))
+        self.assertNotIn("tides", json.dumps(result).lower())
+        failed = custom(steps[:2] + [
+            {"command": "advance", "milliseconds": 300000},
+            {"command": "copy"},
+        ], scope="protected", status=1)
+        self.assertEqual(failed["trace"][-1]["error"], "locked")
+        self.assertIn("300000", failed["replay"])
+        self.assertEqual(custom([{"command": "openManual"}, {"command": "deactivate"},
+                                 {"command": "advance", "milliseconds": 86400000}])["state"], "ready")
+        for value in (0, -1, 86400001, True, None, "1000", 1.5):
+            self.assertEqual(custom([{"command": "advance", "milliseconds": value}],
+                                    status=2)["error"], "invalidInput")
+        for row in ({"command": "advance"}, {"command": "read", "milliseconds": 1}):
+            self.assertEqual(custom([row], status=2)["error"], "invalidInput")
+
     def test_replay_and_event_timeout(self):
         result = custom([{"wait": "empty", "timeoutMS": 5}])
         self.assertEqual(result["outcome"], "passed")
