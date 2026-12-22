@@ -26,6 +26,8 @@ public final class WindowSession {
     public var isAuthenticating: Bool { attempt != nil }
     private let authenticator: (any SessionAuthenticating)?
     private var current: SessionPermit?
+    private weak var protection: WindowProtection?
+    private var managed = false
     private var attempt: UUID?
     private var pendingOpen: UUID?
     private var stopPending: (@Sendable () -> Void)?
@@ -48,8 +50,32 @@ public final class WindowSession {
         current?.revoke()
     }
 
+    func bindProtection(_ controller: WindowProtection) -> Bool {
+        guard !managed, !isClosed, isLocked, !isAuthenticating else { return false }
+        protection = controller
+        managed = true
+        return true
+    }
+
     public func unlock() async throws(ReadingError) {
+        try await authorize(request: nil, setup: false)
+    }
+
+    private func accepts(_ request: UUID?) -> Bool {
+        guard managed else { return request == nil }
+        guard let request else { return false }
+        return protection?.accepts(request) == true
+    }
+
+    func authorize(request: UUID?, setup: Bool) async throws(ReadingError) {
         guard !isClosed else { throw .closed }
+        guard accepts(request) else { throw .restricted }
+        let device = authenticator as? DeviceAuthenticator
+        if setup {
+            guard isLocked, attempt == nil, let device else { throw .restricted }
+            device.approveSetup()
+        }
+        defer { if setup { device?.withdrawSetup() } }
         guard isLocked else { return }
         guard attempt == nil, let authenticator else { throw .authenticationFailed }
         let id = UUID()
@@ -62,7 +88,8 @@ public final class WindowSession {
             try Task.checkCancellation()
             guard attempt == id, !isClosed else { throw ReadingError.stale }
             guard key.bitCount == 256 else { throw ReadingError.authenticationFailed }
-            current = SessionPermit(key: key)
+            guard accepts(request) else { throw CancellationError() }
+            current = SessionPermit(key: key, deadline: protection?.startIdlePeriod())
         } catch {
             guard attempt == id, !isClosed else { throw .stale }
             if error is CancellationError { throw .cancelled }
@@ -77,6 +104,7 @@ public final class WindowSession {
 
     public func permit() throws(ReadingError) -> SessionPermit {
         guard !isClosed else { throw .closed }
+        if current != nil { protection?.checkIdle() }
         guard let current else { throw .locked }
         return current
     }
@@ -93,6 +121,7 @@ public final class WindowSession {
     private func revoke() {
         current?.revoke()
         current = nil
+        protection?.willRevoke()
         registering = nil
         content = nil
         surfaces.clear()
@@ -489,12 +518,6 @@ extension SourcePDF {
 
 extension WindowSession {
     public func setUpPrivateLibrary() async throws(ReadingError) {
-        guard !isClosed else { throw .closed }
-        guard scope == .protected, isLocked, !isAuthenticating,
-            let device = authenticator as? DeviceAuthenticator
-        else { throw .restricted }
-        device.approveSetup()
-        defer { device.withdrawSetup() }
-        try await unlock()
+        try await authorize(request: nil, setup: true)
     }
 }

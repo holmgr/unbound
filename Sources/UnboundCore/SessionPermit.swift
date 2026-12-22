@@ -23,7 +23,10 @@ public final class SessionPermit: Sendable {
 
     private let state: OSAllocatedUnfairLock<Access>
 
-    init(key: SymmetricKey? = nil) {
+    private let deadline: WindowDeadline?
+
+    init(key: SymmetricKey? = nil, deadline: WindowDeadline? = nil) {
+        self.deadline = deadline
         state = OSAllocatedUnfairLock(initialState: Access(state: key.map(State.authorized) ?? .ordinary))
     }
 
@@ -32,7 +35,7 @@ public final class SessionPermit: Sendable {
             if case .revoked = state.state { return true }
             return false
         }
-        if revoked { throw .stale }
+        if revoked || deadline?.expired == true { throw .stale }
     }
 
     /// Only install immediate cancellation signals. Cleanup runs on the worker that owns the task.
@@ -40,6 +43,7 @@ public final class SessionPermit: Sendable {
         let id = UUID()
         let registered = state.withLock { access in
             if case .revoked = access.state { return false }
+            guard deadline?.expired != true else { return false }
             access.cancellations[id] = cancel
             return true
         }
@@ -68,6 +72,7 @@ extension SessionPermit {
     /// Storage workers never receive a raw key. Copy authority under the lock, do bounded work outside it,
     /// then recheck before returning any result to the storage worker.
     private func storageKey(in scope: Protection) throws(ReadingError) -> SymmetricKey? {
+        guard deadline?.expired != true else { throw .stale }
         switch (state.withLock { $0.state }, scope) {
         case (.ordinary, .ordinary): return nil
         case (.authorized(let key), .protected): return key
