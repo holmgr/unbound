@@ -36,6 +36,7 @@ public final class WindowSession {
     private var installingLocal: (document: UUID, store: LibraryStore)?
     private var registering: (opening: UUID, store: LibraryStore)?
     private var content: WindowContent?
+    private var linkedLease: RevisionLease?
     private let surfaces = ReadingSurfaces()
     private let windowSurfaces = ReadingSurfaces()
 
@@ -124,6 +125,7 @@ public final class WindowSession {
         protection?.willRevoke()
         registering = nil
         content = nil
+        linkedLease = nil
         surfaces.clear()
         windowSurfaces.clear(keepingBindings: !isClosed)
         cancelOpen()
@@ -248,6 +250,11 @@ public final class WindowSession {
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
         let page = try await source.readingPage(at: request.position?.page ?? 0)
+        // Reserve before validating the catalog. A concurrent maintenance
+        // transaction either finished first or must leave this revision intact.
+        let library =
+            request.cachedAccess?.store ?? request.activation?.store ?? request.firstView?.installation?.store
+        let lease = try await library?.reserveRevision(request.revision, forReclaiming: false, permit: grant)
         // The previous document stays interactive during coordinated reads
         // and extraction. Drain edits made since the initial open request.
         // Recheck the catalog, grant and ticket after each suspension.
@@ -354,6 +361,7 @@ public final class WindowSession {
             }
         }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
+        linkedLease = lease
         content?.localLibrary = request.remembered?.store
         surfaces.clear()
         try validate(grant)
