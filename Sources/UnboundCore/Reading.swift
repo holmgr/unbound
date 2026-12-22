@@ -8,6 +8,7 @@ public enum ReadingOrigin: Sendable { case local, linked, onlineOnly }
 
 public struct OpenPDF: Sendable {
     var origin: ReadingOrigin = .local
+    var local: LocalSource?
     var style: ReaderStyle?
     var activation: RevisionActivation?
     var cachedAccess: CachedAccess?
@@ -50,11 +51,13 @@ final class WindowContent {
     let id = UUID()
     let source: SourcePDF
     let bytes: Data
+    let local: LocalSource?
     var reading: ReadingSnapshot
 
-    init(source: SourcePDF, bytes: Data, reading: ReadingSnapshot) {
+    init(source: SourcePDF, bytes: Data, local: LocalSource?, reading: ReadingSnapshot) {
         self.source = source
         self.bytes = bytes
+        self.local = local
         self.reading = reading
     }
 }

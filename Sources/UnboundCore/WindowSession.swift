@@ -182,7 +182,7 @@ public final class WindowSession {
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
-        content = WindowContent(source: source, bytes: request.data, reading: reading)
+        content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
         clearSurfaces()
         try validate(grant)
         return reading

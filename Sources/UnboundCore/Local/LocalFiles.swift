@@ -1,0 +1,138 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+public enum LocalFailure: String, Error, Sendable {
+    case missing, permission, notRegular, tooLarge, changed, unavailable, staleGrant
+}
+
+protocol FileGrant: Sendable {
+    func begin(_ url: URL) -> Bool
+    func end(_ url: URL)
+}
+
+private struct SystemGrant: FileGrant {
+    func begin(_ url: URL) -> Bool { url.startAccessingSecurityScopedResource() }
+    func end(_ url: URL) { url.stopAccessingSecurityScopedResource() }
+}
+
+struct LocalSource: Sendable {
+    let url: URL
+    let digest: Data
+}
+
+struct LocalSnapshot: Sendable {
+    let source: LocalSource
+    let bytes: Data
+}
+
+/// A security scope is needed only for the coordinated read. Never map a mutable
+/// file into a renderer or ask for access to a containing directory.
+public actor LocalFiles {
+    private let queue = DispatchSerialQueue(label: "com.holmgr.Unbound.file-access", qos: .userInitiated)
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private let scopes: any FileGrant
+    public init() { self.scopes = SystemGrant() }
+    init(scopes: any FileGrant) { self.scopes = scopes }
+
+    func read(_ url: URL, permit: SessionPermit) throws -> LocalSnapshot {
+        try permit.check()
+        try Task.checkCancellation()
+        try Self.validate(url)
+        let acquired = scopes.begin(url)
+        defer { if acquired { scopes.end(url) } }
+        var error: NSError?
+        var result: Result<LocalSnapshot, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) {
+            file in
+            result = Result { try Self.readContents(file, permit: permit) }
+        }
+        try permit.check()
+        try Task.checkCancellation()
+        if let error {
+            if error.domain == NSPOSIXErrorDomain { throw Self.failure(Int32(error.code)) }
+            switch CocoaError.Code(rawValue: error.code) {
+            case .fileNoSuchFile, .fileReadNoSuchFile: throw LocalFailure.missing
+            case .fileReadNoPermission: throw LocalFailure.permission
+            default: throw LocalFailure.unavailable
+            }
+        }
+        guard let result else { throw LocalFailure.unavailable }
+        return try result.get()
+    }
+
+    private static func validate(_ url: URL) throws {
+        guard url.isFileURL, [nil, "", "localhost"].contains(url.host()),
+            url.path(percentEncoded: true).hasPrefix("/"), !url.path(percentEncoded: false).utf8.contains(0)
+        else { throw LocalFailure.notRegular }
+    }
+
+    private static func failure(_ code: Int32) -> LocalFailure {
+        switch code {
+        case ENOENT, ENOTDIR: .missing
+        case EACCES, EPERM: .permission
+        case ELOOP, EISDIR, ENXIO: .notRegular
+        default: .unavailable
+        }
+    }
+
+    private static func readContents(_ file: URL, permit: SessionPermit) throws -> LocalSnapshot {
+        try validate(file)
+        try permit.check()
+        try Task.checkCancellation()
+        let fd = try file.withUnsafeFileSystemRepresentation { path in
+            guard let path else { throw LocalFailure.notRegular }
+            let fd = Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { throw failure(errno) }
+            return fd
+        }
+        defer { Darwin.close(fd) }
+        var initial = stat()
+        guard fstat(fd, &initial) == 0 else { throw failure(errno) }
+        guard initial.st_mode & S_IFMT == S_IFREG else { throw LocalFailure.notRegular }
+        guard initial.st_size >= 0, initial.st_size <= SourcePDF.byteLimit else {
+            throw LocalFailure.tooLarge
+        }
+        var hash = SHA256()
+        var bytes = Data()
+        bytes.reserveCapacity(Int(initial.st_size))
+        var buffer = [UInt8](repeating: 0, count: 256 * 1024)
+        while true {
+            try permit.check()
+            try Task.checkCancellation()
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            if count == -1 && errno == EINTR { continue }
+            guard count >= 0 else { throw failure(errno) }
+            if count == 0 { break }
+            guard bytes.count + count <= initial.st_size else { throw LocalFailure.changed }
+            buffer.withUnsafeBytes { region in
+                let chunk = UnsafeRawBufferPointer(rebasing: region.prefix(count))
+                hash.update(bufferPointer: chunk)
+                bytes.append(contentsOf: chunk)
+            }
+        }
+        var end = stat()
+        guard fstat(fd, &end) == 0 else { throw failure(errno) }
+        guard bytes.count == initial.st_size, initial.st_size == end.st_size,
+            initial.st_mtimespec.tv_sec == end.st_mtimespec.tv_sec,
+            initial.st_mtimespec.tv_nsec == end.st_mtimespec.tv_nsec,
+            initial.st_ctimespec.tv_sec == end.st_ctimespec.tv_sec,
+            initial.st_ctimespec.tv_nsec == end.st_ctimespec.tv_nsec
+        else { throw LocalFailure.changed }
+        let source = LocalSource(url: file, digest: Data(hash.finalize()))
+        return LocalSnapshot(source: source, bytes: bytes)
+    }
+}
+
+extension WindowSession {
+    @discardableResult
+    public func openFile(_ file: URL, using files: LocalFiles) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        let ticket = try beginOpen()
+        let snapshot = try await duringOpen(ticket) { try await files.read(file, permit: grant) }
+        try validate(grant)
+        var request = OpenPDF(data: snapshot.bytes)
+        request.local = snapshot.source
+        return try await open(request, ticket: ticket)
+    }
+}
