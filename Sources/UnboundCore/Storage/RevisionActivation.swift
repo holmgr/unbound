@@ -197,6 +197,7 @@ extension LibraryStore {
             }
             history.record(edit, allowText: policy.allowsQuotedAnchors)
             document.history = history
+            document.noteReading(edit, at: now())
             if document.defaultRevision != target.id {
                 var previous = document.previousDefaults ?? []
                 previous.removeAll { $0 == target.id || $0 == document.defaultRevision }

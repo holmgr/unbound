@@ -1,0 +1,54 @@
+import Foundation
+
+/// A lightweight listing. Obtain a fresh LibraryItem for the visible row
+/// before making a claim about a body, its eligibility or its effective pin.
+public struct RememberedLink: Identifiable, Sendable {
+    public let id: UUID
+    public let revision: UUID
+    public let lastRead: Date
+    public let lastChecked: Date
+    public let pinRequested: Bool
+    public let updates: UpdatePreference
+    public let hasUpdate: Bool
+    public let hasOnlineUpdate: Bool
+    public var title: String? { (try? permit.check()) == nil ? nil : name }
+    public var host: String? { (try? permit.check()) == nil ? nil : publisher }
+
+    fileprivate let permit: SessionPermit
+    fileprivate let name: String?
+    fileprivate let publisher: String
+}
+
+extension LibraryStore {
+    public func linkedItems(permit: SessionPermit) throws -> [RememberedLink] {
+        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            try db.ids(.document).map { id in
+                try Task.checkCancellation()
+                let record = try db.document(id)
+                let current = try record.revision(record.defaultRevision)
+                let publisher = try record.revision(record.publisher)
+                let online = record.onlineChange != nil || !publisher.response.policy.allowsStorage
+                return RememberedLink(
+                    id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
+                    lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
+                    pinRequested: record.pinned, updates: record.updates,
+                    hasUpdate: !online && current.id != publisher.id, hasOnlineUpdate: online,
+                    permit: permit,
+                    name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
+                    publisher: record.source.host)
+            }.sorted {
+                $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+            }
+        }
+    }
+}
+
+extension StoredDocument {
+    mutating func noteReading(_ edit: ProgressEdit, at date: Date) {
+        guard edit.intent == .focusedNavigation,
+            edit.record.order.follows(lastReadOrder, by: \.focusedOrder)
+        else { return }
+        lastReadOrder = edit.record.order
+        lastRead = date
+    }
+}

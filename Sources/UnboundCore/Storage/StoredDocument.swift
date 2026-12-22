@@ -60,6 +60,8 @@ struct StoredDocument: Codable, Sendable {
     var revisions: [UUID: StoredRevision]
     var updatePreference: UpdatePreference?
     var pinned = false
+    var lastRead: Date?
+    var lastReadOrder: InputOrder?
     var history: ReadingHistory?
     var refreshID: UUID?
     var validatedBy: UUID?
@@ -138,7 +140,8 @@ extension LibraryStore {
             response: response, body: receipt)
         let record = StoredDocument(
             id: id, source: transfer.source, defaultRevision: revision.id,
-            publisher: revision.id, revisions: [revision.id: revision], updatePreference: transfer.updates)
+            publisher: revision.id, revisions: [revision.id: revision], updatePreference: transfer.updates,
+            lastRead: now())
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)

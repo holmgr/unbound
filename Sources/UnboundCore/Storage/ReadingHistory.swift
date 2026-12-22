@@ -137,6 +137,7 @@ extension LibraryStore {
             var history = document.history ?? ReadingHistory()
             history.record(edit, allowText: policy.allowsQuotedAnchors)
             document.history = history
+            document.noteReading(edit, at: now())
             try db.save(document)
             try db.follow(edit)
             try db.remove(edit.id, kind: .recovery)
