@@ -1,0 +1,94 @@
+import Foundation
+
+public enum SearchDirection: Sendable { case forward, backward }
+
+/// A match is a range in one specific opening. No copied query or result text survives in it.
+public struct SearchHit: Sendable {
+    public let position: SourcePosition
+    public let utf16Count: Int
+    public let wrapped: Bool
+    fileprivate let opening: UUID
+    fileprivate let pageRange: NSRange
+}
+
+extension WindowSession {
+    public func find(
+        _ query: String, after prior: SearchHit? = nil, direction: SearchDirection = .forward,
+        progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil
+    ) async throws -> SearchHit? {
+        let reading = try perform(.read)
+        guard reading.summary.allowsCopy else { throw ReadingError.restricted }
+        let source = try activeSource()
+        if let prior { try requireOpening(prior.opening) }
+        guard query.utf16.count <= 1024 else { throw PDFReadError.tooLarge }
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return nil }
+        let anchor = prior?.position ?? reading.anchor
+        let count = reading.summary.pageCount
+        let forward = direction == .forward
+        // Search the first page again in full on wrap. A match can straddle the initial cursor.
+        for step in 0...count {
+            try requireOpening(source.opening)
+            try Task.checkCancellation()
+            let raw = anchor.page + (forward ? step : -step)
+            let index = (count + raw) % count
+            let hit = try await source.pdf.match(
+                needle, page: index, visible: reading.page, opening: source.opening,
+                forward: forward, start: step == 0 ? anchor : nil, previous: prior?.pageRange,
+                wrapped: raw < 0 || raw >= count)
+            try requireOpening(source.opening)
+            try Task.checkCancellation()
+            if let hit { return hit }
+            if step < count { progress?(step + 1, count) }
+        }
+        return nil
+    }
+
+    @discardableResult
+    public func visit(_ hit: SearchHit) async throws -> ReadingSnapshot {
+        try requireOpening(hit.opening)
+        return try await showPage(hit.position.page, at: hit.position)
+    }
+}
+
+extension SourcePDF {
+    fileprivate func match(
+        _ needle: String, page index: Int, visible: ReadingPage, opening: UUID,
+        forward: Bool, start: SourcePosition?, previous: NSRange?, wrapped: Bool
+    ) throws -> SearchHit? {
+        try checkAccess()
+        let page = index == visible.index ? visible : try readingPage(at: index)
+        let flow = ReadingFlow(pages: [page])
+        let text = flow.text as NSString
+        var region = NSRange(location: 0, length: text.length)
+        if let start {
+            let cursor: Int
+            if let previous {
+                cursor = forward ? NSMaxRange(previous) : previous.location
+            } else {
+                guard let offset = flow.offset(for: start) else { throw ReadingError.invalidPosition }
+                cursor = offset
+            }
+            guard (0...text.length).contains(cursor) else { throw ReadingError.invalidPosition }
+            region =
+                forward
+                ? NSRange(location: cursor, length: text.length - cursor)
+                : NSRange(location: 0, length: cursor)
+        }
+        var options: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        if !forward { options.insert(.backwards) }
+        for item in forward ? flow.items : flow.items.reversed() {
+            try checkAccess()
+            guard let block = item.block else { continue }
+            let interval = NSIntersectionRange(item.range, region)
+            guard interval.length > 0 else { continue }
+            let found = text.range(of: needle, options: options, range: interval)
+            guard found.location != NSNotFound, found.length > 0 else { continue }
+            let position = block.position(atUTF16: found.location - item.range.location)
+            return SearchHit(
+                position: position, utf16Count: found.length, wrapped: wrapped,
+                opening: opening, pageRange: found)
+        }
+        return nil
+    }
+}

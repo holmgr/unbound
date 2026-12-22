@@ -100,7 +100,7 @@ public actor SourcePDF {
         return result
     }
 
-    private func checkAccess() throws {
+    func checkAccess() throws {
         try Task.checkCancellation()
         try permit.check()
     }

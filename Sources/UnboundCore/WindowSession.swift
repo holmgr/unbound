@@ -98,6 +98,17 @@ public final class WindowSession {
         if pending { authenticator?.cancel() }
     }
 
+    func activeSource() throws(ReadingError) -> (opening: UUID, pdf: SourcePDF) {
+        _ = try permit()
+        guard let content else { throw .empty }
+        return (content.id, content.source)
+    }
+
+    func requireOpening(_ opening: UUID) throws(ReadingError) {
+        _ = try permit()
+        guard content?.id == opening else { throw .stale }
+    }
+
     func localOpening() throws -> (id: UUID, file: LocalSource) {
         _ = try permit()
         guard let content, let file = content.local else { throw ReadingError.stale }
