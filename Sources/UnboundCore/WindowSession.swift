@@ -29,6 +29,7 @@ public final class WindowSession {
     private var attempt: UUID?
     private var pendingOpen: UUID?
     private var navigation: UUID?
+    private var committingRevision = false
     private var content: WindowContent?
     private let surfaces = NSHashTable<AnyObject>.weakObjects()
 
@@ -98,6 +99,7 @@ public final class WindowSession {
 
     public func beginOpen() throws(ReadingError) -> OpenTicket {
         _ = try permit()
+        guard !committingRevision else { throw .stale }
         let ticket = OpenTicket()
         pendingOpen = ticket.id
         navigation = nil
@@ -105,6 +107,8 @@ public final class WindowSession {
     }
 
     public func cancelOpen() {
+        // Once the atomic acceptance transaction begins, only revocation may interrupt publication.
+        guard !committingRevision || isClosed || isLocked else { return }
         pendingOpen = nil
         navigation = nil
     }
@@ -131,12 +135,32 @@ public final class WindowSession {
         guard navigation == ticket.id else { throw ReadingError.stale }
         let start = request.position ?? page.start
         guard page.contains(start) else { throw ReadingError.invalidPosition }
-        let reading = ReadingSnapshot(
+        var reading = ReadingSnapshot(
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: request.mode ?? (page.blocks.isEmpty ? .original : .reader),
             style: request.style ?? ReaderStyle()
         )
         try request.cachedAccess?.check(grant)
+        if let change = request.activation {
+            try require(change.choice.context)
+            let prior = try perform(.inspect)
+            guard prior.anchor == change.previous.passage.position,
+                prior.mode == change.previous.mode, prior.style == change.previous.style
+            else { throw ReadingError.stale }
+            reading.appearance = prior.appearance
+            if !summary.allowsCopy { reading.mode = .original }
+            let record = ReadingRecord(
+                order: InputOrder(.focusedNavigation), revision: reading.revision,
+                passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
+            let edit = ProgressEdit(
+                window: id, permit: grant, document: reading.document, intent: .focusedNavigation,
+                record: record)
+            committingRevision = true
+            defer { committingRevision = false }
+            try await change.store.commit(change, edit: edit)
+            try validate(grant)
+            guard navigation == ticket.id else { throw ReadingError.stale }
+        }
         content = WindowContent(source: source, bytes: request.data, reading: reading)
         clearSurfaces()
         try validate(grant)
@@ -146,6 +170,7 @@ public final class WindowSession {
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
+        guard !committingRevision else { throw ReadingError.stale }
         guard let source = content?.source else { throw ReadingError.empty }
         let id = UUID()
         navigation = id
@@ -171,6 +196,12 @@ public final class WindowSession {
     public func perform(_ command: ReadingCommand) throws(ReadingError) -> ReadingSnapshot {
         _ = try permit()
         guard let content else { throw .empty }
+        if committingRevision {
+            switch command {
+            case .move, .mode, .style, .appearance: throw .stale
+            default: break
+            }
+        }
         switch command {
         case .read, .inspect: break
         case .move(let revision, let position):

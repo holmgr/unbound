@@ -1,0 +1,121 @@
+import Foundation
+
+public enum RevisionResolution: Sendable {
+    case automatic, beginning
+    case match(SourcePosition)
+}
+
+public enum RevisionResult: Sendable, Equatable {
+    case displayed(UUID)
+    case needsChoice(PassageMatch)
+}
+
+struct RevisionActivation: Sendable {
+    let choice: RevisionChoice
+    let previous: ReadingRecord
+    let body: UUID
+    let expectedDefault: UUID
+    let store: LibraryStore
+}
+
+extension WindowSession {
+    @discardableResult
+    public func activate(
+        _ choice: RevisionChoice, in store: LibraryStore, resolution: RevisionResolution = .automatic
+    ) async throws -> RevisionResult {
+        try require(choice.context)
+        let current = try captureProgress(.restoreWindow).record
+        let ticket = try beginOpen()
+        let (bytes, activation) = try await store.prepare(choice, from: current)
+        try require(choice.context)
+        let target: SourcePosition?
+        if case .beginning = resolution {
+            target = nil
+        } else {
+            let source = SourcePDF(data: bytes, permit: choice.context.permit)
+            let result = try await source.resolve(current.passage)
+            await source.release()
+            try require(choice.context)
+            try Task.checkCancellation()
+            guard try perform(.read).anchor == current.passage.position else { throw ReadingError.stale }
+            switch (resolution, result) {
+            case (.automatic, .exact(let anchor)): target = anchor
+            case (.automatic, _): return .needsChoice(result)
+            case (.match(let anchor), .ambiguous(let matches)) where matches.contains(anchor): target = anchor
+            case (.match(let anchor), .missing(let section)) where section == anchor: target = anchor
+            default: throw ReadingError.invalidPosition
+            }
+        }
+        var request = OpenPDF(
+            data: bytes, document: choice.context.document, revision: choice.id, position: target,
+            mode: current.mode)
+        request.style = current.style
+        request.activation = activation
+        let reading = try await open(request, ticket: ticket)
+        return .displayed(reading.revision)
+    }
+}
+
+extension StoredDocument {
+    func target(of choice: RevisionChoice) throws -> StoredRevision {
+        guard choice.action == .viewUpdate, choice.id == publisher, try canOfferUpdate(to: choice.context)
+        else { throw ReadingError.stale }
+        return try revision(choice.id)
+    }
+}
+
+extension LibraryStore {
+    func prepare(_ choice: RevisionChoice, from current: ReadingRecord) throws -> (Data, RevisionActivation) {
+        let context = choice.context
+        let document = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
+            try $0.document(context.document)
+        }
+        let target = try document.target(of: choice)
+        let bytes = try readEligible(target, permit: context.permit)
+        guard let receipt = target.body else { throw StorageFailure.notFound }
+        return (
+            bytes,
+            RevisionActivation(
+                choice: choice, previous: current, body: receipt.id,
+                expectedDefault: document.defaultRevision, store: self)
+        )
+    }
+
+    /// The new default, the consenting window and its mapped position advance together.
+    /// No other window's restoration entry or publisher pointer moves.
+    func commit(_ change: RevisionActivation, edit: ProgressEdit) throws {
+        let context = change.choice.context
+        guard context.permit === edit.permit, context.window == edit.window,
+            edit.document == context.document, change.choice.id == edit.record.revision
+        else { throw ReadingError.stale }
+        try CatalogDatabase.transaction(files, .write, permit: context.permit) { db in
+            var document = try db.document(context.document)
+            let target = try document.target(of: change.choice)
+            guard document.defaultRevision == change.expectedDefault, target.body?.id == change.body else {
+                throw ReadingError.stale
+            }
+            let previous = try document.revision(context.displayed)
+            let policy = target.response.policy
+            guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
+            var history = document.history ?? ReadingHistory()
+            if history.focused[previous.id] == nil, previous.response.policy.allowsStorage {
+                var old = change.previous
+                if !previous.response.policy.allowsQuotedAnchors {
+                    old.passage = old.passage.coordinatesOnly()
+                }
+                history.focused[previous.id] = old
+            }
+            history.record(edit, allowText: policy.allowsQuotedAnchors)
+            document.history = history
+            if document.defaultRevision != target.id {
+                var previous = document.previousDefaults ?? []
+                previous.removeAll { $0 == target.id || $0 == document.defaultRevision }
+                previous.insert(document.defaultRevision, at: 0)
+                document.previousDefaults = previous
+            }
+            document.defaultRevision = target.id
+            document.deferred?[context.window] = nil
+            try db.save(document)
+        }
+    }
+}
