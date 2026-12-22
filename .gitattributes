@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.swift text diff=swift
+*.md text diff=markdown
+*.sh text
+*.pbxproj text
+*.xcscheme text
+*.xctestplan text
+*.png binary
+*.icns binary
+*.pdf binary
+*.zip binary

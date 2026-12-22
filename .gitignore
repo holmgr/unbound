@@ -1,0 +1,39 @@
+# Xcode, SwiftPM and local build evidence
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+*.trace/
+*.profraw
+*.profdata
+*.dia
+*.ipa
+*.dmg
+*.pkg
+__pycache__/
+
+# Local configuration, credentials and signing
+.env
+.env.*
+!.env.example
+*.local.xcconfig
+*.p12
+*.p8
+*.pem
+*.key
+*.provisionprofile
+*.mobileprovision
+
+# Profiles and reading data (generate synthetic PDFs in temporary directories)
+*.sqlite*
+*.db
+*.db-*
+*.pdf
+*.webloc
+*.log
