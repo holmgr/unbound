@@ -51,6 +51,11 @@ public final class ReadingPresentation: ReadingSurface {
         preparation = id
         defer {
             if preparation == id {
+                if current.mode == .reader && slice == nil {
+                    // The open or navigation already committed. Cancelling neighbor
+                    // preparation must never leave the active page blank.
+                    slice = try? session.committedPage(for: current.revision, at: current.page.index)
+                }
                 preparation = nil
                 isExpanding = false
             }

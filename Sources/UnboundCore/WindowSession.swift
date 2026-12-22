@@ -319,6 +319,18 @@ public struct ReadingSlice: Sendable {
 }
 
 extension WindowSession {
+    /// A fallback when a later preparation task is cancelled. Only use the
+    /// already extracted, committed page of this authorized opening.
+    func committedPage(for revision: UUID, at index: Int) throws(ReadingError) -> ReadingSlice {
+        let current = try perform(.read)
+        guard let content, current.revision == revision,
+            current.mode == .reader, current.page.index == index
+        else { throw .stale }
+        return ReadingSlice(
+            revision: revision, pages: index..<(index + 1), opening: content.id,
+            flow: ReadingFlow(pages: [current.page]))
+    }
+
     public func slice(pages: Range<Int>, for revision: UUID) async throws -> ReadingSlice {
         let grant = try permit()
         guard let content else { throw ReadingError.empty }

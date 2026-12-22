@@ -141,3 +141,26 @@ func cancelledAndOutdatedViewportChangesCannotAlterTheCommittedPage() async thro
     #expect(try owner.perform(.read).anchor.page == 2)
     #expect(display.reading?.anchor.page == 2)
 }
+
+@Test @MainActor
+func cancellingPreparationAfterAnOpenCommitKeepsTheAuthorizedPageVisible() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.unlock()
+    let page = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    let interrupted = Task { @MainActor in
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await display.presentCurrent()
+    }
+    await #expect(throws: CancellationError.self) { try await interrupted.value }
+    #expect(display.reading?.revision == page.revision)
+    #expect(!display.isExpanding)
+    let active = display.slice
+    let available = try #require(active)
+    #expect(available.pages == 0..<1)
+    #expect(try owner.read(available).text.contains("A Field Guide to Tides"))
+    owner.lock()
+    #expect(display.slice == nil)
+    #expect(throws: ReadingError.locked) { try owner.read(available) }
+}
