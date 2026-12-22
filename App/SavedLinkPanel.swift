@@ -18,7 +18,7 @@ struct SavedLinkPanel: View {
             Text(title)
                 .font(.system(size: 24, weight: .semibold, design: .serif))
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("saved.title")
+                .accessibilityIdentifier(update.isDeferred ? "saved.deferred" : "saved.title")
             if let host = reader.reconnectHost {
                 Text(verbatim: host)
                     .font(.headline)
@@ -35,12 +35,31 @@ struct SavedLinkPanel: View {
                 .padding(.top, 14)
                 .accessibilityIdentifier(
                     reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
-            choices.padding(.top, 22)
-            Button("Cancel") { reader.dismissProblem() }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("saved.cancel")
-                .padding(.top, 12)
+            if reader.savedLaterFailed {
+                Text("Couldn’t save Later. Check your storage, then try again.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("saved.retryReason")
+            } else {
+                choices.padding(.top, 22)
+            }
+            HStack(spacing: 12) {
+                Button("Cancel") { reader.cancelSavedUpdate(update) }
+                    .keyboardShortcut(.cancelAction)
+                    .help("Close without saving a decision")
+                    .accessibilityIdentifier("saved.cancel")
+                if !update.isDeferred {
+                    Button(reader.savedLaterFailed ? "Try Again" : "Later") {
+                        reader.postponeSavedUpdate(update)
+                    }
+                    .help("Remember Later for this window without connecting to the publisher")
+                    .accessibilityHint("Save this choice for this window. No connection is needed.")
+                    .accessibilityIdentifier("saved.later")
+                }
+            }
+            .padding(.top, 12)
         }
+        .disabled(reader.isPostponing)
         .multilineTextAlignment(.center)
         .frame(maxWidth: 384)
         .padding(24)
@@ -69,6 +88,7 @@ struct SavedLinkPanel: View {
 
     private var title: LocalizedStringKey {
         switch notice {
+        case .available where update.isDeferred: "Your deferred update"
         case .available: "An update is available"
         case .superseded: "Review the latest change"
         case .choose: "Choose where to continue"

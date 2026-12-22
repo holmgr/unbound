@@ -276,3 +276,70 @@ func readerSavedUpdateClearsReviewAndHostOnLockAndRejectsRetainedActions() async
     #expect(reader.savedUpdate?.id == b.id && reader.acceptSavedUpdate(b) == nil)
     #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerSavedUpdateLaterRetainsTheOriginalPositionAndWaitsForAWritableLibrary(scope: Protection)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        ], scope: scope)
+    defer { fixture.close() }
+    let a = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let b = try #require(reader.savedUpdate)
+    let files = FileManager.default
+    let moved = fixture.root.deletingLastPathComponent().appending(component: UUID().uuidString)
+    try files.moveItem(at: fixture.root, to: moved)
+    defer { try? files.removeItem(at: moved) }
+    try Data([1]).write(to: fixture.root)
+    let later = try #require(reader.postponeSavedUpdate(b))
+    #expect(reader.hasPendingWrites && reader.postponeSavedUpdate(b) == nil)
+    #expect(reader.acceptSavedUpdate(b) == nil)
+    #expect(await !reader.finishWrites())
+    await later.value
+    #expect(reader.savedUpdate?.id == b.id && reader.savedLaterFailed)
+    try files.removeItem(at: fixture.root)
+    try files.moveItem(at: moved, to: fixture.root)
+    reader.retryWrite()
+    #expect(await reader.finishWrites())
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil && reader.problem == nil)
+    #expect(reader.display.reading == nil && reader.postponeSavedUpdate(b) == nil)
+    reader.close()
+    let fresh = try await fixture.cold()
+    defer { fresh.close() }
+    await fresh.restoreWindow(fixture.window)?.value
+    let current = try #require(fresh.savedUpdate)
+    #expect(current.id == b.id && current.isDeferred && current.savedPage == a.anchor.page)
+    #expect(fresh.postponeSavedUpdate(current) == nil)
+    #expect(fixture.server.requests.count == 2 && fresh.display.reading == nil)
+}
+
+@Test @MainActor
+func readerSavedUpdateLaterDoesNotOutliveAuthorizationOrCancelTheNextReview() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        ], scope: .protected)
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let old = try #require(reader.savedUpdate)
+    let later = try #require(reader.postponeSavedUpdate(old))
+    reader.session.lock()
+    #expect(reader.savedUpdate == nil && !reader.isPostponing && !reader.hasPendingWrites)
+    await later.value
+    try await reader.session.unlock()
+    await reader.restoreWindow(fixture.window)?.value
+    let current = try #require(reader.savedUpdate)
+    #expect(current.id == old.id && !current.isDeferred)
+    reader.cancelSavedUpdate(old)
+    #expect(reader.savedUpdate != nil && reader.postponeSavedUpdate(old) == nil)
+    reader.cancelSavedUpdate(current)
+    #expect(reader.savedUpdate == nil && reader.reconnectHost == nil && fixture.server.requests.count == 2)
+}

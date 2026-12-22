@@ -106,3 +106,43 @@ func ordinarySceneSavedLinkDoesNotOfferAMissingPageTwiceOrSilentlyStartElsewhere
         #expect(scene.reader.display.reading?.page.index == 0 && fixture.server.requests.count == 2)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let check = try #require(fixture.reader.link.check())
+        await check.value
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        try await scene.settle { scene.element("saved.viewUpdate") != nil }
+        try scene.snapshot("saved-link-online")
+        try choose("saved.later", in: scene)
+        try await scene.settle { scene.reader.savedChange == nil && scene.element("welcome.link") != nil }
+        #expect(scene.reader.display.reading == nil && !scene.reader.hasPendingWrites)
+        scene.reader.close()
+        let restored = fixture.restoredScene()
+        defer { restored.close() }
+        try await restored.settle { restored.element("saved.viewUpdate") != nil }
+        #expect(restored.reader.savedUpdate?.isDeferred == true && restored.element("saved.later") == nil)
+        #expect(restored.element("saved.deferred") != nil)
+        #expect(fixture.server.requests.count == 2)
+        try restored.snapshot("saved-link-deferred")
+        try choose("saved.cancel", in: restored)
+        try await restored.settle {
+            restored.reader.savedUpdate == nil && restored.element("welcome.link") != nil
+        }
+        #expect(fixture.server.requests.count == 2)
+    }
+}

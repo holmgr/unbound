@@ -365,13 +365,54 @@ public final class ReaderWindow: ReadingSurface {
         return open(.linked(id, restoring: false, reconnect: true))
     }
 
+    public private(set) var savedLaterFailed = false
+    public var isPostponing: Bool { postponement != nil }
+    private var postponement: Task<Void, Never>?
+    @discardableResult
+    public func postponeSavedUpdate(_ update: SavedUpdate) -> Task<Void, Never>? {
+        guard savedUpdate?.inspection == update.inspection, !update.isDeferred,
+            !isPostponing, !isOpening, let grant = try? session.permit()
+        else { return nil }
+        savedLaterFailed = false
+        let work = Task { [weak self, session] in
+            var failure: Error?
+            do {
+                try Task.checkCancellation()
+                try await session.later(update)
+            } catch {
+                failure = error
+            }
+            guard let self, (try? session.validate(grant)) != nil,
+                self.savedUpdate?.inspection == update.inspection
+            else { return }
+            self.postponement = nil
+            if (failure as? ReadingError) == .stale {
+                self.dismissProblem()
+                self.problem = .publisher(.changed)
+                self.retrySource = .linked(update.document, restoring: update.restoring)
+            } else if failure != nil {
+                self.savedLaterFailed = true
+            } else {
+                self.dismissProblem()
+            }
+        }
+        postponement = work
+        return work
+    }
+
+    public func cancelSavedUpdate(_ update: SavedUpdate) {
+        guard savedUpdate?.inspection == update.inspection, !isPostponing else { return }
+        dismissProblem()
+    }
+
     public private(set) var savedUpdate: SavedUpdate?
     public private(set) var savedPageUnavailable = false
     @discardableResult
     public func acceptSavedUpdate(
         _ update: SavedUpdate, resolution: RevisionResolution = .automatic
     ) -> Task<Void, Never>? {
-        guard savedUpdate?.inspection == update.inspection, !isOpening, !isRemembering,
+        guard savedUpdate?.inspection == update.inspection, !isOpening, !isRemembering, !isPostponing,
+            !savedLaterFailed,
             (try? session.permit()) != nil
         else { return nil }
         switch (savedChange, resolution) {
@@ -493,6 +534,14 @@ public final class ReaderWindow: ReadingSurface {
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
+        if let postponement, let grant = try? session.permit() {
+            return Task { [weak self] in
+                await postponement.value
+                guard let self, !Task.isCancelled, (try? self.session.validate(grant)) != nil else { return }
+                await self.open(selection).value
+            }
+        }
+        guard !savedLaterFailed else { return Task {} }
         if let linkDraft { dismissLink(linkDraft) }
         guard interruptOpen() else {
             // Complete the already committed view before replacing it. Keep
@@ -711,6 +760,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func dismissProblem() {
+        guard !isPostponing else { return }
+        savedLaterFailed = false
         if savedOffer != nil || savedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
         savedUpdate = nil
@@ -756,7 +807,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var hasPendingWrites: Bool {
-        link.hasPendingWrites || versions.hasPendingWrites || removal.isRemoving || registration != nil
+        isPostponing || savedLaterFailed || link.hasPendingWrites || versions.hasPendingWrites
+            || removal.isRemoving || registration != nil
             || display.progress.status == .saving
             || display.progress.status == .failed
     }
@@ -769,7 +821,8 @@ public final class ReaderWindow: ReadingSurface {
     /// Wait only for explicit retention or captured edits. A close or redraw
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
-        guard await removal.finish(), await finishLinkChoices() else { return false }
+        await postponement?.value
+        guard !savedLaterFailed, await removal.finish(), await finishLinkChoices() else { return false }
         if let registration {
             await registration.value
             if problem == .retention { return false }
@@ -778,7 +831,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func retryWrite() {
-        if link.hasPendingWrites {
+        if savedLaterFailed, let savedUpdate {
+            postponeSavedUpdate(savedUpdate)
+        } else if link.hasPendingWrites {
             link.retrySetting()
         } else if versions.hasPendingWrites {
             versions.retry()
@@ -794,6 +849,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func clearReading() {
+        postponement?.cancel()
+        postponement = nil
         removal.clear()
         if let linkDraft { dismissLink(linkDraft) }
         openingHost = nil
