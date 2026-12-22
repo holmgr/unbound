@@ -149,3 +149,93 @@ func windowProgressTracksNavigationAndSearchButNeverPromotesBackgroundViewportCh
     owner.close()
     #expect(display.progress.status == .inactive)
 }
+
+@Test @MainActor
+func focusedPreferencesPreserveThePreferredPassageAndNavigationOrderAcrossWindows() async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let file = source.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let files = LocalFiles()
+    let a = WindowSession(scope: .ordinary)
+    let b = WindowSession(scope: .ordinary)
+    defer {
+        a.close()
+        b.close()
+    }
+    let first = ReadingPresentation(session: a)
+    let second = ReadingPresentation(session: b)
+    let opened = try await a.openFile(file, using: files)
+    try await first.presentCurrent()
+    try await first.go(to: 1)
+    let id = try await a.rememberLocal(in: store, using: files)
+    try first.progress.begin(in: store)
+    try await b.reopenLocal(id, from: store, using: files)
+    try await second.presentCurrent()
+    try second.progress.begin(in: store)
+    second.isFocused = { true }
+    try await second.go(to: 3)
+    try #require(await second.progress.flush() == .saved)
+    let earlier = try await store.localFile(id, permit: b.permit())
+    let preferred = try #require(earlier.history.focused[opened.revision])
+    try #require(preferred.passage.position.page == 3)
+    var style = ReaderStyle()
+    style.pointSize = 24
+    first.isFocused = { true }
+    second.isFocused = { false }
+    try first.setStyle(style)
+    try await first.setMode(.original)
+    try #require(await first.progress.flush() == .saved)
+    let later = try await store.localFile(id, permit: a.permit())
+    let same = try #require(later.history.focused[opened.revision])
+    #expect(same.order.focusedOrder == preferred.order.focusedOrder)
+    #expect(same.passage.position == preferred.passage.position && same.style == preferred.style)
+    let fresh = LibraryStore(root: space.root, scope: .ordinary)
+    for window in [a.id, b.id, UUID()] {
+        let session = WindowSession(scope: .ordinary, id: window)
+        defer { session.close() }
+        let restored = try await session.reopenLocal(
+            id, from: fresh, using: files, restoring: window == a.id || window == b.id)
+        if window == a.id {
+            #expect(restored.anchor.page == 1 && restored.mode == .original && restored.style == style)
+        } else {
+            #expect(
+                restored.anchor.page == 3 && restored.mode == .reader && restored.style == preferred.style)
+        }
+    }
+}
+
+@Test @MainActor
+func lateAppearanceSavesNeverOverwriteNewerPreferencesOrChangeTheNavigationSequence() async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let file = source.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let opened = try await owner.openFile(file, using: files)
+    let id = try await owner.rememberLocal(in: store, using: files)
+    let initial = try await store.localFile(id, permit: owner.permit())
+    let preferred = try #require(initial.history.focused[opened.revision])
+    try owner.perform(.mode(.original))
+    let older = try owner.captureProgress(.focusedPreferences)
+    var style = ReaderStyle()
+    style.pointSize = 25
+    try owner.perform(.style(style))
+    let newer = try owner.captureProgress(.focusedPreferences)
+    try await store.save(newer)
+    try await store.save(older)
+    let result = try await store.localFile(id, permit: owner.permit())
+    let saved = try #require(result.history.focused[opened.revision])
+    #expect(saved.order.focusedOrder == preferred.order.focusedOrder)
+    #expect(saved.order.windowOrder == preferred.order.windowOrder)
+    #expect(saved.style == style && saved.mode == .original)
+    #expect(result.history.windows[owner.id]?.style == style)
+}

@@ -21,7 +21,9 @@ public final class ReadingPresentation: ReadingSurface {
                 reading.revision == prior.revision, reading.document == progress.document,
                 reading.anchor != prior.anchor || reading.mode != prior.mode || reading.style != prior.style
             else { return }
-            progress.note(isFocused() ? .focusedNavigation : .restoreWindow)
+            let intent: ProgressIntent =
+                reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
+            progress.note(isFocused() ? intent : .restoreWindow)
         }
     }
     public private(set) var slice: ReadingSlice?

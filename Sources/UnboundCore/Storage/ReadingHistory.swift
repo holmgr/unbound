@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ProgressIntent: Sendable { case focusedNavigation, restoreWindow }
+public enum ProgressIntent: Sendable { case focusedNavigation, focusedPreferences, restoreWindow }
 
 /// Order at input time on the shared application actor. A later disk callback may arrive first.
 /// A new launch has no outstanding edits from the previous process.
@@ -31,8 +31,9 @@ struct ReadingRecord: Codable, Sendable {
     let order: InputOrder
     let revision: UUID
     var passage: Passage
-    let style: ReaderStyle
-    let mode: ReadingMode
+    var style: ReaderStyle
+    var mode: ReadingMode
+    var preferenceOrder: InputOrder?
 }
 
 struct ReadingHistory: Codable, Sendable {
@@ -51,6 +52,17 @@ struct ReadingHistory: Codable, Sendable {
             record.order.follows(focused[record.revision]?.order, by: \.focusedOrder)
         {
             focused[record.revision] = record
+        } else if edit.intent == .focusedPreferences,
+            var current = focused[record.revision],
+            current.passage.position == record.passage.position,
+            record.order.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
+        {
+            // Preferences can follow a matching passage without advancing
+            // navigation or copying a different window's position.
+            current.style = record.style
+            current.mode = record.mode
+            current.preferenceOrder = record.order
+            focused[record.revision] = current
         }
     }
 }

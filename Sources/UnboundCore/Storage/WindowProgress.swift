@@ -16,6 +16,7 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var focused: ProgressEdit?
+    @ObservationIgnored private var preferences: ProgressEdit?
     @ObservationIgnored private var passive: ProgressEdit?
     @ObservationIgnored private var rejected: ProgressEdit?
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -43,6 +44,10 @@ public final class WindowProgress: ReadingSurface {
         switch intent {
         case .focusedNavigation:
             focused = edit
+            preferences = nil
+            passive = nil
+        case .focusedPreferences:
+            preferences = edit
             passive = nil
         case .restoreWindow:
             passive = edit
@@ -52,7 +57,7 @@ public final class WindowProgress: ReadingSurface {
 
     public func retry() {
         guard status == .failed else { return }
-        if rejected != nil || focused != nil || passive != nil { start() }
+        if rejected != nil || focused != nil || preferences != nil || passive != nil { start() }
     }
 
     public func flush() async -> Status {
@@ -92,6 +97,10 @@ public final class WindowProgress: ReadingSurface {
             focused = nil
             return edit
         }
+        if let edit = preferences {
+            preferences = nil
+            return edit
+        }
         defer { passive = nil }
         return passive
     }
@@ -105,6 +114,7 @@ public final class WindowProgress: ReadingSurface {
         worker = nil
         rejected = nil
         focused = nil
+        preferences = nil
         passive = nil
         store = nil
         document = nil
