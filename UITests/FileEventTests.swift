@@ -82,6 +82,8 @@ extension FileEventTests {
         let file = app.menuBars.menuBarItems["File"]
         let close = file.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Close")).firstMatch
         XCTAssertTrue(close.exists && close.isEnabled, "File must keep its native Close command")
+        XCTAssertTrue(file.menuItems["Open URL…"].isEnabled)
+        XCTAssertTrue(file.menuItems["Open URL in Private Window…"].isEnabled)
         XCTAssertTrue(file.menuItems["Check for Changes"].exists)
         XCTAssertTrue(file.menuItems["Remember This PDF…"].exists)
         for _ in 0..<3 { app.typeKey("w", modifierFlags: .command) }

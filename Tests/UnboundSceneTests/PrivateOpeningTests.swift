@@ -42,6 +42,47 @@ func privateOpeningRequiresTheCorrectWindowAndSurvivesOnlyUntilFirstUseOrClose()
     #expect(requests.consume(for: final, authorizedBy: unused) == nil)
 }
 
+@Test @MainActor
+func privateOpeningAsksForTheAddressOnlyAfterTheRequestedWindowIsFocusedAndAuthorized() async throws {
+    let requests = PrivateRequests()
+    let id = requests.reserve(.enterAddress)
+    let session = WindowSession(scope: .protected, id: id, authenticator: SceneOwner())
+    let candidate = WindowProtection(session: session, visible: { true }, cover: {})
+    let protection = try #require(candidate)
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let book = PrivateReading(
+        protection: protection, surface: PrivateWindowSurface(),
+        store: LibraryStore(root: root, scope: .protected))
+    let reader = book.reader
+    defer { reader.close() }
+    #expect(reader.linkDraft == nil && session.isLocked)
+    await protection.unlock()?.value
+    let stale = try session.permit()
+    protection.lock()
+    reader.checkFocus { true }
+    requests.deliver(to: book, authorizedBy: stale)
+    #expect(reader.linkDraft == nil)
+    await protection.unlock()?.value
+    let current = try session.permit()
+    requests.deliver(to: book, authorizedBy: stale)
+    #expect(reader.linkDraft == nil)
+    reader.checkFocus { false }
+    requests.deliver(to: book, authorizedBy: current)
+    #expect(reader.linkDraft == nil)
+    reader.checkFocus { true }
+    requests.deliver(to: book, authorizedBy: current)
+    let prompt = try #require(reader.linkDraft)
+    #expect(prompt.text.isEmpty && prompt.host == nil && !reader.isOpening)
+    try prompt.edit("https://manuals.example.com/book")
+    protection.lock()
+    #expect(prompt.text.isEmpty && reader.linkDraft == nil)
+    await protection.unlock()?.value
+    requests.deliver(to: book, authorizedBy: try session.permit())
+    #expect(reader.linkDraft == nil)
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}
+
 @Test(.hostedScene) @MainActor
 func privateOpeningBuildsALockedWindowOnlyForProtectedStorage() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

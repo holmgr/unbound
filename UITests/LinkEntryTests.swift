@@ -5,6 +5,29 @@ import XCTest
 /// transfers run through the same command in the hosted reader tests.
 final class LinkEntryTests: XCTestCase {
     @MainActor
+    func testAddressCommandsAreAvailableFromWelcome() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        defer { app.terminate() }
+        let welcome = app.buttons["welcome.link"]
+        guard welcome.waitForExistence(timeout: 8) else { return XCTFail("Missing Open URL") }
+        let file = app.menuBars.menuBarItems["File"]
+        XCTAssertTrue(file.menuItems["Open URL in Private Window…"].isEnabled)
+        XCTAssertTrue(file.menuItems["Open in Private Window…"].isEnabled)
+        let ordinary = file.menuItems["Open URL…"]
+        XCTAssertTrue(ordinary.isEnabled)
+        file.click()
+        ordinary.click()
+        let field = app.textFields["link.address"]
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("Expected address entry") }
+        XCTAssertFalse(file.menuItems["Open URL…"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(welcome.waitForExistence(timeout: 4))
+        XCTAssertTrue(file.menuItems["Open URL…"].isEnabled)
+    }
+
+    @MainActor
     func testAddressPanelAccessibility() throws {
         for name in ["light", "dark"] {
             let app = XCUIApplication()

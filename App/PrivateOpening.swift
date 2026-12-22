@@ -2,7 +2,7 @@ import SwiftUI
 import UnboundCore
 import UnboundRendering
 
-enum PrivateAction { case choosePDF }
+enum PrivateAction: Sendable { case choosePDF, enterAddress }
 
 /// The only value SwiftUI can restore is a random window ID. Source selection
 /// is a one-shot intent in this process and starts after authentication.
@@ -22,6 +22,17 @@ enum PrivateAction { case choosePDF }
         return pending.removeValue(forKey: protection.session.id)
     }
 
+    func deliver(to reading: PrivateReading, authorizedBy grant: SessionPermit) {
+        let reader = reading.reader
+        guard reader.canPresentFilePanel,
+            let action = consume(for: reading.protection, authorizedBy: grant)
+        else { return }
+        switch action {
+        case .choosePDF: reader.choosePDF()
+        case .enterAddress: reader.enterLink()
+        }
+    }
+
     func discard(_ id: UUID) { pending[id] = nil }
 }
 
@@ -37,12 +48,8 @@ extension PrivateReading {
     }
 
     func presentRequest(in windows: PrivateWindows, authorizedBy grant: SessionPermit) {
-        guard surface.visible, surface.window?.isKeyWindow == true, reader.canPresentFilePanel,
-            let action = windows.requests.consume(for: protection, authorizedBy: grant)
-        else { return }
-        switch action {
-        case .choosePDF: reader.choosePDF()
-        }
+        guard surface.visible, surface.window?.isKeyWindow == true else { return }
+        windows.requests.deliver(to: self, authorizedBy: grant)
     }
 }
 
