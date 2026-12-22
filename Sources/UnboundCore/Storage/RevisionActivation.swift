@@ -19,27 +19,27 @@ struct RevisionActivation: Sendable {
     let store: LibraryStore
 }
 
+enum RevisionTarget: Sendable {
+    case position(SourcePosition?)
+    case needsChoice(PassageMatch)
+}
+
 extension WindowSession {
-    @discardableResult
-    public func activate(
-        _ choice: RevisionChoice, in store: LibraryStore, resolution: RevisionResolution = .automatic
-    ) async throws -> RevisionResult {
-        try require(choice.context)
-        let current = try captureProgress(.restoreWindow).record
-        let ticket = try beginOpen()
-        let (bytes, activation) = try await store.prepare(choice, from: current)
-        try require(choice.context)
+    func mapRevision(
+        _ current: ReadingRecord, in bytes: Data, context: RevisionContext, resolution: RevisionResolution,
+        prior: SourcePosition?
+    ) async throws -> RevisionTarget {
         let target: SourcePosition?
         if case .beginning = resolution {
             target = nil
         } else if case .previousPosition = resolution {
-            guard let saved = activation.returnPosition else { throw ReadingError.invalidPosition }
+            guard let saved = prior else { throw ReadingError.invalidPosition }
             target = saved
         } else {
-            let source = SourcePDF(data: bytes, permit: choice.context.permit)
+            let source = SourcePDF(data: bytes, permit: context.permit)
             let result = try await source.resolve(current.passage)
             await source.release()
-            try require(choice.context)
+            try require(context)
             try Task.checkCancellation()
             guard try perform(.read).anchor == current.passage.position else { throw ReadingError.stale }
             switch (resolution, result) {
@@ -49,6 +49,26 @@ extension WindowSession {
             case (.match(let anchor), .missing(let section)) where section == anchor: target = anchor
             default: throw ReadingError.invalidPosition
             }
+        }
+        return .position(target)
+    }
+
+    @discardableResult
+    public func activate(
+        _ choice: RevisionChoice, in store: LibraryStore, resolution: RevisionResolution = .automatic
+    ) async throws -> RevisionResult {
+        try require(choice.context)
+        let current = try captureProgress(.restoreWindow).record
+        let ticket = try beginOpen()
+        let (bytes, activation) = try await store.prepare(choice, from: current)
+        try require(choice.context)
+        let mapped = try await mapRevision(
+            current, in: bytes, context: choice.context, resolution: resolution,
+            prior: activation.returnPosition)
+        let target: SourcePosition?
+        switch mapped {
+        case .position(let position): target = position
+        case .needsChoice(let result): return .needsChoice(result)
         }
         var request = OpenPDF(
             data: bytes, document: choice.context.document, revision: choice.id, position: target,
