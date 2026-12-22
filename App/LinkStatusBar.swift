@@ -47,7 +47,9 @@ struct OfflineSummary {
             return String(localized: "Offline copy · Verified \(date)")
         case .offlineUntil(let deadline):
             let time = deadline.formatted(date: .numeric, time: .standard)
-            return String(localized: "Offline until \(time)")
+            return item.isPinned
+                ? String(localized: "Pinned offline until \(time)")
+                : String(localized: "Offline until \(time)")
         default: return title
         }
     }
@@ -63,6 +65,13 @@ struct OfflineSummary {
                 title = String(localized: "Offline copy · Verified \(date)")
             }
             icon = item.isPinned ? "pin.fill" : "checkmark.circle"
+            if item.revision != item.defaultRevision {
+                explanation = String(
+                    localized:
+                        "This older copy is available on this Mac. Pinning applies to the revision that opens by default."
+                )
+                return
+            }
             explanation =
                 item.isPinned
                 ? String(
@@ -75,8 +84,11 @@ struct OfflineSummary {
                 )
         case .offlineUntil(let date):
             let time = date.formatted(date: .abbreviated, time: .standard)
-            title = String(localized: "Offline until \(time)")
-            icon = "clock"
+            title =
+                item.isPinned
+                ? String(localized: "Pinned offline until \(time)")
+                : String(localized: "Offline until \(time)")
+            icon = item.isPinned ? "pin.fill" : "clock"
             explanation = String(
                 localized:
                     "After this time, reconnect to the publisher to reopen the PDF, even if it’s pinned.")
@@ -193,6 +205,9 @@ struct LinkDetails: View {
                     Text(verbatim: failure.explanation)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("link.failureReason")
+                }
+                if item.reuse != .onlineOnly {
+                    LinkSettings(link: link, item: item)
                 }
             }
         }

@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable
 public final class WindowLink: ReadingSurface {
+    public var scope: Protection { session.scope }
     public enum Status: Equatable { case inactive, inspecting, ready, temporary, unavailable }
     public private(set) var status = Status.inactive
     public private(set) var item: LibraryItem?
