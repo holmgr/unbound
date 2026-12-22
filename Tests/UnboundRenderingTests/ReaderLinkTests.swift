@@ -172,3 +172,29 @@ func readerReviewsWebLocationsBeforeAnyConnectionAndRetainsPriorReading(scope: P
     #expect(try Data(contentsOf: file) == bytes)
     #expect(await reader.finishWrites())
 }
+
+@Test @MainActor
+func browserDropClearsItsOfferOnCancellationOrRevocation() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .protected)
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let owner = WindowSession(scope: .protected, authenticator: LinkOwner())
+    let reader = ReaderWindow(session: owner, client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let url = try #require(URL(string: manualAddress))
+    let source = NSItemProvider(object: url as NSURL)
+    #expect(!reader.acceptFileDrop([source]))
+    try await owner.unlock()
+    try #require(reader.acceptFileDrop([source]))
+    reader.cancelOpen()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(reader.linkDraft == nil && reader.problem == nil && !reader.isOpening)
+    try #require(reader.acceptFileDrop([source]))
+    owner.lock()
+    try await owner.unlock()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(reader.linkDraft == nil && reader.problem == nil && !reader.isOpening)
+    #expect(server.requests.isEmpty)
+}

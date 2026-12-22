@@ -96,6 +96,11 @@ func ordinarySceneFileDropShowsATargetInBothAppearances() async throws {
         defer { scene.close() }
         scene.reader.showsDropTarget = true
         try await scene.settle { scene.view.bounds.width >= 480 }
+        let prompt = try #require(scene.element("open.drop"))
+        #expect(prompt.accessibilityLabel?() == "Drop a PDF or a link to a PDF")
+        let instruction: Any? = prompt.accessibilityValue?()
+        #expect(prompt.accessibilityRole?() == .staticText)
+        #expect(instruction as? String == "Release to open the file or review the address.")
         let frame = try scene.snapshot("file-drop")
         var rim = [Int](repeating: 0, count: 4)
         var base = rim

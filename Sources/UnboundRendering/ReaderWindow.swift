@@ -137,11 +137,16 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var drop: Progress?
 
+    public var canReceiveDrop: Bool {
+        linkDraft == nil && libraryID == nil && savedChange == nil && removal.prompt == nil
+            && !confirmRemember && !pages.isPresented && !session.isLocked && !session.isClosed
+    }
+
     public func acceptFileDrop(_ providers: [NSItemProvider]) -> Bool {
         showsDropTarget = false
-        guard let grant = try? session.permit() else { return false }
+        guard canReceiveDrop, let grant = try? session.permit() else { return false }
         guard providers.count == 1, let item = providers.first,
-            item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            item.hasItemConformingToTypeIdentifier(UTType.url.identifier)
         else {
             dismissProblem()
             problem = .drop
@@ -154,19 +159,25 @@ public final class ReaderWindow: ReadingSurface {
         request = id
         priorOpening = session.installedOpening
         isOpening = true
-        // Request the Finder URL. A temporary copy supplied by a provider
-        // cannot track a move or a later change to the original.
+        // Finder supplies both types. Keep its file grant, and never turn a
+        // browser's public.url representation into a request to read a file.
+        let expectsFile = item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         drop = item.loadObject(ofClass: URL.self) { [weak self] url, _ in
             Task { @MainActor in
                 guard let self, self.request == id else { return }
                 self.drop = nil
                 self.cancelOpen()
                 guard (try? self.session.validate(grant)) != nil else { return }
-                guard let url, url.isFileURL else {
+                guard self.canReceiveDrop else { return }
+                guard let url, url.isFileURL == expectsFile else {
                     self.problem = .drop
                     return
                 }
-                self.openFile(url)
+                if expectsFile {
+                    self.openFile(url)
+                } else if self.enterLink(url.absoluteString) == nil {
+                    self.problem = .drop
+                }
             }
         }
         job = Task { [weak self] in

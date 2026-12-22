@@ -173,8 +173,11 @@ struct FileDropPrompt: View {
             Image(systemName: "arrow.down.doc")
                 .font(.system(size: 46, weight: .light))
                 .accessibilityHidden(true)
-            Text("Drop a PDF to open it")
+            Text("Drop a PDF or a link to a PDF")
                 .font(.title2.weight(.medium))
+                .accessibilityLabel("Drop a PDF or a link to a PDF")
+                .accessibilityValue("Release to open the file or review the address.")
+                .accessibilityIdentifier("open.drop")
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -185,7 +188,5 @@ struct FileDropPrompt: View {
                 .padding(16)
                 .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("open.drop")
     }
 }

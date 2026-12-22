@@ -102,11 +102,11 @@ struct ReaderScene: View {
             )
         }
         .overlay {
-            if reader.showsDropTarget && !reader.session.isLocked {
+            if reader.showsDropTarget && reader.canReceiveDrop {
                 FileDropPrompt().allowsHitTesting(false)
             }
         }
-        .onDrop(of: [UTType.fileURL], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
+        .onDrop(of: [UTType.fileURL, .url], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
         .navigationTitle(
             reader.session.scope == .protected
                 ? Text("Private Window")
@@ -353,7 +353,7 @@ extension ReaderProblem {
         case .publisher(let failure): failure.message
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
-        case .drop: "Drop one PDF here, or choose it with Open PDF."
+        case .drop: "Drop one PDF or a link to a PDF. You can also use Open PDF or Open URL."
         case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
         case .progress: "Your position couldn’t be saved. Check available storage and try again."
         }
