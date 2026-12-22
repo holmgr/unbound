@@ -126,3 +126,36 @@ final class LocalReadingTests: XCTestCase {
             scheme == "dark" ? canvas.brightnessComponent < 0.26 : canvas.brightnessComponent > 0.92)
     }
 }
+
+extension LocalReadingTests {
+    func testKeyboardFindAndWrap() throws {
+        let app = try launch("dark")
+        try chooseManual(in: app)
+        guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
+            return XCTFail("Missing Reader")
+        }
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["find.query"]
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("Missing search field") }
+        app.typeText("Compare the two readings")
+        guard field.exists else { return XCTFail("Typing dismissed the search field") }
+        XCTAssertEqual(field.value as? String, "Compare the two readings")
+        app.typeKey(.return, modifierFlags: [])
+        func checkStatus(_ value: String, line: UInt = #line) {
+            let result = app.staticTexts.matching(
+                NSPredicate(
+                    format: "identifier == %@ AND label == %@ AND value == %@", "find.status", "Find status",
+                    value))
+            XCTAssertTrue(result.firstMatch.waitForExistence(timeout: 5), "Expected " + value, line: line)
+        }
+        checkStatus("Page 2")
+        app.typeKey("g", modifierFlags: .command)
+        checkStatus("Wrapped to page 2")
+        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        capture.name = "Find-dark"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+}

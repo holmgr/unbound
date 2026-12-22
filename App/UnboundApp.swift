@@ -13,6 +13,7 @@ struct UnboundApp: App {
         .defaultSize(width: 880, height: 720)
         .commands {
             DocumentCommands()
+            FindCommands()
             ReadingAppearanceCommands()
         }
 

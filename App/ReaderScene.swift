@@ -33,6 +33,10 @@ struct ReaderScene: View {
                 Divider()
             }
             if reader.display.reading != nil {
+                if reader.finder.focus != nil {
+                    FindBar(finder: reader.finder)
+                    Divider()
+                }
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
@@ -82,6 +86,17 @@ struct ReaderScene: View {
                     .accessibilityIdentifier("toolbar.typography")
                     .help("Reading appearance")
                     .popover(isPresented: $showingAppearance) { ReadingAppearance(reader: reader) }
+                }
+                if reading.summary.allowsCopy {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            try? reader.finder.begin()
+                        } label: {
+                            Label("Find…", systemImage: "magnifyingglass")
+                        }
+                        .accessibilityIdentifier("toolbar.find")
+                        .help("Find (⌘F)")
+                    }
                 }
             }
         }
