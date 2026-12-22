@@ -43,11 +43,12 @@ public struct ReadingFlow: Sendable {
 
     public func offset(for position: SourcePosition) -> Int? {
         for item in items where item.page == position.page {
-            if position.offset == 0 { return item.range.location }
             if let offset = item.block?.offset(of: position) {
                 return item.range.location + offset
             }
         }
+        // Zero also denotes a page-only destination when no source text starts there.
+        if position.offset == 0 { return items.first(where: { $0.page == position.page })?.range.location }
         return nil
     }
 }

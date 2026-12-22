@@ -1,7 +1,8 @@
 import Foundation
 import Testing
 import UnboundCore
-import UnboundFixtures
+
+@testable import UnboundFixtures
 
 @Test @MainActor
 func assembledReadingTextMapsEveryPassageAndOriginalLinkAcrossPageBoundaries() async throws {
@@ -34,4 +35,23 @@ func assembledReadingTextMapsEveryPassageAndOriginalLinkAcrossPageBoundaries() a
             }
         }
     }
+}
+
+@Test @MainActor
+func firstCharacterOnAMixedPageResolvesToTheTextInsteadOfItsOriginalLink() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    var page = ProofPage()
+    page.line("Chapter One", y: 680, size: 23, face: .heading)
+    page.content += "q 0.2 0.5 0.7 rg 72 350 420 100 re f Q\n"
+    let reading = try await owner.open(OpenPDF(data: SyntheticPDF.render([page])))
+    let flow = ReadingFlow(pages: [reading.page])
+    let start = SourcePosition(page: 0, offset: 0)
+    #expect(reading.page.warning == .graphics)
+    #expect(reading.page.blocks.first?.id == start)
+    let offset = try #require(flow.offset(for: start))
+    #expect(offset == (flow.text as NSString).range(of: "Chapter One").location)
+    #expect(flow.position(at: offset) == start)
+    #expect(flow.items.first?.warning == .graphics)
+    #expect(flow.position(at: 0)?.page == 0)
 }
