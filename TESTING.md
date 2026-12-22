@@ -2,7 +2,17 @@
 
 ## Bootstrap
 
-At project bootstrap, pin the stable Xcode version, document the deployment target, share schemes and test plans, and configure macOS CI. Add the exact clean-checkout build, test, lint and benchmark commands in this section when those targets exist. Add EPUBCheck when export lands. Keep local commands aligned with CI. Discover existing schemes with `xcodebuild -list` and use `swift test` for compatible Swift packages. Package tests alone cannot verify the app.
+Use Xcode 27.3 (27C47), Swift 6 language mode and macOS 14 or newer as the deployment target. Use the full Xcode installation even if Command Line Tools is the system default.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -version
+swift build
+swift test
+xcrun swift-format lint --strict -r Sources Tests Package.swift
+```
+
+Record additional clean-checkout commands as targets land. Add EPUBCheck when export lands. Keep local commands aligned with CI. Discover existing schemes with `xcodebuild -list` and use `swift test` for compatible Swift packages. Package tests alone cannot verify the app.
 
 Run all applicable rows. Add coverage at the lowest level that can detect the failure and exercise critical workflows across boundaries.
 
