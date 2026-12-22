@@ -2,7 +2,7 @@
 
 **Status** M2 started on validated paths. M0 and M1 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M2 · Resolve R6 and R7. Keep authorization and persistence provisional. Address linked R8 and R9 on validated M3 paths. Signing, real authentication, desktop UI, VoiceOver and hosted CI remain open.
+**Next action** M2 · Resolve the live update shortcut and rerun desktop checks. R1–R7 have regression evidence. R9 then R8 start the M3 work. Keep both boundaries provisional. Signing, real authentication, VoiceOver and hosted CI remain open.
 
 ## M0 · Evidence before adoption
 
@@ -156,3 +156,6 @@ For each checkpoint record date, milestone, commit, completed work, exact comman
 
 - 2026-12-22 · M2 · `f9c3869`, `96ec2a2`, `3094dcf`, `383c0f3`, `dddd4b8`. [R1–R5 regression evidence](docs/m2-review.md#retests) covers late resolver dispatch, malformed inventory, cancellation at commit, a late failed save during a coordinated open and focus ordering across two windows. Ran affected filtered Swift tests with warnings as errors and all 15 driver cases before each commit. Clean staged tree of `dddd4b8` passed `scripts/verify core` with 343 Swift tests, 15 driver cases, ten measurement and five diagnostic controls.
 - 2026-12-22 · M2 · Clean staged tree of `dddd4b8` also passed `scripts/verify app` including the Debug, test and raster builds, local ad hoc Release archive and seven negative controls.
+
+- 2026-12-22 · M2 · `6758c5d`, `56d4a98`, `b4867c0`. [R6 and R7](docs/m2-review.md#r6--private-lock-before-quit) now cover an interrupted private save across normal quit and managing missing PDFs beyond the first four. Core passed 346 then 349 Swift tests, 15 driver cases and the measurement and redaction controls. Both app builds and local archives passed seven negative controls. The protected rendering trial passed. The final status color change passed 19 focused Swift tests, the driver and both ordinary Library XCUITests. Inspected minimum and wide light and dark states.
+- 2026-12-22 · Desktop testing resumed. Both remembered appearance journeys, quit after closing a window, real panel relinking, forgetting and a cold file replacement passed. Live replacement via ⇧⌘R failed twice after Later. The original page and deferred update control remained. Investigating the command separately. Xcode first-launch status is still 69 and signing identity count is zero.

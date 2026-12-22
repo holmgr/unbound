@@ -18,7 +18,7 @@ Neither boundary is frozen. A means authorization reviewer and P means persisten
 
 ## Retests
 
-All nine remain open as of the initial review. Hardware authentication, signed Keychain access, actual sandboxed restoration, first-frame cover, VoiceOver, low disk space and migration checks remain separate evidence requirements.
+All nine were open at the initial review. The evidence below records subsequent work. Hardware authentication, signed Keychain access, actual sandboxed restoration, first-frame cover, VoiceOver, low disk space and migration checks remain separate evidence requirements.
 
 ### R1 · Queued DNS
 
@@ -39,3 +39,15 @@ All nine remain open as of the initial review. Hardware authentication, signed K
 ### R5 · Navigation order
 
 `dddd4b8` separates focused preferences from navigation and background saves. Only navigation advances the preferred passage. Newer preferences on the same passage still apply to future opens. Three assertions failed initially. The corrected run covered two restored windows, a fresh open and late saves delivered in reverse order. All 74 focused checks and 15 driver cases passed.
+
+### R6 · Private lock before quit
+
+`6758c5d` and `56d4a98` prepare an encrypted interruption notice while authorized. Lock still revokes access immediately. If a save was pending, normal quit waits for the ciphertext to reach its original catalog or reports the storage failure for retry. The append operation cannot decrypt anything. It checks the encrypted library identity, application ID, schema and path, without creating a catalog. See the [storage trial](storage-trial.md).
+
+Two assertions failed when reading from a fresh store after immediate lock. A negative control caught a symlink to the protected folder. The termination checks initially had six failures. The rerun covered substituted libraries, symlinks, unavailable storage and successful retry. All 49 focused checks, 15 driver cases, 346 core tests, archive checks and the protected rendering trial passed. Abrupt termination before either durable write can still lose the latest edit without a warning. The signed quit and real Keychain checks remain pending.
+
+### R7 · Full list in the authorized window
+
+`b4867c0` adds Show All and File → Show Library. The private window shows the native list only while authorized. A presentation ID invalidates old actions across lock. The test originally failed on the missing Show All action. It now reaches the fifth file in the hosted list, locks, verifies removal of the synthetic marker, unlocks, rejects a retained action, then reconnects or forgets the missing file. The four newer records survive. No private name enters the menu and no private images were captured.
+
+Offscreen previews revealed that the header moved on recovery. A four-assertion regression caught the shift in both appearances. A real window test measured 3.95:1 contrast for the default empty-state label. The corrected list keeps its header fixed and uses primary text. All 19 focused tests, 15 driver cases and both ordinary Library XCUITests passed, including the 4.5:1 contrast check on both text runs in Light and Dark. Full Keyboard Access, VoiceOver and a signed private launch remain manual checks.
