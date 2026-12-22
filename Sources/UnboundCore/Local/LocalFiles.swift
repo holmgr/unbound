@@ -26,14 +26,28 @@ struct LocalSnapshot: Sendable {
     let bytes: Data
 }
 
-/// A security scope is needed only for the coordinated read. Never map a mutable
-/// file into a renderer or ask for access to a containing directory.
+/// Acquire read access for coordinated reads and the lifetime of a presenter.
+/// Never map a mutable file or request access to a containing directory.
 public actor LocalFiles {
     private let queue = DispatchSerialQueue(label: "com.holmgr.Unbound.file-access", qos: .userInitiated)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private let scopes: any FileGrant
     public init() { self.scopes = SystemGrant() }
     init(scopes: any FileGrant) { self.scopes = scopes }
+
+    func startPresenting(_ presenter: LocalPresenter, at url: URL, permit: SessionPermit) throws -> Bool {
+        try permit.check()
+        try Task.checkCancellation()
+        try Self.validate(url)
+        let acquired = scopes.begin(url)
+        NSFileCoordinator.addFilePresenter(presenter)
+        return acquired
+    }
+
+    func stopPresenting(_ presenter: LocalPresenter, at url: URL, acquired: Bool) {
+        NSFileCoordinator.removeFilePresenter(presenter)
+        if acquired { scopes.end(url) }
+    }
 
     static let maximumBookmarkBytes = 1_048_576
 
