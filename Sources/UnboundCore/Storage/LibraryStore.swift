@@ -1,0 +1,99 @@
+import Foundation
+
+public struct TransferTicket: Sendable {
+    let id: UUID
+    let permit: SessionPermit
+}
+
+public actor LibraryStore {
+    private static let queue = DispatchSerialQueue(label: "com.holmgr.Unbound.library", qos: .userInitiated)
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
+
+    public nonisolated let scope: Protection
+    let files: ManagedFiles
+    private var drafts: [UUID: Draft] = [:]
+
+    private struct Draft {
+        let permit: SessionPermit
+        var state: State
+        enum State {
+            case receiving(BodyStream, FileHandle)
+            case sealed(BodyReceipt)
+        }
+    }
+
+    public init(root: URL, scope: Protection) {
+        self.scope = scope
+        files = ManagedFiles(root: root, scope: scope)
+    }
+
+    public func begin(permit: SessionPermit, limit: Int = SourcePDF.byteLimit) throws -> TransferTicket {
+        try permit.require(scope)
+        try Task.checkCancellation()
+        guard limit > 0 else { throw StorageFailure.tooLarge }
+        guard drafts.count < 4 else { throw StorageFailure.conflict }
+        let stream = BodyStream(scope: scope, limit: limit)
+        let handle = try files.create(stream.id)
+        let ticket = TransferTicket(id: stream.id, permit: permit)
+        drafts[stream.id] = Draft(permit: permit, state: .receiving(stream, handle))
+        _ = try draft(ticket)
+        return ticket
+    }
+
+    public func append(_ bytes: Data, to ticket: TransferTicket) throws {
+        guard case .receiving(var stream, let handle) = try draft(ticket).state else {
+            throw StorageFailure.conflict
+        }
+        do {
+            try stream.append(bytes, permit: ticket.permit) { try files.write($0, handle: handle) }
+            drafts[ticket.id]?.state = .receiving(stream, handle)
+        } catch {
+            cancel(ticket)
+            throw error
+        }
+    }
+
+    public func seal(_ ticket: TransferTicket) throws -> BodyReceipt {
+        guard case .receiving(var stream, let handle) = try draft(ticket).state else {
+            throw StorageFailure.conflict
+        }
+        do {
+            let receipt = try stream.finish(permit: ticket.permit) { try files.write($0, handle: handle) }
+            try files.finish(handle)
+            drafts[ticket.id]?.state = .sealed(receipt)
+            try ticket.permit.check()
+            try Task.checkCancellation()
+            return receipt
+        } catch {
+            cancel(ticket)
+            throw error
+        }
+    }
+
+    public func staged(_ ticket: TransferTicket) throws -> Data {
+        guard case .sealed(let receipt) = try draft(ticket).state else { throw StorageFailure.conflict }
+        return try files.read(receipt, staged: true, permit: ticket.permit)
+    }
+
+    public func cancel(_ ticket: TransferTicket) {
+        guard let draft = drafts[ticket.id], draft.permit === ticket.permit else { return }
+        drafts[ticket.id] = nil
+        if case .receiving(_, let handle) = draft.state { try? handle.close() }
+        // A failed cleanup stays unreferenced for the next recovery pass.
+        try? files.remove(ticket.id, staged: true)
+    }
+
+    private func draft(_ ticket: TransferTicket) throws -> Draft {
+        do {
+            try ticket.permit.require(scope)
+            try Task.checkCancellation()
+        } catch {
+            cancel(ticket)
+            throw error
+        }
+        guard let draft = drafts[ticket.id], draft.permit === ticket.permit else {
+            throw StorageFailure.conflict
+        }
+        return draft
+    }
+}
