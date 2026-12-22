@@ -23,12 +23,10 @@ struct RevisionActivation: Sendable {
 enum RevisionTarget: Sendable {
     case position(SourcePosition?)
     case needsChoice(PassageMatch)
-}
 
-extension WindowSession {
-    func mapRevision(
-        _ current: ReadingRecord, in bytes: Data, context: RevisionContext, resolution: RevisionResolution,
-        prior: SourcePosition?
+    @MainActor static func resolve(
+        _ passage: Passage, in bytes: Data, permit: SessionPermit, resolution: RevisionResolution,
+        prior: SourcePosition?, afterSearch: () throws -> Void
     ) async throws -> RevisionTarget {
         let target: SourcePosition?
         if case .beginning = resolution {
@@ -37,12 +35,10 @@ extension WindowSession {
             guard let saved = prior else { throw ReadingError.invalidPosition }
             target = saved
         } else {
-            let source = SourcePDF(data: bytes, permit: context.permit)
-            let result = try await source.resolve(current.passage)
+            let source = SourcePDF(data: bytes, permit: permit)
+            let result = try await source.resolve(passage)
             await source.release()
-            try require(context)
-            try Task.checkCancellation()
-            guard try perform(.read).anchor == current.passage.position else { throw ReadingError.stale }
+            try afterSearch()
             switch (resolution, result) {
             case (.automatic, .exact(let anchor)): target = anchor
             case (.automatic, _): return .needsChoice(result)
@@ -52,6 +48,21 @@ extension WindowSession {
             }
         }
         return .position(target)
+    }
+}
+
+extension WindowSession {
+    func mapRevision(
+        _ current: ReadingRecord, in bytes: Data, context: RevisionContext, resolution: RevisionResolution,
+        prior: SourcePosition?
+    ) async throws -> RevisionTarget {
+        try await RevisionTarget.resolve(
+            current.passage, in: bytes, permit: context.permit, resolution: resolution, prior: prior
+        ) {
+            try require(context)
+            try Task.checkCancellation()
+            guard try perform(.read).anchor == current.passage.position else { throw ReadingError.stale }
+        }
     }
 
     @discardableResult
