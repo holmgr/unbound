@@ -33,6 +33,12 @@ extension FieldEditorTests {
             #expect(field.accessibilityLabel() == "Find in document")
             #expect(host.element("find.query") != nil)
             #expect(!editor.isAutomaticTextCompletionEnabled && !editor.isContinuousSpellCheckingEnabled)
+            #expect(field.usesSingleLineMode && !field.isAutomaticTextCompletionEnabled)
+            #expect(field.placeholderString == "Find in document")
+            #expect(field.bezelStyle == .roundedBezel && field.delegate === field)
+            #expect(!editor.isAutomaticSpellingCorrectionEnabled && !editor.isAutomaticTextReplacementEnabled)
+            #expect(!editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
+            if #available(macOS 15, *) { #expect(editor.writingToolsBehavior == .none) }
             editor.insertText(marker.uuidString, replacementRange: NSRange(location: 0, length: 0))
             try await host.settle { finder.query == marker.uuidString }
             try await finder.search().value
