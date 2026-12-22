@@ -1,0 +1,123 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+public final class WindowFind: ReadingSurface {
+    public enum State: Equatable {
+        case ready
+        case searching(checked: Int, total: Int)
+        case found(page: Int, wrapped: Bool)
+        case noMatches, tooLong, unavailable
+    }
+
+    private let display: ReadingPresentation
+    public private(set) var focus: UUID?
+    public private(set) var query = ""
+    public private(set) var state: State = .ready
+    public var isSearching: Bool {
+        if case .searching = state { return true }
+        return false
+    }
+    public var canSearch: Bool {
+        focus != nil && state != .tooLong && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @ObservationIgnored private var last: SearchHit?
+    @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var job: Task<Void, Never>?
+
+    public init(display: ReadingPresentation) { self.display = display }
+
+    public func begin() throws(ReadingError) {
+        let reading = try display.session.perform(.inspect)
+        guard reading.summary.allowsCopy else { throw .restricted }
+        guard reading.revision == display.reading?.revision else { throw .stale }
+        try display.session.bind(self, to: reading.revision)
+        focus = UUID()
+    }
+
+    public func edit(_ text: String) throws(ReadingError) {
+        _ = try display.session.permit()
+        guard focus != nil else { throw .stale }
+        cancel()
+        last = nil
+        guard text.utf16.prefix(1025).count <= 1024 else {
+            query = ""
+            state = .tooLong
+            return
+        }
+        query = text
+        state = .ready
+    }
+
+    @discardableResult
+    public func search(_ direction: SearchDirection = .forward) throws(ReadingError) -> Task<Void, Never> {
+        let reading = try display.session.perform(.inspect)
+        guard focus != nil, let start = display.focus?.id else { throw .stale }
+        guard canSearch else { return Task {} }
+        cancel()
+        let id = UUID()
+        let needle = query
+        let anchor = reading.anchor
+        let prior = last?.position == anchor ? last : nil
+        request = id
+        state = .searching(checked: 0, total: reading.summary.pageCount)
+        let task = Task { [weak self] in
+            guard let self, self.request == id else { return }
+            defer {
+                if self.request == id {
+                    self.request = nil
+                    self.job = nil
+                }
+            }
+            do {
+                let match = try await self.display.session.find(needle, after: prior, direction: direction) {
+                    [weak self] checked, total in
+                    guard let self, self.request == id else { return }
+                    if checked.isMultiple(of: max(1, total / 20)) {
+                        self.state = .searching(checked: checked, total: total)
+                    }
+                }
+                try Task.checkCancellation()
+                guard self.request == id, self.display.focus?.id == start,
+                    self.display.reading?.anchor == anchor
+                else { throw ReadingError.stale }
+                guard let match else {
+                    self.last = nil
+                    self.state = .noMatches
+                    return
+                }
+                try await self.display.visit(match)
+                guard self.request == id, self.display.reading?.anchor == match.position else {
+                    throw ReadingError.stale
+                }
+                self.last = match
+                self.state = .found(page: match.position.page, wrapped: match.wrapped)
+            } catch {
+                guard self.request == id else { return }
+                self.state =
+                    error is CancellationError || (error as? ReadingError) == .stale
+                    ? .ready : .unavailable
+            }
+        }
+        job = task
+        return task
+    }
+
+    public func cancel() {
+        request = nil
+        job?.cancel()
+        job = nil
+        if isSearching { state = .ready }
+    }
+
+    public func dismiss() {
+        cancel()
+        query = ""
+        last = nil
+        focus = nil
+        state = .ready
+    }
+
+    public func clearReading() { dismiss() }
+}
