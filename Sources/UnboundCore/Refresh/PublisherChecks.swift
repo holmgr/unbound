@@ -57,6 +57,26 @@ actor PublisherChecks {
 
     private var jobs: [Work] = []
 
+    private var removing: Set<UUID> = []
+
+    /// Stop automatic and manual checks together. A foreground validation
+    /// already owns a reading decision, so let it finish before removal.
+    func whileRemoving(
+        _ document: UUID, permit: SessionPermit, operation: @Sendable () async throws -> Void
+    ) async throws {
+        try permit.check()
+        try Task.checkCancellation()
+        guard !activeViews.values.contains(document),
+            !readers.contains(where: { $0.document == document }),
+            removing.insert(document).inserted
+        else { throw StorageFailure.conflict }
+        defer { removing.remove(document) }
+        for job in jobs where job.document == document {
+            for id in job.waiting.keys { withdraw(id) }
+        }
+        try await operation()
+    }
+
     /// Queued checks will read the preference when their slot opens.
     /// Cancel only the automatic transfer that has already reserved a slot.
     func stopAutomatic(for document: UUID) {
@@ -94,6 +114,8 @@ actor PublisherChecks {
     }
 
     private func reserve(_ id: UUID, document: UUID, permit: SessionPermit) async throws {
+        try permit.check()
+        guard !removing.contains(document) else { throw StorageFailure.conflict }
         let hook = try permit.cancelOnRevoke { [weak self] in
             Task { await self?.withdrawReader(id) }
         }
@@ -130,6 +152,7 @@ actor PublisherChecks {
         automatic: Bool, trigger: RefreshTrigger?, progress: @escaping Progress
     ) async throws -> RefreshResult? {
         try permit.require(client.store.scope)
+        guard !removing.contains(document) else { throw StorageFailure.conflict }
         let subscriber = UUID()
         let result: RefreshResult? = try await withTaskCancellationHandler {
             try Task.checkCancellation()

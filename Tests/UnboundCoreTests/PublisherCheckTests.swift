@@ -396,3 +396,70 @@ func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) as
     #expect(try await client.check(document, permit: grant) == .unchanged)
     #expect(server.requests.count == (lock ? 3 : 4))
 }
+
+@Test @MainActor
+func removingLinkStopsThisPublishersActiveAndQueuedChecksAndRejectsLateTransfers() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let server = try await LocalPublisher.start(Array(repeating: .manual(.inserted), count: 6))
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let session = WindowSession(scope: .ordinary)
+    defer { session.close() }
+    let permit = try session.permit()
+    let id = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item.id
+    let other = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item.id
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let active = Task { try await client.check(id, permit: permit, progress: pause.stop) }
+    try await observeCheck { pause.waiting }
+    let queued = Task { try await client.check(id, permit: permit, automatic: true) }
+    try await observeCheck { await store.checks.subscribers(for: id) == 2 }
+    let maintenance = CheckPause()
+    defer { maintenance.resume() }
+    let removal = Task {
+        try await store.checks.whileRemoving(id, permit: permit) {
+            await maintenance.stop(.connecting)
+        }
+    }
+    try await observeCheck { maintenance.waiting }
+    pause.resume()
+    await #expect(throws: CancellationError.self) { try await active.value }
+    await #expect(throws: CancellationError.self) { try await queued.value }
+    await #expect(throws: StorageFailure.conflict) { try await client.check(id, permit: permit) }
+    let view = PublisherChecks.ViewSlot(checks: store.checks)
+    await #expect(throws: StorageFailure.conflict) { try await view.wait(for: id, permit: permit) }
+    view.finish()
+    await #expect(throws: StorageFailure.conflict) {
+        try await store.checks.whileRemoving(id, permit: permit) {}
+    }
+    #expect(server.requests.isEmpty)
+    _ = try await client.check(other, permit: permit)
+    #expect(server.requests.count == 1)
+    maintenance.resume()
+    try await removal.value
+    _ = try await client.check(id, permit: permit)
+    #expect(server.requests.count == 2)
+}
+
+@Test @MainActor
+func removingLinkDeclinesAnActiveViewOrInvalidPermitAndReleasesAfterFailure() async throws {
+    let checks = PublisherChecks()
+    let permit = SessionPermit()
+    let id = UUID()
+    let view = PublisherChecks.ViewSlot(checks: checks)
+    try await view.wait(for: id, permit: permit)
+    await #expect(throws: StorageFailure.conflict) { try await checks.whileRemoving(id, permit: permit) {} }
+    view.finish()
+    let other = UUID()
+    await #expect(throws: StorageFailure.outOfSpace) {
+        try await checks.whileRemoving(other, permit: permit) { throw StorageFailure.outOfSpace }
+    }
+    try await checks.whileRemoving(other, permit: permit) {}
+    permit.revoke()
+    await #expect(throws: ReadingError.stale) { try await checks.whileRemoving(other, permit: permit) {} }
+}
