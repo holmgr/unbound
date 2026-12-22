@@ -14,6 +14,7 @@ public struct OpenPDF: Sendable {
     var style: ReaderStyle?
     var activation: RevisionActivation?
     var cachedAccess: CachedAccess?
+    var onlineAccess: OnlineAccess?
     public let data: Data
     public let document: UUID
     public let revision: UUID

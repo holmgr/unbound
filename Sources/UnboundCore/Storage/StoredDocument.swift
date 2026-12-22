@@ -67,6 +67,7 @@ struct StoredDocument: Codable, Sendable {
     var lastFailure: CheckFailure?
     var failureStreak: Int?
     var onlineChange: Date?
+    var onlineGeneration: UUID?
     var deferred: [UUID: UUID]?
     var previousDefaults: [UUID]?
 

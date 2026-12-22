@@ -254,6 +254,10 @@ public final class WindowSession {
             if let access = request.cachedAccess {
                 try await access.store.validateReopen(request, access: access)
             }
+            if let access = request.onlineAccess {
+                guard access.permit === grant, access.ticket == ticket.id else { throw ReadingError.stale }
+                try await access.store.validateOnline(access)
+            }
             try Task.checkCancellation()
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }

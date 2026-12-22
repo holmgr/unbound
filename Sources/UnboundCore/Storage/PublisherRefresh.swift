@@ -75,10 +75,14 @@ extension StoredDocument {
 
 extension LibraryStore {
     func prepareRefresh(
-        _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil
+        _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
+        onlineVersion: UUID? = nil
     ) throws -> RefreshAttempt {
         try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
+            if let onlineVersion, try record.pendingOnlineVersion() != onlineVersion {
+                throw ReadingError.stale
+            }
             let instant = now()
             if let trigger, try !record.isDue(trigger, at: instant) { throw CheckDeferred() }
             guard !automatic || record.updates == .automatic else { throw ReadingError.restricted }
@@ -142,6 +146,7 @@ extension LibraryStore {
             record.refreshID = nil
             record.lastFailure = nil
             record.onlineChange = nil
+            record.onlineGeneration = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
             try db.save(record)
             return unchanged ? .unchanged : .candidate(revision.id)

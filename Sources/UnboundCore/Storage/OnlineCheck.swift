@@ -69,6 +69,7 @@ extension LibraryStore {
             }
             if let matched = matches.first { record.publisher = matched.id }
             record.onlineChange = matches.first?.id == record.defaultRevision ? nil : verified
+            record.onlineGeneration = attempt.id
             record.deferred = nil
             record.refreshID = nil
             record.lastFailure = nil
