@@ -144,3 +144,22 @@ func localMonitorDisposalEndsAnAcquiredGrantWithoutClosingTheReader() async thro
     #expect(!reader.isClosed)
     reader.close()
 }
+
+@Test @MainActor
+func localMonitorDetectsAReplacementBetweenReadingAndPresenterRegistration() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let url = space.root.appending(component: "Opening.pdf")
+    let bytes = ReferenceManual.pdf(.original)
+    try bytes.write(to: url)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    let opened = try await owner.openFile(url, using: files)
+    try replaceFile(url, contents: ReferenceManual.pdf(.inserted))
+    var events: [LocalFileEvent] = []
+    let monitor = try await owner.monitorLocal(using: files) { events.append($0) }
+    defer { monitor.clearReading() }
+    try await untilFileEvent { events.contains(.changed) }
+    #expect(try await owner.replacement(using: files) != nil)
+    #expect(try owner.originalBytes(for: opened.revision) == bytes)
+}

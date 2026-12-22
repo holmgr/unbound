@@ -82,7 +82,7 @@ extension WindowSession {
         let revision = try perform(.read).revision
         let stream = AsyncStream<LocalFileEvent>.makeStream(bufferingPolicy: .bufferingNewest(8))
         let presenter = LocalPresenter(current.file.url, events: stream.continuation)
-        let acquired = try await files.startPresenting(presenter, at: current.file.url, permit: grant)
+        let acquired = try await files.startPresenting(presenter, source: current.file, permit: grant)
         let monitor = LocalMonitor(
             presenter: presenter, files: files, url: current.file.url, acquired: acquired)
         do {

@@ -19,6 +19,39 @@ private struct SystemGrant: FileGrant {
 struct LocalSource: Sendable {
     let url: URL
     let digest: Data
+    let stamp: FileStamp
+}
+
+/// Cheap evidence of a possible change on disk. A matching digest from a
+/// coordinated read is still required to identify the actual revision.
+struct FileStamp: Equatable, Sendable {
+    private let volume: dev_t
+    private let inode: ino_t
+    private let size: off_t
+    private let modified: Int
+    private let modifiedFraction: Int
+    private let changed: Int
+    private let changedFraction: Int
+
+    init(_ info: stat) {
+        volume = info.st_dev
+        inode = info.st_ino
+        size = info.st_size
+        modified = info.st_mtimespec.tv_sec
+        modifiedFraction = info.st_mtimespec.tv_nsec
+        changed = info.st_ctimespec.tv_sec
+        changedFraction = info.st_ctimespec.tv_nsec
+    }
+
+    func matches(_ url: URL) -> Bool {
+        url.withUnsafeFileSystemRepresentation { path in
+            var latest = stat()
+            guard let path, lstat(path, &latest) == 0, latest.st_mode & S_IFMT == S_IFREG else {
+                return false
+            }
+            return self == FileStamp(latest)
+        }
+    }
 }
 
 struct LocalSnapshot: Sendable {
@@ -35,12 +68,17 @@ public actor LocalFiles {
     public init() { self.scopes = SystemGrant() }
     init(scopes: any FileGrant) { self.scopes = scopes }
 
-    func startPresenting(_ presenter: LocalPresenter, at url: URL, permit: SessionPermit) throws -> Bool {
+    func startPresenting(_ presenter: LocalPresenter, source: LocalSource, permit: SessionPermit) throws
+        -> Bool
+    {
+        let url = source.url
         try permit.check()
         try Task.checkCancellation()
         try Self.validate(url)
         let acquired = scopes.begin(url)
         NSFileCoordinator.addFilePresenter(presenter)
+        // Catch replacements during extraction, before this observer existed.
+        if !source.stamp.matches(url) { presenter.presentedItemDidChange() }
         return acquired
     }
 
@@ -175,7 +213,7 @@ public actor LocalFiles {
             initial.st_ctimespec.tv_sec == end.st_ctimespec.tv_sec,
             initial.st_ctimespec.tv_nsec == end.st_ctimespec.tv_nsec
         else { throw LocalFailure.changed }
-        let source = LocalSource(url: file, digest: Data(hash.finalize()))
+        let source = LocalSource(url: file, digest: Data(hash.finalize()), stamp: FileStamp(end))
         return LocalSnapshot(source: source, bytes: try bytes.finish())
     }
 }
