@@ -606,34 +606,14 @@ public final class ReaderWindow: ReadingSurface {
             }
             return
         }
-        if case .linked(let document, let restoring, let explicit) = source, isOpening, let store {
-            if explicit {
-                reconnectHost = openingHost
-                problem = .publisher(PublisherProblem(failure))
-                retrySource = source
-                return
-            }
-            // Only a deliberate retry can reconnect a restored window.
-            let item = try? await store.item(document, permit: grant, restoring: restoring ? session.id : nil)
+        if isOpening,
+            let recovery = await source?.linkRecovery(
+                failure, session: session, store: store, permit: grant, openingHost: openingHost)
+        {
             guard request == id, (try? session.validate(grant)) != nil else { return }
-            if let item, item.reuse == .connectionRequired {
-                reconnectHost = item.host
-                problem = .publisher(.restricted)
-                retrySource = .linked(document, restoring: restoring, reconnect: true)
-            } else {
-                problem = .publisher(.storage)
-                retrySource = source
-            }
-            return
-        }
-        if case .publisher = source, isOpening {
-            switch failure {
-            case TransportFailure.tooLarge, PDFReadError.tooLarge: problem = .tooLarge
-            case TransportFailure.notPDF, PDFReadError.invalid: problem = .invalid
-            case PDFReadError.passwordRequired: problem = .password
-            default: problem = .publisher(PublisherProblem(failure))
-            }
-            retrySource = source
+            reconnectHost = recovery.host
+            problem = recovery.problem
+            retrySource = recovery.retry
             return
         }
         let stale = (failure as? ReadingError) == .stale
