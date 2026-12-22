@@ -51,3 +51,15 @@ Two assertions failed when reading from a fresh store after immediate lock. A ne
 `b4867c0` adds Show All and File → Show Library. The private window shows the native list only while authorized. A presentation ID invalidates old actions across lock. The test originally failed on the missing Show All action. It now reaches the fifth file in the hosted list, locks, verifies removal of the synthetic marker, unlocks, rejects a retained action, then reconnects or forgets the missing file. The four newer records survive. No private name enters the menu and no private images were captured.
 
 Offscreen previews revealed that the header moved on recovery. A four-assertion regression caught the shift in both appearances. A real window test measured 3.95:1 contrast for the default empty-state label. The corrected list keeps its header fixed and uses primary text. All 19 focused tests, 15 driver cases and both ordinary Library XCUITests passed, including the 4.5:1 contrast check on both text runs in Light and Dark. Full Keyboard Access, VoiceOver and a signed private launch remain manual checks.
+
+### R8 · Acceptance after a cold launch
+
+`efab641` and `59df08d` let the original window review, defer or accept a verified revision using saved state. They never extract text from the expired or missing body. When a quote was allowed, remap it against B. When only coordinates survived, request a page or beginning decision before contacting the publisher for B. Recheck the window, grant, review, target, prior preferences and position at publication. The default and the consenting window advance together.
+
+The live-reader path failed three review checks and nine acceptance checks in a fresh session. The corrected runs passed 34 review checks, then 39 focused acceptance and related checks, plus 15 driver cases each. Coverage includes a missing prior body, no prior position, two equally plausible passages, a shorter document, an altered saved position, validation of a superseding revision, storage withdrawal and lock. The user-facing flow remains part of M3.
+
+### R9 · Return to a previous revision
+
+`a92baf0` reuses a retained revision when the publisher returns to its bytes at the same effective URL. When permission changes, all matching copies lose any newly forbidden data. A 304 applies only to matching validators and each copy retains its own omitted fields. A new validation ticket covers the revision actually verified. See the [transport trial](transport-trial.md).
+
+The new regressions first raised 35 issues. Existing policy checks caught a redirect case. Duplicate and 304 controls exposed further gaps in policy propagation. The final 42 focused checks and 15 driver cases passed. Storage pressure and migration remain open.

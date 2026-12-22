@@ -1,8 +1,8 @@
 # Unbound · implementation tracker
 
-**Status** M2 started on validated paths. M0 and M1 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
+**Status** M3 underway on validated paths. M0 through M2 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M2 · Resolve the live update shortcut and rerun desktop checks. R1–R7 have regression evidence. R9 then R8 start the M3 work. Keep both boundaries provisional. Signing, real authentication, VoiceOver and hosted CI remain open.
+**Next action** M2 and M3 · Restore native Close, resolve the welcome audit and retest simulated private restoration under Thread Sanitizer. Connect linked entry and update decisions to the shared reader. Keep signing, real authentication, VoiceOver and hosted CI open.
 
 ## M0 · Evidence before adoption
 
@@ -18,7 +18,7 @@
 
 - [ ] M1 Expand corpus and pass reading quality, source mapping and progressive rendering gates.
 - [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard, VoiceOver and editor-switch exercise.
-- [ ] Review persistence and authorization implementation independently before freezing those interfaces.
+- [x] Independent [persistence and authorization reviews](docs/m2-review.md) received. Both interfaces remain provisional.
 - [ ] M3 Linked PDFs, offline restart, storage management, refresh, deferred acceptance and recovery.
 - [ ] M4 Bookmarks, usability observations, polish, installed icon verification, full release matrix and independent release review.
 
@@ -159,3 +159,7 @@ For each checkpoint record date, milestone, commit, completed work, exact comman
 
 - 2026-12-22 · M2 · `6758c5d`, `56d4a98`, `b4867c0`. [R6 and R7](docs/m2-review.md#r6--private-lock-before-quit) now cover an interrupted private save across normal quit and managing missing PDFs beyond the first four. Core passed 346 then 349 Swift tests, 15 driver cases and the measurement and redaction controls. Both app builds and local archives passed seven negative controls. The protected rendering trial passed. The final status color change passed 19 focused Swift tests, the driver and both ordinary Library XCUITests. Inspected minimum and wide light and dark states.
 - 2026-12-22 · Desktop testing resumed. Both remembered appearance journeys, quit after closing a window, real panel relinking, forgetting and a cold file replacement passed. Live replacement via ⇧⌘R failed twice after Later. The original page and deferred update control remained. Investigating the command separately. Xcode first-launch status is still 69 and signing identity count is zero.
+
+- 2026-12-22 · M2 · `618c7d2`, `af8aec7`. Restored Check for Changes after the Save group had displaced it. The repeated second click on a recent PDF after Escape now reaches its row. Live and cold replacement passed on desktop. A clean index at `618c7d2` passed 349 Swift checks in core, optimized and Address Sanitizer configurations, 15 driver cases, archive controls and the ordinary leak check. Thread Sanitizer timed out during simulated private restoration. Three isolated reruns passed. Keep the full rerun open.
+- 2026-12-22 · M3 · `a92baf0`, `efab641`, `59df08d`. [R8 and R9](docs/m2-review.md#r8--acceptance-after-a-cold-launch) cover acceptance without serving expired A and a publisher returning to A after B. All nine independent review findings now have focused regression evidence. Linked UI and end-to-end testing are still pending.
+- 2026-12-22 · Desktop · 23 of 25 Ordinary cases passed at `af8aec7`. Three consecutive repeats confirmed ⌘W leaves three windows open. The File menu hierarchy lacks Close. Apple’s audit now runs and identifies contrast and possibly inaccessible text on the 104-point welcome image in Light and Dark. Keep both tests unchanged in scope.
