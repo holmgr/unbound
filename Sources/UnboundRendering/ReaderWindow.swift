@@ -3,7 +3,7 @@ import Observation
 import UnboundCore
 import UniformTypeIdentifiers
 
-public enum ReaderProblem: Equatable {
+public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
     case retention, progress, differentFile, webLocation
     case publisher(PublisherProblem)
@@ -135,7 +135,7 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var priorOpening: UUID?
     @ObservationIgnored private var deferred: (id: UUID, selection: ReaderRequest?)?
     @ObservationIgnored private var job: Task<Void, Never>?
-    @ObservationIgnored private var drop: Progress?
+    @ObservationIgnored private var provider: Progress?
 
     public var canReceiveDrop: Bool {
         linkDraft == nil && libraryID == nil && savedChange == nil && removal.prompt == nil
@@ -152,6 +152,26 @@ public final class ReaderWindow: ReadingSurface {
             problem = .drop
             return false
         }
+        // Finder supplies both types. Keep its file grant, and never turn a
+        // browser's public.url representation into a request to read a file.
+        let expectsFile = item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        return receive(grant: grant, failure: .drop) { reply in
+            item.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, url.isFileURL == expectsFile else { return reply(nil) }
+                reply(expectsFile ? .file(url) : .address(url.absoluteString))
+            }
+        }
+    }
+
+    private enum OfferedSource: Sendable {
+        case file(URL)
+        case address(String)
+    }
+
+    private func receive(
+        grant: SessionPermit, failure: ReaderProblem,
+        load: (@escaping @Sendable (OfferedSource?) -> Void) -> Progress
+    ) -> Bool {
         guard interruptOpen() else { return false }
         dismissProblem()
         let id = UUID()
@@ -159,24 +179,17 @@ public final class ReaderWindow: ReadingSurface {
         request = id
         priorOpening = session.installedOpening
         isOpening = true
-        // Finder supplies both types. Keep its file grant, and never turn a
-        // browser's public.url representation into a request to read a file.
-        let expectsFile = item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-        drop = item.loadObject(ofClass: URL.self) { [weak self] url, _ in
+        provider = load { [weak self] value in
             Task { @MainActor in
                 guard let self, self.request == id else { return }
-                self.drop = nil
+                self.provider = nil
                 self.cancelOpen()
-                guard (try? self.session.validate(grant)) != nil else { return }
-                guard self.canReceiveDrop else { return }
-                guard let url, url.isFileURL == expectsFile else {
-                    self.problem = .drop
-                    return
-                }
-                if expectsFile {
-                    self.openFile(url)
-                } else if self.enterLink(url.absoluteString) == nil {
-                    self.problem = .drop
+                guard (try? self.session.validate(grant)) != nil, self.canReceiveDrop else { return }
+                switch value {
+                case .file(let url): self.openFile(url)
+                case .address(let text):
+                    if self.enterLink(text) == nil { self.problem = failure }
+                case nil: self.problem = failure
                 }
             }
         }
@@ -184,7 +197,7 @@ public final class ReaderWindow: ReadingSurface {
             try? await Task.sleep(for: .seconds(15))
             guard !Task.isCancelled, let self, self.request == id else { return }
             self.cancelOpen()
-            if (try? self.session.validate(grant)) != nil { self.problem = .drop }
+            if (try? self.session.validate(grant)) != nil { self.problem = failure }
         }
         return true
     }
@@ -565,8 +578,8 @@ public final class ReaderWindow: ReadingSurface {
         request = nil
         transfer = nil
         openingHost = nil
-        drop?.cancel()
-        drop = nil
+        provider?.cancel()
+        provider = nil
         job?.cancel()
         job = nil
         isOpening = false

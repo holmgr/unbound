@@ -1,7 +1,7 @@
 import Foundation
 import UnboundCore
 
-public enum PublisherProblem: Equatable {
+public enum PublisherProblem: Equatable, Sendable {
     case offline, timeout, missing, authentication, untrusted, destination, incomplete
     case outOfSpace, storage, changed, restricted, unavailable
 
