@@ -145,6 +145,20 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(failed["error"], "assertion")
         self.assertEqual(failed["step"], 1)
 
+    def test_policy_recovery_after_commit_and_after_unlink(self):
+        report = invoke("run", "policy-restart")
+        self.assertEqual(report, invoke("run", "policy-restart"))
+        self.assertEqual(report["state"], "empty")
+        self.assertEqual(report["trace"], [
+            {"command": "recoverWithdrawal", "state": "empty"},
+            {"command": "recoverPurge", "state": "empty"},
+        ])
+        custom([{"command": "recoverPurge", "expect": {"error": "locked"}}],
+               scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverWithdrawal", "expect": {"error": "restricted"}}],
+               scope="protected")
+
     def test_refresh_replay_reports_the_displayed_revision_and_redacts_a_locked_session(self):
         journey = invoke("run", "linked-refresh")
         self.assertEqual(journey, invoke("run", "linked-refresh"))

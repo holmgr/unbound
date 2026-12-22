@@ -4,7 +4,9 @@ import UnboundCore
 @main
 @MainActor
 enum Driver {
-    static let scenarios = ["cold-restart", "linked-refresh", "private-lock", "reader-smoke"]
+    static let scenarios = [
+        "cold-restart", "linked-refresh", "policy-restart", "private-lock", "reader-smoke",
+    ]
 
     static func main() async {
         do {

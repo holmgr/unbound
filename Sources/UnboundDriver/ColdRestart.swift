@@ -6,6 +6,9 @@ import UnboundFixtures
 /// Always an ordinary, ephemeral fixture. No destination, user filename or network adapter
 /// can be supplied in the scenario. The child never attaches to a running GUI process.
 enum ColdRestart {
+    static let operations: [Operation] = [
+        .recoverCommit, .recoverStage, .recoverRename, .recoverWithdrawal, .recoverPurge,
+    ]
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
     private static let target = SourcePosition(page: 1, offset: 322)
@@ -16,6 +19,10 @@ enum ColdRestart {
         for phase in [Phase.write, .inspect] {
             try await launch(operation, phase, profile)
             try session.validate(permit)
+        }
+        if operation == .recoverWithdrawal || operation == .recoverPurge {
+            try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
+            return
         }
         let store = LibraryStore(root: profile, scope: .ordinary, now: { instant })
         try await check(store, session: session)
@@ -61,7 +68,7 @@ enum ColdRestart {
 
     @MainActor static func worker(_ args: [String]) async throws {
         guard args.count == 3, let operation = Operation(rawValue: args[1]),
-            [.recoverStage, .recoverRename, .recoverCommit].contains(operation),
+            operations.contains(operation),
             let phase = Phase(rawValue: args[2])
         else { throw InputError.invalidInput }
         let files = FileManager.default
@@ -76,6 +83,9 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if operation == .recoverWithdrawal || operation == .recoverPurge {
+            return try await PolicyRestart.worker(operation, phase: phase, profile: profile)
+        }
         let store = LibraryStore(root: profile, scope: .ordinary, now: { instant })
         let session = WindowSession(scope: .ordinary)
         let grant = try session.permit()

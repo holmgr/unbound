@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverWithdrawal", "expect": {"offlineReady": false}},
+    {"command": "recoverPurge", "expect": {"offlineReady": false}}
+  ]
+}

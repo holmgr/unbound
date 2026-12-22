@@ -7,7 +7,7 @@ enum InputError: String, Error {
 
 enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
-    case recoverCommit, recoverStage, recoverRename
+    case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink
     case selectPassage, dark, larger, original, reader

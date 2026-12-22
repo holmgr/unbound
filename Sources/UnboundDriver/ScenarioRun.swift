@@ -56,7 +56,7 @@ struct ScenarioRun {
                     case is PDFReadError: failure = ReadingError.invalidPDF.rawValue
                     default:
                         failure =
-                            [.recoverCommit, .recoverStage, .recoverRename].contains(operation)
+                            ColdRestart.operations.contains(operation)
                             ? "restartFailed" : "fixtureFailed"
                     }
                 }
@@ -92,6 +92,8 @@ struct ScenarioRun {
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
             .viewUpdate, .rollback, .reopenLink:
             try await links.apply(operation)
+        case .recoverWithdrawal, .recoverPurge:
+            try await ColdRestart.run(operation, profile: profile, session: session)
         case .recoverCommit, .recoverStage, .recoverRename:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = true
