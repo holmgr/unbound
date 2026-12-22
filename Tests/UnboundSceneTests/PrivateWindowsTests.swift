@@ -62,6 +62,8 @@ func privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState() as
     #expect(!surface.visible)
     #expect(a.isExcludedFromWindowsMenu && a.tabbingMode == .disallowed)
     #expect(a.title == String(localized: "Private Window") && a.representedURL == nil)
+    let available = (a.accessibilityChildren() ?? []).count
+    try #require(available > 0)
     let undo = try #require(a.undoManager)
     undo.registerUndo(withTarget: a) { _ in }
     #expect(undo.canUndo)
@@ -75,6 +77,10 @@ func privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState() as
     #expect(second.state == .unlocked && b.contentView?.isHidden == false)
     surface.showGate()
     #expect(a.contentView?.isHidden == false)
+    #expect(a.accessibilityChildren()?.count == available)
+    let unlock = NSButton(title: "Unlock", target: nil, action: nil)
+    a.contentView?.addSubview(unlock)
+    #expect(a.accessibilityChildren()?.count == available + 1)
     for (center, name) in [
         (desktop.app, NSApplication.willResignActiveNotification),
         (desktop.app, NSApplication.willHideNotification),
@@ -89,6 +95,7 @@ func privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState() as
         await first.unlock()?.value
         await second.unlock()?.value
         try #require(first.state == .unlocked && second.state == .unlocked)
+        #expect(a.accessibilityChildren()?.count == available + 1)
         center.post(name: name, object: nil)
         #expect(a.contentView?.isHidden == true && b.contentView?.isHidden == true)
         #expect(first.state == .locked() && second.state == .locked())

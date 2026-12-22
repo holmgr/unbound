@@ -7,6 +7,8 @@ import UnboundCore
     private(set) weak var window: NSWindow?
     private(set) weak var protection: WindowProtection?
     private weak var toolbar: NSToolbar?
+    private var titleVisibility: NSWindow.TitleVisibility = .visible
+    private var visibleButtons: [NSWindow.ButtonType] = []
     private var covered = false
     var visible: Bool {
         guard let window else { return false }
@@ -31,8 +33,14 @@ import UnboundCore
         guard !covered, let window else { return }
         covered = true
         window.contentView?.isHidden = true
-        window.setAccessibilityChildren([])
-        window.setAccessibilityChildrenInNavigationOrder([])
+        // Leave the native accessibility hierarchy dynamic. Assigning an empty
+        // children array prevents AppKit from publishing the next Unlock button.
+        titleVisibility = window.titleVisibility
+        window.titleVisibility = .hidden
+        visibleButtons = [.closeButton, .miniaturizeButton, .zoomButton].filter {
+            window.standardWindowButton($0)?.isHidden == false
+        }
+        for kind in visibleButtons { window.standardWindowButton(kind)?.isHidden = true }
         if let bar = window.toolbar, bar.isVisible {
             toolbar = bar
             bar.isVisible = false
@@ -67,9 +75,11 @@ import UnboundCore
         guard covered, let window, case .locked = protection?.state else { return }
         if let toolbar, toolbar === window.toolbar { toolbar.isVisible = true }
         toolbar = nil
-        window.setAccessibilityChildren(nil)
-        window.setAccessibilityChildrenInNavigationOrder(nil)
         window.contentView?.isHidden = false
+        for kind in visibleButtons { window.standardWindowButton(kind)?.isHidden = false }
+        visibleButtons = []
+        window.titleVisibility = titleVisibility
+        NSAccessibility.post(element: window, notification: .layoutChanged)
         covered = false
     }
 }
