@@ -135,3 +135,31 @@ func renderingIsClearedSynchronouslyOnLockCloseAndSuccessfulReplacement() async 
     owner.close()
     #expect(reader.resets == 2 && original.resets == 2)
 }
+
+@Test @MainActor
+func adjacentPagesNeverMoveTheViewportOrEscapeTheCurrentOpening() async throws {
+    let a = WindowSession(scope: .ordinary)
+    let b = WindowSession(scope: .ordinary)
+    let request = OpenPDF(
+        data: ReferenceManual.pdf(.original), position: SourcePosition(page: 1, offset: 322))
+    let reading = try await a.open(request)
+    try await b.open(request)
+    let slice = try await a.slice(pages: 0..<4, for: reading.revision)
+    #expect(try a.read(slice).text.contains("Compare the two readings"))
+    #expect(try a.read(slice).items.last?.page == 3)
+    #expect(try a.perform(.read).anchor == reading.anchor)
+    #expect(throws: ReadingError.stale) { try b.read(slice) }
+    await #expect(throws: ReadingError.stale) { try await a.slice(pages: 0..<4, for: UUID()) }
+    for range in [-1..<0, 0..<0, 2..<5] {
+        await #expect(throws: PDFReadError.pageOutOfBounds) {
+            try await a.slice(pages: range, for: reading.revision)
+        }
+    }
+    try await a.open(request)
+    #expect(throws: ReadingError.stale) { try a.read(slice) }
+    let cancelled = Task { @MainActor in try await a.slice(pages: 1..<2, for: reading.revision) }
+    cancelled.cancel()
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    a.close()
+    #expect(throws: ReadingError.closed) { try a.read(slice) }
+}

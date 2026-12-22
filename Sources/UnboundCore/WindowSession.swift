@@ -205,3 +205,52 @@ extension WindowSession {
         }
     }
 }
+
+public struct ReadingSlice: Sendable {
+    public let revision: UUID
+    public let pages: Range<Int>
+    fileprivate let opening: UUID
+    fileprivate let flow: ReadingFlow
+}
+
+extension WindowSession {
+    public func slice(pages: Range<Int>, for revision: UUID) async throws -> ReadingSlice {
+        let grant = try permit()
+        guard let content else { throw ReadingError.empty }
+        let snapshot = content.reading
+        guard snapshot.revision == revision else { throw ReadingError.stale }
+        guard pages.lowerBound >= 0, !pages.isEmpty, pages.upperBound <= snapshot.summary.pageCount
+        else { throw PDFReadError.pageOutOfBounds }
+        guard pages.count <= 32 else { throw PDFReadError.tooLarge }
+        let flow = try await content.source.flow(in: pages, visible: snapshot.page)
+        try Task.checkCancellation()
+        try validate(grant)
+        guard self.content === content else { throw ReadingError.stale }
+        return ReadingSlice(revision: revision, pages: pages, opening: content.id, flow: flow)
+    }
+
+    public func read(_ slice: ReadingSlice) throws(ReadingError) -> ReadingFlow {
+        _ = try permit()
+        guard content?.id == slice.opening else { throw .stale }
+        return slice.flow
+    }
+}
+
+extension SourcePDF {
+    // Yield the extraction queue to other windows between pages.
+    nonisolated fileprivate func flow(in range: Range<Int>, visible: ReadingPage) async throws -> ReadingFlow
+    {
+        var result: [ReadingPage] = []
+        var length = 0
+        var count = 0
+        for index in range {
+            try Task.checkCancellation()
+            let page = index == visible.index ? visible : try await readingPage(at: index)
+            count += page.blocks.count
+            length += page.blocks.reduce(0) { $0 + $1.text.utf16.count }
+            guard length <= 320_000, count <= 16_384 else { throw PDFReadError.tooLarge }
+            result.append(page)
+        }
+        return ReadingFlow(pages: result)
+    }
+}

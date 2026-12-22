@@ -40,6 +40,7 @@ public struct OpenTicket: Sendable {
 
 @MainActor
 final class WindowContent {
+    let id = UUID()
     let source: SourcePDF
     let bytes: Data
     var reading: ReadingSnapshot
