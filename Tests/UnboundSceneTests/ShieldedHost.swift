@@ -1,0 +1,58 @@
+import AppKit
+import SwiftUI
+import Testing
+
+/// No screenshot, snapshot, recording or UI hierarchy export in this fixture.
+@MainActor final class ShieldedHost {
+    let window: NSWindow
+    let view: NSView
+    private enum Failure: Error { case timeout(Int) }
+
+    init(dark: Bool, width: CGFloat = 480, height: CGFloat = 420, @ViewBuilder content: () -> some View) {
+        _ = NSApplication.shared
+        let host = NSHostingController(
+            rootView: content()
+                .environment(\.accessibilityEnabled, true)
+                .frame(minWidth: 480, minHeight: 420))
+        let frame = NSRect(x: 0, y: 0, width: width, height: height)
+        window = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isRestorable = false
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentViewController = host
+        window.setContentSize(frame.size)
+        view = host.view
+    }
+
+    var available: NSRect { window.convertToScreen(view.convert(view.bounds, to: nil)) }
+
+    func element(_ identifier: String) -> AnyObject? {
+        for node in view.accessibilityChildrenInNavigationOrder() ?? [] {
+            if node.accessibilityIdentifier?() == identifier { return node }
+        }
+        return nil
+    }
+
+    func fits(_ identifier: String) -> Bool {
+        guard let frame = element(identifier)?.accessibilityFrame?() else { return false }
+        return !frame.isEmpty && available.contains(frame)
+    }
+
+    func press(_ identifier: String) -> Bool {
+        guard let button = element(identifier), button.accessibilityRole?() == .button else { return false }
+        return button.accessibilityPerformPress?() == true
+    }
+
+    func settle(line: Int = #line, until ready: @MainActor () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        repeat {
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(16))
+        } while ContinuousClock.now < deadline
+        throw Failure.timeout(line)
+    }
+}
