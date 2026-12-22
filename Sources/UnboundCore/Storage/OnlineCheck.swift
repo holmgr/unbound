@@ -35,6 +35,7 @@ extension LibraryStore {
                 record.onlineChange = response.policy.verifiedAt
             }
             record.refreshID = nil
+            record.lastFailure = nil
             try db.save(record)
             return .onlineOnly
         }

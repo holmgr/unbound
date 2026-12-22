@@ -1,0 +1,92 @@
+import Foundation
+
+public enum CheckFailure: String, Sendable, Codable {
+    case notFound, invalidPDF, interrupted, timedOut, offline, storage, policy, unavailable
+
+    init(_ error: any Error) {
+        switch error {
+        case TransportFailure.notFound: self = .notFound
+        case TransportFailure.notPDF, is PDFReadError: self = .invalidPDF
+        case TransportFailure.truncated, is CancellationError: self = .interrupted
+        case TransportFailure.timedOut: self = .timedOut
+        case TransportFailure.offline: self = .offline
+        case is StorageFailure: self = .storage
+        case is LinkFailure, TransportFailure.untrusted, TransportFailure.authentication,
+            TransportFailure.costRestricted, TransportFailure.redirectLimit, TransportFailure.tooLarge:
+            self = .policy
+        default: self = .unavailable
+        }
+    }
+}
+
+extension PublisherTransfer: StagedResponse {}
+
+extension LinkedLibrary {
+    public func check(
+        _ document: UUID, permit: SessionPermit, automatic: Bool = false,
+        progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
+    ) async throws -> RefreshResult {
+        try permit.require(store.scope)
+        let attempt = try await store.prepareRefresh(document, permit: permit)
+        do {
+            for conditional in [true, false] {
+                try permit.check()
+                try Task.checkCancellation()
+                let result = try await request(
+                    attempt, conditional: conditional, automatic: automatic, progress: progress)
+                try permit.check()
+                if result != .retryUnconditionally { return result }
+            }
+            throw TransportFailure.invalidResponse
+        } catch {
+            // Preserve the original failure even if revocation or a full disk prevents an update.
+            try? await store.failed(attempt, problem: CheckFailure(error))
+            throw error
+        }
+    }
+
+    private func request(
+        _ attempt: RefreshAttempt, conditional: Bool, automatic: Bool,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
+    ) async throws -> RefreshResult {
+        let sink = PDFResponse(store: store, permit: attempt.permit, progress: progress) { response in
+            try await store.startResponse(attempt, response: response)
+        }
+        do {
+            await progress(.connecting)
+            let result = try await http.transfer(
+                from: attempt.source, validating: conditional ? attempt : nil, automatic: automatic,
+                permit: attempt.permit,
+                now: store.now,
+                receive: { part in
+                    if case .response(let header) = part, header.head.status == 304 { return }
+                    try await sink.consume(part)
+                })
+            if result.head.status == 304 {
+                guard conditional, !result.sent.isEmpty else { throw TransportFailure.invalidResponse }
+                return try await store.notModified(
+                    attempt, at: result.destination, sent: result.sent,
+                    headers: result.head.fields, requested: result.requested, received: result.received)
+            }
+            switch try await sink.finish() {
+            case .stored(let transfer): return try await store.finishResponse(transfer)
+            case .online(let response, let bytes):
+                return try await store.finishOnlineCheck(attempt, response: response, bytes: bytes)
+            }
+        } catch {
+            await sink.cancel()
+            throw error
+        }
+    }
+}
+
+extension LibraryStore {
+    func failed(_ attempt: RefreshAttempt, problem: CheckFailure) throws {
+        try CatalogDatabase.transaction(files, .write, permit: attempt.permit) { db in
+            var document = try db.current(attempt)
+            document.refreshID = nil
+            document.lastFailure = problem
+            try db.save(document)
+        }
+    }
+}

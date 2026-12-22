@@ -13,6 +13,8 @@ public struct LibraryItem: Identifiable, Sendable {
     public let publisherVerifiedAt: Date
     public let hasOnlineUpdate: Bool
     public let byteCount: Int
+    public let lastAttempt: Date
+    public let lastFailure: CheckFailure?
 }
 
 package struct LinkTransfer: Sendable {
@@ -43,6 +45,8 @@ struct StoredDocument: Codable, Sendable {
     var pinned = false
     var history: ReadingHistory?
     var refreshID: UUID?
+    var lastAttempt: Date?
+    var lastFailure: CheckFailure?
     var onlineChange: Date?
     var deferred: [UUID: UUID]?
     var previousDefaults: [UUID]?
@@ -62,7 +66,8 @@ struct StoredDocument: Codable, Sendable {
             isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
             hasOnlineUpdate: onlineChange != nil,
-            byteCount: intact ? current.body?.byteCount ?? 0 : 0
+            byteCount: intact ? current.body?.byteCount ?? 0 : 0,
+            lastAttempt: lastAttempt ?? policy.verifiedAt, lastFailure: lastFailure
         )
     }
 }
