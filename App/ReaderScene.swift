@@ -47,7 +47,11 @@ struct ReaderScene: View {
                         && !reader.pages.isPresented && reader.libraryID == nil && reader.linkDraft == nil,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
-                FileUpdateBar(reader: reader)
+                if let reading = reader.display.reading, reading.origin != .local {
+                    LinkStatusBar(reader: reader).id(reading.revision)
+                } else {
+                    FileUpdateBar(reader: reader)
+                }
             } else {
                 WelcomeView(reader: reader)
                     .focused($focus, equals: .welcome)

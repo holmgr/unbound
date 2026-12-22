@@ -1,0 +1,187 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+struct OfflineSummary {
+    let title: String
+    let icon: String
+    let explanation: String
+
+    @MainActor init(_ link: WindowLink) {
+        switch link.status {
+        case .inactive, .inspecting:
+            title = String(localized: "Checking saved copy…")
+            icon = "internaldrive"
+            explanation = String(localized: "Confirming that this Mac can reopen the PDF.")
+        case .unavailable:
+            title = String(localized: "Can’t verify saved copy")
+            icon = "exclamationmark.triangle"
+            explanation = String(localized: "Check this Mac’s storage before you go offline.")
+        case .ready, .temporary:
+            guard let item = link.item else {
+                self = .online
+                return
+            }
+            self = OfflineSummary(item)
+        }
+    }
+
+    private static let online = OfflineSummary(
+        title: String(localized: "Online only"), icon: "globe",
+        explanation: String(
+            localized:
+                "This publisher doesn’t allow a saved copy. Closing this window ends access to this PDF. Your position won’t be saved."
+        ))
+
+    private init(title: String, icon: String, explanation: String) {
+        self.title = title
+        self.icon = icon
+        self.explanation = explanation
+    }
+
+    init(_ item: UnboundCore.LibraryItem) {
+        switch item.reuse {
+        case .offline:
+            if item.isFresh && item.lastFailure == nil {
+                title =
+                    item.isPinned ? String(localized: "Pinned offline") : String(localized: "Offline ready")
+            } else {
+                let date = item.verifiedAt.formatted(date: .abbreviated, time: .shortened)
+                title = String(localized: "Offline copy · Verified \(date)")
+            }
+            icon = item.isPinned ? "pin.fill" : "checkmark.circle"
+            explanation =
+                item.isPinned
+                ? String(
+                    localized:
+                        "This Mac keeps your copy when freeing space. You can reopen it without a connection."
+                )
+                : String(
+                    localized:
+                        "You can reopen this copy without a connection. Pin it to keep it when Unbound frees space."
+                )
+        case .offlineUntil(let date):
+            let time = date.formatted(date: .abbreviated, time: .standard)
+            title = String(localized: "Offline until \(time)")
+            icon = "clock"
+            explanation = String(
+                localized:
+                    "After this time, reconnect to the publisher to reopen the PDF, even if it’s pinned.")
+        case .connectionRequired:
+            title = String(localized: "Connection required")
+            icon = "wifi"
+            explanation =
+                item.byteCount == 0
+                ? String(
+                    localized:
+                        "This Mac has no usable download. Connect to the publisher to download the PDF again."
+                )
+                : String(
+                    localized:
+                        "You can keep reading. Reopening this copy requires a successful check with the publisher."
+                )
+        case .onlineOnly:
+            self = .online
+        }
+    }
+}
+
+struct LinkStatusBar: View {
+    let reader: ReaderWindow
+    @State private var details = false
+    @State private var hovered = false
+
+    var body: some View {
+        let link = reader.link
+        let summary = OfflineSummary(link)
+        Divider()
+        HStack(spacing: 10) {
+            Button {
+                details.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: summary.icon)
+                    Text(verbatim: summary.title).fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(.primary)
+                .frame(minHeight: 24)
+                .padding(.horizontal, 6)
+                .background(
+                    .primary.opacity(hovered || details ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 5)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .accessibilityLabel("Link details")
+            .accessibilityValue(Text(verbatim: summary.title))
+            .accessibilityHint(Text(verbatim: summary.explanation))
+            .accessibilityIdentifier("link.status")
+            .popover(isPresented: $details) { LinkDetails(link: link) }
+            Spacer(minLength: 0)
+            if reader.display.progress.status == .failed {
+                Button("Retry Saving Position") { reader.display.progress.retry() }
+                    .accessibilityIdentifier("link.retrySave")
+            } else if link.status == .unavailable {
+                Button("Try Again") { link.inspect() }
+                    .accessibilityHint("Check the saved copy again.")
+                    .accessibilityIdentifier("link.retryStatus")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
+            _ in link.inspect()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            link.inspect()
+        }
+    }
+}
+
+struct LinkDetails: View {
+    let link: WindowLink
+
+    var body: some View {
+        let summary = OfflineSummary(link)
+        VStack(alignment: .leading, spacing: 10) {
+            if let host = link.host {
+                Text(verbatim: host)
+                    .font(.headline)
+                    .lineLimit(1).truncationMode(.middle)
+                    .accessibilityLabel("Publisher")
+                    .accessibilityValue(Text(verbatim: host))
+                    .accessibilityIdentifier("link.publisher")
+            }
+            Label {
+                Text(verbatim: summary.title)
+            } icon: {
+                Image(systemName: summary.icon)
+            }
+            .font(.body.weight(.medium))
+            .accessibilityIdentifier("link.eligibility")
+            Text(verbatim: summary.explanation)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("link.reason")
+            if let item = link.item {
+                Divider()
+                row("This copy verified", item.verifiedAt, "link.verified")
+                row("Publisher checked", item.publisherVerifiedAt, "link.sourceVerified")
+            }
+        }
+        .frame(width: 316, alignment: .leading)
+        .padding(18)
+    }
+
+    private func row(_ label: LocalizedStringKey, _ date: Date, _ id: String) -> some View {
+        let value = date.formatted(date: .abbreviated, time: .shortened)
+        return LabeledContent(label) { Text(verbatim: value).foregroundStyle(.primary) }
+            .font(.callout)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label))
+            .accessibilityValue(Text(verbatim: value))
+            .accessibilityIdentifier(id)
+    }
+}
