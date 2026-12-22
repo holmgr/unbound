@@ -97,3 +97,49 @@ func readerLibraryChangesDoNotCrossAnAuthorizationBoundaryOrReviveALockedList() 
     #expect(cleared)
     #expect(ordinary.localItems.count == 1 && ordinary.display.reading != nil)
 }
+
+@Test @MainActor
+func readerLibraryKeepsCurrentRowsOnUnavailableStorageAndRetiresControlsAtLock() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: UUID().uuidString + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let root = directory.appending(component: "library")
+    let backup = directory.appending(component: "backup")
+    let store = LibraryStore(root: root, scope: .protected)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .protected, authenticator: ShelfOwner()), store: store)
+    defer { reader.close() }
+    reader.showLibrary()
+    #expect(reader.libraryID == nil)
+    try await reader.session.unlock()
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let document = try #require(reader.display.progress.document)
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    _ = try #require(reader.requestRemoval(document))
+    #expect(!reader.dismissLibrary(token))
+    reader.removal.cancel()
+    try FileManager.default.moveItem(at: root, to: backup)
+    try Data([0]).write(to: root)
+    await reader.loadRecentFiles()
+    #expect(reader.filesUnavailable && reader.localItems.first?.id == document)
+    #expect(reader.libraryID == token)
+    try FileManager.default.removeItem(at: root)
+    try FileManager.default.moveItem(at: backup, to: root)
+    await reader.loadRecentFiles()
+    #expect(!reader.filesUnavailable && reader.localItems.first?.id == document)
+    reader.session.lock()
+    #expect(reader.localItems.isEmpty && !reader.filesUnavailable && reader.libraryID == nil)
+    try await reader.session.unlock()
+    await reader.loadRecentFiles()
+    reader.showLibrary()
+    let fresh = try #require(reader.libraryID)
+    #expect(!reader.dismissLibrary(token) && fresh != token)
+    #expect(reader.dismissLibrary(fresh))
+    #expect(reader.localItems.first?.id == document)
+    reader.close()
+    #expect(reader.localItems.isEmpty)
+}
