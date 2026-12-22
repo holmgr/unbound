@@ -4,13 +4,17 @@ import UnboundCore
 @main
 struct UnboundApp: App {
     @NSApplicationDelegateAdaptor(ApplicationDelegate.self) private var delegate
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        WindowGroup("Unbound", id: "reader") {
-            ReaderScene()
+        WindowGroup("Unbound", id: "reader", for: UUID.self) { request in
+            ReaderScene(events: delegate.events, request: request.wrappedValue)
                 .frame(minWidth: 480, minHeight: 420)
         }
-        .handlesExternalEvents(matching: ["*"])
+        .handlesExternalEvents(matching: [])
+        .onChange(of: delegate.events.pending, initial: true) { _, _ in
+            delegate.events.present { openWindow(id: "reader", value: $0) }
+        }
         .defaultSize(width: 880, height: 720)
         .commands {
             DocumentCommands()
@@ -27,6 +31,12 @@ struct UnboundApp: App {
 
 @MainActor
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+    let events = FileEvents()
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        events.receive(urls)
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         let saved = UserDefaults.standard.string(forKey: "appearance") ?? ""
         NSApp.appearance = (Appearance(rawValue: saved) ?? .system).native

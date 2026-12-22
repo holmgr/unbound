@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+@Test @MainActor
+func externalEventsReserveEachFileForOneOrdinaryWindow() async throws {
+    let events = FileEvents()
+    let temp = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let file = temp.appending(component: "Guide.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let other = temp.appending(component: "Second.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let unsupported = try #require(URL(string: "https://unbound.invalid/unsupported"))
+    var requests: [UUID] = []
+    let first = ReaderWindow(session: WindowSession(scope: .ordinary))
+    events.attach(first, request: nil)
+    events.receive([file, unsupported, other])
+    events.present { requests.append($0) }
+    events.present { requests.append($0) }
+    #expect(events.pending.isEmpty)
+    #expect(first.isOpening)
+    let token = try #require(requests.first)
+    #expect(requests.count == 1)
+    let locked = ReaderWindow(session: WindowSession(scope: .protected))
+    events.attach(locked, request: token)
+    #expect(!locked.isOpening)
+    let second = ReaderWindow(session: WindowSession(scope: .ordinary))
+    events.attach(second, request: token)
+    #expect(second.isOpening)
+    let third = ReaderWindow(session: WindowSession(scope: .ordinary))
+    events.attach(third, request: token)
+    #expect(!third.isOpening)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while (first.display.reading == nil || second.display.reading == nil) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(first.display.fileName == "Guide.pdf")
+    #expect(second.display.fileName == "Second.pdf")
+    #expect(!third.isOpening && third.display.reading == nil)
+    for window in [first, second, third, locked] { window.close() }
+}
+
+@Test @MainActor
+func externalEventsQueueBeforeTheFirstSceneAndAfterClosing() throws {
+    let events = FileEvents()
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    events.receive([file, file])
+    var requests: [UUID] = []
+    events.present { requests.append($0) }
+    #expect(Set(requests).count == 2)
+    let empty = ReaderWindow(session: WindowSession(scope: .ordinary))
+    events.attach(empty, request: nil)
+    empty.close()
+    events.receive([file])
+    #expect(events.pending.count == 1)
+    events.present { requests.append($0) }
+    #expect(Set(requests).count == 3)
+    #expect(!empty.isOpening)
+}

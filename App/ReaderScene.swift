@@ -9,8 +9,15 @@ struct ReaderScene: View {
     @FocusState private var focus: Focus?
     private enum Focus { case welcome, recovery }
 
-    init(reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: .standard)) {
+    let events: FileEvents?
+    let request: UUID?
+    init(
+        reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: .standard),
+        events: FileEvents? = nil, request: UUID? = nil
+    ) {
         _reader = State(initialValue: reader)
+        self.events = events
+        self.request = request
     }
 
     var body: some View {
@@ -50,15 +57,7 @@ struct ReaderScene: View {
         }
         .background(.background)
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
-        .onOpenURL { url in
-            guard reader.session.scope == .ordinary, url.isFileURL else { return }
-            reader.openFile(url)
-        }
-        .handlesExternalEvents(
-            preferring: [],
-            allowing: reader.session.scope == .ordinary && reader.display.reading == nil
-                && !reader.isOpening ? ["*"] : []
-        )
+        .onAppear { events?.attach(reader, request: request) }
         .focusedSceneValue(reader)
         .focusedSceneValue(\.readingJump, jump)
         .sheet(

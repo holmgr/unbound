@@ -25,3 +25,48 @@ final class FileEventTests: XCTestCase {
         XCTAssertFalse(text.exists)
     }
 }
+
+extension FileEventTests {
+    func testOpeningMultiplePDFsKeepsTheExistingReader() async throws {
+        let directory = try ordinaryFolder([
+            "First.pdf": ReferenceManual.pdf(.original),
+            "Second.pdf": ReferenceManual.pdf(.inserted),
+            "Third.pdf": ReferenceManual.pdf(.deleted),
+        ])
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(directory.appending(component: "First.pdf"))
+        let views = app.textViews.matching(identifier: "reader.passage")
+        guard views.firstMatch.waitForExistence(timeout: 8) else { return XCTFail("Missing first PDF") }
+        let fixtures = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.holmgr.Unbound.UIFixture")
+        guard fixtures.count == 1, let target = fixtures.first, let path = target.bundleURL
+        else { return XCTFail("Expected isolated test app") }
+        let options = NSWorkspace.OpenConfiguration()
+        options.addsToRecentItems = false
+        options.promptsUserIfNeeded = false
+        let sent = try await NSWorkspace.shared.open(
+            ["Second.pdf", "Third.pdf"].map { directory.appending(component: $0) },
+            withApplicationAt: path, configuration: options)
+        XCTAssertEqual(sent.processIdentifier, target.processIdentifier)
+        XCTAssertTrue(views.element(boundBy: 2).waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "welcome.title").count, 0)
+        XCTAssertEqual(views.count, 3)
+        XCTAssertEqual(app.windows.count, 3)
+        for name in ["First.pdf", "Second.pdf", "Third.pdf"] {
+            XCTAssertEqual(app.windows.matching(NSPredicate(format: "title == %@", name)).count, 1)
+            XCTAssertTrue(app.windows[name].textViews["reader.passage"].exists, "Missing \(name)")
+        }
+        for _ in 0..<3 { app.typeKey("w", modifierFlags: .command) }
+        guard app.windows.firstMatch.waitForNonExistence(timeout: 5) else {
+            return XCTFail("Expected all windows to close")
+        }
+        let reopened = try await NSWorkspace.shared.open(
+            [directory.appending(component: "Third.pdf")], withApplicationAt: path, configuration: options)
+        XCTAssertEqual(reopened.processIdentifier, target.processIdentifier)
+        XCTAssertTrue(app.windows["Third.pdf"].textViews["reader.passage"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.windows.count, 1)
+    }
+}

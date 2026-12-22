@@ -42,3 +42,48 @@ extension ReaderWindow {
         }
     }
 }
+
+/// A macOS open event can contain several selections. Pass only an opaque
+/// identifier to the scene and consume its transient grant exactly once.
+@MainActor @Observable
+final class FileEvents {
+    private weak var welcome: ReaderWindow?
+    @ObservationIgnored private var files: [UUID: URL] = [:]
+    private(set) var pending: [UUID] = []
+
+    func attach(_ reader: ReaderWindow, request: UUID?) {
+        guard reader.session.scope == .ordinary, !reader.session.isClosed else { return }
+        guard let request else {
+            welcome = reader
+            return
+        }
+        if let file = files.removeValue(forKey: request) { reader.openFile(file) }
+    }
+
+    func receive(_ urls: [URL]) {
+        for file in urls where file.isFileURL {
+            if let reader = welcome, reader.display.reading == nil, !reader.isOpening,
+                !reader.session.isClosed
+            {
+                welcome = nil
+                reader.openFile(file)
+            } else {
+                let request = UUID()
+                files[request] = file
+                pending.append(request)
+            }
+        }
+    }
+
+    func present(_ create: (UUID) -> Void) {
+        guard !pending.isEmpty else { return }
+        let batch = pending
+        pending.removeAll()
+        for request in batch { create(request) }
+        // Release undelivered grants even when macOS cannot create a scene.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            for request in batch { self?.files[request] = nil }
+        }
+    }
+}
