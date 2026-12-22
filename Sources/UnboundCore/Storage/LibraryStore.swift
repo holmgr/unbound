@@ -97,3 +97,50 @@ public actor LibraryStore {
         return draft
     }
 }
+
+struct VerifiedBody: Sendable {
+    let ticket: TransferTicket
+    let receipt: BodyReceipt
+    let summary: PDFSummary
+
+    fileprivate init(ticket: TransferTicket, receipt: BodyReceipt, summary: PDFSummary) {
+        self.ticket = ticket
+        self.receipt = receipt
+        self.summary = summary
+    }
+}
+
+extension LibraryStore {
+    func verify(_ ticket: TransferTicket) async throws -> VerifiedBody {
+        guard case .sealed(let receipt) = try draft(ticket).state else { throw StorageFailure.conflict }
+        do {
+            let source = try SourcePDF(data: staged(ticket), permit: ticket.permit)
+            let summary = try await source.inspect()
+            _ = try await source.page(at: 0)
+            if summary.pageCount > 1 { _ = try await source.page(at: summary.pageCount - 1) }
+            await source.release()
+            _ = try draft(ticket)
+            return VerifiedBody(ticket: ticket, receipt: receipt, summary: summary)
+        } catch {
+            cancel(ticket)
+            throw error
+        }
+    }
+
+    /// Installation alone never authorizes reuse. Only a subsequent committed catalog pointer can do so.
+    func install(_ body: VerifiedBody) throws {
+        let ticket = body.ticket
+        guard case .sealed(let receipt) = try draft(ticket).state, receipt == body.receipt
+        else { throw StorageFailure.conflict }
+        defer { cancel(ticket) }
+        try files.install(ticket.id)
+        try ticket.permit.check()
+        try Task.checkCancellation()
+    }
+
+    func installed(_ receipt: BodyReceipt, permit: SessionPermit) throws -> Data {
+        try permit.require(scope)
+        guard receipt.scope == scope else { throw ReadingError.restricted }
+        return try files.read(receipt, staged: false, permit: permit)
+    }
+}

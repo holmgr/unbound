@@ -66,6 +66,20 @@ struct ManagedFiles: Sendable {
         do { try handle.close() } catch { throw Self.failure(error) }
     }
 
+    func install(_ id: UUID) throws {
+        let source = path(id, staged: true)
+        let destination = path(id, staged: false)
+        let fd = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw Self.posix(errno) }
+        defer { Darwin.close(fd) }
+        guard
+            renameatx_np(
+                fd, source.lastPathComponent, fd, destination.lastPathComponent, UInt32(RENAME_EXCL)
+            ) == 0
+        else { throw Self.posix(errno) }
+        guard fsync(fd) == 0 else { throw Self.posix(errno) }
+    }
+
     func remove(_ id: UUID, staged: Bool) throws {
         if unlink(path(id, staged: staged).path) != 0 && errno != ENOENT { throw Self.posix(errno) }
     }
