@@ -134,6 +134,7 @@ final class FileEvents {
     func receive(_ urls: [URL]) {
         for file in urls where file.isFileURL {
             if let reader = welcome, reader.display.reading == nil, !reader.isOpening,
+                reader.linkDraft == nil, reader.libraryID == nil, reader.savedChange == nil,
                 !reader.session.isClosed
             {
                 welcome = nil

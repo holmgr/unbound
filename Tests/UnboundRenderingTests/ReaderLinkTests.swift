@@ -118,3 +118,57 @@ func stoppingAnOpeningTransferClearsProgressAndTheGrantCannotBeReused(lock: Bool
     owner.lock()
     #expect(reader.linkDraft == nil && current.text.isEmpty && server.requests.count == 1)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerReviewsWebLocationsBeforeAnyConnectionAndRetainsPriorReading(scope: Protection) async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root.appending(component: "Store"), scope: scope)
+    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.inserted))])
+    defer { server.stop() }
+    let owner = WindowSession(scope: scope, authenticator: scope == .protected ? LinkOwner() : nil)
+    let reader = ReaderWindow(session: owner, client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let file = root.appending(component: "Guide.webloc")
+    if scope == .protected { try await owner.unlock() }
+    let original = root.appending(component: "Local.pdf")
+    try ReferenceManual.pdf(.original).write(to: original)
+    await reader.openFile(original).value
+    let reading = try #require(reader.display.reading)
+    try Data("invalid".utf8).write(to: file)
+    await reader.openFile(file).value
+    #expect(reader.problem == .webLocation && reader.canRetry && reader.linkDraft == nil)
+    #expect(reader.display.reading?.revision == reading.revision)
+    let bytes = try PropertyListSerialization.data(
+        fromPropertyList: ["URL": manualAddress], format: .binary, options: 0)
+    try bytes.write(to: file)
+    let retry = try #require(reader.retry())
+    await retry.value
+    let draft = try #require(reader.linkDraft)
+    #expect(draft.host == "manuals.example.com")
+    #expect(reader.problem == nil && !reader.isOpening && server.requests.isEmpty)
+    #expect(reader.display.reading?.revision == reading.revision)
+    reader.dismissLink(draft)
+    #expect(reader.linkDraft == nil && reader.display.reading?.revision == reading.revision)
+    let cancelled = reader.openFile(file)
+    reader.cancelOpen()
+    await cancelled.value
+    #expect(reader.linkDraft == nil && reader.problem == nil && server.requests.isEmpty)
+    if scope == .protected {
+        let work = reader.openFile(file)
+        owner.lock()
+        await work.value
+        #expect(reader.linkDraft == nil && reader.problem == nil && reader.display.reading == nil)
+        try await owner.unlock()
+    }
+    await reader.openFile(file).value
+    let accepted = try #require(reader.linkDraft)
+    try accepted.choose(.manualOnly)
+    let transfer = try #require(reader.submitLink(accepted))
+    await transfer.value
+    #expect(server.requests.count == 1 && reader.display.reading?.origin == .linked)
+    #expect(reader.localItems.isEmpty)
+    #expect(try Data(contentsOf: file) == bytes)
+    #expect(await reader.finishWrites())
+}

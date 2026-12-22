@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, differentFile
+    case retention, progress, differentFile, webLocation
     case publisher(PublisherProblem)
 }
 
@@ -398,6 +398,21 @@ public final class ReaderWindow: ReadingSurface {
                 if source == nil { source = try await self.previousSource() }
                 guard let source, self.request == id else { return }
                 await self.registration?.value
+                guard self.request == id else { return }
+                if let file = source.webLocation {
+                    // This grants access to the selected file. Contacting its
+                    // publisher still requires confirmation in this window.
+                    let link = try await self.files.webLocation(at: file, permit: grant)
+                    guard self.request == id else { return }
+                    try Task.checkCancellation()
+                    try self.session.validate(grant)
+                    self.isOpening = false
+                    if self.enterLink(link.url.absoluteString) == nil {
+                        self.problem = .webLocation
+                        self.retrySource = source
+                    }
+                    return
+                }
                 try Task.checkCancellation()
                 let saved = await self.display.progress.flush()
                 guard self.request == id else { return }
@@ -452,6 +467,11 @@ public final class ReaderWindow: ReadingSurface {
         if failure is UnsavedProgress {
             problem = .progress
             retrySource = source?.original
+            return
+        }
+        if source?.webLocation != nil {
+            problem = .webLocation
+            retrySource = source
             return
         }
         if case .publisher = source, isOpening {

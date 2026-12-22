@@ -63,6 +63,11 @@ enum ReaderRequest {
 }
 
 extension ReaderRequest {
+    var webLocation: URL? {
+        guard case .file(let file) = self, file.pathExtension.lowercased() == "webloc" else { return nil }
+        return file
+    }
+
     var selection: URL? {
         switch self {
         case .file(let file): file

@@ -348,6 +348,8 @@ extension ReaderProblem {
         case .password: "This PDF needs a password. Open an unlocked copy to read it here."
         case .differentFile: "That file doesn’t match the saved PDF. Locate the original to keep your place."
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
+        case .webLocation:
+            "This web location can’t be opened. Check the file or enter a public HTTPS link with Open URL."
         case .publisher(let failure): failure.message
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."

@@ -64,6 +64,22 @@ func externalEventsQueueBeforeTheFirstSceneAndAfterClosing() throws {
     #expect(!empty.isOpening)
 }
 
+@Test @MainActor
+func externalEventsPreserveAnAddressWaitingForApproval() throws {
+    let events = FileEvents()
+    let temp = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), store: LibraryStore(root: temp, scope: .ordinary))
+    defer { reader.close() }
+    events.attach(reader, request: nil)
+    let draft = try #require(reader.enterLink("https://manuals.example.com/book"))
+    events.receive([temp.appending(component: "book.webloc")])
+    #expect(events.pending.count == 1)
+    #expect(reader.linkDraft === draft && !reader.isOpening)
+    #expect(draft.host == "manuals.example.com")
+}
+
 @Test(.hostedScene) @MainActor
 func ordinarySceneFileDropShowsATargetInBothAppearances() async throws {
     for dark in [false, true] {
