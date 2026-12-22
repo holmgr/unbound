@@ -10,10 +10,15 @@ let package = Package(
     ],
     targets: [
         .target(name: "UnboundCore"),
+        .target(name: "UnboundRendering", dependencies: ["UnboundCore"]),
         .target(name: "UnboundFixtures"),
         .executableTarget(
             name: "UnboundDriver", dependencies: ["UnboundCore", "UnboundFixtures"],
             resources: [.copy("Scenarios")]
+        ),
+        .testTarget(
+            name: "UnboundRenderingTests",
+            dependencies: ["UnboundRendering", "UnboundCore", "UnboundFixtures"]
         ),
         .testTarget(name: "UnboundCoreTests", dependencies: ["UnboundCore", "UnboundFixtures"]),
     ],
