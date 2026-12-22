@@ -69,16 +69,16 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         privateWindows.lockAll()
-        guard windows.hasPendingWrites else { return .terminateNow }
+        guard windows.needsTerminationWait(including: protectedLibrary) else { return .terminateNow }
         Task {
-            if await windows.finishWrites() {
+            if await windows.finishForTermination(including: protectedLibrary) {
                 sender.reply(toApplicationShouldTerminate: true)
                 return
             }
             let alert = NSAlert()
             alert.messageText = "Quit without saving?"
             alert.informativeText =
-                "Unbound couldn’t save every reading position. Cancel to check available storage and try saving again."
+                "Unbound couldn’t finish saving reading state. Cancel to check available storage and try quitting again."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
             sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)

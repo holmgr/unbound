@@ -15,6 +15,7 @@ import UnboundRendering
 
 @MainActor private final class ClosingFixture {
     let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let credentials = ClosingOwner()
     let reader: ReaderWindow
     let store: LibraryStore
     let root: URL
@@ -24,7 +25,7 @@ import UnboundRendering
         other = folder.appending(component: "aside")
         store = LibraryStore(root: root, scope: scope)
         reader = ReaderWindow(
-            session: WindowSession(scope: scope, authenticator: ClosingOwner()), store: store)
+            session: WindowSession(scope: scope, authenticator: credentials), store: store)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let file = folder.appending(component: "Weather.pdf")
         try ReferenceManual.pdf(.original).write(to: file)
@@ -163,4 +164,36 @@ func readerClosingRevokesPrivateWorkSynchronously() async throws {
     #expect(reader.display.reading == nil && reader.localItems.isEmpty)
     #expect(throws: ReadingError.closed) { try reader.session.validate(grant) }
     #expect(!windows.hasPendingWrites)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerClosingWaitsForSealedWarningsOnlyWhenQuitting(blocked: Bool) async throws {
+    let fixture = try await ClosingFixture(scope: .protected)
+    defer { fixture.remove() }
+    let store = fixture.store
+    let reader = fixture.reader
+    let windows = ReaderWindows {
+        Issue.record("A private lock cannot wait on confirmation.")
+        return false
+    }
+    await reader.remember()?.value
+    try #require(reader.display.progress.status == .saved)
+    try #require(!windows.needsTerminationWait(including: store))
+    if blocked { try fixture.blockStorage() }
+    try await reader.display.go(to: 1)
+    reader.session.lock()
+    #expect(reader.display.reading == nil && reader.session.isLocked)
+    #expect(!windows.hasPendingWrites && windows.needsTerminationWait(including: store))
+    if blocked {
+        #expect(await !windows.finishForTermination(including: store))
+        #expect(windows.needsTerminationWait(including: store))
+        try fixture.restoreStorage()
+    }
+    #expect(await windows.finishForTermination(including: store))
+    #expect(!windows.needsTerminationWait(including: store))
+    let fresh = LibraryStore(root: fixture.root, scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: fixture.credentials)
+    defer { session.close() }
+    try await session.unlock()
+    #expect(try await session.interruptions(in: fresh) != nil)
 }

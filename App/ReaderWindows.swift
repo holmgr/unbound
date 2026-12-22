@@ -55,6 +55,21 @@ import UnboundRendering
         return true
     }
 
+    func needsTerminationWait(including protectedLibrary: LibraryStore) -> Bool {
+        hasPendingWrites || protectedLibrary.hasPendingWarnings
+    }
+
+    func finishForTermination(including protectedLibrary: LibraryStore) async -> Bool {
+        // Private windows are already covered and revoked. Only a sealed
+        // warning can remain, even if its window closed before the quit.
+        repeat {
+            let saved = await finishWrites()
+            let recorded = await protectedLibrary.finishWarnings()
+            guard saved && recorded else { return false }
+        } while needsTerminationWait(including: protectedLibrary)
+        return true
+    }
+
     private static func offerRetry() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Couldn’t save your reading position"
