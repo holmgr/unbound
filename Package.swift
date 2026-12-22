@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "UnboundCore", targets: ["UnboundCore"]),
+        .executable(name: "unbound-lab", targets: ["UnboundLab"]),
         .executable(name: "unbound-driver", targets: ["UnboundDriver"]),
     ],
     targets: [
@@ -13,6 +14,10 @@ let package = Package(
         .target(name: "UnboundRendering", dependencies: ["UnboundCore"]),
         .target(name: "UnboundFixtures"),
         .target(name: "RenderComparison", dependencies: ["UnboundCore", "UnboundRendering"]),
+        .executableTarget(
+            name: "UnboundLab",
+            dependencies: ["RenderComparison", "UnboundRendering", "UnboundCore", "UnboundFixtures"]
+        ),
         .executableTarget(
             name: "UnboundDriver", dependencies: ["UnboundCore", "UnboundFixtures"],
             resources: [.copy("Scenarios")]

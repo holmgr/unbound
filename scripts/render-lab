@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Build a local sandboxed experiment. Only ordinary mode can return synthetic previews."""
+import base64
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / ".build" / "RenderProof"
+BUNDLE = "com.holmgr.Unbound.RenderLab"
+SWIFT = ["swift", "build", "-c", "release", "-Xswiftc", "-warnings-as-errors"]
+
+
+def require(condition, reason):
+    if not condition:
+        raise SystemExit(reason)
+
+
+def build(directory):
+    subprocess.run([*SWIFT, "--product", "unbound-lab"], check=True, timeout=300)
+    binaries = subprocess.check_output([*SWIFT, "--show-bin-path"], text=True).strip()
+    app = directory / "Unbound Lab.app"
+    contents = app / "Contents"
+    executable = contents / "MacOS" / "UnboundLab"
+    executable.parent.mkdir(parents=True)
+    shutil.copy2(Path(binaries) / "unbound-lab", executable)
+    info = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=executable.name,
+                CFBundlePackageType="APPL", CFBundleVersion="1", CFBundleName="Unbound Lab",
+                LSUIElement=True, NSHighResolutionCapable=True, LSMinimumSystemVersion="14.0")
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    entitlements = directory / "lab.plist"
+    entitlements.write_bytes(plistlib.dumps({
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.network.client": True,
+    }))
+    subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
+                    "--entitlements", entitlements, app], check=True, capture_output=True)
+    subprocess.run(["codesign", "--verify", "--strict", app], check=True, capture_output=True)
+    return executable
+
+
+def ordinary(binary):
+    trial = subprocess.run([binary, "ordinary"], capture_output=True, timeout=60, check=False)
+    if trial.returncode:
+        for reason in ("setup", "web", "original", "native", "snapshot", "cleanup"):
+            if f"LAB:failure:{reason}".encode() in trial.stdout:
+                raise SystemExit("ordinary lab failed " + reason)
+        raise SystemExit(f"ordinary lab stopped ({trial.returncode})")
+    records = [line for line in trial.stdout.splitlines() if line.startswith(b"LAB:")]
+    require(b"LAB:sandboxed" in records, "sandbox confirmation missing")
+    expected = {f"{view}-{scheme}" for view in ("text", "web", "original") for scheme in ("light", "dark")}
+    previews = {}
+    for record in records:
+        if record.startswith(b"LAB:image:"):
+            _, _, kind, payload = record.split(b":", 3)
+            key = kind.decode("ascii")
+            require(key in expected and key not in previews, "unrecognized preview")
+            data = base64.b64decode(payload, validate=True)
+            require(data.startswith(b"\x89PNG") and len(data) > 16000, "missing or blank " + key)
+            previews[key] = data
+    require(set(previews) == expected, "missing ordinary comparisons")
+    require(b"LAB:controls" in records, "missing interaction checks")
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in sorted(previews):
+        (OUT / (name + ".png")).write_bytes(previews[name])
+    print("Ordinary sandbox controls passed. Review six synthetic previews under .build/RenderProof.")
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    require(sys.argv[1:] == ["ordinary"], "usage: scripts/render-lab ordinary")
+    (ROOT / ".build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
+        ordinary(build(Path(root)))

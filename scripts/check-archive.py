@@ -22,6 +22,7 @@ def inspect(app):
     forbidden = (
         b"unbounddriver", b"unbound-driver", b"unboundfixtures", b"loopbacktransport",
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
+        b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):
         require(not item.is_symlink(), "unexpected link")
