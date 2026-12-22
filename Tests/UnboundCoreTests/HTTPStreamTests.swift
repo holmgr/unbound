@@ -135,3 +135,20 @@ func cancellingOrLockingAStalledTransferStopsTheTaskWithoutWaitingForThePublishe
     #expect(server.requests.count == 2)
     owner.close()
 }
+
+@Test func abandoningFourBufferedChunksReleasesEveryOutstandingPermit() throws {
+    // No network access. The suspended task is only a delegate argument.
+    let url = try #require(URL(string: "http://127.0.0.1:1/"))
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let task = session.dataTask(with: url)
+    weak var released: HopDelegate?
+    autoreleasepool {
+        let delegate = HopDelegate()
+        released = delegate
+        delegate.urlSession(
+            session, dataTask: task, didReceive: Data(repeating: 1, count: 4 * BodyStream.chunkSize))
+        delegate.stop()
+    }
+    #expect(released == nil)
+}

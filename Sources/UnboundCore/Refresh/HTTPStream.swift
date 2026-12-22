@@ -86,8 +86,9 @@ extension PublisherHTTP {
                             received: now())
                         head = result
                         if fields.redirect == nil { try await receive(.response(result)) }
-                    case .chunk(let bytes):
-                        defer { delegate.acknowledge() }
+                    case .chunk(let chunk):
+                        defer { withExtendedLifetime(chunk) {} }
+                        let bytes = chunk.bytes
                         guard let head else { throw TransportFailure.invalidResponse }
                         transferred += bytes.count
                         if head.head.redirect != nil {
@@ -134,10 +135,22 @@ extension PublisherHTTP {
 
 /// A dedicated serial URLSession delegate queue may wait for the storage consumer.
 /// Never wait on Swift's cooperative pool, the main actor or a lock callback.
-private final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
+final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
+    /// Every successful wait creates exactly one owner. Discarding queued events on
+    /// cancellation must release their slots even if the consumer never receives them.
+    final class Chunk: Sendable {
+        let bytes: Data
+        private let slot: DispatchSemaphore
+        fileprivate init(_ bytes: Data, slot: DispatchSemaphore) {
+            self.bytes = bytes
+            self.slot = slot
+        }
+        deinit { slot.signal() }
+    }
+
     enum Event: Sendable {
         case headers(HTTPURLResponse)
-        case chunk(Data)
+        case chunk(Chunk)
     }
     private let events = AsyncThrowingStream<Event, any Error>.makeStream(
         bufferingPolicy: .bufferingOldest(5))
@@ -152,7 +165,6 @@ private final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
         for address in addresses { try route.checkPeer(address) }
     }
 
-    func acknowledge() { capacity.signal() }
     func stop() {
         events.continuation.finish(throwing: CancellationError())
         capacity.signal()
@@ -203,7 +215,8 @@ private final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
                 dataTask.cancel()
                 return
             }
-            guard case .enqueued = events.continuation.yield(.chunk(Data(data[index..<end]))) else {
+            let chunk = Chunk(Data(data[index..<end]), slot: capacity)
+            guard case .enqueued = events.continuation.yield(.chunk(chunk)) else {
                 events.continuation.finish(throwing: TransportFailure.tooLarge)
                 dataTask.cancel()
                 return
