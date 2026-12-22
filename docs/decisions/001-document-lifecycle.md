@@ -1,0 +1,12 @@
+# 001 · Document lifecycle
+
+**Accepted.** A reader can compare two revisions. A single mutable current version would let a late save from one window move another reader.
+
+- Identify a document within a protection scope. Keep independent pointers for the default revision on new opens, the latest verified publisher response, and each window’s displayed revision. Use immutable revision IDs and separate access rules for each body. A validator describes one representation only.
+- Each window owns its viewport, selection, search and active anchor. Reader, Original and export follow that window. Save progress by document and revision, with window-specific restoration records. For a fresh open use the default revision’s last intentional navigation by the focused reader, ordered by an application sequence number. Ignore late lower-sequence saves. Closing, redraws and passive background saves never advance this sequence.
+- Later records the deferred candidate per window. On restart offer the latest eligible candidate without activating it. A newer candidate supersedes a deferred one. Recheck candidate identity and eligibility on acceptance. If superseded, show the newer choice before proceeding.
+- Acceptance changes only the consenting window and future default in one transaction. Other windows stay put. Initialize the new anchor from the accepting window. Explicit rollback follows the same rule and leaves the publisher pointer intact. Protect open, deferred and default bodies while permitted. Do not merge private and ordinary sessions.
+- Save a block identifier, offset, nearby quote and context, section and PDF coordinates. Prefer exact anchors within a revision. Across revisions use unique contextual matches. For ambiguous or missing text, offer the nearest verified section or original location and keep the prior anchor accessible. Never guess silently.
+- Treat coordinated local replacement as an update. Keep a stable snapshot for an open reader where possible. If old bytes vanish, explain the loss, preserve personal state and offer relink or explicit opening of the replacement. Never imply local history is guaranteed.
+
+**Proof** Open A twice. Accept B once, navigate B, close A last, receive a 304 for B and reopen offline. Verify B and its anchor, then restore the A session separately. Repeat with deferred C, pressure, rollback, ambiguous text and external replacement.
