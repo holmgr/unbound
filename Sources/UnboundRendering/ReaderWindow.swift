@@ -8,7 +8,7 @@ public enum ReaderProblem: Equatable {
 }
 
 @MainActor @Observable
-public final class ReaderWindow {
+public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
     public let finder: WindowFind
     public let pages: WindowContents
@@ -29,6 +29,7 @@ public final class ReaderWindow {
         // Never consult or mutate ordinary preferences for protected reading.
         self.defaults = session.scope == .ordinary ? defaults : nil
         dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
+        session.bindWindow(self)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
@@ -161,8 +162,12 @@ public final class ReaderWindow {
     }
 
     public func close() {
-        showsDropTarget = false
         session.close()
+    }
+
+    public func clearReading() {
+        showsDropTarget = false
+        if session.scope == .protected { dimOriginal = false }
         cancelOpen()
         dismissProblem()
     }

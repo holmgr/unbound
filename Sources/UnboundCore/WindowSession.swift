@@ -33,6 +33,7 @@ public final class WindowSession {
     private var committingRevision = false
     private var content: WindowContent?
     private let surfaces = ReadingSurfaces()
+    private let windowSurfaces = ReadingSurfaces()
 
     public init(scope: Protection, id: UUID = UUID(), authenticator: (any SessionAuthenticating)? = nil) {
         self.scope = scope
@@ -92,6 +93,7 @@ public final class WindowSession {
         current = nil
         content = nil
         surfaces.clear()
+        windowSurfaces.clear(keepingBindings: !isClosed)
         cancelOpen()
         let pending = attempt != nil
         attempt = nil
@@ -287,6 +289,13 @@ public protocol ReadingSurface: AnyObject {
 }
 
 extension WindowSession {
+    /// Window-level state such as a failed open can exist before a page.
+    /// Keep a weak registration across unlocks, independently of any revision.
+    package func bindWindow(_ surface: any ReadingSurface) {
+        guard !isClosed else { return }
+        windowSurfaces.add(surface)
+    }
+
     public func bind(_ surface: any ReadingSurface, to revision: UUID) throws(ReadingError) {
         guard try perform(.read).revision == revision else { throw .stale }
         surfaces.add(surface)
@@ -305,9 +314,9 @@ private final class ReadingSurfaces {
         views.add(surface)
     }
 
-    func clear() {
+    func clear(keepingBindings: Bool = false) {
         let bound = views.allObjects
-        views.removeAllObjects()
+        if !keepingBindings { views.removeAllObjects() }
         for case let surface as any ReadingSurface in bound {
             surface.clearReading()
         }

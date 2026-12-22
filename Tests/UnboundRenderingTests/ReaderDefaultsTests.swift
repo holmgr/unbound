@@ -86,3 +86,36 @@ func protectedStyleChangesStayOutsideOrdinaryDefaultsAndRequireLiveAuthority() a
     #expect(throws: ReadingError.locked) { try reader.setStyle(ReaderStyle()) }
     #expect(throws: ReadingError.locked) { try reader.setDimming(true) }
 }
+
+@Test @MainActor
+func readerLockDropsFailedFileGrantsAndPendingRequestsEvenWithoutAVisiblePage() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: Owner())
+    let reader = ReaderWindow(session: owner)
+    defer { reader.close() }
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    for _ in 0..<2 {
+        try await owner.unlock()
+        await reader.openFile(file).value
+        #expect(reader.problem == .missing && reader.canRetry)
+        reader.showsDropTarget = true
+        owner.lock()
+        #expect(reader.problem == nil && !reader.canRetry && !reader.showsDropTarget)
+        #expect(reader.retry() == nil)
+    }
+
+    try await owner.unlock()
+    let job = reader.openFile(file)
+    #expect(reader.isOpening)
+    owner.lock()
+    #expect(!reader.isOpening)
+    try await owner.unlock()
+    await job.value
+    #expect(reader.display.reading == nil && reader.problem == nil && !reader.canRetry)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await reader.display.presentCurrent()
+    try reader.setDimming(true)
+    await reader.openFile(file).value
+    owner.lock()
+    #expect(!reader.dimOriginal && reader.problem == nil && !reader.canRetry)
+    #expect(reader.display.reading == nil)
+}
