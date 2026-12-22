@@ -128,14 +128,21 @@ extension LibraryStore {
     }
 
     /// Installation alone never authorizes reuse. Only a subsequent committed catalog pointer can do so.
-    func install(_ body: VerifiedBody) throws {
+    @discardableResult
+    func install(_ body: VerifiedBody) throws -> Data {
         let ticket = body.ticket
         guard case .sealed(let receipt) = try draft(ticket).state, receipt == body.receipt
         else { throw StorageFailure.conflict }
         defer { cancel(ticket) }
         try files.install(ticket.id)
-        try ticket.permit.check()
-        try Task.checkCancellation()
+        do {
+            // Validation yields to PDFKit. Read the actual destination through the same
+            // integrity path used on cold open before a pointer can reference it.
+            return try installed(receipt, permit: ticket.permit)
+        } catch {
+            try? files.remove(ticket.id, staged: false)
+            throw error
+        }
     }
 
     func installed(_ receipt: BodyReceipt, permit: SessionPermit) throws -> Data {

@@ -91,3 +91,21 @@ func lateInstallCannotRunAfterLockOrCancellation() async throws {
     await #expect(throws: ReadingError.stale) { try await library.install(late) }
     #expect(space.files.isEmpty)
 }
+
+@Test @MainActor
+func aStagedBodyChangedDuringPDFValidationMustNotBePublished() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    try await owner.unlock()
+    let ticket = try await store.receive(ReferenceManual.pdf(.original), with: owner.permit())
+    let validated = try await store.verify(ticket)
+    let file = try #require(space.files.first)
+    var broken = try Data(contentsOf: file)
+    broken[12] ^= 1
+    try broken.write(to: file)
+    await #expect(throws: StorageFailure.corrupt) { try await store.install(validated) }
+    #expect(space.files.isEmpty)
+    owner.close()
+}
