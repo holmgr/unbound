@@ -145,3 +145,29 @@ func readerReconnectDoesNotPromoteABackgroundWindowsPosition() async throws {
     await restore.value
     #expect(previous.display.reading?.anchor == a.anchor && fixture.server.requests.count == 1)
 }
+
+@Test @MainActor
+func readerReconnectDistinguishesEntryFailuresAndForgetsTheRetryOnDismissal() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["Content-Type": "text/html"], body: Data("html".utf8)), .init(401),
+        ], policy: "public")
+    defer { fixture.close() }
+    let previous = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let restored = try #require(reader.restoreWindow(fixture.window))
+    await restored.value
+    let focus = try #require(reader.display.focus)
+    let draft = try #require(reader.enterLink(fixture.address + "&another"))
+    let submit = try #require(reader.submitLink(draft))
+    await submit.value
+    #expect(reader.problem == .invalid && reader.canRetry && reader.reconnectHost == nil)
+    #expect(reader.display.reading?.revision == previous.revision && reader.display.focus?.id == focus.id)
+    let retry = try #require(reader.retry())
+    await retry.value
+    #expect(reader.problem == .publisher(.authentication) && reader.canRetry && reader.reconnectHost == nil)
+    #expect(reader.display.reading?.revision == previous.revision && reader.display.focus?.id == focus.id)
+    reader.dismissProblem()
+    #expect(reader.problem == nil && reader.retry() == nil && fixture.server.requests.count == 3)
+}
