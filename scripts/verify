@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+expected="Xcode $(cat .xcode-version)"
+actual=$(xcodebuild -version)
+if [[ "$actual" != "$expected"$'\nBuild version 27C47' ]]; then
+    echo "Expected $expected (27C47)." >&2
+    exit 2
+fi
+mkdir -p .build
+xcode=(xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64)
+derived=(-derivedDataPath .build/DerivedData)
+
+case "${1:-}" in
+    core)
+        xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
+        swift build -Xswiftc -warnings-as-errors
+        swift test -Xswiftc -warnings-as-errors
+        python3 Tests/Driver/contract.py .build/debug/unbound-driver
+        ;;
+    app)
+        xcodebuild -list -project Unbound.xcodeproj
+        "${xcode[@]}" "${derived[@]}" -configuration Debug build
+        "${xcode[@]}" "${derived[@]}" build-for-testing -testPlan Ordinary
+        "${xcode[@]}" -derivedDataPath .build/Raster -configuration Debug \
+            EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon build
+        raster=.build/Raster/Build/Products/Debug/Unbound.app/Contents
+        test "$(plutil -extract CFBundleIconName raw "$raster/Info.plist")" = AppIcon
+        test -f "$raster/Resources/AppIcon.icns"
+        test ! -f "$raster/Resources/Unbound.icns"
+        "${xcode[@]}" "${derived[@]}" -configuration Release -archivePath .build/Unbound.xcarchive archive
+        release=.build/Unbound.xcarchive/Products/Applications/Unbound.app
+        python3 scripts/check-archive.py "$release"
+        python3 Tests/Checks/archive.py "$release" .build/DerivedData/Build/Products/UITest/Unbound.app
+        ;;
+    ui)
+        # Ordinary fixtures only. XCTest can retain snapshots and recordings even on failure.
+        "${xcode[@]}" "${derived[@]}" test -testPlan Ordinary -parallel-testing-enabled NO
+        ;;
+    address|thread)
+        swift test --scratch-path ".build/sanitizer-$1" --sanitize "$1"
+        ;;
+    release)
+        swift build -c release -Xswiftc -warnings-as-errors
+        swift test -c release -Xswiftc -warnings-as-errors
+        python3 Tests/Driver/contract.py .build/release/unbound-driver
+        ;;
+    *)
+        echo 'usage: scripts/verify core|app|ui|address|thread|release' >&2
+        exit 2
+        ;;
+esac

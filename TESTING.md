@@ -12,7 +12,20 @@ swift test
 xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
 ```
 
-Record additional clean-checkout commands as targets land. Add EPUBCheck when export lands. Keep local commands aligned with CI. Discover existing schemes with `xcodebuild -list` and use `swift test` for compatible Swift packages. Package tests alone cannot verify the app.
+### CI lanes
+
+The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs the three standard lanes. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.
+
+| Command | Evidence |
+| --- | --- |
+| `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration |
+| `scripts/verify app` | Scheme discovery, Debug, test build, separate raster build, local Release archive and inspection |
+| `scripts/verify ui` | Logged-in ordinary window tests, pixel checks and accessibility audits |
+| `scripts/verify release` | Optimized Swift tests and driver |
+| `scripts/verify address` | Address Sanitizer in a separate scratch directory |
+| `scripts/verify thread` | Thread Sanitizer in a separate scratch directory |
+
+The [xcode-27 arm64 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md) advertises 27.3 build 27C47 at the versioned path. The script checks the exact build. [Standard hosted images](https://github.com/actions/runner-images#available-images) do not provide macOS 14. Test the archived binary separately on a dedicated macOS 14 Mac and on the current system. Compiling for 14 does not prove runtime compatibility. Package tests alone cannot verify the app. Record benchmarks as they land. EPUBCheck applies only when export ships.
 
 Run all applicable rows. Add coverage at the lowest level that can detect the failure and exercise critical workflows across boundaries.
 
