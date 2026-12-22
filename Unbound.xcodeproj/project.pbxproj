@@ -9,6 +9,8 @@
 		B00000000000000000000001 /* UnboundCore */ = {isa = PBXBuildFile; productRef = E00000000000000000000001; };
 		B00000000000000000000002 /* Unbound.icon */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002; };
 		B00000000000000000000003 /* Unbound.xcassets */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003; };
+		B00000000000000000000004 /* UnboundRendering */ = {isa = PBXBuildFile; productRef = E00000000000000000000002; };
+		B00000000000000000000005 /* UnboundFixtures */ = {isa = PBXBuildFile; productRef = E00000000000000000000003; };
 /* End PBXBuildFile section */
 
 		C00000000000000000000001 = {
@@ -34,8 +36,8 @@
 		F10000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
-		B10000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
-		B10000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001, B00000000000000000000004,); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000005,); runOnlyForDeploymentPostprocessing = 0; };
 
 /* Begin PBXGroup section */
 		F20000000000000000000000 = {
@@ -68,7 +70,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (F10000000000000000000001,);
 			name = Unbound;
-			packageProductDependencies = (E00000000000000000000001,);
+			packageProductDependencies = (E00000000000000000000001, E00000000000000000000002,);
 			productName = Unbound;
 			productReference = F00000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -80,6 +82,7 @@
 			dependencies = (C00000000000000000000002,);
 			fileSystemSynchronizedGroups = (F10000000000000000000002,);
 			name = UnboundUITests;
+			packageProductDependencies = (E00000000000000000000003,);
 			productName = UnboundUITests;
 			productReference = F00000000000000000000004;
 			productType = "com.apple.product-type.bundle.ui-testing";
@@ -194,6 +197,7 @@
 			baseConfigurationReference = F00000000000000000000005;
 			buildSettings = {
 				PROFILE_SUFFIX = ".UIFixture";
+			SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ORDINARY_FIXTURE $(inherited)";
 			};
 			name = UITest;
 		};
@@ -237,6 +241,8 @@
 
 		E00000000000000000000000 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
 		E00000000000000000000001 = {isa = XCSwiftPackageProductDependency; package = E00000000000000000000000; productName = UnboundCore; };
+		E00000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = E00000000000000000000000; productName = UnboundRendering; };
+		E00000000000000000000003 = {isa = XCSwiftPackageProductDependency; package = E00000000000000000000000; productName = UnboundFixtures; };
 	};
 	rootObject = A00000000000000000000000;
 }

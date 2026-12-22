@@ -28,7 +28,7 @@ def inspect(app):
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
         b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
-        b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
+        b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):
         require(not item.is_symlink(), "unexpected link")

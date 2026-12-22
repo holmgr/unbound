@@ -34,7 +34,8 @@ class ArchiveChecks(unittest.TestCase):
             self.assertEqual(check(app).returncode, 1)
 
     def test_rejects_resigned_fixture_resources(self):
-        for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json"):
+        for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
+                     "Unbound_Ordinary_Folder"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
                 subprocess.run(["ditto", ARCHIVE, app], check=True)

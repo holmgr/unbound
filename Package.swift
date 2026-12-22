@@ -6,6 +6,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "UnboundCore", targets: ["UnboundCore"]),
+        .library(name: "UnboundRendering", targets: ["UnboundRendering"]),
+        .library(name: "UnboundFixtures", targets: ["UnboundFixtures"]),
         .executable(name: "unbound-lab", targets: ["UnboundLab"]),
         .executable(name: "unbound-driver", targets: ["UnboundDriver"]),
     ],
