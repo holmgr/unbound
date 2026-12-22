@@ -44,7 +44,7 @@ final class OrdinaryScene {
         return nil
     }
 
-    func settle(until ready: @MainActor () -> Bool) async throws {
+    func settle(line: Int = #line, until ready: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         repeat {
             view.layoutSubtreeIfNeeded()
@@ -52,10 +52,13 @@ final class OrdinaryScene {
             if ready() { return }
             try await Task.sleep(for: .milliseconds(16))
         } while ContinuousClock.now < deadline
-        throw Failure.timeout
+        throw Failure.timeout(line)
     }
 
-    enum Failure: Error { case timeout, snapshot }
+    enum Failure: Error {
+        case timeout(Int)
+        case snapshot
+    }
 
     func snapshot(_ name: String) throws {
         guard reader.session.scope == .ordinary,

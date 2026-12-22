@@ -10,6 +10,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     private var aligningViewport = false
     let text = PassageView(usingTextLayoutManager: true)
     public var onOriginal: ((Int) -> Void)?
+    var onPosition: ((SourcePosition) -> Void)?
+    var whenSized: ((NativeReader) -> Void)?
+    private var lastOrigin: NSPoint = .zero
     public var isUsingTextKit2: Bool { text.textLayoutManager != nil }
 
     public init(frame: NSRect, owner: WindowSession) {
@@ -47,6 +50,10 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         text.frame = CGRect(origin: .zero, size: contentSize)
         documentView = text
         setMargins()
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(observeScroll), name: NSView.boundsDidChangeNotification,
+            object: contentView)
     }
 
     @available(*, unavailable)
@@ -73,6 +80,19 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
+        if frame.isEmpty || newSize.width <= 0 || newSize.height <= 0 {
+            aligningViewport = true
+            defer { aligningViewport = false }
+            super.setFrameSize(newSize)
+            guard !bounds.isEmpty, documentView === text else { return }
+            tile()
+            text.setFrameSize(
+                NSSize(width: contentSize.width, height: max(text.frame.height, contentSize.height)))
+            let pending = whenSized
+            whenSized = nil
+            pending?(self)
+            return
+        }
         guard !aligningViewport, newSize != frame.size, let saved = captureViewport() else {
             super.setFrameSize(newSize)
             return
@@ -103,7 +123,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
             flow, style: style, colors: colors, permit: owner.permit())
         let viewport = captureViewport()
         let oldRange = text.selectedRange()
-        let oldPosition = oldRange.length > 0 ? selectionStart : nil
+        let oldPosition = selectionStart
         try owner.bind(self, to: slice.revision)
         self.slice = slice
         text.revision = slice.revision
@@ -161,7 +181,27 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         return true
     }
 
+    @objc private func observeScroll() {
+        let origin = contentView.bounds.origin
+        // AppKit rounds the clip origin to a device pixel after inserting a view.
+        // That adjustment is not an instruction to replace a selected passage.
+        let pixel = 1 / max(1, window?.backingScaleFactor ?? 1)
+        guard abs(lastOrigin.y - origin.y) >= pixel else { return }
+        lastOrigin = origin
+        guard !aligningViewport, let onPosition, let position = visiblePosition else { return }
+        onPosition(position)
+    }
+
+    public func textViewDidChangeSelection(_ notification: Notification) {
+        guard !aligningViewport, let onPosition, text.selectedRange().length > 0,
+            let position = selectionStart
+        else { return }
+        onPosition(position)
+    }
+
     public func clearReading() {
+        onPosition = nil
+        whenSized = nil
         slice = nil
         text.revision = nil
         discardText()

@@ -44,13 +44,17 @@ func hostedCanvasDisplaysTheCurrentReadingInEitherModeAndClearsOnClose() async t
             try await Task.sleep(for: .milliseconds(16))
         } while ContinuousClock.now < deadline
         Issue.record("The hosted reading view did not settle")
+        throw ReadingError.stale
     }
+    host.layoutSubtreeIfNeeded()
+    #expect(!host.bounds.isEmpty)
     try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
     try await display.presentCurrent()
     try await settle {
         child(of: NativeReader.self, in: host)?.text.string.contains("Keeping a notebook") == true
     }
     let reader = try #require(child(of: NativeReader.self, in: host))
+    #expect(reader.frame.size == frame.size)
     #expect(reader.isUsingTextKit2)
     #expect(reader.text.string.contains("A Field Guide to Tides"))
     #expect(reader.text.string.contains("Keeping a notebook"))
@@ -63,6 +67,7 @@ func hostedCanvasDisplaysTheCurrentReadingInEitherModeAndClearsOnClose() async t
     let slice = try #require(display.slice)
     let link = try #require(try owner.read(slice).items.first { $0.warning == .graphics })
     let index = link.range.location
+    try #require(index < reader.text.string.utf16.count)
     let value = try #require(reader.text.textStorage?.attribute(.link, at: index, effectiveRange: nil))
     reader.text.clicked(onLink: value, at: index)
     let destination = try #require(requestedPage)

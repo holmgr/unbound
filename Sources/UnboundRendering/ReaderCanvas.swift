@@ -30,11 +30,11 @@ public struct ReaderCanvas: View {
                 Color(nsColor: NSColor(readerRGB: current.mode == .reader ? paper : surround))
                 if current.mode == .original {
                     OriginalSurface(
-                        session: display.session, revision: current.revision, focus: focus,
+                        display: display, revision: current.revision, focus: focus,
                         scheme: scheme, dim: dimOriginal, failure: onFailure)
                 } else if let slice = display.slice {
                     TextSurface(
-                        session: display.session, slice: slice, focus: focus, style: current.style,
+                        display: display, slice: slice, focus: focus, style: current.style,
                         scheme: scheme, stronger: stronger, link: onOriginal, failure: onFailure)
                 } else if display.isExpanding {
                     ProgressView("Preparing page…").accessibilityIdentifier("reader.preparing")
@@ -42,12 +42,52 @@ public struct ReaderCanvas: View {
             }
             .id(current.revision)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            // An empty SwiftUI view gives its NSHostingView a zero maximum size.
+            // Keep the host flexible until the first authorized frame is ready.
+            Color.clear.accessibilityHidden(true)
         }
     }
 }
 
+/// Reduce a burst of clip changes to its last observation. Never cancel an
+/// expansion midway merely because the same page scrolled another line.
+@MainActor
+private final class ViewportReporter {
+    private var next: (SourcePosition, ReadingFocus)?
+    private var work: Task<Void, Never>?
+
+    func report(
+        _ position: SourcePosition, from focus: ReadingFocus,
+        to display: ReadingPresentation, failure: @escaping () -> Void
+    ) {
+        next = (position, focus)
+        guard work == nil else { return }
+        work = Task { [weak self, weak display] in
+            guard let self, let display else { return }
+            defer { self.work = nil }
+            while let (position, origin) = self.next, !Task.isCancelled {
+                self.next = nil
+                do {
+                    try await display.follow(position, from: origin)
+                } catch is CancellationError {
+                } catch ReadingError.stale {
+                } catch {
+                    if display.focus?.id == origin.id { failure() }
+                }
+            }
+        }
+    }
+
+    func stop() {
+        next = nil
+        work?.cancel()
+    }
+}
+
 private struct TextSurface: NSViewRepresentable {
-    let session: WindowSession
+    let display: ReadingPresentation
+    var session: WindowSession { display.session }
     let slice: ReadingSlice
     let focus: ReadingFocus
     let style: ReaderStyle
@@ -65,6 +105,7 @@ private struct TextSurface: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
+        let reporter = ViewportReporter()
         var layout: Layout?
         var focus: UUID?
     }
@@ -77,6 +118,19 @@ private struct TextSurface: NSViewRepresentable {
 
     func updateNSView(_ view: NativeReader, context: Context) {
         let state = context.coordinator
+        // SwiftUI can insert the text surface at zero width on a mode change.
+        // TextKit cannot resolve a line or an insertion point until it is sized.
+        guard !view.bounds.isEmpty else {
+            view.whenSized = { [weak state] view in
+                if let state { update(view, state: state) }
+            }
+            return
+        }
+        update(view, state: state)
+    }
+
+    private func update(_ view: NativeReader, state: Coordinator) {
+        view.onPosition = nil
         view.onOriginal = link
         let layout = Layout(pages: slice.pages, style: style, scheme: scheme, stronger: stronger)
         do {
@@ -89,6 +143,9 @@ private struct TextSurface: NSViewRepresentable {
                 try view.select(focus.position, length: focus.selectionLength)
                 state.focus = focus.id
             }
+            view.onPosition = { [weak reporter = state.reporter] position in
+                reporter?.report(position, from: focus, to: display, failure: failure)
+            }
         } catch {
             view.clearReading()
             state.layout = nil
@@ -100,13 +157,15 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: NativeReader, coordinator: Coordinator) {
+        coordinator.reporter.stop()
         view.onOriginal = nil
         view.clearReading()
     }
 }
 
 private struct OriginalSurface: NSViewRepresentable {
-    let session: WindowSession
+    let display: ReadingPresentation
+    var session: WindowSession { display.session }
     let revision: UUID
     let focus: ReadingFocus
     let scheme: Scheme
@@ -115,6 +174,7 @@ private struct OriginalSurface: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
+        let reporter = ViewportReporter()
         var focus: UUID?
         var scheme: Scheme?
     }
@@ -127,6 +187,7 @@ private struct OriginalSurface: NSViewRepresentable {
 
     func updateNSView(_ view: OriginalReader, context: Context) {
         let state = context.coordinator
+        view.onPosition = nil
         do {
             if state.focus != focus.id || view.pdf.document == nil {
                 try view.display(revision, at: focus.position, scheme: scheme)
@@ -136,6 +197,9 @@ private struct OriginalSurface: NSViewRepresentable {
             }
             state.scheme = scheme
             view.isDimmed = dim
+            view.onPosition = { [weak reporter = state.reporter] position in
+                reporter?.report(position, from: focus, to: display, failure: failure)
+            }
         } catch {
             view.clearReading()
             state.focus = nil
@@ -146,6 +210,7 @@ private struct OriginalSurface: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: OriginalReader, coordinator: Coordinator) {
+        coordinator.reporter.stop()
         view.clearReading()
     }
 }

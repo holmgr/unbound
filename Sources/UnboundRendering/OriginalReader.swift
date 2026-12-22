@@ -8,6 +8,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     private weak var owner: WindowSession?
     let pdf = SnapshotPDFView()
     private let shade = PageShade()
+    var onPosition: ((SourcePosition) -> Void)?
 
     public var pageIndex: Int? {
         guard let owner, let current = try? owner.perform(.read), current.revision == pdf.revision,
@@ -44,6 +45,8 @@ public final class OriginalReader: NSView, ReadingSurface {
             view.frame = bounds
             addSubview(view)
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(observePage), name: .PDFViewPageChanged, object: pdf)
     }
 
     @available(*, unavailable)
@@ -95,7 +98,16 @@ public final class OriginalReader: NSView, ReadingSurface {
         if x.isFinite && y.isFinite { surface.scroll(NSPoint(x: x, y: y)) }
     }
 
+    @objc private func observePage() {
+        guard let onPosition, let owner, let current = try? owner.perform(.read),
+            let index = pageIndex
+        else { return }
+        // A quick return to the same page also cancels a queued page change.
+        onPosition(index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0))
+    }
+
     public func clearReading() {
+        onPosition = nil
         pdf.isHidden = true
         pdf.revision = nil
         pdf.clearSelection()
