@@ -187,7 +187,12 @@ public final class ReaderWindow: ReadingSurface {
 
     private func load(_ source: Source) async throws {
         switch source {
-        case .file(let url): try await session.openFile(url, using: files)
+        case .file(let url):
+            let selection = try await session.openSelection(url, using: files, matching: store)
+            filesUnavailable = selection.retention == .unavailable
+            if selection.retention == .remembered, let store {
+                try display.progress.begin(in: store)
+            }
         case .remembered(let id, let restoring):
             guard let store else { throw StorageFailure.unavailable }
             try await session.reopenLocal(id, from: store, using: files, restoring: restoring)

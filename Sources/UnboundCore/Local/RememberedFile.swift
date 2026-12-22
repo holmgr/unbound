@@ -101,6 +101,17 @@ extension LibraryStore {
         }
     }
 
+    func localFile(at url: URL, permit: SessionPermit) throws -> StoredFile? {
+        let path = StoredFile.key(for: url)
+        return try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            for id in try db.ids(.local) {
+                let item = try db.local(id)
+                if item.pathKey == path { return item }
+            }
+            return nil
+        }
+    }
+
     func localFile(_ id: UUID, permit: SessionPermit) throws -> StoredFile {
         try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.local(id) }
     }

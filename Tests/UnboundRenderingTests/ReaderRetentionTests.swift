@@ -127,3 +127,68 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
     #expect(reader.display.reading?.anchor.page == 2)
     reader.close()
 }
+
+@Test @MainActor
+func readerRetentionRecognizesAnExplicitOpenButKeepsCopiesAndChangesSeparate() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Report.pdf")
+    let copy = directory.appending(component: "Another.pdf")
+    let bytes = ReferenceManual.pdf(.original)
+    try bytes.write(to: file)
+    try bytes.write(to: copy)
+    let root = directory.appending(component: "store")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let owner = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    await owner.openFile(file).value
+    try await owner.display.go(to: 2, mode: .original)
+    await owner.remember()?.value
+    let document = try #require(owner.display.progress.document)
+    let revision = try #require(owner.display.reading?.revision)
+    owner.close()
+
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    await reader.openFile(file).value
+    #expect(reader.display.reading?.document == document)
+    #expect(reader.display.reading?.revision == revision)
+    #expect(reader.display.reading?.anchor.page == 2 && reader.display.reading?.mode == .original)
+    #expect(reader.display.progress.status == .saved && !reader.canRemember)
+    await reader.openFile(copy).value
+    let other = try #require(reader.display.reading)
+    #expect(other.document != document && other.anchor.page == 0)
+    #expect(reader.canRemember && reader.display.progress.status == .inactive)
+    try ReferenceManual.pdf(.inserted).write(to: file, options: .atomic)
+    await reader.openFile(file).value
+    #expect(reader.problem == .changed && reader.canRetry)
+    #expect(reader.display.reading?.document == other.document)
+    try bytes.write(to: file, options: .atomic)
+    await reader.retry()?.value
+    #expect(reader.display.reading?.document == document)
+    #expect(reader.display.reading?.anchor.page == 2 && reader.problem == nil)
+    try await reader.refreshFiles()
+    #expect(reader.localItems.map(\.id) == [document])
+}
+
+@Test @MainActor
+func readerRetentionDoesNotRequireWorkingStorageForAnOrdinarySelection() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Read.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let blocked = directory.appending(component: "blocked")
+    try Data([0]).write(to: blocked)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), store: LibraryStore(root: blocked, scope: .ordinary))
+    defer { reader.close() }
+    await reader.openFile(file).value
+    #expect(reader.display.reading?.anchor.page == 0)
+    #expect(reader.filesUnavailable && reader.display.progress.status == .inactive)
+    #expect(reader.problem == nil)
+    #expect(try Data(contentsOf: blocked) == Data([0]))
+    try FileManager.default.removeItem(at: blocked)
+    await reader.loadRecentFiles()
+    #expect(!reader.filesUnavailable && reader.localItems.isEmpty)
+}

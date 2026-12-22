@@ -166,15 +166,39 @@ public actor LocalFiles {
     }
 }
 
+package enum FileRetention: Sendable { case temporary, remembered, unavailable }
+
 extension WindowSession {
     @discardableResult
     public func openFile(_ file: URL, using files: LocalFiles) async throws -> ReadingSnapshot {
+        try await openSelection(file, using: files, matching: nil).reading
+    }
+
+    /// Use the grant the reader just provided. Only a known path and matching
+    /// revision can resume an existing record. An identical copy is independent.
+    package func openSelection(_ file: URL, using files: LocalFiles, matching store: LibraryStore?)
+        async throws -> (reading: ReadingSnapshot, retention: FileRetention)
+    {
         let grant = try permit()
+        if let store { try grant.require(store.scope) }
         let ticket = try beginOpen()
-        let snapshot = try await duringOpen(ticket) { try await files.read(file, permit: grant) }
+        let (request, retention) = try await duringOpen(ticket) {
+            () async throws -> (OpenPDF, FileRetention) in
+            let snapshot = try await files.read(file, permit: grant)
+            var request = OpenPDF(data: snapshot.bytes)
+            request.local = snapshot.source
+            guard let store else { return (request, .temporary) }
+            let saved: StoredFile?
+            do {
+                saved = try await store.localFile(at: snapshot.source.url, permit: grant)
+            } catch is StorageFailure where store.scope == .ordinary {
+                // Storage trouble must not require a reader to import a local PDF.
+                return (request, .unavailable)
+            }
+            guard let saved else { return (request, .temporary) }
+            return (try saved.opening(snapshot, in: store, restoring: nil), .remembered)
+        }
         try validate(grant)
-        var request = OpenPDF(data: snapshot.bytes)
-        request.local = snapshot.source
-        return try await open(request, ticket: ticket)
+        return (try await open(request, ticket: ticket), retention)
     }
 }
