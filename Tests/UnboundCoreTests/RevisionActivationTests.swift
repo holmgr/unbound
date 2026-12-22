@@ -121,3 +121,28 @@ func expiredCandidateAndLockCannotChangeTheDisplayedOrDefaultRevision() async th
     await #expect(throws: ReadingError.locked) { try await reader.activate(offer, in: store) }
     reader.close()
 }
+
+@Test @MainActor
+func readerMayChooseOneOfTheVerifiedPassagesButCannotInventADestination() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    let grant = try reader.permit()
+    let item = try await store.saveTestManual(.original, response: dates.response("public"), permit: grant)
+        .item
+    try await reader.openSaved(item.id, from: store)
+    try await reader.showPage(1, at: SourcePosition(page: 1, offset: 334))
+    _ = try await store.refreshManual(item.id, .duplicated, response: dates.response("public"), permit: grant)
+    let choice = try #require(try await reader.revisionChoices(in: store).first)
+    let second = SourcePosition(page: 2, offset: 334)
+    let nearby = SourcePosition(page: 2, offset: 335)
+    await #expect(throws: ReadingError.invalidPosition) {
+        try await reader.activate(choice, in: store, resolution: .match(nearby))
+    }
+    #expect(try reader.perform(.read).revision == item.revision)
+    #expect(try await reader.activate(choice, in: store, resolution: .match(second)) == .displayed(choice.id))
+    #expect(try reader.perform(.read).anchor == second)
+    reader.close()
+}
