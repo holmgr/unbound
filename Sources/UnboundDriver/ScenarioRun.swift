@@ -22,6 +22,7 @@ struct ScenarioRun {
     let session: WindowSession
     let prompt: ScriptedAuth
     let profile: URL
+    let links: LinkedScenario
     var offline = false
     var trace: [[String: Any]] = []
     var elapsed = 0
@@ -46,15 +47,38 @@ struct ScenarioRun {
                 do {
                     try await apply(operation)
                 } catch {
-                    failure = (error as? ReadingError)?.rawValue ?? "restartFailed"
+                    switch error {
+                    case let code as ReadingError: failure = code.rawValue
+                    case let code as LinkFailure: failure = code.rawValue
+                    case let code as TransportFailure: failure = code.rawValue
+                    case let code as StorageFailure: failure = code.rawValue
+                    case is CancellationError: failure = ReadingError.cancelled.rawValue
+                    case is PDFReadError: failure = ReadingError.invalidPDF.rawValue
+                    default:
+                        failure =
+                            [.recoverCommit, .recoverStage, .recoverRename].contains(operation)
+                            ? "restartFailed" : "fixtureFailed"
+                    }
                 }
                 var entry: [String: Any] = ["command": operation.rawValue, "state": state.rawValue]
                 entry["error"] = failure
-                if offline && state == .ready { entry["offlineReady"] = true }
+                let link: LinkState?
+                do { link = try await links.observe() } catch {
+                    trace.append(entry)
+                    return "observationFailed"
+                }
+                if let link {
+                    entry["edition"] = link.edition.rawValue
+                    entry["update"] = link.update.rawValue
+                    entry["check"] = link.check.rawValue
+                    entry["pinned"] = link.pinned
+                }
+                let ready = link?.offline ?? (offline && state == .ready)
+                if ready { entry["offlineReady"] = true }
                 trace.append(entry)
                 if step.expect?.error?.rawValue != failure { return "assertion" }
                 if let expected = step.expect,
-                    !expected.matches(try? session.perform(.inspect), offline: offline && state == .ready)
+                    !expected.matches(try? session.perform(.inspect), offline: ready, link: link)
                 {
                     return "assertion"
                 }
@@ -65,6 +89,9 @@ struct ScenarioRun {
 
     private mutating func apply(_ operation: Operation) async throws {
         switch operation {
+        case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
+            .viewUpdate, .rollback, .reopenLink:
+            try await links.apply(operation)
         case .recoverCommit, .recoverStage, .recoverRename:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = true
@@ -82,7 +109,8 @@ struct ScenarioRun {
         case .selectPassage:
             let page: ReadingSnapshot
             do {
-                page = try await session.showPage(1)
+                let inserted = try await links.observe()?.edition == .inserted
+                page = try await session.showPage(inserted ? 2 : 1)
             } catch let error as ReadingError {
                 throw error
             } catch {

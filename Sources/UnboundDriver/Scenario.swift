@@ -8,6 +8,8 @@ enum InputError: String, Error {
 enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
     case recoverCommit, recoverStage, recoverRename
+    case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
+        rollback, reopenLink
     case selectPassage, dark, larger, original, reader
 }
 
@@ -34,15 +36,24 @@ struct Scenario: Codable {
         let pointSize: Int?
         let atPassage: Bool?
         let offlineReady: Bool?
+        let pinned: Bool?
+        let edition: LinkState.Edition?
+        let check: LinkState.Check?
+        let update: LinkState.Update?
 
-        func matches(_ reading: ReadingSnapshot?, offline: Bool) -> Bool {
+        func matches(_ reading: ReadingSnapshot?, offline: Bool, link: LinkState?) -> Bool {
+            if let pinned, pinned != link?.pinned { return false }
+            if let edition, edition != link?.edition { return false }
+            if let check, check != link?.check { return false }
+            if let update, update != link?.update { return false }
             if let offlineReady, offlineReady != offline { return false }
             if let mode, reading?.mode != mode { return false }
             if let appearance, reading?.appearance != appearance { return false }
             if let pointSize, reading?.style.pointSize != pointSize { return false }
             if let atPassage {
                 guard let reading else { return false }
-                let positioned = reading.anchor == SourcePosition(page: 1, offset: 322)
+                let positioned =
+                    reading.anchor == SourcePosition(page: link?.edition == .inserted ? 2 : 1, offset: 322)
                 if positioned != atPassage { return false }
             }
             return true
@@ -66,7 +77,10 @@ struct Scenario: Codable {
                     throw InputError.invalidInput
                 }
                 if let value = row["expect"] {
-                    let keys = ["error", "mode", "appearance", "pointSize", "atPassage", "offlineReady"]
+                    let keys = [
+                        "error", "mode", "appearance", "pointSize", "atPassage", "offlineReady", "edition",
+                        "pinned", "check", "update",
+                    ]
                     guard let fields = value as? [String: Any], !fields.isEmpty,
                         fields.keys.allSatisfy(keys.contains),
                         !fields.values.contains(where: { $0 is NSNull })
@@ -100,6 +114,10 @@ struct Scenario: Codable {
                         "pointSize": ["type": "integer", "minimum": 13, "maximum": 38],
                         "atPassage": ["type": "boolean"],
                         "offlineReady": ["type": "boolean"],
+                        "pinned": ["type": "boolean"],
+                        "edition": ["enum": LinkState.Edition.allCases.map(\.rawValue)],
+                        "check": ["enum": LinkState.Check.allCases.map(\.rawValue)],
+                        "update": ["enum": LinkState.Update.allCases.map(\.rawValue)],
                     ],
                 ],
             ],

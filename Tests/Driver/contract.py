@@ -145,6 +145,35 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(failed["error"], "assertion")
         self.assertEqual(failed["step"], 1)
 
+    def test_refresh_replay_reports_the_displayed_revision_and_redacts_a_locked_session(self):
+        journey = invoke("run", "linked-refresh")
+        self.assertEqual(journey, invoke("run", "linked-refresh"))
+        self.assertEqual(journey["outcome"], "passed")
+        events = {step["command"]: step for step in journey["trace"] if "command" in step}
+        self.assertEqual(events["checkOutage"]["check"], "offline")
+        self.assertEqual(events["cancelCheck"]["check"], "interrupted")
+        self.assertEqual(events["checkUpdate"]["edition"], "original")
+        self.assertEqual(events["later"]["update"], "deferred")
+        self.assertEqual(events["viewUpdate"]["edition"], "inserted")
+        self.assertEqual(events["rollback"]["edition"], "original")
+        self.assertTrue(events["rollback"]["pinned"])
+        self.assertNotIn("example.com", json.dumps(journey))
+        self.assertNotIn("tides", json.dumps(journey).lower())
+        failed = custom([{"command": "linkManual", "expect": {"edition": "inserted"}}], status=1)
+        self.assertEqual(failed["error"], "assertion")
+        self.assertEqual(failed["step"], 1)
+        locked = custom([
+            {"command": "unlock"}, {"command": "linkManual"},
+            {"command": "selectPassage"}, {"command": "saveProgress"},
+            {"command": "lock"}, {"command": "checkUpdate", "expect": {"error": "locked"}},
+            {"command": "unlock"}, {"command": "reopenLink", "expect": {"atPassage": True}},
+        ], scope="protected")
+        self.assertEqual(locked["trace"][5], {"command": "checkUpdate", "error": "locked",
+                                               "state": "locked"})
+        self.assertEqual(locked["state"], "ready")
+        for field in ("edition", "check", "update", "pinned"):
+            custom([{"command": "read", "expect": {field: "DO-NOT-LOG"}}], status=2)
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))

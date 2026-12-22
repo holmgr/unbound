@@ -1,0 +1,135 @@
+import Foundation
+import UnboundCore
+import UnboundFixtures
+import os
+
+struct LinkState {
+    enum Edition: String, CaseIterable, Codable { case original, inserted }
+    enum Update: String, CaseIterable, Codable { case none, available, deferred }
+    enum Check: String, CaseIterable, Codable { case verified, offline, interrupted, failed }
+    let edition: Edition
+    let update: Update
+    let check: Check
+    let pinned: Bool
+    let offline: Bool
+}
+
+private struct Outage: PublisherRoute {
+    func destination(for source: PublisherURL) async throws -> URL { throw TransportFailure.offline }
+    func checkPeer(_ address: String?) throws { throw TransportFailure.offline }
+}
+
+@MainActor
+final class LinkedScenario {
+    private let root: URL
+    private let session: WindowSession
+    private let date = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_700_000_000))
+    private var document: UUID?
+    private var store: LibraryStore
+
+    init(profile: URL, session: WindowSession) {
+        root = profile.appending(component: "Links")
+        self.session = session
+        store = LibraryStore(root: root, scope: session.scope, now: { [date] in date.withLock { $0 } })
+    }
+
+    func observe() async throws -> LinkState? {
+        guard let document, let reading = try? session.perform(.inspect), reading.document == document else {
+            return nil
+        }
+        let grant = try session.permit()
+        let item = try await store.item(document, permit: grant)
+        let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
+        try session.validate(grant)
+        let check: LinkState.Check
+        switch item.lastFailure {
+        case nil: check = .verified
+        case .offline: check = .offline
+        case .interrupted: check = .interrupted
+        default: check = .failed
+        }
+        let update: LinkState.Update = offer.map { $0.isDeferred ? .deferred : .available } ?? .none
+        return LinkState(
+            edition: reading.summary.pageCount == 4 ? .original : .inserted,
+            update: update, check: check, pinned: item.isPinned, offline: item.reuse == .offline)
+    }
+
+    func apply(_ operation: Operation) async throws {
+        let permit = try session.permit()
+        if operation == .linkManual {
+            let server = try await LocalPublisher.start([
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original))
+            ])
+            defer { server.stop() }
+            let client = LinkedLibrary(store: store, route: server.route)
+            let url = try PublisherURL("https://manuals.example.com/current")
+            let opened = try await session.openLink(url, using: client)
+            guard let item = opened.item, server.requests.count == 1 else { throw InputError.profileFailure }
+            document = item.id
+            return
+        }
+        guard let document else { throw ReadingError.empty }
+        if operation == .reopenLink {
+            store = LibraryStore(root: root, scope: session.scope, now: { [date] in date.withLock { $0 } })
+            try await session.openSaved(document, from: store, restoring: true)
+            return
+        }
+        guard try session.perform(.inspect).document == document else { throw ReadingError.stale }
+        switch operation {
+        case .pin: _ = try await store.pin(document, enabled: true, permit: permit)
+        case .saveProgress: try await store.save(session.captureProgress(.focusedNavigation))
+        case .checkOutage:
+            let client = LinkedLibrary(store: store, route: Outage())
+            do {
+                _ = try await client.check(document, permit: permit)
+                throw InputError.profileFailure
+            } catch TransportFailure.offline {}
+        case .check304, .checkUpdate, .cancelCheck:
+            try await check(operation, document: document, permit: permit)
+        case .later, .viewUpdate, .rollback:
+            let action: RevisionChoice.Action = operation == .rollback ? .rollback : .viewUpdate
+            guard
+                let choice = try await session.revisionChoices(in: store).first(where: { $0.action == action }
+                )
+            else { throw ReadingError.empty }
+            if operation == .later {
+                try await session.later(choice, in: store)
+            } else {
+                guard try await session.activate(choice, in: store) == .displayed(choice.id) else {
+                    throw ReadingError.invalidPosition
+                }
+            }
+        default: throw InputError.unknownCommand
+        }
+    }
+
+    private func check(_ operation: Operation, document: UUID, permit: SessionPermit) async throws {
+        date.withLock { $0.addTimeInterval(3600) }
+        let reply: LocalPublisher.Reply
+        switch operation {
+        case .check304: reply = .init(304)
+        case .checkUpdate:
+            reply = .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        case .cancelCheck: reply = .init(200, body: Data([1]), hold: true)
+        default: throw InputError.unknownCommand
+        }
+        let server = try await LocalPublisher.start([reply])
+        defer { server.stop() }
+        let client = LinkedLibrary(store: store, route: server.route)
+        if operation == .cancelCheck {
+            let transfer = Task { try await client.check(document, permit: permit) }
+            defer { transfer.cancel() }
+            try await server.waitForRequest(1)
+            transfer.cancel()
+            do {
+                _ = try await transfer.value
+                throw InputError.profileFailure
+            } catch is CancellationError {}
+        } else {
+            _ = try await client.check(document, permit: permit)
+        }
+        guard server.requests.count == 1, server.requests.first?.fields["if-none-match"] != nil else {
+            throw InputError.profileFailure
+        }
+    }
+}

@@ -4,7 +4,7 @@ import UnboundCore
 @main
 @MainActor
 enum Driver {
-    static let scenarios = ["cold-restart", "private-lock", "reader-smoke"]
+    static let scenarios = ["cold-restart", "linked-refresh", "private-lock", "reader-smoke"]
 
     static func main() async {
         do {
@@ -63,7 +63,9 @@ enum Driver {
         } catch { throw InputError.profileFailure }
         let prompt = ScriptedAuth()
         let session = WindowSession(scope: scenario.scope ?? .ordinary, authenticator: prompt)
-        var run = ScenarioRun(session: session, prompt: prompt, profile: profile)
+        var run = ScenarioRun(
+            session: session, prompt: prompt, profile: profile,
+            links: LinkedScenario(profile: profile, session: session))
         let failure = await run.execute(scenario)
         defer { session.close() }
         do {

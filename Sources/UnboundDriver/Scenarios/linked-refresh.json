@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "steps": [
+    {"command":"linkManual","expect":{"edition":"original","offlineReady":true,"update":"none"}},
+    {"command":"pin","expect":{"pinned":true}},
+    {"command":"selectPassage","expect":{"atPassage":true}},
+    {"command":"saveProgress"},
+    {"command":"check304","expect":{"check":"verified","edition":"original"}},
+    {"command":"checkOutage","expect":{"check":"offline","atPassage":true,"offlineReady":true}},
+    {"command":"reopenLink","expect":{"edition":"original","pinned":true,"atPassage":true}},
+    {"command":"cancelCheck","expect":{"check":"interrupted","update":"none"}},
+    {"command":"checkUpdate","expect":{"edition":"original","atPassage":true,"update":"available"}},
+    {"command":"later","expect":{"update":"deferred"}},
+    {"command":"reopenLink","expect":{"update":"deferred","edition":"original","atPassage":true}},
+    {"command":"viewUpdate","expect":{"edition":"inserted","atPassage":true,"update":"none"}},
+    {"command":"check304","expect":{"edition":"inserted","check":"verified"}},
+    {"command":"reopenLink","expect":{"edition":"inserted","atPassage":true}},
+    {"command":"rollback","expect":{"edition":"original","atPassage":true,"update":"available"}},
+    {"wait":"ready","timeoutMS":1}
+  ]
+}
