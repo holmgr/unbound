@@ -5,6 +5,8 @@ public struct LibraryItem: Identifiable, Sendable {
     public let title: String?
     public let host: String?
     public let revision: UUID
+    public let defaultRevision: UUID
+    public let freshUntil: Date?
     public let publisher: UUID
     public let updates: UpdatePreference
     public let reuse: Reuse
@@ -64,15 +66,18 @@ struct StoredDocument: Codable, Sendable {
         return revision
     }
 
-    func status(at date: Date, intact: Bool) throws -> LibraryItem {
-        let current = try revision(defaultRevision)
+    func status(at date: Date, intact: Bool, displayed: UUID? = nil) throws -> LibraryItem {
+        let current = try revision(displayed ?? defaultRevision)
+        let requested = current.id == defaultRevision && pinned
         let policy = current.response.policy
         return LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
+            defaultRevision: defaultRevision,
+            freshUntil: intact && policy.isFresh(at: date) ? policy.freshUntil : nil,
             publisher: publisher, updates: updates,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
-            isFresh: intact && policy.isFresh(at: date), pinRequested: pinned,
-            isPinned: pinned && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
+            isFresh: intact && policy.isFresh(at: date), pinRequested: requested,
+            isPinned: requested && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
             hasOnlineUpdate: onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0,
@@ -147,11 +152,15 @@ extension LibraryStore {
     }
 
     public func item(_ id: UUID, permit: SessionPermit) throws -> LibraryItem {
+        try item(id, displayed: nil, permit: permit)
+    }
+
+    fileprivate func item(_ id: UUID, displayed: UUID?, permit: SessionPermit) throws -> LibraryItem {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.document(id) }
-        let current = try record.revision(record.defaultRevision)
+        let current = try record.revision(displayed ?? record.defaultRevision)
         let intact = try hasBody(current, permit: permit)
         try permit.check()
-        return try record.status(at: now(), intact: intact)
+        return try record.status(at: now(), intact: intact, displayed: displayed)
     }
 
     func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
@@ -273,5 +282,18 @@ extension LibraryStore {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             try db.ids(.document).map { try db.document($0).id }
         }
+    }
+}
+
+extension WindowSession {
+    public func linkedItem(in store: LibraryStore) async throws -> LibraryItem {
+        let reading = try perform(.inspect)
+        guard reading.origin == .linked else { throw ReadingError.restricted }
+        let context = RevisionContext(
+            permit: try permit(), window: id, document: reading.document, displayed: reading.revision)
+        let status = try await store.item(
+            context.document, displayed: context.displayed, permit: context.permit)
+        try require(context)
+        return status
     }
 }

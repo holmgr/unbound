@@ -14,7 +14,7 @@ public struct CachePolicy: Sendable, Codable, Equatable {
     private let directives: Directives
     private let controlledVariant: Bool
     private let expires: Date?
-    private let freshUntil: Date
+    let freshUntil: Date
 
     public var allowsStorage: Bool { controlledVariant && !directives.noStore }
     public var allowsQuotedAnchors: Bool {
