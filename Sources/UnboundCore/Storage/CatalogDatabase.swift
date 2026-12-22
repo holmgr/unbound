@@ -5,9 +5,14 @@ import SQLite3
 enum CatalogKind: Int, Sendable {
     case document = 1
     case recovery = 2
+    case local = 3
 
     func record(_ id: UUID) -> StoredRecord {
-        self == .document ? .catalog(id) : .recovery(id)
+        switch self {
+        case .document: .catalog(id)
+        case .recovery: .recovery(id)
+        case .local: .local(id)
+        }
     }
 }
 

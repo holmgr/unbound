@@ -9,6 +9,7 @@ public enum ReadingOrigin: Sendable { case local, linked, onlineOnly }
 public struct OpenPDF: Sendable {
     var origin: ReadingOrigin = .local
     var local: LocalSource?
+    var remembered: LocalAccess?
     var localChange: LocalChange?
     var style: ReaderStyle?
     var activation: RevisionActivation?

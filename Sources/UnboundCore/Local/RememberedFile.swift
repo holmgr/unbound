@@ -1,0 +1,148 @@
+import CryptoKit
+import Foundation
+
+/// A catalog entry grants no direct access to either a source URL or bookmark bytes.
+public struct RememberedFile: Identifiable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let lastRead: Date
+}
+
+struct LocalAccess: Sendable {
+    let store: LibraryStore
+    let generation: UUID
+}
+
+/// Local revisions own reading state and a digest, never a body. A replacement at
+/// the same path must not silently acquire the previous file's reading position.
+struct StoredFile: Codable, Sendable {
+    let id: UUID
+    var access = UUID()
+    var name: String
+    var pathKey: Data
+    var bookmark: Data
+    var current: UUID
+    var revisions: [UUID: Data]
+    var history = ReadingHistory()
+    var lastRead: Date
+
+    static func key(for url: URL) -> Data {
+        Data(SHA256.hash(data: Data(url.standardizedFileURL.path.utf8)))
+    }
+
+    func validate() throws {
+        guard !name.isEmpty, name.utf8.count <= 1024, !name.contains("/"),
+            !bookmark.isEmpty, bookmark.count <= LocalFiles.maximumBookmarkBytes,
+            pathKey.count == 32, revisions[current] != nil,
+            revisions.values.allSatisfy({ $0.count == 32 }),
+            history.focused.allSatisfy({ $0.key == $0.value.revision && revisions[$0.key] != nil }),
+            history.windows.values.allSatisfy({ revisions[$0.revision] != nil })
+        else { throw StorageFailure.corrupt }
+    }
+
+    func opening(_ snapshot: LocalSnapshot, in store: LibraryStore, restoring window: UUID?) throws -> OpenPDF
+    {
+        let saved = window.flatMap { history.windows[$0] } ?? history.focused[current]
+        let revision = saved?.revision ?? current
+        guard revisions[revision] == snapshot.source.digest else { throw LocalFailure.changed }
+        if let saved, !saved.style.isValid { throw StorageFailure.corrupt }
+        var request = OpenPDF(
+            data: snapshot.bytes, document: id, revision: revision,
+            position: saved?.passage.position, mode: saved?.mode)
+        request.local = snapshot.source
+        request.style = saved?.style
+        request.remembered = LocalAccess(store: store, generation: access)
+        return request
+    }
+}
+
+extension CatalogDatabase {
+    func local(_ id: UUID) throws -> StoredFile {
+        guard let payload = try read(id, kind: .local) else { throw StorageFailure.notFound }
+        guard let file = try? JSONDecoder().decode(StoredFile.self, from: payload), file.id == id
+        else { throw StorageFailure.corrupt }
+        try file.validate()
+        return file
+    }
+
+    func save(_ file: StoredFile) throws {
+        try file.validate()
+        guard let payload = try? JSONEncoder().encode(file) else { throw StorageFailure.corrupt }
+        try put(payload, id: file.id, kind: .local)
+    }
+}
+
+extension LibraryStore {
+    public func localItems(permit: SessionPermit) throws -> [RememberedFile] {
+        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            try db.ids(.local).map { id in
+                let stored = try db.local(id)
+                return RememberedFile(id: id, name: stored.name, lastRead: stored.lastRead)
+            }.sorted {
+                $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+            }
+        }
+    }
+
+    func remember(_ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool) throws {
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+            let key = StoredFile.key(for: source.url)
+            for id in try db.ids(.local) {
+                guard id != edit.document, try db.local(id).pathKey != key else {
+                    throw StorageFailure.conflict
+                }
+            }
+            var record = StoredFile(
+                id: edit.document, name: source.url.lastPathComponent, pathKey: key, bookmark: bookmark,
+                current: edit.record.revision, revisions: [edit.record.revision: source.digest],
+                lastRead: now())
+            record.history.record(edit, allowText: allowText)
+            try db.save(record)
+        }
+    }
+
+    func localFile(_ id: UUID, permit: SessionPermit) throws -> StoredFile {
+        try CatalogDatabase.transaction(files, .read, permit: permit) { try $0.local(id) }
+    }
+
+    func validateFile(_ request: OpenPDF, access: LocalAccess, permit: SessionPermit) throws {
+        let saved = try localFile(request.document, permit: permit)
+        guard saved.access == access.generation, let source = request.local,
+            saved.revisions[request.revision] == source.digest
+        else { throw ReadingError.stale }
+    }
+}
+
+extension WindowSession {
+    @discardableResult
+    public func rememberLocal(in store: LibraryStore, using files: LocalFiles) async throws -> UUID {
+        let grant = try permit()
+        try grant.require(store.scope)
+        let opening = try localOpening()
+        let edit = try captureProgress(.focusedNavigation)
+        let allowed = try perform(.inspect).summary.allowsCopy
+        let bookmark = try await files.makeBookmark(for: opening.file, permit: grant)
+        try requireOpening(opening.id)
+        try await store.remember(opening.file, bookmark: bookmark, edit: edit, allowText: allowed)
+        try validate(grant)
+        try requireOpening(opening.id)
+        return edit.document
+    }
+
+    @discardableResult
+    public func reopenLocal(
+        _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool = false
+    ) async throws -> ReadingSnapshot {
+        let grant = try permit()
+        try grant.require(store.scope)
+        let ticket = try beginOpen()
+        let window = restoring ? id : nil
+        let request = try await duringOpen(ticket) {
+            let saved = try await store.localFile(document, permit: grant)
+            let snapshot = try await files.read(bookmark: saved.bookmark, permit: grant)
+            return try saved.opening(snapshot, in: store, restoring: window)
+        }
+        try validate(grant)
+        return try await open(request, ticket: ticket)
+    }
+}

@@ -84,6 +84,7 @@ extension LibraryStore {
                     }
                 }
             }
+            for id in try db.ids(.local) { _ = try db.local(id) }
             for id in try db.ids(.recovery) {
                 guard try db.read(id, kind: .recovery) != nil else { throw StorageFailure.corrupt }
                 report.interrupted += 1

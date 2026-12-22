@@ -26,7 +26,9 @@ func protectedStorageBindsEachRecordToItsRoleAndObject() async throws {
     let message = Data(marker.uuidString.utf8)
     let id = UUID()
     let grant = try owner.permit()
-    for purpose in [StoredRecord.library, .catalog(id), .recovery(id), .chunk(id, 0), .end(id, 1)] {
+    for purpose in [
+        StoredRecord.library, .catalog(id), .local(id), .recovery(id), .chunk(id, 0), .end(id, 1),
+    ] {
         let sealed = try grant.encode(message, for: purpose, in: .protected)
         let again = try grant.encode(message, for: purpose, in: .protected)
         let hidden = !probe.detects(sealed)
@@ -38,6 +40,7 @@ func protectedStorageBindsEachRecordToItsRoleAndObject() async throws {
     let body = try grant.encode(Data("control".utf8), for: .chunk(id, 2), in: .protected)
     for wrong in [
         StoredRecord.library, .chunk(id, 1), .chunk(UUID(), 2), .end(id, 2), .recovery(id), .catalog(id),
+        .local(id),
     ] {
         #expect(throws: StorageFailure.corrupt) { try grant.decode(body, for: wrong, in: .protected) }
     }

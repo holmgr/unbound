@@ -172,6 +172,9 @@ public final class WindowSession {
         if let access = request.cachedAccess {
             try await access.store.validateReopen(request, access: access)
         }
+        if let access = request.remembered {
+            try await access.store.validateFile(request, access: access, permit: grant)
+        }
         try Task.checkCancellation()
         try validate(grant)
         guard navigation == ticket.id else { throw ReadingError.stale }
