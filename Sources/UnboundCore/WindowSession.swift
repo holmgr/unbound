@@ -4,13 +4,17 @@ public enum Protection: String, Sendable, Codable {
     case ordinary, protected
 }
 
-public enum ReadingError: String, Error, Sendable, CaseIterable {
+public enum ReadingError: String, Error, Sendable, CaseIterable, Codable {
     case locked, closed, empty, stale, authenticationFailed, cancelled, restricted, invalidPosition,
-        invalidPDF
+        invalidPDF, invalidStyle
 }
 
 public enum ReadingCommand: Sendable {
     case read, copy, share, print, export, inspect
+    case mode(ReadingMode)
+    case appearance(Appearance)
+    case style(ReaderStyle)
+    case move(revision: UUID, to: SourcePosition)
 }
 
 @MainActor
@@ -157,6 +161,18 @@ public final class WindowSession {
         guard let content else { throw .empty }
         switch command {
         case .read, .inspect: break
+        case .move(let revision, let position):
+            guard revision == content.reading.revision else { throw .stale }
+            guard content.reading.page.contains(position) else { throw .invalidPosition }
+            content.reading.anchor = position
+        case .mode(let mode):
+            if mode == .reader && !content.reading.summary.allowsCopy { throw .restricted }
+            content.reading.mode = mode
+        case .style(let style):
+            guard style.isValid else { throw .invalidStyle }
+            content.reading.style = style
+        case .appearance(let appearance):
+            content.reading.appearance = appearance
         case .copy:
             guard content.reading.summary.allowsCopy else { throw .restricted }
         case .print, .share, .export:

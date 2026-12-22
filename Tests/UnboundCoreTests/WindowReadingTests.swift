@@ -62,3 +62,37 @@ func relockingInvalidatesTheBodyAndAllReadingQueries() async throws {
     #expect(throws: ReadingError.empty) { try window.perform(.inspect) }
     await #expect(throws: ReadingError.stale) { try await window.open(request, ticket: ticket) }
 }
+
+@Test @MainActor
+func readerAndOriginalUseOneAnchorThroughLiveStyleChanges() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    let request = OpenPDF(data: ReferenceManual.pdf(.original))
+    try await owner.open(request)
+    let page = try await owner.showPage(1)
+    let paragraph = try #require(page.page.blocks.first { $0.text.hasPrefix("Compare the two readings") })
+    let start = paragraph.position(atUTF16: 12)
+    try owner.perform(.move(revision: page.revision, to: start))
+    var style = ReaderStyle()
+    style.pointSize = 24
+    style.measure = 570
+    style.lineHeight = 1.65
+    style.face = .sans
+    try owner.perform(.style(style))
+    try owner.perform(.appearance(.dark))
+    let original = try owner.perform(.mode(.original))
+    #expect(original.mode == .original)
+    #expect(original.appearance == .dark)
+    #expect(original.anchor == SourcePosition(page: 1, offset: 334))
+    let reader = try owner.perform(.mode(.reader))
+    #expect(reader.mode == .reader)
+    #expect(reader.style == style)
+    #expect(reader.anchor == start)
+    #expect(throws: ReadingError.stale) { try owner.perform(.move(revision: UUID(), to: start)) }
+    #expect(throws: ReadingError.invalidPosition) {
+        try owner.perform(.move(revision: page.revision, to: SourcePosition(page: 1, offset: -9)))
+    }
+    style.lineHeight = .nan
+    #expect(throws: ReadingError.invalidStyle) { try owner.perform(.style(style)) }
+    #expect(try owner.perform(.inspect).style.lineHeight == 1.65)
+    #expect(try owner.perform(.inspect).anchor == start)
+}

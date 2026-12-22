@@ -30,6 +30,8 @@ public struct ReadingSnapshot: Sendable {
     public internal(set) var page: ReadingPage
     public internal(set) var anchor: SourcePosition
     public internal(set) var mode: ReadingMode
+    public internal(set) var style = ReaderStyle()
+    public internal(set) var appearance: Appearance = .system
 }
 
 public struct OpenTicket: Sendable {

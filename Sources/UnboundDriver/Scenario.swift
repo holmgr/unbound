@@ -7,6 +7,7 @@ enum InputError: String, Error {
 
 enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
+    case selectPassage, dark, larger, original, reader
 }
 
 enum State: String, CaseIterable, Codable {
@@ -26,7 +27,23 @@ struct Scenario: Codable {
     }
 
     struct Expectation: Codable {
-        let error: String
+        let error: ReadingError?
+        let mode: ReadingMode?
+        let appearance: Appearance?
+        let pointSize: Int?
+        let atPassage: Bool?
+
+        func matches(_ reading: ReadingSnapshot?) -> Bool {
+            if let mode, reading?.mode != mode { return false }
+            if let appearance, reading?.appearance != appearance { return false }
+            if let pointSize, reading?.style.pointSize != pointSize { return false }
+            if let atPassage {
+                guard let reading else { return false }
+                let positioned = reading.anchor == SourcePosition(page: 1, offset: 322)
+                if positioned != atPassage { return false }
+            }
+            return true
+        }
     }
 
     static func decode(_ data: Data) throws -> Self {
@@ -46,9 +63,14 @@ struct Scenario: Codable {
                     throw InputError.invalidInput
                 }
                 if let value = row["expect"] {
-                    guard let fields = value as? [String: String], fields.count == 1,
-                        let error = fields["error"], ReadingError(rawValue: error) != nil
+                    let keys = ["error", "mode", "appearance", "pointSize", "atPassage"]
+                    guard let fields = value as? [String: Any], !fields.isEmpty,
+                        fields.keys.allSatisfy(keys.contains),
+                        !fields.values.contains(where: { $0 is NSNull })
                     else { throw InputError.invalidInput }
+                    if let size = fields["pointSize"] as? Int, !(13...38).contains(size) {
+                        throw InputError.invalidInput
+                    }
                 }
             } else {
                 guard Set(row.keys) == ["wait", "timeoutMS"], row["wait"] is String,
@@ -67,8 +89,14 @@ struct Scenario: Codable {
             "properties": [
                 "command": ["enum": Operation.allCases.map(\.rawValue)],
                 "expect": [
-                    "type": "object", "additionalProperties": false, "required": ["error"],
-                    "properties": ["error": ["enum": ReadingError.allCases.map(\.rawValue)]],
+                    "type": "object", "additionalProperties": false, "minProperties": 1,
+                    "properties": [
+                        "error": ["enum": ReadingError.allCases.map(\.rawValue)],
+                        "mode": ["enum": ["reader", "original"]],
+                        "appearance": ["enum": Appearance.allCases.map(\.rawValue)],
+                        "pointSize": ["type": "integer", "minimum": 13, "maximum": 38],
+                        "atPassage": ["type": "boolean"],
+                    ],
                 ],
             ],
         ]

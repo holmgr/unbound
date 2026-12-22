@@ -4,8 +4,13 @@
     {"wait": "empty", "timeoutMS": 1},
     {"command": "openManual"},
     {"wait": "ready", "timeoutMS": 1},
+    {"command": "selectPassage", "expect": {"atPassage": true, "mode": "reader"}},
+    {"command": "dark", "expect": {"atPassage": true, "appearance": "dark"}},
+    {"command": "larger", "expect": {"atPassage": true, "pointSize": 21}},
+    {"command": "original", "expect": {"atPassage": true, "mode": "original"}},
+    {"command": "reader", "expect": {"atPassage": true, "mode": "reader"}},
     {"command": "read"},
-    {"command": "openInvalid", "expect": {"error": "invalidPDF"}},
+    {"command": "openInvalid", "expect": {"error": "invalidPDF", "atPassage": true}},
     {"wait": "ready", "timeoutMS": 1}
   ]
 }

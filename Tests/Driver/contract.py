@@ -107,6 +107,21 @@ class DriverContract(unittest.TestCase):
                         scope="protected")
         self.assertEqual(locked["state"], "locked")
 
+    def test_reading_assertions_are_evaluated(self):
+        result = custom([
+            {"command": "openManual"},
+            {"command": "selectPassage", "expect": {"atPassage": True}},
+            {"command": "dark", "expect": {"appearance": "dark"}},
+            {"command": "larger", "expect": {"pointSize": 21}},
+            {"command": "original", "expect": {"mode": "original", "atPassage": True}},
+            {"command": "reader", "expect": {"mode": "reader", "atPassage": True}},
+        ])
+        self.assertEqual(result["state"], "ready")
+        failed = custom([{"command": "openManual", "expect": {"atPassage": True}}], status=1)
+        self.assertEqual(failed["error"], "assertion")
+        for expect in [{"mode": None}, {"pointSize": -3}, {"atPassage": 1}, {"error": "secret.invalid"}]:
+            custom([{"command": "inspect", "expect": expect}], status=2)
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))

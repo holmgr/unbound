@@ -49,7 +49,10 @@ struct ScenarioRun {
                 var entry = ["command": operation.rawValue, "state": state.rawValue]
                 entry["error"] = failure
                 trace.append(entry)
-                if step.expect?.error != failure { return "assertion" }
+                if step.expect?.error?.rawValue != failure { return "assertion" }
+                if let expected = step.expect, !expected.matches(try? session.perform(.inspect)) {
+                    return "assertion"
+                }
             }
         }
         return nil
@@ -67,6 +70,28 @@ struct ScenarioRun {
             } catch {
                 throw .invalidPDF
             }
+        case .selectPassage:
+            let page: ReadingSnapshot
+            do {
+                page = try await session.showPage(1)
+            } catch let error as ReadingError {
+                throw error
+            } catch {
+                throw .invalidPDF
+            }
+            guard
+                let paragraph = page.page.blocks.first(where: {
+                    $0.text.hasPrefix("Compare the two readings")
+                })
+            else { throw .invalidPosition }
+            try session.perform(.move(revision: page.revision, to: paragraph.id))
+        case .dark: try session.perform(.appearance(.dark))
+        case .larger:
+            var style = try session.perform(.inspect).style
+            style.pointSize += 2
+            try session.perform(.style(style))
+        case .original: try session.perform(.mode(.original))
+        case .reader: try session.perform(.mode(.reader))
         case .read: try session.perform(.read)
         case .copy: try session.perform(.copy)
         case .inspect: try session.perform(.inspect)
