@@ -90,8 +90,12 @@ struct ContinueReading: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                // A bordered control in this header can swallow the next row click
+                // after Escape dismisses the saved revision panel on macOS 27.
                 Button("Show All", action: showAll)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.primary)
+                    .frame(minHeight: 24)
                     .help("Show Library (⌥⌘L)")
                     .accessibilityIdentifier("resume.all")
             }

@@ -68,3 +68,36 @@ func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async 
         #expect(scene.reader.display.progress.document == document)
     }
 }
+
+@Test @MainActor
+func ordinarySceneSavedChangeLetsTheSameRecentButtonReviewAgainAfterCancel() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for dark in [false, true] {
+        let store = LibraryStore(root: directory.appending(component: UUID().uuidString), scope: .ordinary)
+        let file = directory.appending(component: "The shore.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+        await setup.openFile(file).value
+        try await setup.display.go(to: 1)
+        await setup.remember()?.value
+        let document = try #require(setup.display.progress.document)
+        setup.close()
+        try ReferenceManual.pdf(.inserted).write(to: file)
+        let scene = OrdinaryScene(dark: dark, width: 880, height: 720, store: store)
+        defer { scene.close() }
+        for action in ["saved.cancel", "saved.cancel", "saved.accept"] {
+            try await scene.settle { scene.element("resume.file.0") != nil }
+            let recent = try reviewButton("resume.file.0", in: scene)
+            #expect(recent.isAccessibilityEnabled?() == true)
+            try #require(recent.accessibilityPerformPress?() == true)
+            try await scene.settle { scene.element("saved.accept") != nil }
+            #expect(scene.reader.savedChange == .available && scene.reader.display.reading == nil)
+            try #require(try reviewButton(action, in: scene).accessibilityPerformPress?() == true)
+            try await scene.settle { scene.element("saved.accept") == nil }
+        }
+        try await scene.settle { scene.reader.display.reading?.document == document }
+        #expect(scene.reader.display.reading?.anchor.page == 2)
+    }
+}

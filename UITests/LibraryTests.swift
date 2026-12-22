@@ -58,6 +58,7 @@ final class LibraryTests: XCTestCase {
         app.launch()
         let show = app.buttons["resume.all"]
         guard show.waitForExistence(timeout: 6) else { return XCTFail("Missing library control") }
+        try assertTextContrast(show)
         show.click()
         guard row.waitForExistence(timeout: 6) else { return XCTFail("Missing file after launch") }
         row.click()
