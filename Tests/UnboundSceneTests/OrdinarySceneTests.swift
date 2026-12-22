@@ -69,8 +69,9 @@ final class OrdinaryScene {
     }
 
     @discardableResult
-    func snapshot(_ name: String) throws -> NSBitmapImageRep {
-        guard reader.session.scope == .ordinary,
+    func snapshot(_ name: String, of child: NSView? = nil) throws -> NSBitmapImageRep {
+        let view = child ?? self.view
+        guard reader.session.scope == .ordinary, view === self.view || view.isDescendant(of: self.view),
             let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { throw Failure.snapshot }
         view.cacheDisplay(in: view.bounds, to: bitmap)

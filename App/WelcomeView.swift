@@ -52,8 +52,11 @@ struct WelcomeView: View {
                 Text("Recent PDFs couldn’t be loaded.")
                 Button("Try Again") { Task { await reader.loadRecentFiles() } }
             } else if recents {
-                ContinueReading(items: reader.localItems) { id in reader.reopenLocal(id) }
-                    .padding(.top, 14)
+                ContinueReading(
+                    items: reader.localItems, open: { reader.reopenLocal($0) },
+                    forget: { reader.requestRemoval($0) }
+                )
+                .padding(.top, 14)
             }
         }
         .padding(recents ? 16 : 32)

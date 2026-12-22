@@ -74,6 +74,13 @@ struct ReaderScene: View {
             reader.changes.checkOnReturn()
         }
         .task { await reader.loadRecentFiles() }
+        .sheet(
+            item: Binding(
+                get: { reader.removal.prompt },
+                set: { if $0 == nil { reader.removal.cancel() } })
+        ) { prompt in
+            ForgetFile(removal: reader.removal, token: prompt.id)
+        }
         .alert("Remember this PDF?", isPresented: $reader.confirmRemember) {
             Button("Cancel", role: .cancel) {}
             Button("Remember PDF") { reader.remember() }

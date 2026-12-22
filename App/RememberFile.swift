@@ -37,6 +37,14 @@ struct FileAccessButton: View {
                         "Open this PDF from Continue Reading to pick up where you left off. The file stays in its original location."
                     )
                     .fixedSize(horizontal: false, vertical: true)
+                    if let id = reader.rememberedDocument {
+                        Divider()
+                        Button("Forget This PDF…") {
+                            showsStatus = false
+                            reader.requestRemoval(id)
+                        }
+                        .accessibilityIdentifier("file.forget")
+                    }
                 }
                 .frame(width: 248, alignment: .leading)
                 .padding(18)
@@ -71,6 +79,7 @@ struct ReaderFocus: NSViewRepresentable {
 struct ContinueReading: View {
     let items: [RememberedFile]
     let open: (UUID) -> Void
+    let forget: (UUID) -> Void
     @State private var hovered: UUID?
 
     var body: some View {
@@ -104,6 +113,10 @@ struct ContinueReading: View {
                 .buttonStyle(.plain)
                 .help(Text(verbatim: item.name))
                 .accessibilityIdentifier("resume.file.\(index)")
+                .contextMenu {
+                    Button("Forget This PDF…", role: .destructive) { forget(item.id) }
+                }
+                .accessibilityAction(named: Text("Forget This PDF…")) { forget(item.id) }
                 .onHover { inside in
                     if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
                 }

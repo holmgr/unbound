@@ -1,0 +1,65 @@
+import SwiftUI
+import UnboundRendering
+
+struct ForgetFile: View {
+    let removal: FileRemoval
+    let token: UUID
+
+    var body: some View {
+        if let prompt = removal.prompt, prompt.id == token {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Image(systemName: "minus.circle")
+                        .font(.system(size: 26, weight: .light))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Forget this PDF?")
+                            .font(.title3.bold())
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("forget.title")
+                        if let name = prompt.name {
+                            Text(verbatim: name)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                                .help(name)
+                                .accessibilityIdentifier("forget.name")
+                        }
+                    }
+                }
+                Text(
+                    "Unbound will close this PDF in every window using this library and remove its saved positions, preferences and file access. The PDF in Finder will stay where it is."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .lineSpacing(2)
+                .accessibilityIdentifier("forget.explanation")
+                if removal.failed {
+                    Label(
+                        "Couldn’t remove the saved information. Check available storage and try again.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("forget.failure")
+                }
+                HStack {
+                    if removal.isRemoving {
+                        ProgressView().controlSize(.small).accessibilityLabel("Forgetting PDF")
+                    }
+                    Spacer()
+                    Button("Cancel") { removal.cancel() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("forget.cancel")
+                    Button(role: .destructive) {
+                        removal.confirm(token)
+                    } label: {
+                        Text(removal.failed ? "Try Again" : "Forget PDF")
+                    }
+                    .accessibilityIdentifier("forget.confirm")
+                }
+                .disabled(removal.isRemoving)
+            }
+            .padding(22)
+            .frame(width: 384)
+            .interactiveDismissDisabled(removal.isRemoving)
+        }
+    }
+}

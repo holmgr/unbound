@@ -20,6 +20,17 @@ struct DocumentCommands: Commands {
                             Text(verbatim: item.name)
                         }
                     }
+                    Divider()
+                    Menu("Forget PDF") {
+                        ForEach(reader.localItems) { item in
+                            Button {
+                                reader.requestRemoval(item.id)
+                            } label: {
+                                Text(verbatim: item.name + "…")
+                            }
+                        }
+                    }
+                    .disabled(reader.isOpening || reader.isRemembering)
                 }
             }
             .disabled(reader?.localItems.isEmpty != false)
@@ -43,6 +54,10 @@ struct DocumentCommands: Commands {
             Button("Remember This PDF…") { reader?.confirmRemember = true }
                 .keyboardShortcut("s")
                 .disabled(reader?.canRemember != true)
+            Button("Forget This PDF…") {
+                if let document = reader?.rememberedDocument { reader?.requestRemoval(document) }
+            }
+            .disabled(reader?.rememberedDocument == nil || reader?.isOpening == true)
         }
     }
 }
