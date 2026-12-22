@@ -4,7 +4,7 @@ public enum ProgressIntent: Sendable { case focusedNavigation, focusedPreference
 
 /// Order at input time on the shared application actor. A later disk callback may arrive first.
 /// A new launch has no outstanding edits from the previous process.
-struct InputOrder: Codable, Sendable {
+struct InputOrder: Codable, Equatable, Sendable {
     private static let launch = UUID()
     @MainActor private static var restoration: UInt64 = 0
     @MainActor private static var navigation: UInt64 = 0

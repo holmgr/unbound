@@ -83,13 +83,14 @@ extension LibraryStore {
         }
     }
 
-    func postpone(_ choice: RevisionChoice) throws {
+    func postpone(_ choice: RevisionChoice, saved: SavedUpdate? = nil) throws {
         let context = choice.context
         try CatalogDatabase.transaction(files, .write, permit: context.permit) { db in
             var record = try db.document(context.document)
             guard choice.action == .viewUpdate, choice.id == record.publisher,
                 try record.canOfferUpdate(to: context)
             else { throw ReadingError.stale }
+            if let saved { _ = try record.previousReading(for: saved) }
             var deferred = record.deferred?.filter { $0.value == choice.id } ?? [:]
             deferred[context.window] = choice.id
             record.deferred = deferred
