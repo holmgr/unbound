@@ -2,10 +2,11 @@ import Foundation
 
 /// An offer proves which bytes were inspected. It cannot provide access to the file by itself.
 public struct LocalReplacement: Identifiable, Sendable {
-    public let id = UUID()
+    public let id: UUID
     let context: RevisionContext
     let digest: Data
     let opening: UUID
+    let access: LocalAccess?
 }
 
 struct LocalChange: Sendable {
@@ -28,7 +29,16 @@ extension WindowSession {
         try Task.checkCancellation()
         try require(context)
         guard try localOpening().id == current.id else { throw ReadingError.stale }
-        return LocalReplacement(context: context, digest: candidate.source.digest, opening: current.id)
+        if let library = current.library {
+            let offer = try await library.proposeReplacement(
+                context: context, prior: current.file,
+                digest: candidate.source.digest, opening: current.id)
+            try require(context)
+            try requireOpening(current.id)
+            return offer
+        }
+        return LocalReplacement(
+            id: UUID(), context: context, digest: candidate.source.digest, opening: current.id, access: nil)
     }
 
     @discardableResult
@@ -37,7 +47,9 @@ extension WindowSession {
     ) async throws -> RevisionResult {
         try require(offer.context)
         let current = try localOpening()
-        guard current.id == offer.opening else { throw ReadingError.stale }
+        guard current.id == offer.opening, current.library === offer.access?.store else {
+            throw ReadingError.stale
+        }
         let previous = try captureProgress(.restoreWindow).record
         let ticket = try beginOpen()
         let snapshot = try await duringOpen(ticket) {
@@ -61,6 +73,12 @@ extension WindowSession {
             request.style = previous.style
             request.local = snapshot.source
             request.localChange = LocalChange(offer: offer, previous: previous)
+            if var access = offer.access {
+                access.renewedBookmark = try await duringOpen(ticket) {
+                    try await files.makeBookmark(for: snapshot.source, permit: offer.context.permit)
+                }
+                request.remembered = access
+            }
             let reading = try await open(request, ticket: ticket)
             return .displayed(reading.revision)
         }

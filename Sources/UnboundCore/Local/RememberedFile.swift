@@ -126,13 +126,14 @@ extension WindowSession {
         let grant = try permit()
         try grant.require(store.scope)
         let opening = try localOpening()
+        guard opening.library == nil else { throw StorageFailure.conflict }
         let edit = try captureProgress(.focusedNavigation)
         let allowed = try perform(.inspect).summary.allowsCopy
         let bookmark = try await files.makeBookmark(for: opening.file, permit: grant)
         try requireOpening(opening.id)
         try await store.remember(opening.file, bookmark: bookmark, edit: edit, allowText: allowed)
         try validate(grant)
-        try requireOpening(opening.id)
+        try attachLibrary(store, to: opening.id)
         return edit.document
     }
 

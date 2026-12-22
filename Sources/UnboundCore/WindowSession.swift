@@ -111,10 +111,16 @@ public final class WindowSession {
         guard content?.id == opening else { throw .stale }
     }
 
-    func localOpening() throws -> (id: UUID, file: LocalSource) {
+    func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
+        try requireOpening(opening)
+        guard let content, content.local != nil, content.localLibrary == nil else { throw ReadingError.stale }
+        content.localLibrary = store
+    }
+
+    func localOpening() throws -> (id: UUID, file: LocalSource, library: LibraryStore?) {
         _ = try permit()
         guard let content, let file = content.local else { throw ReadingError.stale }
-        return (content.id, file)
+        return (content.id, file, content.localLibrary)
     }
 
     func requirePending(_ ticket: OpenTicket) throws {
@@ -191,6 +197,7 @@ public final class WindowSession {
             try require(change.offer.context)
             let prior = try perform(.inspect)
             guard try localOpening().id == change.offer.opening,
+                try localOpening().library === change.offer.access?.store,
                 request.local?.digest == change.offer.digest,
                 prior.anchor == change.previous.passage.position, prior.mode == change.previous.mode,
                 prior.style == change.previous.style
@@ -218,20 +225,26 @@ public final class WindowSession {
         }
         if let access = request.remembered, let local = request.local {
             // A restored reader can quit without ever moving the viewport.
-            // Persist that window's starting point with the final grant check.
+            // Only explicit acceptance also advances the preferred position.
+            let intent: ProgressIntent = request.localChange == nil ? .restoreWindow : .focusedNavigation
             let record = ReadingRecord(
-                order: InputOrder(.restoreWindow), revision: reading.revision,
+                order: InputOrder(intent), revision: reading.revision,
                 passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
             let edit = ProgressEdit(
-                window: id, permit: grant, document: reading.document, intent: .restoreWindow,
+                window: id, permit: grant, document: reading.document, intent: intent,
                 record: record, file: .init(digest: local.digest, allowsCopy: summary.allowsCopy))
             committingRevision = true
             defer { committingRevision = false }
-            try await access.store.resumeFile(request, edit: edit)
+            if let change = request.localChange {
+                try await access.store.acceptFile(change, request: request, edit: edit)
+            } else {
+                try await access.store.resumeFile(request, edit: edit)
+            }
             try validate(grant)
             guard navigation == ticket.id else { throw ReadingError.stale }
         }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
+        content?.localLibrary = request.remembered?.store
         surfaces.clear()
         try validate(grant)
         return reading
