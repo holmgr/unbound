@@ -152,3 +152,42 @@ func readerRevisionRetriesTheSameDeferralWhenStorageReturnsDuringClose() async t
     let restored = try #require(try await window.session.revisionChoices(in: pair.store).first)
     #expect(restored.isDeferred && restored.id == choice.id && pair.server.requests.count == 2)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func readerRevisionHoldsAnUnsavedLinkChoiceAcrossAnotherOpen(pin: Bool) async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let window = pair.first
+    let before = try #require(window.display.reading)
+    let item = try #require(window.link.item)
+    let files = FileManager.default
+    let moved = pair.root.deletingLastPathComponent().appending(component: UUID().uuidString)
+    let local = files.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    try ReferenceManual.pdf(.deleted).write(to: local)
+    defer { try? files.removeItem(at: local) }
+    try files.moveItem(at: pair.root, to: moved)
+    defer { try? files.removeItem(at: moved) }
+    try Data([1]).write(to: pair.root)
+    let setting: WindowLink.Setting = pin ? .pin(true) : .updates(.automatic)
+    let work = try #require(window.link.change(setting, for: item))
+    #expect(window.hasPendingWrites)
+    #expect(await !window.finishWrites())
+    await work.value
+    #expect(window.link.settingFailure == .unavailable && !window.link.isSavingSetting)
+    #expect(window.hasPendingWrites)
+    try files.removeItem(at: pair.root)
+    try files.moveItem(at: moved, to: pair.root)
+    await window.openFile(local).value
+    #expect(window.display.reading?.revision == before.revision && window.canRetry)
+    #expect(window.problem == .linkSettings && window.hasPendingWrites)
+    let retried = try #require(window.retry())
+    await retried.value
+    #expect(!window.hasPendingWrites && window.problem == nil)
+    #expect(window.display.reading?.origin == .local && window.display.reading?.revision != before.revision)
+    let saved = try await pair.store.item(item.id, permit: window.session.permit())
+    #expect(saved.isPinned == pin && saved.updates == (pin ? .manualOnly : .automatic))
+    #expect(pair.server.requests.count == 2)
+}

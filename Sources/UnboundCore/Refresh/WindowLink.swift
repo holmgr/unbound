@@ -18,12 +18,13 @@ public final class WindowLink: ReadingSurface {
     public private(set) var settingFailure: SettingFailure?
     public var isSavingSetting: Bool { settingID != nil }
     private var settingID: UUID?
+    private var unsavedSetting: (Setting, LibraryItem)?
+    package var hasPendingWrites: Bool { isSavingSetting || unsavedSetting != nil }
     @ObservationIgnored private var settingWork: Task<Void, Never>?
 
     @discardableResult public func change(_ setting: Setting, for expected: LibraryItem) -> Task<Void, Never>?
     {
-        guard status == .ready, item?.inspection == expected.inspection, !isSavingSetting,
-            let store = client?.store, let grant = try? session.permit()
+        guard status == .ready, item?.inspection == expected.inspection, !hasPendingWrites
         else { return nil }
         switch setting {
         case .pin(let enabled):
@@ -31,6 +32,13 @@ public final class WindowLink: ReadingSurface {
         case .updates(let preference):
             guard preference != expected.updates, expected.reuse != .onlineOnly else { return nil }
         }
+        return persist(setting, for: expected)
+    }
+
+    private func persist(_ setting: Setting, for expected: LibraryItem) -> Task<Void, Never>? {
+        guard !isSavingSetting, let store = client?.store, let grant = try? session.permit(),
+            display.reading?.document == expected.id, display.reading?.revision == expected.revision
+        else { return nil }
         let id = UUID()
         settingID = id
         settingFailure = nil
@@ -50,12 +58,22 @@ public final class WindowLink: ReadingSurface {
             guard let self, self.settingID == id, (try? self.session.validate(grant)) != nil else { return }
             await self.inspect()?.value
             guard self.settingID == id, (try? self.session.validate(grant)) != nil else { return }
+            self.unsavedSetting = failure == .unavailable ? (setting, expected) : nil
             self.settingFailure = failure
             self.settingID = nil
             self.settingWork = nil
         }
         settingWork = work
         return work
+    }
+
+    package func finishSetting() async -> Bool {
+        await settingWork?.value
+        return !hasPendingWrites
+    }
+
+    package func retrySetting() {
+        if let (setting, expected) = unsavedSetting { _ = persist(setting, for: expected) }
     }
 
     public var canCheck: Bool {
@@ -223,6 +241,7 @@ public final class WindowLink: ReadingSurface {
 
     public func clearReading() {
         settingID = nil
+        unsavedSetting = nil
         settingWork?.cancel()
         settingWork = nil
         settingFailure = nil

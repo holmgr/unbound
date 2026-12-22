@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, differentFile, webLocation, paste
+    case retention, progress, linkSettings, differentFile, webLocation, paste
     case publisher(PublisherProblem)
 }
 
@@ -368,7 +368,11 @@ public final class ReaderWindow: ReadingSurface {
 
     public var relinkTarget: UUID? {
         if let savedOffer { return savedOffer.document }
-        if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress { return id }
+        if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress,
+            problem != .linkSettings
+        {
+            return id
+        }
         guard problem == nil, changes.notice == .moved || changes.notice == .removed else { return nil }
         return display.progress.document
     }
@@ -491,6 +495,13 @@ public final class ReaderWindow: ReadingSurface {
                     return
                 }
                 try Task.checkCancellation()
+                let settingsSaved = await self.finishLinkChoices()
+                guard self.request == id else { return }
+                if !settingsSaved {
+                    self.problem = .linkSettings
+                    self.retrySource = source.original
+                    return
+                }
                 let saved = await self.display.progress.flush()
                 guard self.request == id else { return }
                 try self.session.validate(grant)
@@ -600,6 +611,7 @@ public final class ReaderWindow: ReadingSurface {
     public func retry() -> Task<Void, Never>? {
         guard let retrySource else { return nil }
         if problem == .progress { display.progress.retry() }
+        if problem == .linkSettings { retryWrite() }
         return open(retrySource)
     }
 
@@ -641,15 +653,20 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var hasPendingWrites: Bool {
-        versions.hasPendingWrites || removal.isRemoving || registration != nil
+        link.hasPendingWrites || versions.hasPendingWrites || removal.isRemoving || registration != nil
             || display.progress.status == .saving
             || display.progress.status == .failed
+    }
+
+    private func finishLinkChoices() async -> Bool {
+        guard await versions.finish() else { return false }
+        return await link.finishSetting()
     }
 
     /// Wait only for explicit retention or captured edits. A close or redraw
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
-        guard await removal.finish(), await versions.finish() else { return false }
+        guard await removal.finish(), await finishLinkChoices() else { return false }
         if let registration {
             await registration.value
             if problem == .retention { return false }
@@ -658,7 +675,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func retryWrite() {
-        if versions.hasPendingWrites {
+        if link.hasPendingWrites {
+            link.retrySetting()
+        } else if versions.hasPendingWrites {
             versions.retry()
         } else if problem == .retention && canRemember {
             remember()
