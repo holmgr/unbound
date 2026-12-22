@@ -173,10 +173,24 @@ extension LibraryStore {
         } catch StorageFailure.corrupt { return false } catch StorageFailure.notFound { return false }
     }
 
-    public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit) async throws -> LibraryItem {
+    public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit, expecting expected: LibraryItem? = nil)
+        async throws -> LibraryItem
+    {
         let item = try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
             let current = try record.revision(record.defaultRevision)
+            if let expected {
+                // A stale control must never pin a different default or agree
+                // to a shorter offline lifetime on the reader's behalf.
+                guard expected.id == record.id, expected.revision == current.id,
+                    expected.defaultRevision == current.id, expected.pinRequested == record.pinned
+                else { throw ReadingError.stale }
+                if enabled {
+                    let policy = current.response.policy
+                    guard policy.verifiedAt == expected.verifiedAt, policy.reuse(at: now()) == expected.reuse
+                    else { throw ReadingError.stale }
+                }
+            }
             let intact: Bool
             if enabled {
                 _ = try readEligible(current, permit: permit)
