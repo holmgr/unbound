@@ -36,7 +36,7 @@ def inspect(app):
         b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
         b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
-        b"linked-refresh.json", b"linked-schedule.json", b"linkedscenario", b"reader-smoke.json",
+        b"linked-refresh.json", b"linked-schedule.json", b"linked-online.json", b"linkedscenario", b"reader-smoke.json",
         b"review.webloc",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )

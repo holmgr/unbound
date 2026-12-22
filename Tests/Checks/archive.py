@@ -74,7 +74,7 @@ class ArchiveChecks(unittest.TestCase):
     def test_rejects_resigned_fixture_resources(self):
         for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
                      "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart",
-                     "linked-refresh.json", "linked-schedule.json", "policy-restart.json", "LinkedScenario",
+                     "linked-refresh.json", "linked-schedule.json", "linked-online.json", "policy-restart.json", "LinkedScenario",
                      "PolicyRestart", "reader-smoke.json", "Review.webloc"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
