@@ -109,3 +109,22 @@ func aStagedBodyChangedDuringPDFValidationMustNotBePublished() async throws {
     #expect(space.files.isEmpty)
     owner.close()
 }
+
+@Test @MainActor
+func stagedValidationChecksPageGeometryAtBothEdgesBeforePromotion() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let session = WindowSession(scope: .ordinary)
+    for search: Data.SearchOptions in [[], .backwards] {
+        var data = ReferenceManual.pdf(.original)
+        let range = try #require(data.range(of: Data("[0 0 612 792]".utf8), options: search))
+        data.replaceSubrange(range, with: Data("[0 0 0.1 792]".utf8))
+        let ticket = try await store.begin(permit: session.permit())
+        try await store.append(data, to: ticket)
+        _ = try await store.seal(ticket)
+        await #expect(throws: PDFReadError.invalid) { try await store.verify(ticket) }
+        #expect(space.files.isEmpty)
+    }
+    session.close()
+}
