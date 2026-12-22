@@ -11,6 +11,7 @@ public struct LibraryItem: Identifiable, Sendable {
     public let isPinned: Bool
     public let verifiedAt: Date
     public let publisherVerifiedAt: Date
+    public let hasOnlineUpdate: Bool
     public let byteCount: Int
 }
 
@@ -42,6 +43,7 @@ struct StoredDocument: Codable, Sendable {
     var pinned = false
     var history: ReadingHistory?
     var refreshID: UUID?
+    var onlineChange: Date?
 
     func revision(_ id: UUID) throws -> StoredRevision {
         guard let revision = revisions[id], revision.id == id else { throw StorageFailure.corrupt }
@@ -56,7 +58,8 @@ struct StoredDocument: Codable, Sendable {
             publisher: publisher,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
             isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
-            publisherVerifiedAt: try revision(publisher).response.policy.verifiedAt,
+            publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
+            hasOnlineUpdate: onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0
         )
     }

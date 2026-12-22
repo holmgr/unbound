@@ -13,8 +13,9 @@ struct RefreshAttempt: Sendable {
     let source: PublisherURL
     let publisher: UUID
     let response: Representation
+    let mayValidate: Bool
     func conditions(for destination: PublisherURL) -> [String: String] {
-        response.conditions(for: destination)
+        mayValidate ? response.conditions(for: destination) : [:]
     }
 }
 
@@ -58,7 +59,7 @@ extension LibraryStore {
             let current = try record.revision(record.publisher)
             let attempt = RefreshAttempt(
                 permit: permit, document: id, source: record.source, publisher: current.id,
-                response: current.response)
+                response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
             record.refreshID = attempt.id
             try db.save(record)
             return attempt
@@ -100,6 +101,7 @@ extension LibraryStore {
             record.revisions[revision.id] = revision
             record.publisher = revision.id
             record.refreshID = nil
+            record.onlineChange = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
             try db.save(record)
             return same ? .unchanged : .candidate(revision.id)
