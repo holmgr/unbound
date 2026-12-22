@@ -14,14 +14,21 @@ enum LocalRestart {
         return (root, root.appending(component: "Gauge.pdf"))
     }
 
+    private static func restoredWindow(_ profile: URL) throws -> WindowSession {
+        guard let id = UUID(uuidString: String(profile.lastPathComponent.dropFirst("unbound-".count)))
+        else { throw InputError.profileFailure }
+        return WindowSession(scope: .ordinary, id: id)
+    }
+
     static func worker(_ phase: ColdRestart.Phase, profile: URL) async throws {
-        let reader = WindowSession(scope: .ordinary)
         if phase == .inspect {
+            let reader = WindowSession(scope: .ordinary)
             try await inspect(profile, session: reader)
             reader.close()
             return
         }
         let (root, file) = location(profile)
+        let reader = try restoredWindow(profile)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         try ReferenceManual.pdf(.original).write(to: file, options: .withoutOverwriting)
         let store = LibraryStore(root: root, scope: .ordinary, now: { instant })
@@ -34,6 +41,8 @@ enum LocalRestart {
         try reader.perform(.style(style))
         try reader.perform(.mode(.original))
         try await store.save(reader.captureProgress(.focusedNavigation))
+        try await reader.showPage(2)
+        try await store.save(reader.captureProgress(.restoreWindow))
         kill(getpid(), SIGKILL)
         throw InputError.profileFailure
     }
@@ -46,6 +55,14 @@ enum LocalRestart {
         let items = try await store.localItems(permit: grant)
         guard report.stages == 0, report.orphans == 0, report.missing == 0, report.interrupted == 0,
             items.count == 1, let id = items.first?.id, try await store.documentIDs(permit: grant).isEmpty
+        else { throw InputError.profileFailure }
+        let window = try restoredWindow(profile)
+        defer { window.close() }
+        guard try await window.destination(in: store) == .local(id),
+            try await session.destination(in: store) == nil
+        else { throw InputError.profileFailure }
+        let prior = try await window.reopenLocal(id, from: store, using: LocalFiles(), restoring: true)
+        guard prior.anchor.page == 2, prior.mode == .original, prior.style.pointSize == 24
         else { throw InputError.profileFailure }
         let reading = try await session.reopenLocal(id, from: store, using: LocalFiles())
         let source = ReferenceManual.pdf(.original)
