@@ -28,6 +28,14 @@ extension LinkedLibrary {
     ) async throws -> RefreshResult {
         try permit.require(store.scope)
         let attempt = try await store.prepareRefresh(document, permit: permit)
+        return try await check(attempt, automatic: automatic, progress: progress)
+    }
+
+    func check(
+        _ attempt: RefreshAttempt, automatic: Bool,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
+    ) async throws -> RefreshResult {
+        let permit = attempt.permit
         do {
             for conditional in [true, false] {
                 try permit.check()

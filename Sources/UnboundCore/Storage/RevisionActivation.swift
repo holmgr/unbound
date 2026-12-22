@@ -61,6 +61,15 @@ extension WindowSession {
         let current = try captureProgress(.restoreWindow).record
         let ticket = try beginOpen()
         let (bytes, activation) = try await store.prepare(choice, from: current)
+        return try await displayRevision(
+            bytes, activation: activation, ticket: ticket, resolution: resolution)
+    }
+
+    func displayRevision(
+        _ bytes: Data, activation: RevisionActivation, ticket: OpenTicket, resolution: RevisionResolution
+    ) async throws -> RevisionResult {
+        let choice = activation.choice
+        let current = activation.previous
         try require(choice.context)
         let mapped = try await mapRevision(
             current, in: bytes, context: choice.context, resolution: resolution,
