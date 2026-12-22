@@ -183,7 +183,18 @@ public final class ReaderWindow: ReadingSurface {
         open(.remembered(id, restoring: restoring))
     }
 
+    public private(set) var savedChange: SavedChangeNotice?
+    private var savedOffer: LocalReplacement?
+
+    @discardableResult
+    public func acceptSavedChange(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+        guard let savedOffer, let retrySource, !isOpening, !isRemembering else { return nil }
+        self.savedOffer = nil
+        return open(.accepting(savedOffer, from: retrySource, resolution: resolution))
+    }
+
     public var relinkTarget: UUID? {
+        if let savedOffer { return savedOffer.document }
         if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress { return id }
         guard problem == nil, changes.notice == .moved || changes.notice == .removed else { return nil }
         return display.progress.document
@@ -262,13 +273,18 @@ public final class ReaderWindow: ReadingSurface {
                 try self.session.validate(grant)
                 if saved == .failed {
                     self.problem = .progress
-                    self.retrySource = source
+                    self.retrySource = source.original
                     return
                 }
                 let match = try await self.load(source)
                 guard self.request == id else { return }
-                if let match, case .replacement(let offer, _) = source {
-                    self.changes.choose(match, for: offer)
+                if let match {
+                    switch source {
+                    case .replacement(let offer, _): self.changes.choose(match, for: offer)
+                    case .accepting(let offer, let original, _):
+                        self.showChange(offer, from: original, notice: .choose(match))
+                    default: self.problem = .unavailable
+                    }
                     return
                 }
                 self.isOpening = false
@@ -276,31 +292,63 @@ public final class ReaderWindow: ReadingSurface {
                 try await self.display.presentCurrent()
                 guard self.request == id else { return }
                 await self.changes.attach()
-                if case .remembered(_, _, .some) = source { await self.loadRecentFiles() }
+                if source.accepting || source.selection != nil && self.display.progress.document != nil {
+                    await self.loadRecentFiles()
+                }
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
                     !(error is CancellationError)
                 else { return }
-                if (error as? ReadingError) == .stale {
-                    if case .replacement = source { self.changes.check() }
-                    return
-                }
-                if self.isOpening {
-                    if case .remembered(_, _, .some) = source,
-                        (error as? LocalFailure) == .changed || (error as? StorageFailure) == .conflict
-                    {
-                        self.problem = .differentFile
-                    } else {
-                        self.problem = ReaderProblem(opening: error)
-                    }
-                    self.retrySource = source
-                } else {
-                    self.problem = .display
-                }
+                await self.recover(error, from: source, request: id, grant: grant)
             }
         }
         job = work
         return work
+    }
+
+    private func showChange(_ offer: LocalReplacement, from source: ReaderRequest, notice: SavedChangeNotice)
+    {
+        savedOffer = offer
+        savedChange = notice
+        retrySource = source
+        problem = .changed
+    }
+
+    private func recover(
+        _ failure: Error, from source: ReaderRequest?, request id: UUID, grant: SessionPermit
+    ) async {
+        let stale = (failure as? ReadingError) == .stale
+        if stale, source?.accepting != true {
+            if case .replacement = source { changes.check() }
+            return
+        }
+        guard isOpening else {
+            problem = .display
+            return
+        }
+        let original = source?.original
+        let changed = stale || (failure as? LocalFailure) == .changed
+        var issue: ReaderProblem = changed ? .changed : ReaderProblem(opening: failure)
+        if case .remembered(_, _, .some) = original,
+            changed || (failure as? StorageFailure) == .conflict
+        {
+            issue = .differentFile
+        }
+        if changed, let original, let store {
+            do {
+                let offer = try await original.reviewChange(in: session, files: files, store: store)
+                guard request == id, (try? session.validate(grant)) != nil else { return }
+                if let offer {
+                    showChange(offer, from: original, notice: stale ? .superseded : .available)
+                    return
+                }
+            } catch {
+                guard request == id, (try? session.validate(grant)) != nil, !Task.isCancelled else { return }
+                issue = ReaderProblem(opening: error)
+            }
+        }
+        problem = issue
+        retrySource = original
     }
 
     @discardableResult
@@ -311,13 +359,16 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func dismissProblem() {
+        if savedOffer != nil { session.cancelOpen() }
+        savedOffer = nil
+        savedChange = nil
         problem = nil
         retrySource = nil
     }
 
     public func failedToRender() {
         guard !session.isClosed, !session.isLocked else { return }
-        retrySource = nil
+        dismissProblem()
         problem = .display
     }
 

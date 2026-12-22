@@ -1,0 +1,126 @@
+import CryptoKit
+import Foundation
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@MainActor private final class SavedOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+@MainActor private final class SavedReviewFixture {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let file: URL
+    let store: LibraryStore
+    let document: UUID
+    let reader: ReaderWindow
+    let revision: UUID
+
+    init(_ scope: Protection = .ordinary) async throws {
+        file = directory.appending(component: "Gauge.pdf")
+        store = LibraryStore(root: directory.appending(component: "Library"), scope: scope)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try ReferenceManual.pdf(.original).write(to: file)
+        let owner = SavedOwner()
+        let writer = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
+        if scope == .protected { try await writer.session.unlock() }
+        await writer.openFile(file).value
+        try await writer.display.go(to: 1)
+        await writer.remember()?.value
+        let saved = writer.display.progress.document
+        document = try #require(saved)
+        let first = writer.display.reading?.revision
+        revision = try #require(first)
+        let session = WindowSession(scope: scope, id: writer.session.id, authenticator: owner)
+        writer.close()
+        if scope == .protected { try await session.unlock() }
+        reader = ReaderWindow(session: session, store: store)
+    }
+
+    func finish() {
+        reader.close()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@Test @MainActor
+func readerSavedChangeAsksAgainIfTheOfferChangesAndResumesOnlyAfterConsent() async throws {
+    let f = try await SavedReviewFixture()
+    defer { f.finish() }
+    let reader = f.reader
+    try ReferenceManual.pdf(.inserted).write(to: f.file)
+    await reader.restoreWindow(reader.session.id)?.value
+    #expect(reader.savedChange == .available && reader.problem == .changed)
+    #expect(reader.relinkTarget == f.document && reader.display.reading == nil)
+    try ReferenceManual.pdf(.duplicated).write(to: f.file)
+    await reader.acceptSavedChange()?.value
+    #expect(reader.savedChange == .superseded && reader.display.reading == nil)
+    await reader.acceptSavedChange()?.value
+    guard case .choose(.ambiguous(let points)) = reader.savedChange, let last = points.last else {
+        Issue.record("Missing passage choices on a restored reader")
+        return
+    }
+    #expect(reader.display.reading == nil && reader.canRetry && !reader.isOpening)
+    await reader.acceptSavedChange(.match(last))?.value
+    #expect(reader.savedChange == nil && reader.problem == nil && !reader.canRetry)
+    #expect(reader.display.reading?.anchor == last && reader.display.reading?.revision != f.revision)
+    #expect(reader.display.progress.document == f.document && reader.display.progress.status == .saved)
+    #expect(reader.changes.isMonitoring && reader.acceptSavedChange() == nil)
+    let fresh = ReaderWindow(session: WindowSession(scope: .ordinary), store: f.store)
+    defer { fresh.close() }
+    await fresh.reopenLocal(f.document).value
+    #expect(fresh.display.reading?.anchor == last)
+}
+
+@Test @MainActor
+func readerSavedChangeDirectSelectionDistinguishesAChangedFileFromAnUnrelatedRelink() async throws {
+    let f = try await SavedReviewFixture()
+    defer { f.finish() }
+    let reader = f.reader
+    let other = f.directory.appending(component: "Other.pdf")
+    let replacement = ReferenceManual.pdf(.inserted)
+    try replacement.write(to: other)
+    await reader.openFile(other).value
+    let original = try #require(reader.display.reading?.revision)
+    try replacement.write(to: f.file, options: .atomic)
+    await reader.openFile(f.file).value
+    #expect(reader.savedChange == .available && reader.relinkTarget == f.document)
+    #expect(reader.display.reading?.revision == original)
+    await reader.relink(f.document, to: other)?.value
+    #expect(reader.savedChange == nil && reader.problem == .differentFile)
+    await reader.relink(f.document, to: f.file)?.value
+    #expect(reader.savedChange == .available)
+    reader.dismissProblem()
+    #expect(reader.acceptSavedChange() == nil && reader.relinkTarget == nil)
+    await reader.openFile(f.file).value
+    await reader.acceptSavedChange()?.value
+    #expect(reader.problem == nil && reader.display.progress.document == f.document)
+    #expect(reader.display.reading?.anchor.page == 2 && reader.changes.isMonitoring)
+}
+
+@Test @MainActor
+func readerSavedChangeDropsTheOfferAndAllChoicesOnPrivateLock() async throws {
+    let f = try await SavedReviewFixture(.protected)
+    defer { f.finish() }
+    let reader = f.reader
+    try ReferenceManual.pdf(.deleted).write(to: f.file)
+    await reader.reopenLocal(f.document).value
+    let ready = reader.savedChange == .available
+    #expect(ready)
+    await reader.acceptSavedChange()?.value
+    guard case .choose(.missing) = reader.savedChange else {
+        Issue.record("Missing decision for an absent passage")
+        return
+    }
+    reader.session.lock()
+    let cleared =
+        reader.savedChange == nil && reader.relinkTarget == nil && !reader.canRetry
+        && reader.acceptSavedChange() == nil
+    #expect(cleared)
+    try await reader.session.unlock()
+    let denied = reader.acceptSavedChange() == nil && reader.display.reading == nil
+    #expect(denied)
+}

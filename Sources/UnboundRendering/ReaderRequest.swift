@@ -1,10 +1,16 @@
 import Foundation
 import UnboundCore
 
+public enum SavedChangeNotice: Equatable {
+    case available, superseded
+    case choose(PassageMatch)
+}
+
 /// The request owns its source and calls the same session commands as the
 /// driver. Only the window decides when to publish a page or offer a retry.
 enum ReaderRequest {
     case file(URL)
+    indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
     case linked(UUID, restoring: Bool)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
@@ -18,6 +24,13 @@ enum ReaderRequest {
         in session: WindowSession, files: LocalFiles, store: LibraryStore?, tracking: Bool
     ) async throws -> Outcome {
         switch self {
+        case .accepting(let offer, let original, let resolution):
+            let result = try await session.acceptSavedChange(
+                offer, selecting: original.selection, using: files, resolution: resolution)
+            switch result {
+            case .needsChoice(let match): return .choose(match)
+            case .displayed: return .displayed(.remembered)
+            }
         case .replacement(let offer, let resolution):
             switch try await session.acceptReplacement(offer, using: files, resolution: resolution) {
             case .needsChoice(let match): return .choose(match)
@@ -38,6 +51,39 @@ enum ReaderRequest {
                 try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
             }
             return .displayed(.remembered)
+        }
+    }
+}
+
+extension ReaderRequest {
+    var selection: URL? {
+        switch self {
+        case .file(let file): file
+        case .remembered(_, _, let url): url
+        default: nil
+        }
+    }
+
+    var original: ReaderRequest {
+        if case .accepting(_, let source, _) = self { return source }
+        return self
+    }
+
+    var accepting: Bool {
+        if case .accepting = self { return true }
+        return false
+    }
+
+    @MainActor func reviewChange(
+        in session: WindowSession, files: LocalFiles, store: LibraryStore
+    ) async throws -> LocalReplacement? {
+        switch self {
+        case .file(let file):
+            try await session.reviewSavedChange(choosing: file, in: store, using: files)
+        case .remembered(let id, let restoring, let relink):
+            try await session.reviewSavedChange(
+                id, choosing: relink, in: store, using: files, restoring: restoring)
+        default: nil
         }
     }
 }
