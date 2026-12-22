@@ -19,7 +19,8 @@ final class LibraryTests: XCTestCase {
             let heading = app.staticTexts["library.empty"]
             guard heading.waitForExistence(timeout: 5) else { return XCTFail("Missing empty state") }
             try assertTextContrast(heading)
-            let detail = app.staticTexts["Choose Remember This PDF while reading to save it here."]
+            let detail = app.staticTexts[
+                "Open a PDF link or choose Remember This PDF while reading a local file."]
             try assertTextContrast(detail)
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 4))

@@ -50,7 +50,9 @@ struct LibraryPanel: View {
                     .accessibilityIdentifier("library.retry")
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if reader.localItems.isEmpty {
+            } else if reader.localItems.isEmpty && reader.library.linkedItems.isEmpty
+                && !reader.library.linksUnavailable
+            {
                 ContentUnavailableView {
                     Label {
                         Text("No Saved PDFs").foregroundStyle(.primary)
@@ -59,20 +61,32 @@ struct LibraryPanel: View {
                     }
                     .accessibilityIdentifier("library.empty")
                 } description: {
-                    Text("Choose Remember This PDF while reading to save it here.")
+                    Text("Open a PDF link or choose Remember This PDF while reading a local file.")
                         .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.8))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    Section {
-                        ForEach(Array(reader.localItems.enumerated()), id: \.element.id) { index, file in
-                            row(file, index: index)
+                    if reader.library.linksUnavailable {
+                        HStack {
+                            Text("Linked PDFs couldn’t be loaded.")
+                            Spacer()
+                            Button("Try Again") { Task { await reader.checkLibrary() } }
+                                .accessibilityIdentifier("library.retryLinks")
                         }
-                    } header: {
-                        Text("On This Mac")
-                            .foregroundStyle(.primary)
-                            .accessibilityAddTraits(.isHeader)
+                    }
+                    links(reader.library.pinnedLinks, title: "Pinned", prefix: "library.pinned")
+                    links(reader.library.otherLinks, title: "Linked PDFs", prefix: "library.link")
+                    if !reader.localItems.isEmpty {
+                        Section {
+                            ForEach(Array(reader.localItems.enumerated()), id: \.element.id) { index, file in
+                                row(file, index: index)
+                            }
+                        } header: {
+                            Text("On This Mac")
+                                .foregroundStyle(.primary)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
                 }
                 .listStyle(.inset)
@@ -85,6 +99,23 @@ struct LibraryPanel: View {
         .onAppear {
             done = true
             heading = true
+        }
+    }
+
+    @ViewBuilder private func links(_ items: [RememberedLink], title: LocalizedStringKey, prefix: String)
+        -> some View
+    {
+        if !items.isEmpty {
+            Section {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                    LibraryLinkRow(
+                        entry: entry, reader: reader, token: token, identifier: "\(prefix).\(index)")
+                }
+            } header: {
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
     }
 

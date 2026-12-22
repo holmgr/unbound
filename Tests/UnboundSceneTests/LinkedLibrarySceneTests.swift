@@ -1,0 +1,120 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+extension OrdinaryScene {
+    /// An offscreen List can mount each row in a separate hosting view.
+    /// Use the normal navigation tree for all modal visibility checks.
+    func libraryRow(_ identifier: String) -> AnyObject? {
+        guard element("library.done") != nil else { return nil }
+        if let item = element(identifier) { return item }
+        guard let list = child(NSScrollView.self) else { return nil }
+        var queue: [AnyObject] = [list]
+        var seen = Set<ObjectIdentifier>()
+        while let node = queue.popLast(), seen.count < 1024 {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+            if node.accessibilityIdentifier?() == identifier { return node }
+            if let view = node as? NSView, !view.isHiddenOrHasHiddenAncestor {
+                queue.append(contentsOf: view.subviews)
+            }
+            if let children = node.accessibilityChildrenInNavigationOrder?() as NSArray? {
+                for child in children { queue.append(child as AnyObject) }
+            }
+        }
+        return nil
+    }
+
+    func libraryValue(_ id: String) -> String? {
+        guard let item = libraryRow(id) else { return nil }
+        let value: Any? = item.accessibilityValue?()
+        return value as? String
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLinkedLibraryShowsPinsAndSavedStatusAndReopensWithoutARequest() async throws {
+    for dark in [false, true] {
+        let pdf = ReferenceManual.pdf(.original)
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["Cache-Control": "max-age=3600"], body: pdf),
+                .init(200, headers: ["Cache-Control": "no-cache"], body: pdf),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let pinned = try #require(fixture.reader.display.reading?.document)
+        _ = try await fixture.store.pin(pinned, enabled: true, permit: fixture.reader.session.permit())
+        try await fixture.open(1)
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.reader.library.linkedItems.count == 2 }
+        scene.reader.showLibrary()
+        try await scene.settle { scene.element("library.done") != nil }
+        #expect(scene.element("library.empty") == nil)
+        try await scene.settle {
+            scene.libraryValue("library.pinned.0")?.contains("Pinned offline") == true
+                && scene.libraryValue("library.link.0")?.contains("Connection required") == true
+        }
+        let row = try #require(scene.libraryRow("library.pinned.0"))
+        let label = try #require(row.accessibilityLabel?())
+        let value = try #require(scene.libraryValue("library.pinned.0"))
+        #expect(label == "A Field Guide to Tides" && row.accessibilityRole?() == .button)
+        #expect(
+            value.contains("manuals.example.com") && value.contains("Checked") && value.contains("Manual"))
+        #expect(!value.contains("private="))
+        let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        for name in ["library.pinned.0", "library.link.0"] {
+            let frame = try #require(scene.libraryRow(name)?.accessibilityFrame?())
+            #expect(available.contains(frame) && frame.height >= 32)
+        }
+        let pixels = try scene.snapshot("linked-library")
+        let frame = try #require(row.accessibilityFrame?())
+        try scene.checkInk(in: frame, against: pixels, excludingLeading: 46, trailing: 12)
+        #expect(fixture.server.requests.count == 2)
+        try #require(row.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.reader.display.reading?.document == pinned }
+        #expect(scene.reader.libraryID == nil && scene.element("library.done") == nil)
+        #expect(await scene.reader.finishWrites())
+        #expect(fixture.server.requests.count == 2)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLinkedLibraryRechecksExpiryOnWakeAndKeepsThePinReachable() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "must-revalidate, max-age=60"],
+                    body: ReferenceManual.pdf(.original))
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let document = try #require(fixture.reader.display.reading?.document)
+        _ = try await fixture.store.pin(document, enabled: true, permit: fixture.reader.session.permit())
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.reader.library.pinnedLinks.count == 1 }
+        scene.reader.showLibrary()
+        try await scene.settle {
+            scene.libraryValue("library.pinned.0")?.contains("Pinned offline until") == true
+        }
+        try scene.snapshot("linked-library-until")
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        try await scene.settle {
+            scene.libraryValue("library.pinned.0")?.contains("Connection required") == true
+        }
+        try scene.snapshot("linked-library-expired")
+        #expect(scene.libraryValue("library.pinned.0")?.contains("Pinned offline") == false)
+        #expect(scene.libraryValue("library.pinned.0")?.contains("Pin paused") == true)
+        #expect(fixture.server.requests.count == 1)
+    }
+}
