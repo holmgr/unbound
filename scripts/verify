@@ -39,6 +39,13 @@ case "${1:-}" in
         # Ordinary fixtures only. XCTest can retain snapshots and recordings even on failure.
         "${xcode[@]}" "${derived[@]}" test -testPlan Ordinary -parallel-testing-enabled NO
         ;;
+    tls)
+        if [[ ! -r "${UNBOUND_TEST_CERTIFICATE:-}" || ! -r "${UNBOUND_TEST_KEY:-}" ]]; then
+            echo "Trusted TLS requires an isolated runner provisioned with a test certificate and key." >&2
+            exit 2
+        fi
+        UNBOUND_REQUIRE_TRUSTED_FIXTURE=1 swift test -Xswiftc -warnings-as-errors --filter platformTLSRejects
+        ;;
     address|thread)
         swift test --scratch-path ".build/sanitizer-$1" --sanitize "$1"
         ;;
@@ -48,7 +55,7 @@ case "${1:-}" in
         python3 Tests/Driver/contract.py .build/release/unbound-driver
         ;;
     *)
-        echo 'usage: scripts/verify core|app|ui|address|thread|release' >&2
+        echo 'usage: scripts/verify core|app|ui|tls|address|thread|release' >&2
         exit 2
         ;;
 esac
