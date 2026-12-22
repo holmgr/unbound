@@ -32,7 +32,8 @@ def inspect(app):
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
         b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
-        b"local-restart.json", b"localrestart",
+        b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
+        b"linked-refresh.json", b"linked-schedule.json", b"linkedscenario", b"reader-smoke.json",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):
@@ -53,7 +54,7 @@ def inspect(app):
     require(len(flags) == 1 and b"runtime" in flags[0], "hardened runtime")
     entitlements = plistlib.loads(codesign("-d", "--entitlements", "-", "--xml").stdout)
     required = {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only",
-                "com.apple.security.files.bookmarks.app-scope"}
+                "com.apple.security.files.bookmarks.app-scope", "com.apple.security.network.client"}
     require(all(entitlements.get(key) is True for key in required), "sandbox")
     signing = {"com.apple.application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups"}
     require(set(entitlements) <= required | signing, "unexpected capability")

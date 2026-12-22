@@ -50,7 +50,9 @@ class ArchiveChecks(unittest.TestCase):
 
     def test_rejects_resigned_fixture_resources(self):
         for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
-                     "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart"):
+                     "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart",
+                     "linked-refresh.json", "linked-schedule.json", "policy-restart.json", "LinkedScenario",
+                     "PolicyRestart", "reader-smoke.json"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
                 subprocess.run(["ditto", ARCHIVE, app], check=True)
@@ -61,6 +63,33 @@ class ArchiveChecks(unittest.TestCase):
                 result = check(app)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(b"test resource", result.stderr)
+
+    def test_requires_only_client_networking(self):
+        output = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", ARCHIVE],
+                                capture_output=True, check=True, timeout=20).stdout
+        entitlements = plistlib.loads(output)
+        client = "com.apple.security.network.client"
+        server = "com.apple.security.network.server"
+        with self.subTest(capabilities="release"):
+            self.assertEqual({name: value for name, value in entitlements.items()
+                              if name.startswith("com.apple.security.network.")}, {client: True})
+        for label, reason in (("missing-client", b"sandbox"), ("listener", b"unexpected capability")):
+            with self.subTest(capabilities=label), tempfile.TemporaryDirectory() as root:
+                app = Path(root) / "Unbound.app"
+                subprocess.run(["ditto", ARCHIVE, app], check=True)
+                modified = dict(entitlements)
+                if label == "listener":
+                    modified.update({client: True, server: True})
+                else:
+                    modified.pop(client, None)
+                config = Path(root) / "capabilities.plist"
+                config.write_bytes(plistlib.dumps(modified))
+                subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
+                                "--entitlements", config, app], capture_output=True, check=True, timeout=20)
+                subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+                result = check(app)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
 
     def test_requires_app_scoped_bookmarks_without_file_write_access(self):
         output = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", ARCHIVE],
