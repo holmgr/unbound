@@ -182,3 +182,57 @@ func discoveryListsOnlyCommittedRecordsInsideTheAuthorizedScope() async throws {
     stranger.close()
     normal.close()
 }
+
+@Test @MainActor
+func unrelatedKeyCannotStartAStageOrAddAnUnreadableDocumentToTheVault() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let identity = StorageOwner()
+    let first = WindowSession(scope: .protected, authenticator: identity)
+    let other = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let same = WindowSession(scope: .protected, authenticator: identity)
+    try await first.unlock()
+    try await other.unlock()
+    try await same.unlock()
+    let store = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let reopened = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let info = try dates.response("public")
+    let entry = try await store.saveTestManual(.original, response: info, permit: first.permit())
+    let wrong = try other.permit()
+    await #expect(throws: StorageFailure.corrupt) {
+        let unexpected = try await reopened.begin(permit: wrong)
+        await reopened.cancel(unexpected)
+    }
+    await #expect(throws: StorageFailure.corrupt) {
+        _ = try await reopened.saveTestManual(.inserted, response: info, permit: wrong)
+    }
+    #expect(space.files.filter { $0.pathExtension == "body" }.count == 1)
+    #expect(!space.files.contains { $0.pathExtension == "partial" })
+    first.lock()
+    let grant = try same.permit()
+    #expect(try await reopened.recover(permit: grant) == RecoveryReport())
+    #expect(try await reopened.documentIDs(permit: grant) == [entry.item.id])
+    #expect(try await same.openSaved(entry.item.id, from: reopened).revision == entry.item.revision)
+    first.close()
+    other.close()
+    same.close()
+}
+
+@Test @MainActor
+func evenAnEmptyProtectedCatalogStaysBoundToItsOriginalKey() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let stranger = WindowSession(scope: .protected, authenticator: StorageOwner())
+    try await owner.unlock()
+    try await stranger.unlock()
+    let store = LibraryStore(root: space.root, scope: .protected)
+    #expect(try await store.documentIDs(permit: owner.permit()).isEmpty)
+    await #expect(throws: StorageFailure.corrupt) {
+        try await store.recover(permit: stranger.permit())
+    }
+    #expect(try await store.documentIDs(permit: owner.permit()).isEmpty)
+    owner.close()
+    stranger.close()
+}

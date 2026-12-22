@@ -37,6 +37,12 @@ public actor LibraryStore {
         guard drafts.count < 4 else { throw StorageFailure.conflict }
         let stream = BodyStream(scope: scope, limit: limit)
         let lease = try DirectoryLease(files, exclusive: false)
+        if scope == .protected,
+            FileManager.default.fileExists(
+                atPath: files.directory.appending(component: "catalog.sqlite").path)
+        {
+            try CatalogDatabase.transaction(files, .read, permit: permit) { _ in }
+        }
         let handle = try files.create(stream.id)
         let ticket = TransferTicket(id: stream.id, permit: permit)
         drafts[stream.id] = Draft(permit: permit, lease: lease, state: .receiving(stream, handle))

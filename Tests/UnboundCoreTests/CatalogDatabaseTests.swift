@@ -143,3 +143,32 @@ func catalogRefusesALinkAtTheActualDatabasePath() throws {
     #expect(try Data(contentsOf: target).isEmpty)
     owner.close()
 }
+
+@Test @MainActor
+func missingOrCorruptLibraryProofNeverReenrollsAnExistingCatalog() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    try await owner.unlock()
+    let grant = try owner.permit()
+    for mutation in ["DELETE FROM library_key", "UPDATE library_key SET proof=zeroblob(length(proof))"] {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let files = ManagedFiles(root: space.root, scope: .protected)
+        try CatalogDatabase.transaction(files, .write, permit: grant) { db in
+            try db.put(Data([1, 2]), id: UUID())
+        }
+        let path = files.directory.appending(component: "catalog.sqlite").path
+        var raw: OpaquePointer?
+        try #require(sqlite3_open(path, &raw) == SQLITE_OK)
+        try #require(sqlite3_exec(raw, mutation, nil, nil, nil) == SQLITE_OK)
+        try #require(sqlite3_close(raw) == SQLITE_OK)
+        #expect(throws: StorageFailure.corrupt) {
+            try CatalogDatabase.transaction(files, .write, permit: grant) { db in
+                try db.put(Data([3, 4]), id: UUID())
+            }
+        }
+        #expect(throws: StorageFailure.corrupt) {
+            try CatalogDatabase.transaction(files, .read, permit: grant) { try $0.ids(.document) }
+        }
+    }
+    owner.close()
+}

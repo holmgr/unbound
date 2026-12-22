@@ -17,6 +17,7 @@ final class CatalogDatabase {
     enum Access { case read, write }
 
     private static let applicationID = 0x5542_5047
+    private static let proof = Data("Unbound private library".utf8)
     private static let maximum = 16 * 1024 * 1024
     private let db: OpaquePointer
     private let permit: SessionPermit
@@ -54,6 +55,7 @@ final class CatalogDatabase {
         try catalog.execute(access == .write ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             try catalog.validate()
+            if files.scope == .protected { try catalog.verifyLibraryKey() }
             let result = try work(catalog)
             try catalog.validate()
             try catalog.execute("COMMIT")
@@ -96,10 +98,43 @@ final class CatalogDatabase {
                 ) STRICT, WITHOUT ROWID;
                 PRAGMA application_id = \(Self.applicationID);
                 PRAGMA user_version = 1;
-                COMMIT;
                 """)
+            if scope == .protected { try bindLibraryKey() }
+            try permit.require(scope)
+            try Task.checkCancellation()
+            try execute("COMMIT")
         }
         if access == .read { try execute("PRAGMA query_only = ON") }
+    }
+
+    // Bind even an empty protected library. Create the proof in the same transaction
+    // as the schema. A missing proof must never be recreated with a new credential.
+    private func bindLibraryKey() throws {
+        try execute(
+            "CREATE TABLE library_key(id INTEGER PRIMARY KEY CHECK(id=1), proof BLOB NOT NULL) STRICT")
+        let safe = try permit.encode(Self.proof, for: .library, in: scope)
+        try safe.withUnsafeBytes { bytes in
+            let statement = try prepareStatement("INSERT INTO library_key VALUES(1, ?)")
+            defer { sqlite3_finalize(statement) }
+            let bound = sqlite3_bind_blob(statement, 1, bytes.baseAddress, Int32(bytes.count), nil)
+            guard bound == SQLITE_OK else { throw Self.failure(bound) }
+            let status = sqlite3_step(statement)
+            guard status == SQLITE_DONE else { throw Self.failure(status) }
+        }
+    }
+
+    private func verifyLibraryKey() throws {
+        guard try number("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='library_key'") == 1
+        else { throw StorageFailure.incompatible }
+        var matched = false
+        try rows("SELECT proof FROM library_key WHERE id=1") { row in
+            let count = Int(sqlite3_column_bytes(row, 0))
+            guard !matched, count == Self.proof.count + 28, let bytes = sqlite3_column_blob(row, 0)
+            else { throw StorageFailure.corrupt }
+            let opened = try permit.decode(Data(bytes: bytes, count: count), for: .library, in: scope)
+            matched = opened == Self.proof
+        }
+        guard matched else { throw StorageFailure.corrupt }
     }
 
     func ids(_ kind: CatalogKind) throws -> [UUID] {

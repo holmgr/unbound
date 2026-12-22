@@ -5,6 +5,7 @@ public enum StorageFailure: String, Error, Sendable {
 }
 
 enum StoredRecord: Sendable {
+    case library
     case catalog(UUID)
     case recovery(UUID)
     case chunk(UUID, Int)
@@ -13,6 +14,7 @@ enum StoredRecord: Sendable {
     var context: Data {
         let role: String
         switch self {
+        case .library: role = "library"
         case .catalog(let id): role = "catalog/\(id.uuidString)"
         case .recovery(let id): role = "recovery/\(id.uuidString)"
         case .chunk(let id, let index): role = "body/\(id.uuidString)/\(index)"
