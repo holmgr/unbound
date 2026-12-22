@@ -5,7 +5,7 @@ import UnboundCore
 import UnboundFixtures
 import UnboundRendering
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func readerPaletteOverridesSurviveReflowAndDimmingLeavesOriginalBytesAndPageIntact() async throws {
     let scene = OrdinaryScene(dark: true)
     defer { scene.close() }

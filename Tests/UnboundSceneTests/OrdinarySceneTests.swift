@@ -18,6 +18,7 @@ final class OrdinaryScene {
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
         restoration: Binding<String?>? = nil
     ) {
+        #expect(HostedScene.isActive)
         _ = NSApplication.shared
         let id = restoration?.wrappedValue.flatMap(UUID.init(uuidString:)) ?? UUID()
         reader = ReaderWindow(session: WindowSession(scope: .ordinary, id: id), store: store)
@@ -104,7 +105,7 @@ final class OrdinaryScene {
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

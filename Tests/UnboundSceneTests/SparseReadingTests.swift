@@ -5,7 +5,7 @@ import UnboundRendering
 
 @testable import UnboundFixtures
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func sparseManualFillsTheReadingWindowAndContinuesAcrossShortPages() async throws {
     let pages = (1...72).map { index in
         var page = ProofPage()

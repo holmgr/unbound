@@ -5,7 +5,7 @@ import UnboundCore
 
 @testable import UnboundViews
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateGateRequiresExplicitSetupAndOffersSafeCancellationAndRetryInBothAppearances() async throws {
     for dark in [false, true] {
         let owner = SceneOwner()

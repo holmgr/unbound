@@ -13,7 +13,7 @@ import UnboundRendering
     #expect(button.accessibilityPerformPress?() == true)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearances() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -60,7 +60,7 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneUpdateExplainsADeletedFileAndRelinksTheActiveWindow() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -92,7 +92,7 @@ func ordinarySceneUpdateExplainsADeletedFileAndRelinksTheActiveWindow() async th
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneUpdateOffersTheBeginningWhenThePassageIsGone() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

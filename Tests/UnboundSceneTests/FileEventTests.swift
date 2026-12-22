@@ -64,7 +64,7 @@ func externalEventsQueueBeforeTheFirstSceneAndAfterClosing() throws {
     #expect(!empty.isOpening)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneFileDropShowsATargetInBothAppearances() async throws {
     for dark in [false, true] {
         let scene = OrdinaryScene(dark: dark, width: 480, height: 420)

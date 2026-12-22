@@ -8,7 +8,7 @@ import UnboundRendering
 @testable import UnboundViews
 
 extension FieldEditorTests {
-    @Test
+    @Test(.hostedScene)
     func privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock() async throws {
         for lock in [false, true] {
             let session = WindowSession(scope: .protected, authenticator: SceneOwner())

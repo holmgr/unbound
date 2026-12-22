@@ -6,7 +6,7 @@ import UnboundRendering
 
 @testable import UnboundFixtures
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func originalHighlightsTheSourceExtentOfAReflowedMatchAndReaderReselectsIt() async throws {
     let scene = OrdinaryScene(dark: true)
     defer { scene.close() }

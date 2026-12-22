@@ -23,7 +23,7 @@ extension OrdinaryScene {
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -70,7 +70,7 @@ func ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage(
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneContinueReadingShowsRelinkAndEveryVisibleRecordInsideTheMinimumWindow() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -106,7 +106,7 @@ func ordinarySceneContinueReadingShowsRelinkAndEveryVisibleRecordInsideTheMinimu
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneLibraryOffersEverySavedFileInBothAppearances() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -141,7 +141,7 @@ func ordinarySceneLibraryOffersEverySavedFileInBothAppearances() async throws {
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneLibraryRetriesStorageAndKeepsItsHeaderFixed() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

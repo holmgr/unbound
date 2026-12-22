@@ -9,6 +9,7 @@ import Testing
     private enum Failure: Error { case timeout(Int) }
 
     init(dark: Bool, width: CGFloat = 480, height: CGFloat = 420, @ViewBuilder content: () -> some View) {
+        #expect(HostedScene.isActive)
         _ = NSApplication.shared
         let host = NSHostingController(
             rootView: content()

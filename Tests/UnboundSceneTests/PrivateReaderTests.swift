@@ -66,7 +66,7 @@ extension ShieldedHost {
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateReaderReopensOnlyAfterFreshAuthenticationAndRestoresAnOpaqueWindow() async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
@@ -124,7 +124,7 @@ func privateReaderReopensOnlyAfterFreshAuthenticationAndRestoresAnOpaqueWindow()
     #expect(fresh.reader.session.id == reader.session.id)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock() async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
@@ -186,7 +186,7 @@ func privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock() async throw
     #expect(!recent.exposes(profile.marker))
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateReaderSurvivesTenSimulatedDeactivationsWithTwoCancelledPrompts() async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
@@ -254,7 +254,7 @@ func privateReaderSurvivesTenSimulatedDeactivationsWithTwoCancelledPrompts() asy
     #expect(profile.owner.prompts == 13)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.hostedScene, arguments: [false, true]) @MainActor
 func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool) async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }

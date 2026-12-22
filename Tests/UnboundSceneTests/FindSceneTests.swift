@@ -8,7 +8,7 @@ import UnboundRendering
 // keyboard in one scene at a time, including the two-window handoff below.
 @Suite(.serialized) @MainActor
 struct FieldEditorTests {
-    @Test
+    @Test(.hostedScene)
     func ordinarySceneFindNavigatesTheWholeManualInANarrowWindow() async throws {
         for dark in [false, true] {
             let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
@@ -43,7 +43,7 @@ struct FieldEditorTests {
         }
     }
 
-    @Test
+    @Test(.hostedScene)
     func keyboardFindTakesTheFieldEditorAndRepeatedFindRestoresIt() async throws {
         let scene = OrdinaryScene(dark: false)
         defer { scene.close() }
@@ -64,7 +64,7 @@ struct FieldEditorTests {
         try await scene.settle { (scene.window.firstResponder as? NSTextView)?.isFieldEditor == true }
     }
 
-    @Test
+    @Test(.hostedScene)
     func readerTakesFocusOnOpenAndRecoversTheSelectedMatchAfterFind() async throws {
         let scene = OrdinaryScene(dark: true)
         defer { scene.close() }
@@ -103,7 +103,7 @@ struct FieldEditorTests {
         #expect(restored.selectedRange().length == 24)
     }
 
-    @Test
+    @Test(.hostedScene)
     func switchingWindowEditorsKeepsQueriesAndSelectionsIndependent() async throws {
         let first = OrdinaryScene(dark: true)
         let second = OrdinaryScene(dark: false)

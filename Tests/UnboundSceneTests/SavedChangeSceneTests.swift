@@ -14,7 +14,7 @@ import UnboundRendering
     return control
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -69,7 +69,7 @@ func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async 
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneSavedChangeLetsTheSameRecentButtonReviewAgainAfterCancel() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

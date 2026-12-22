@@ -7,7 +7,7 @@ import UnboundRendering
 
 @testable import UnboundViews
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneRemovalExposesAConfirmationActionForMissingPDFs() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -34,7 +34,7 @@ func ordinarySceneRemovalExposesAConfirmationActionForMissingPDFs() async throws
     scene.reader.removal.cancel()
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

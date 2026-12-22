@@ -7,7 +7,7 @@ import UnboundRendering
 @testable import UnboundCore
 @testable import UnboundViews
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneSaveRecoveryShowsAnInterruptedPositionAndKeepsNewerNotices() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -55,7 +55,7 @@ func ordinarySceneSaveRecoveryShowsAnInterruptedPositionAndKeepsNewerNotices() a
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneSaveRecoveryOffersOneRetryAndKeepsDirectOpeningAvailable() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -84,7 +84,7 @@ func ordinarySceneSaveRecoveryOffersOneRetryAndKeepsDirectOpeningAvailable() asy
     }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateSceneSaveRecoveryOnlyAppearsAfterAuthenticationAndHidesOnLock() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

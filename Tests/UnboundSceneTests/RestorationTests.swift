@@ -12,7 +12,7 @@ import UnboundRendering
     var binding: Binding<String?> { Binding(get: { self.value }, set: { self.value = $0 }) }
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneRestoresOnlyAnOptedInWindowAndClearsItForAnUnrememberedPDF() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -50,7 +50,7 @@ func ordinarySceneRestoresOnlyAnOptedInWindowAndClearsItForAnUnrememberedPDF() a
     #expect(second.reader.display.fileName == "Short read.pdf")
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneIgnoresInvalidRestorationTextAndNeverOpensItAsALocation() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -63,7 +63,7 @@ func ordinarySceneIgnoresInvalidRestorationTextAndNeverOpensItAsALocation() asyn
     #expect(!scene.reader.isOpening && scene.reader.problem == nil && scene.reader.display.reading == nil)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func ordinarySceneForgettingFromAnotherWindowClearsTheRestorationTokenAndList() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

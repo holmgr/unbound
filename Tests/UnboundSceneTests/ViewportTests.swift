@@ -5,7 +5,7 @@ import UnboundCore
 import UnboundFixtures
 import UnboundRendering
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func scrollingIntoNewPagesKeepsTheVisibleLineAndPreparesMoreText() async throws {
     let scene = OrdinaryScene(dark: true, width: 690, height: 500)
     defer { scene.close() }
@@ -44,7 +44,7 @@ func scrollingIntoNewPagesKeepsTheVisibleLineAndPreparesMoreText() async throws 
     #expect(display.reading?.anchor == passage)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
     let scene = OrdinaryScene(dark: false)
     defer { scene.close() }
@@ -63,7 +63,7 @@ func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
     #expect(scene.reader.problem == nil)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func movingPDFKitBackToTheCurrentPageSupersedesAPendingObservation() async throws {
     let scene = OrdinaryScene(dark: true)
     defer { scene.close() }
@@ -86,7 +86,7 @@ func movingPDFKitBackToTheCurrentPageSupersedesAPendingObservation() async throw
     #expect(try display.session.perform(.read).anchor == reading.anchor)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func restoringTheMiddleOfAPageKeepsTheSavedPassageDuringLayout() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

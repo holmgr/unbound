@@ -42,7 +42,7 @@ func privateOpeningRequiresTheCorrectWindowAndSurvivesOnlyUntilFirstUseOrClose()
     #expect(requests.consume(for: final, authorizedBy: unused) == nil)
 }
 
-@Test @MainActor
+@Test(.hostedScene) @MainActor
 func privateOpeningBuildsALockedWindowOnlyForProtectedStorage() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
