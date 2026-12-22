@@ -85,3 +85,37 @@ func movingPDFKitBackToTheCurrentPageSupersedesAPendingObservation() async throw
     #expect(display.reading?.anchor == reading.anchor)
     #expect(try display.session.perform(.read).anchor == reading.anchor)
 }
+
+@Test @MainActor
+func restoringTheMiddleOfAPageKeepsTheSavedPassageDuringLayout() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Tides.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .ordinary)
+    let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    await setup.openFile(file).value
+    let hit = try #require(try await setup.session.find("Compare the two readings"))
+    try await setup.display.visit(hit)
+    var style = try setup.session.perform(.inspect).style
+    style.pointSize = 18
+    try setup.setStyle(style)
+    await setup.remember()?.value
+    let id = try #require(setup.display.progress.document)
+    setup.close()
+    let scene = OrdinaryScene(dark: true, width: 480, height: 420, store: store)
+    defer { scene.close() }
+    try await scene.settle { scene.reader.localItems.count == 1 }
+    await scene.reader.reopenLocal(id).value
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart == hit.position }
+    await Task.yield()
+    try await scene.settle { !scene.reader.display.isExpanding }
+    try #require(await scene.reader.finishWrites())
+    let text = try #require(scene.child(NSTextView.self))
+    let line = text.firstRect(
+        forCharacterRange: NSRange(location: text.selectedRange().location, length: 1), actualRange: nil)
+    #expect(text.visibleRect.intersects(text.convert(scene.window.convertFromScreen(line), from: nil)))
+    #expect(scene.reader.display.focus?.position == hit.position)
+    #expect(scene.reader.display.reading?.anchor == hit.position)
+}

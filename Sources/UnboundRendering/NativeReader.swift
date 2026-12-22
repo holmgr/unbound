@@ -80,6 +80,20 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         layout?.textViewportLayoutController.layoutViewport()
     }
 
+    // AppKit temporarily moves the clip view while rebasing to the window's
+    // pixel grid, including on first attachment. Keep the line in place and
+    // don't publish those transient positions as deliberate navigation.
+    public override func viewDidChangeBackingProperties() {
+        guard !aligningViewport, slice != nil else {
+            super.viewDidChangeBackingProperties()
+            return
+        }
+        aligningViewport = true
+        defer { aligningViewport = false }
+        super.viewDidChangeBackingProperties()
+        lastOrigin = contentView.bounds.origin
+    }
+
     public override func setFrameSize(_ newSize: NSSize) {
         if frame.isEmpty || newSize.width <= 0 || newSize.height <= 0 {
             aligningViewport = true
