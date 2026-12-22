@@ -1,0 +1,223 @@
+import Foundation
+import os
+
+struct ReceivedHead: Sendable {
+    let destination: PublisherURL
+    let sent: [String: String]
+    let head: HTTPHead
+    let requested: Date
+    let received: Date
+}
+
+enum HTTPPart: Sendable {
+    case response(ReceivedHead)
+    case chunk(Data)
+}
+
+extension PublisherHTTP {
+    @discardableResult
+    func transfer(
+        from source: PublisherURL, validating attempt: RefreshAttempt? = nil, automatic: Bool = false,
+        permit: SessionPermit, now: @Sendable () -> Date = { Date() },
+        receive: @escaping @Sendable (HTTPPart) async throws -> Void = { _ in }
+    ) async throws -> ReceivedHead {
+        try permit.check()
+        if let attempt {
+            guard attempt.permit === permit, attempt.source == source else { throw ReadingError.stale }
+        }
+        var redirects = Redirects(source)
+        while true {
+            try permit.check()
+            try Task.checkCancellation()
+            let destination = redirects.current
+            let url = try await route.destination(for: destination)
+            let sent = attempt?.conditions(for: destination) ?? [:]
+            try permit.check()
+            let result = try await hop(
+                request(url, conditions: sent), automatic: automatic, destination: destination,
+                sent: sent, permit: permit, now: now, receive: receive)
+            try permit.check()
+            try Task.checkCancellation()
+            guard let next = result.head.redirect else { return result }
+            try redirects.follow(next)
+        }
+    }
+
+    private func hop(
+        _ request: URLRequest, automatic: Bool, destination: PublisherURL, sent: [String: String],
+        permit: SessionPermit, now: @Sendable () -> Date,
+        receive: @Sendable (HTTPPart) async throws -> Void
+    ) async throws -> ReceivedHead {
+        let delegate = HopDelegate()
+        let queue = OperationQueue()
+        queue.name = "com.holmgr.Unbound.response"
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(
+            configuration: configuration(automatic: automatic), delegate: delegate, delegateQueue: queue)
+        let task = session.dataTask(with: request)
+        defer {
+            delegate.stop()
+            session.invalidateAndCancel()
+        }
+        let stop: @Sendable () -> Void = {
+            delegate.stop()
+            task.cancel()
+        }
+        let registration = try permit.cancelOnRevoke(stop)
+        defer { permit.finished(registration) }
+
+        var head: ReceivedHead?
+        var transferred = 0
+        do {
+            try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                try permit.check()
+                let start = now()
+                task.resume()
+                for try await event in delegate.stream {
+                    try Task.checkCancellation()
+                    try permit.check()
+                    switch event {
+                    case .headers(let response):
+                        guard head == nil else { throw TransportFailure.invalidResponse }
+                        let fields = try HTTPHead(response, limit: limit)
+                        let result = ReceivedHead(
+                            destination: destination, sent: sent, head: fields, requested: start,
+                            received: now())
+                        head = result
+                        if fields.redirect == nil { try await receive(.response(result)) }
+                    case .chunk(let bytes):
+                        defer { delegate.acknowledge() }
+                        guard let head else { throw TransportFailure.invalidResponse }
+                        transferred += bytes.count
+                        if head.head.redirect != nil {
+                            guard transferred <= 65_536 else { throw TransportFailure.tooLarge }
+                            continue
+                        }
+                        guard head.head.status == 200 else { throw TransportFailure.invalidResponse }
+                        guard transferred <= limit else { throw TransportFailure.tooLarge }
+                        try await receive(.chunk(bytes))
+                    }
+                }
+            } onCancel: {
+                stop()
+            }
+        } catch {
+            try permit.check()
+            try Task.checkCancellation()
+            throw error
+        }
+        try permit.check()
+        try Task.checkCancellation()
+        guard let head else { throw TransportFailure.invalidResponse }
+        if let length = head.head.expectedBytes, transferred != length { throw TransportFailure.truncated }
+        try delegate.checkPeers(using: route)
+        return head
+    }
+
+    fileprivate static func transportError(_ error: URLError) -> TransportFailure {
+        if error.networkUnavailableReason != nil { return .costRestricted }
+        switch error.code {
+        case .timedOut: return .timedOut
+        // CFNetwork can report connection loss before delivering a truncated response's headers.
+        case .networkConnectionLost: return .truncated
+        case .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed: return .offline
+        case .userAuthenticationRequired, .userCancelledAuthentication, .clientCertificateRequired:
+            return .authentication
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+            .serverCertificateUntrusted, .serverCertificateHasUnknownRoot:
+            return .untrusted
+        default: return .unavailable
+        }
+    }
+}
+
+/// A dedicated serial URLSession delegate queue may wait for the storage consumer.
+/// Never wait on Swift's cooperative pool, the main actor or a lock callback.
+private final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
+    enum Event: Sendable {
+        case headers(HTTPURLResponse)
+        case chunk(Data)
+    }
+    private let events = AsyncThrowingStream<Event, any Error>.makeStream(
+        bufferingPolicy: .bufferingOldest(5))
+    private let capacity = DispatchSemaphore(value: 4)
+    private let peers = OSAllocatedUnfairLock(initialState: [String?]())
+
+    var stream: AsyncThrowingStream<Event, any Error> { events.stream }
+
+    func checkPeers(using route: any PublisherRoute) throws {
+        let addresses = peers.withLock { $0 }
+        guard !addresses.isEmpty else { throw LinkFailure.resolutionFailed }
+        for address in addresses { try route.checkPeer(address) }
+    }
+
+    func acknowledge() { capacity.signal() }
+    func stop() {
+        events.continuation.finish(throwing: CancellationError())
+        capacity.signal()
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
+    ) {
+        let addresses = metrics.transactionMetrics.map(\.remoteAddress)
+        peers.withLock { $0 = addresses }
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let trust = challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust
+        completionHandler(trust ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
+    }
+
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse,
+            case .enqueued = events.continuation.yield(.headers(http))
+        else {
+            events.continuation.finish(throwing: TransportFailure.invalidResponse)
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        var index = data.startIndex
+        while index < data.endIndex {
+            let end = min(index + BodyStream.chunkSize, data.endIndex)
+            guard capacity.wait(timeout: .now() + 30) == .success else {
+                events.continuation.finish(throwing: TransportFailure.timedOut)
+                dataTask.cancel()
+                return
+            }
+            guard case .enqueued = events.continuation.yield(.chunk(Data(data[index..<end]))) else {
+                events.continuation.finish(throwing: TransportFailure.tooLarge)
+                dataTask.cancel()
+                return
+            }
+            index = end
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        if let error {
+            let safe = (error as? URLError).map(PublisherHTTP.transportError) ?? .unavailable
+            events.continuation.finish(throwing: safe)
+        } else {
+            events.continuation.finish()
+        }
+    }
+}
