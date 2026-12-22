@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 struct ReceivedHead: Sendable {
     let destination: PublisherURL
@@ -30,11 +29,13 @@ extension PublisherHTTP {
             try permit.check()
             try Task.checkCancellation()
             let destination = redirects.current
-            let url = try await route.destination(for: destination)
+            let socket = try await route.socket(for: destination, automatic: automatic)
+            try socket.validate(using: route)
             let sent = attempt?.conditions(for: destination) ?? [:]
             try permit.check()
             let result = try await hop(
-                request(url, conditions: sent), automatic: automatic, destination: destination,
+                request(destination.url, conditions: sent), socket: socket, automatic: automatic,
+                destination: destination,
                 sent: sent, permit: permit, now: now, receive: receive)
             try permit.check()
             try Task.checkCancellation()
@@ -44,7 +45,8 @@ extension PublisherHTTP {
     }
 
     private func hop(
-        _ request: URLRequest, automatic: Bool, destination: PublisherURL, sent: [String: String],
+        _ request: URLRequest, socket: PublisherSocket, automatic: Bool, destination: PublisherURL,
+        sent: [String: String],
         permit: SessionPermit, now: @Sendable () -> Date,
         receive: @Sendable (HTTPPart) async throws -> Void
     ) async throws -> ReceivedHead {
@@ -52,14 +54,20 @@ extension PublisherHTTP {
         let queue = OperationQueue()
         queue.name = "com.holmgr.Unbound.response"
         queue.maxConcurrentOperationCount = 1
-        let session = URLSession(
-            configuration: configuration(automatic: automatic), delegate: delegate, delegateQueue: queue)
-        let task = session.dataTask(with: request)
+        let config = configuration(automatic: automatic)
+        let load = BoundLoad(
+            source: destination, request: request, socket: socket, permit: permit,
+            timeout: timeout, limit: limit)
+        let local = try load.configure(config)
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
+        let task = session.dataTask(with: local)
         defer {
+            load.stop()
             delegate.stop()
             session.invalidateAndCancel()
         }
         let stop: @Sendable () -> Void = {
+            load.stop()
             delegate.stop()
             task.cancel()
         }
@@ -89,6 +97,7 @@ extension PublisherHTTP {
                     case .chunk(let chunk):
                         defer { withExtendedLifetime(chunk) {} }
                         let bytes = chunk.bytes
+                        defer { load.consumed(bytes.count) }
                         guard let head else { throw TransportFailure.invalidResponse }
                         transferred += bytes.count
                         if head.head.redirect != nil {
@@ -106,13 +115,13 @@ extension PublisherHTTP {
         } catch {
             try permit.check()
             try Task.checkCancellation()
-            throw error
+            throw load.failure ?? error
         }
         try permit.check()
         try Task.checkCancellation()
         guard let head else { throw TransportFailure.invalidResponse }
         if let length = head.head.expectedBytes, transferred != length { throw TransportFailure.truncated }
-        try delegate.checkPeers(using: route)
+        guard load.completed else { throw load.failure ?? TransportFailure.invalidResponse }
         return head
     }
 
@@ -155,26 +164,12 @@ final class HopDelegate: NSObject, URLSessionDataDelegate, Sendable {
     private let events = AsyncThrowingStream<Event, any Error>.makeStream(
         bufferingPolicy: .bufferingOldest(5))
     private let capacity = DispatchSemaphore(value: 4)
-    private let peers = OSAllocatedUnfairLock(initialState: [String?]())
 
     var stream: AsyncThrowingStream<Event, any Error> { events.stream }
-
-    func checkPeers(using route: any PublisherRoute) throws {
-        let addresses = peers.withLock { $0 }
-        guard !addresses.isEmpty else { throw LinkFailure.resolutionFailed }
-        for address in addresses { try route.checkPeer(address) }
-    }
 
     func stop() {
         events.continuation.finish(throwing: CancellationError())
         capacity.signal()
-    }
-
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
-    ) {
-        let addresses = metrics.transactionMetrics.map(\.remoteAddress)
-        peers.withLock { $0 = addresses }
     }
 
     func urlSession(

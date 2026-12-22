@@ -32,9 +32,9 @@ struct Redirects {
 }
 
 /// The app exposes only PublicRoute. Test packages can route logical publishers to an isolated server.
-/// Routing never changes URLSession trust evaluation.
+/// Return a bounded set of concrete endpoints. Never let a task resolve the hostname a second time.
 package protocol PublisherRoute: Sendable {
-    func destination(for source: PublisherURL) async throws -> URL
+    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket
     func checkPeer(_ address: String?) throws
 }
 
@@ -44,11 +44,8 @@ struct PublicRoute: PublisherRoute {
         self.resolve = resolve
     }
 
-    func destination(for source: PublisherURL) async throws -> URL {
-        try Task.checkCancellation()
-        try source.validate(resolved: await resolve(source.host))
-        try Task.checkCancellation()
-        return source.url
+    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+        try await endpoints(for: source).socket(automatic: automatic)
     }
 
     func checkPeer(_ address: String?) throws {

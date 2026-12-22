@@ -70,7 +70,10 @@ final class BoundLoad: NSObject, Sendable {
     private func run() async {
         do {
             try permit.check()
-            try await socket.stream(request, source: source, limit: limit, timeout: timeout) { batch in
+            try await socket.stream(
+                request, source: source, limit: limit, timeout: timeout,
+                permit: permit
+            ) { batch in
                 try self.permit.check()
                 try await self.deliver(batch)
             }

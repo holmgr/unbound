@@ -10,10 +10,24 @@ package struct PublisherSocket: Sendable {
         self.make = make
     }
 
+    func validate(using route: any PublisherRoute) throws {
+        guard !endpoints.isEmpty else { throw LinkFailure.resolutionFailed }
+        for endpoint in endpoints {
+            guard case .hostPort(let host, _) = endpoint else { throw LinkFailure.nonpublic }
+            switch host {
+            case .ipv4(let address): try route.checkPeer(String(describing: address))
+            case .ipv6(let address): try route.checkPeer(String(describing: address))
+            default: throw LinkFailure.nonpublic
+            }
+        }
+    }
+
     func stream(
         _ request: URLRequest, source: PublisherURL, limit: Int, timeout: TimeInterval,
+        permit: SessionPermit,
         receive: @Sendable (HTTPWire.Batch) async throws -> Void
     ) async throws {
+        try permit.check()
         let get = try HTTPWire.get(request, for: source)
         guard !endpoints.isEmpty else { throw LinkFailure.resolutionFailed }
         // Try another address only before a single byte of the request has been sent.
@@ -26,6 +40,7 @@ package struct PublisherSocket: Sendable {
             guard connection.endpoint == endpoint else { throw LinkFailure.nonpublic }
             do {
                 try await bounded(connection, timeout: min(8, timeout)) {
+                    try permit.check()
                     try await establish(connection, target: endpoint)
                 }
             } catch let reason as TransportFailure {
@@ -33,6 +48,7 @@ package struct PublisherSocket: Sendable {
                 throw reason
             }
             try await bounded(connection, timeout: timeout) {
+                try permit.check()
                 try await send(get, on: connection)
             }
             var wire = HTTPWire(source: source, limit: limit)
@@ -40,6 +56,7 @@ package struct PublisherSocket: Sendable {
                 let (data, end) = try await bounded(connection, timeout: timeout) {
                     try await read(connection)
                 }
+                try permit.check()
                 let batch = try wire.receive(data, end: end)
                 if batch.response != nil || !batch.body.isEmpty { try await receive(batch) }
                 try Task.checkCancellation()

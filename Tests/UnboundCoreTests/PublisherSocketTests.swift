@@ -37,7 +37,7 @@ private actor Received {
     let response = Received()
     try await socket.stream(
         PublisherHTTP().request(source.url, conditions: [:]), source: source,
-        limit: body.count, timeout: 2
+        limit: body.count, timeout: 2, permit: SessionPermit()
     ) { await response.consume($0) }
     let match = await response.bytes == body
     #expect(match)
@@ -58,7 +58,9 @@ private actor Received {
     // The test factory can only produce a loopback connection, never contact the nominal IP.
     let changed = PublisherSocket(endpoints: [nominal]) { _ in NWConnection(to: target, using: .tcp) }
     await #expect(throws: LinkFailure.nonpublic) {
-        try await changed.stream(URLRequest(url: source.url), source: source, limit: 32, timeout: 1) { _ in }
+        try await changed.stream(
+            URLRequest(url: source.url), source: source, limit: 32, timeout: 1, permit: SessionPermit()
+        ) { _ in }
     }
     #expect(server.requests.isEmpty)
 }
@@ -72,12 +74,62 @@ private actor Received {
     let socket = try await server.socket(for: source)
     let request = URLRequest(url: source.url)
     await #expect(throws: TransportFailure.timedOut) {
-        try await socket.stream(request, source: source, limit: 12, timeout: 0.4) { _ in }
+        try await socket.stream(request, source: source, limit: 12, timeout: 0.4, permit: SessionPermit()) {
+            _ in
+        }
     }
     let started = ContinuousClock.now
-    let reading = Task { try await socket.stream(request, source: source, limit: 12, timeout: 20) { _ in } }
+    let reading = Task {
+        try await socket.stream(request, source: source, limit: 12, timeout: 20, permit: SessionPermit()) {
+            _ in
+        }
+    }
     try await server.waitForRequest(2)
     reading.cancel()
     await #expect(throws: CancellationError.self) { try await reading.value }
     #expect(started.duration(to: .now) < .seconds(3))
+}
+
+private struct ChangedAddress: PublisherRoute {
+    let fixture: LocalPublisher
+
+    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+        // Model the stale connection factory entirely on loopback.
+        let local = try await fixture.socket(for: source)
+        guard let endpoint = local.endpoints.first else { throw LinkFailure.resolutionFailed }
+        let checked = try await PublicRoute { _ in ["8.8.8.8"] }.endpoints(for: source)
+        return PublisherSocket(endpoints: checked.destinations) { _ in
+            NWConnection(to: endpoint, using: .tcp)
+        }
+    }
+
+    func checkPeer(_ address: String?) throws {
+        try PublicRoute().checkPeer(address)
+    }
+}
+
+@Test func changingTheAddressBeforeTheSocketOpensMustNotContactTheRejectedPeer() async throws {
+    let server = try await LocalPublisher.start([.init(200, body: Data([1]))])
+    defer { server.stop() }
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let client = PublisherHTTP(route: ChangedAddress(fixture: server), timeout: 1)
+    await #expect(throws: LinkFailure.nonpublic) {
+        try await client.transfer(from: source, permit: SessionPermit())
+    }
+    #expect(server.requests.isEmpty)
+}
+
+@Test func aRevokedPermitStopsBeforeCreatingAnAddressBoundConnection() async throws {
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let server = try await LocalPublisher.start([.init(200, body: Data([1]))])
+    defer { server.stop() }
+    let socket = try await server.socket(for: source)
+    let grant = SessionPermit()
+    grant.revoke()
+    await #expect(throws: ReadingError.stale) {
+        try await socket.stream(
+            URLRequest(url: source.url), source: source, limit: 32, timeout: 1, permit: grant
+        ) { _ in }
+    }
+    #expect(server.requests.isEmpty)
 }

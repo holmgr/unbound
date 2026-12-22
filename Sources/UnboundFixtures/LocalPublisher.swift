@@ -17,6 +17,11 @@ package struct FixtureRoute: PublisherRoute {
         guard let url = parts.url else { throw LinkFailure.invalidLink }
         return url
     }
+    package func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+        let endpoint = NWEndpoint.hostPort(
+            host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
+        return PublisherSocket(endpoints: [endpoint]) { NWConnection(to: $0, using: .tcp) }
+    }
     package func checkPeer(_ address: String?) throws {
         guard address == "127.0.0.1" else { throw LinkFailure.nonpublic }
     }

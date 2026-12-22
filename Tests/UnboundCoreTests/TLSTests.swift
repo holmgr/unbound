@@ -8,9 +8,13 @@ import UnboundFixtures
 /// Only the local destination changes. There is deliberately no trust delegate in this test.
 private struct TLSRoute: PublisherRoute {
     let port: UInt16
-    func destination(for source: PublisherURL) async throws -> URL {
-        guard let url = URL(string: "https://127.0.0.1:\(port)/guide") else { throw LinkFailure.invalidLink }
-        return url
+    func socket(for source: PublisherURL, automatic: Bool) async throws -> PublisherSocket {
+        let target = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
+        return PublisherSocket(endpoints: [target]) { endpoint in
+            NWConnection(
+                to: endpoint,
+                using: PublisherEndpoints.parameters(serverName: "127.0.0.1", automatic: automatic))
+        }
     }
     func checkPeer(_ address: String?) throws {
         guard address == "127.0.0.1" else { throw LinkFailure.nonpublic }
@@ -69,7 +73,7 @@ private struct TLSProcess: Sendable {
 func platformTLSRejectsAnUntrustedLoopbackPeerBeforeAnyHTTPBytes() async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
-    let source = try PublisherURL("https://manuals.example.com/current")
+    let source = try PublisherURL("https://manuals.example.com/guide")
     let server = try await TLSProcess.start(trusted: false)
     let client = PublisherHTTP(route: server.route, timeout: 4)
     await #expect(throws: TransportFailure.untrusted) {
@@ -100,7 +104,7 @@ func platformTLSRejectsAnUntrustedLoopbackPeerBeforeAnyHTTPBytes() async throws 
     }
     await #expect(throws: TransportFailure.untrusted) {
         try await socket.stream(
-            URLRequest(url: source.url), source: source, limit: 32, timeout: 4
+            URLRequest(url: source.url), source: source, limit: 32, timeout: 4, permit: SessionPermit()
         ) { _ in Issue.record("No application bytes may be delivered") }
     }
     #expect(await server.completed())

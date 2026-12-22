@@ -24,9 +24,13 @@ import Testing
 @Test func publisherRoutesCheckAllAddressesAndFailClosedOnUnreportedPeers() async throws {
     let mixed = PublicRoute { _ in ["8.8.8.8", "192.168.1.3"] }
     let link = try PublisherURL("https://manuals.example.com/guide")
-    await #expect(throws: LinkFailure.nonpublic) { try await mixed.destination(for: link) }
+    await #expect(throws: LinkFailure.nonpublic) { try await mixed.socket(for: link, automatic: false) }
     let normal = PublicRoute { _ in ["8.8.8.8"] }
-    #expect(try await normal.destination(for: link) == link.url)
+    let endpoints = try await normal.endpoints(for: link)
+    #expect(endpoints.name == link.host)
+    let socket = try await normal.socket(for: link, automatic: false)
+    #expect(socket.endpoints == endpoints.destinations)
+    try socket.validate(using: normal)
     #expect(throws: LinkFailure.nonpublic) { try normal.checkPeer("127.0.0.1") }
     #expect(throws: LinkFailure.resolutionFailed) { try normal.checkPeer(nil) }
     try normal.checkPeer("8.8.8.8")
