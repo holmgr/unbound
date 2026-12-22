@@ -9,6 +9,43 @@ public final class WindowLink: ReadingSurface {
     public private(set) var choices: [RevisionChoice] = []
     public private(set) var host: String?
 
+    public var canCheck: Bool {
+        guard status == .ready, let item, !isChecking, item.reuse != .onlineOnly else { return false }
+        return !item.hasOnlineUpdate && (try? session.permit()) != nil
+    }
+    public private(set) var failure: CheckFailure?
+    public var isChecking: Bool { checkID != nil }
+    private var checkID: UUID?
+    @ObservationIgnored private var checkWork: Task<Void, Never>?
+
+    @discardableResult public func check() -> Task<Void, Never>? {
+        guard canCheck, let item, let client, let grant = try? session.permit() else { return nil }
+        let id = UUID()
+        checkID = id
+        failure = nil
+        let document = item.id
+        let work = Task { [weak self] in
+            var failure: CheckFailure?
+            do {
+                _ = try await client.check(document, permit: grant)
+            } catch {
+                failure = error is CancellationError ? .interrupted : CheckFailure(error)
+            }
+            guard let self, self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
+            await self.inspect()?.value
+            guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
+            // Even reserving a request can fail, e.g. if the disk is full.
+            // Show that failure even when no new attempt could be recorded.
+            if let failure { self.failure = failure }
+            self.checkID = nil
+            self.checkWork = nil
+        }
+        checkWork = work
+        return work
+    }
+
+    public func cancelCheck() { checkWork?.cancel() }
+
     private let display: ReadingPresentation
     private let client: LinkedLibrary?
     private let wait: @Sendable (TimeInterval) async throws -> Void
@@ -64,6 +101,7 @@ public final class WindowLink: ReadingSurface {
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
                 if item.reuse == .onlineOnly { self.display.progress.clearReading() }
                 self.item = item
+                self.failure = item.lastFailure
                 self.host = item.host
                 self.choices = choices
                 self.status = .ready
@@ -102,6 +140,10 @@ public final class WindowLink: ReadingSurface {
     }
 
     public func clearReading() {
+        checkID = nil
+        checkWork?.cancel()
+        checkWork = nil
+        failure = nil
         resetInspection()
         host = nil
         status = .inactive

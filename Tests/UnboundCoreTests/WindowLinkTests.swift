@@ -107,3 +107,98 @@ func windowLinkShowsACandidateWithoutChangingTheViewportAndDetachesOnReplacement
     #expect(monitor.item == nil && monitor.host == nil && monitor.choices.isEmpty)
     #expect(monitor.status == .inactive && monitor.attach() == nil)
 }
+
+@Test @MainActor
+func windowLinkChecksOnDemandAfterAFailureWithoutSwitchingTheDocument() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let session = WindowSession(scope: .ordinary)
+    defer { session.close() }
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .init(404), .manual(.inserted, etag: "\"b\""),
+        .init(304), .init(304, headers: ["Cache-Control": "no-store"]),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let display = ReadingPresentation(session: session)
+    let monitor = WindowLink(display: display, client: client)
+    #expect(!monitor.canCheck && monitor.check() == nil)
+    let link = try PublisherURL("https://manuals.example.com/current")
+    let first = try await session.openLink(link, using: client, updates: .manualOnly)
+    try await display.presentCurrent()
+    try await display.go(to: 1)
+    let before = try #require(display.reading)
+    let focus = try #require(display.focus)
+    let start = try #require(monitor.attach())
+    await start.value
+    #expect(monitor.canCheck && monitor.failure == nil)
+    dates.advance(60)
+    let missing = try #require(monitor.check())
+    #expect(monitor.isChecking && !monitor.canCheck && monitor.check() == nil)
+    await missing.value
+    #expect(!monitor.isChecking && monitor.failure == .notFound)
+    #expect(monitor.item?.verifiedAt == first.item?.verifiedAt && monitor.item?.lastAttempt == dates.now)
+    #expect(monitor.item?.reuse == .offline && monitor.choices.isEmpty)
+    dates.advance(120)
+    let retry = try #require(monitor.check())
+    await retry.value
+    #expect(monitor.failure == nil && !monitor.isChecking)
+    let b = try #require(monitor.choices.first)
+    #expect(b.action == .viewUpdate && b.id != before.revision)
+    #expect(monitor.item?.publisherVerifiedAt == dates.now && monitor.item?.publisher == b.id)
+    dates.advance(90)
+    let confirm = try #require(monitor.check())
+    await confirm.value
+    #expect(monitor.item?.publisherVerifiedAt == dates.now && monitor.choices.first?.id == b.id)
+    #expect(monitor.item?.verifiedAt == first.item?.verifiedAt)
+    let revoked = try #require(monitor.check())
+    await revoked.value
+    #expect(monitor.item?.hasOnlineUpdate == true && monitor.choices.isEmpty)
+    #expect(monitor.item?.reuse == .offline && monitor.failure == nil)
+    #expect(display.reading?.revision == before.revision && display.reading?.anchor == before.anchor)
+    #expect(display.focus?.id == focus.id)
+    #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"a\"", "\"b\"", "\"b\""])
+}
+
+@Test(arguments: [false, true]) @MainActor
+func windowLinkRejectsLateChecksAfterCancellationOrLock(lock: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { session.close() }
+    try await session.unlock()
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .init(200, body: Data([1]), hold: true), .init(304),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let first = try await session.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+    let display = ReadingPresentation(session: session)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: client)
+    let starting = try #require(monitor.attach())
+    await starting.value
+    let task = try #require(monitor.check())
+    try await server.waitForRequest(2)
+    #expect(!monitor.canCheck && monitor.isChecking)
+    if lock {
+        session.lock()
+        #expect(!monitor.isChecking && monitor.check() == nil && monitor.failure == nil)
+        try await session.unlock()
+        await task.value
+        #expect(monitor.status == .inactive && monitor.item == nil && monitor.host == nil)
+        #expect(!monitor.canCheck && monitor.check() == nil)
+        #expect(server.requests.count == 2)
+    } else {
+        monitor.cancelCheck()
+        await task.value
+        #expect(monitor.canCheck && !monitor.isChecking && monitor.failure == .interrupted)
+        #expect(display.reading?.revision == first.reading.revision && monitor.item?.reuse == .offline)
+        let retry = try #require(monitor.check())
+        await retry.value
+        #expect(monitor.failure == nil && server.requests.count == 3)
+    }
+}
