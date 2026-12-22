@@ -129,9 +129,18 @@ extension LibraryStore {
         let data = try install(verified)
         // If a commit reports an ambiguous I/O failure, never unlink the possibly referenced body.
         // Authenticated recovery reconciles unreachable objects against committed metadata.
-        try CatalogDatabase.transaction(files, .write, permit: ticket.permit) { db in
+        let inserted = try CatalogDatabase.transaction(files, .write, permit: ticket.permit) { db in
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
+            // Two windows may have looked up the same new link before either
+            // finished downloading it. The first commit owns that source.
+            guard try db.linkedDocument(for: record.source) == nil else { return false }
             try db.save(record)
+            return true
+        }
+        guard inserted else {
+            // Only a confirmed no-op can discard this specific new object.
+            try? files.remove(receipt.id, staged: false)
+            throw StorageFailure.conflict
         }
         let item = try record.status(at: now(), intact: true)
         return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
