@@ -62,6 +62,18 @@ public struct ProgressEdit: Sendable {
     let document: UUID
     let intent: ProgressIntent
     let record: ReadingRecord
+    var file: FileRevision?
+
+    struct FileRevision: Sendable {
+        let digest: Data
+        let allowsCopy: Bool
+
+        func document(for edit: ProgressEdit, in db: CatalogDatabase) throws -> StoredFile {
+            let file = try db.local(edit.document)
+            guard file.revisions[edit.record.revision] == digest else { throw ReadingError.stale }
+            return file
+        }
+    }
 }
 
 extension WindowSession {
@@ -71,8 +83,10 @@ extension WindowSession {
         let record = ReadingRecord(
             order: InputOrder(intent), revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
+        let file = try? localOpening().file
         return ProgressEdit(
-            window: id, permit: try permit(), document: reading.document, intent: intent, record: record)
+            window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
+            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) })
     }
 }
 
@@ -80,8 +94,12 @@ extension LibraryStore {
     /// A sealed notice can survive revocation. A failed write never replaces earlier progress.
     func markPending(_ edit: ProgressEdit) throws {
         try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
-            let revision = try db.document(edit.document).revision(edit.record.revision)
-            guard revision.response.policy.allowsStorage else { throw ReadingError.restricted }
+            if let file = edit.file {
+                _ = try file.document(for: edit, in: db)
+            } else {
+                let revision = try db.document(edit.document).revision(edit.record.revision)
+                guard revision.response.policy.allowsStorage else { throw ReadingError.restricted }
+            }
             try db.put(Data(edit.document.uuidString.utf8), id: edit.id, kind: .recovery)
         }
     }
@@ -89,6 +107,17 @@ extension LibraryStore {
     public func save(_ edit: ProgressEdit) throws {
         try markPending(edit)
         try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+            if let file = edit.file {
+                var saved = try file.document(for: edit, in: db)
+                let latest = saved.history.focused[edit.record.revision]?.order
+                if edit.intent == .focusedNavigation, edit.record.order.follows(latest, by: \.focusedOrder) {
+                    saved.lastRead = now()
+                }
+                saved.history.record(edit, allowText: file.allowsCopy)
+                try db.save(saved)
+                try db.remove(edit.id, kind: .recovery)
+                return
+            }
             var document = try db.document(edit.document)
             let policy = try document.revision(edit.record.revision).response.policy
             guard policy.allowsStorage else { throw ReadingError.restricted }
