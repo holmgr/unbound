@@ -41,6 +41,29 @@ class ArchiveChecks(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(b"document types", result.stderr)
 
+    def test_requires_an_alternate_web_location_viewer_without_claiming_schemes(self):
+        actual = plistlib.loads((ARCHIVE / "Contents" / "Info.plist").read_bytes())
+        self.assertIn({
+            "CFBundleTypeName": "Web Internet Location", "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.apple.web-internet-location"],
+        }, actual["CFBundleDocumentTypes"])
+        self.assertNotIn("CFBundleURLTypes", actual)
+        for field, value in (("CFBundleTypeRole", "Editor"), ("LSHandlerRank", "Owner"),
+                             ("LSItemContentTypes", ["public.url"]), ("CFBundleURLTypes", ["https"])):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as root:
+                app = Path(root) / "Unbound.app"
+                subprocess.run(["ditto", ARCHIVE, app], check=True)
+                path = app / "Contents" / "Info.plist"
+                info = plistlib.loads(path.read_bytes())
+                if field == "CFBundleURLTypes":
+                    info[field] = [{"CFBundleURLSchemes": value}]
+                else:
+                    info["CFBundleDocumentTypes"][1][field] = value
+                path.write_bytes(plistlib.dumps(info))
+                result = check(app)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"document types", result.stderr)
+
     def test_rejects_experiment_resource(self):
         with tempfile.TemporaryDirectory() as root:
             app = Path(root) / "Unbound.app"
@@ -52,7 +75,7 @@ class ArchiveChecks(unittest.TestCase):
         for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
                      "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart",
                      "linked-refresh.json", "linked-schedule.json", "policy-restart.json", "LinkedScenario",
-                     "PolicyRestart", "reader-smoke.json"):
+                     "PolicyRestart", "reader-smoke.json", "Review.webloc"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
                 subprocess.run(["ditto", ARCHIVE, app], check=True)

@@ -80,7 +80,7 @@
 		A00000000000000000000002 /* UnboundUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D00000000000000000000002;
-			buildPhases = (B20000000000000000000002, B10000000000000000000002,);
+			buildPhases = (B20000000000000000000002, B10000000000000000000002, B30000000000000000000002,);
 			dependencies = (C00000000000000000000002,);
 			fileSystemSynchronizedGroups = (F10000000000000000000002,);
 			name = UnboundUITests;
@@ -115,6 +115,7 @@
 		};
 
 		B30000000000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000002, B00000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+		B30000000000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B20000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		C00000000000000000000002 = {isa = PBXTargetDependency; target = A00000000000000000000001; targetProxy = C00000000000000000000001; };

@@ -3,8 +3,17 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import UniformTypeIdentifiers
 
 @testable import UnboundViews
+
+@Test @MainActor
+func filePanelAcceptsWebLocationsOnlyForNewSelections() throws {
+    let location = try #require(UTType(filenameExtension: "webloc"))
+    #expect(location.identifier == "com.apple.web-internet-location")
+    #expect(ReaderWindow.fileTypes(relinking: nil) == [.pdf, location])
+    #expect(ReaderWindow.fileTypes(relinking: UUID()) == [.pdf])
+}
 
 @Test @MainActor
 func externalEventsReserveEachFileForOneOrdinaryWindow() async throws {

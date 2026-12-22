@@ -24,7 +24,10 @@ def inspect(app):
     require(info.get("CFBundleDocumentTypes") == [{
         "CFBundleTypeName": "PDF Document", "CFBundleTypeRole": "Viewer",
         "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.adobe.pdf"],
-    }], "document types")
+    }, {
+        "CFBundleTypeName": "Web Internet Location", "CFBundleTypeRole": "Viewer",
+        "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.apple.web-internet-location"],
+    }] and "CFBundleURLTypes" not in info, "document types")
     resources = contents / "Resources"
     require(all((resources / name).is_file() for name in ("Unbound.icns", "Assets.car")), "icons")
     forbidden = (
@@ -34,6 +37,7 @@ def inspect(app):
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
         b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
         b"linked-refresh.json", b"linked-schedule.json", b"linkedscenario", b"reader-smoke.json",
+        b"review.webloc",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):

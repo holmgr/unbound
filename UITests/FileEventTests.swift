@@ -4,6 +4,26 @@ import XCTest
 
 @MainActor
 final class FileEventTests: XCTestCase {
+    func testOpeningAWebLocationReviewsTheHostWithoutConnecting() throws {
+        let directory = try ordinaryFolder([:])
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Review", withExtension: "webloc"))
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(file)
+        let panel = app.groups["link.panel"]
+        let host = panel.staticTexts["link.host"]
+        guard host.waitForExistence(timeout: 8) else { return XCTFail("Missing address preview") }
+        XCTAssertEqual(app.windows.count, 1)
+        XCTAssertEqual(host.value as? String, "manuals.example.com")
+        XCTAssertEqual(
+            panel.textFields["link.address"].value as? String, "https://manuals.example.com/current")
+        XCTAssertFalse(app.buttons["open.cancel"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.buttons["welcome.link"].waitForExistence(timeout: 5))
+    }
+
     func testOpeningAFileFromOutsideTheApp() throws {
         let directory = try ordinaryFolder([
             "Tides and light.pdf": ReferenceManual.pdf(.original),

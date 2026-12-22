@@ -83,6 +83,11 @@ struct DocumentCommands: Commands {
 }
 
 extension ReaderWindow {
+    static func fileTypes(relinking document: UUID?) -> [UTType] {
+        guard document == nil, let location = UTType(filenameExtension: "webloc") else { return [.pdf] }
+        return [.pdf, location]
+    }
+
     func choosePDF() { choosePDF(relinking: nil) }
 
     func choosePDF(relinking document: UUID?) {
@@ -92,7 +97,7 @@ extension ReaderWindow {
             panel.message = "Choose the same PDF in its new location to restore your saved position."
             panel.prompt = "Reconnect"
         }
-        panel.allowedContentTypes = [.pdf]
+        panel.allowedContentTypes = Self.fileTypes(relinking: document)
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
