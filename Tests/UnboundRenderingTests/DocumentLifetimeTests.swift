@@ -1,0 +1,63 @@
+import AppKit
+import PDFKit
+import Testing
+import UnboundCore
+import UnboundRendering
+import os
+
+@testable import UnboundFixtures
+
+private final class ByteLifetime: Sendable {
+    private let outstanding = OSAllocatedUnfairLock(initialState: 0)
+    var count: Int { outstanding.withLock { $0 } }
+
+    func tracked() -> Data {
+        var page = ProofPage()
+        page.line("Draw the chart.", y: 680)
+        let bytes = SyntheticPDF.render([page], charts: true)
+        let copy = UnsafeMutableRawPointer.allocate(byteCount: bytes.count, alignment: 16)
+        bytes.copyBytes(to: copy.assumingMemoryBound(to: UInt8.self), count: bytes.count)
+        outstanding.withLock { $0 += 1 }
+        return Data(
+            bytesNoCopy: copy, count: bytes.count,
+            deallocator: .custom { [self] storage, _ in
+                storage.deallocate()
+                outstanding.withLock { $0 -= 1 }
+            })
+    }
+}
+
+@MainActor
+private func renderTracked(_ lifetime: ByteLifetime, original: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let reading = try await owner.open(OpenPDF(data: lifetime.tracked()))
+    guard original else { return }
+    let bounds = NSRect(x: 0, y: 0, width: 820, height: 740)
+    let view = OriginalReader(frame: bounds, owner: owner)
+    let window = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    defer { window.close() }
+    try view.display(reading.revision, at: reading.anchor, scheme: .dark)
+    try autoreleasepool {
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: bounds))
+        view.cacheDisplay(in: bounds, to: rep)
+    }
+}
+
+@Test @MainActor
+func closingEveryReaderReleasesAllSnapshotBackingStores() async throws {
+    _ = NSApplication.shared
+    for original in [false, true] {
+        let tracker = ByteLifetime()
+        for _ in 1...4 {
+            try await renderTracked(tracker, original: original)
+        }
+        let start = ContinuousClock.now
+        while tracker.count > 0 && ContinuousClock.now - start < .seconds(2) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(tracker.count == 0, "Original requested \(original)")
+    }
+}
