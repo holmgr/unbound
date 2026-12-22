@@ -119,7 +119,8 @@ extension LibraryStore {
         guard context.permit === edit.permit, context.window == edit.window,
             edit.document == context.document, change.choice.id == edit.record.revision
         else { throw ReadingError.stale }
-        try CatalogDatabase.transaction(files, .write, permit: context.permit) { db in
+        let committed = { [checkpoint] in checkpoint(.committedActivation) }
+        try CatalogDatabase.transaction(files, .write, permit: context.permit, didCommit: committed) { db in
             var document = try db.document(context.document)
             let target = try document.target(of: change.choice)
             guard document.defaultRevision == change.expectedDefault, target.body?.id == change.body else {
@@ -145,6 +146,7 @@ extension LibraryStore {
             document.defaultRevision = target.id
             document.deferred?[context.window] = nil
             try db.save(document)
+            checkpoint(.willCommitActivation)
         }
     }
 }

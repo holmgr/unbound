@@ -5,12 +5,19 @@ public struct TransferTicket: Sendable {
     let permit: SessionPermit
 }
 
+/// Synchronous, payload-free observations of durability boundaries. The production
+/// store performs no work here. An observer cannot grant access or skip a check.
+package enum StorageCheckpoint: Sendable {
+    case willCommitActivation, committedActivation
+}
+
 public actor LibraryStore {
     private static let queue = DispatchSerialQueue(label: "com.holmgr.Unbound.library", qos: .userInitiated)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
     let now: @Sendable () -> Date
+    let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles
     private var drafts: [UUID: Draft] = [:]
 
@@ -25,6 +32,14 @@ public actor LibraryStore {
     }
 
     public init(root: URL, scope: Protection, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(root: root, scope: scope, now: now, checkpoint: { _ in })
+    }
+
+    package init(
+        root: URL, scope: Protection, now: @escaping @Sendable () -> Date,
+        checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void
+    ) {
+        self.checkpoint = checkpoint
         self.now = now
         self.scope = scope
         files = ManagedFiles(root: root, scope: scope)

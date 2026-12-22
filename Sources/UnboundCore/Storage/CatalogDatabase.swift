@@ -34,7 +34,7 @@ final class CatalogDatabase {
 
     static func transaction<T: Sendable>(
         _ files: ManagedFiles, _ access: Access, permit: SessionPermit,
-        _ work: (CatalogDatabase) throws -> T
+        didCommit: () -> Void = {}, _ work: (CatalogDatabase) throws -> T
     ) throws -> T {
         try permit.require(files.scope)
         try Task.checkCancellation()
@@ -59,7 +59,14 @@ final class CatalogDatabase {
             let result = try work(catalog)
             try catalog.validate()
             try catalog.execute("COMMIT")
-            try catalog.validate()
+            if access == .write {
+                // A cancelled task cannot undo a successful SQLite commit. Its caller
+                // still needs the durable result to advance the consenting window.
+                didCommit()
+                try permit.require(files.scope)
+            } else {
+                try catalog.validate()
+            }
             return result
         } catch {
             if sqlite3_get_autocommit(connection) == 0 { try? catalog.execute("ROLLBACK") }
