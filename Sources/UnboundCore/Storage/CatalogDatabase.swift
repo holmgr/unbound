@@ -151,6 +151,22 @@ final class CatalogDatabase {
         guard matched else { throw StorageFailure.corrupt }
     }
 
+    /// Derive the inventory from the database, so a damaged discriminator
+    /// cannot hide a retained body from the recovery pass.
+    func kinds() throws -> [CatalogKind] {
+        try validate()
+        var kinds: [CatalogKind] = []
+        try rows("SELECT DISTINCT kind FROM objects") { row in
+            try validate()
+            guard sqlite3_column_type(row, 0) == SQLITE_INTEGER,
+                let value = Int(exactly: sqlite3_column_int64(row, 0)),
+                let kind = CatalogKind(rawValue: value)
+            else { throw StorageFailure.corrupt }
+            kinds.append(kind)
+        }
+        return kinds
+    }
+
     func ids(_ kind: CatalogKind) throws -> [UUID] {
         try validate()
         var result: [UUID] = []

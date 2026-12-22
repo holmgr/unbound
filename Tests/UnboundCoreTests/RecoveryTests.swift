@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 import UnboundFixtures
 
@@ -105,5 +106,48 @@ func recoveryRefusesCleanupUntilEveryInterruptedSaveIsWellFormed() async throws 
             try $0.remove(invalid, kind: .recovery)
         }
         #expect(try await store.recover(permit: permit).stages == 1)
+    }
+}
+
+@Test @MainActor
+func recoveryRefusesCleanupWhenAnUnknownRowMayOwnAPinnedBody() async throws {
+    for scope in [Protection.ordinary, .protected] {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let dates = TestDates()
+        let session = WindowSession(scope: scope, authenticator: StorageOwner())
+        defer { session.close() }
+        if scope == .protected { try await session.unlock() }
+        let grant = try session.permit()
+        let store = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+        let entry = try await store.saveTestManual(
+            .original, response: dates.response("public"), permit: grant)
+        let item = try await store.pin(entry.item.id, enabled: true, permit: grant)
+        try #require(item.isPinned)
+        let body = try #require(space.files.first(where: { $0.pathExtension == "body" }))
+        let original = try Data(contentsOf: body)
+        let files = await store.files
+        let abandoned = files.path(UUID(), staged: true)
+        try Data([1]).write(to: abandoned)
+        func setKind(_ value: String) throws {
+            var raw: OpaquePointer?
+            let path = files.directory.appending(component: "catalog.sqlite").path
+            try #require(sqlite3_open(path, &raw) == SQLITE_OK)
+            defer { sqlite3_close(raw) }
+            let query = "UPDATE objects SET kind = \(value) WHERE id = '\(item.id.uuidString)'"
+            try #require(sqlite3_exec(raw, query, nil, nil, nil) == SQLITE_OK)
+            try #require(sqlite3_changes(raw) == 1)
+        }
+        for value in ["127", "4294967297", "-1"] {
+            try setKind(value)
+            let fresh = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+            await #expect(throws: StorageFailure.corrupt) { try await fresh.recover(permit: grant) }
+            #expect(FileManager.default.fileExists(atPath: abandoned.path))
+            let restored = try? Data(contentsOf: body)
+            #expect(restored == original)
+        }
+        try setKind(String(CatalogKind.document.rawValue))
+        #expect(try await store.recover(permit: grant).stages == 1)
+        #expect(try await store.item(item.id, permit: grant).isPinned)
     }
 }

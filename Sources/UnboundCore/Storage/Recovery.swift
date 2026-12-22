@@ -72,23 +72,28 @@ extension LibraryStore {
         var references = Set<UUID>()
         // Authenticate the entire catalog before any destructive cleanup.
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
-            for id in try db.ids(.document) {
-                let record = try db.document(id)
-                _ = try record.revision(record.defaultRevision)
-                _ = try record.revision(record.publisher)
-                for (id, revision) in record.revisions {
-                    guard revision.id == id else { throw StorageFailure.corrupt }
-                    if let body = revision.body {
-                        guard body.scope == scope else { throw StorageFailure.corrupt }
-                        references.insert(body.id)
+            for kind in try db.kinds() {
+                for id in try db.ids(kind) {
+                    switch kind {
+                    case .document:
+                        let record = try db.document(id)
+                        _ = try record.revision(record.defaultRevision)
+                        _ = try record.revision(record.publisher)
+                        for (id, revision) in record.revisions {
+                            guard revision.id == id else { throw StorageFailure.corrupt }
+                            if let body = revision.body {
+                                guard body.scope == scope else { throw StorageFailure.corrupt }
+                                references.insert(body.id)
+                            }
+                        }
+                    case .local: _ = try db.local(id)
+                    case .window:
+                        guard try db.window(id) != nil else { throw StorageFailure.corrupt }
+                    case .recovery:
+                        _ = try db.recoveryDocument(id)
+                        report.interrupted += 1
                     }
                 }
-            }
-            for id in try db.ids(.local) { _ = try db.local(id) }
-            for id in try db.ids(.window) { _ = try db.window(id) }
-            for id in try db.ids(.recovery) {
-                _ = try db.recoveryDocument(id)
-                report.interrupted += 1
             }
         }
         report.missing = references.subtracting(inventory.bodies).count
