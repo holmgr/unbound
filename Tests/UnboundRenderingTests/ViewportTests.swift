@@ -56,3 +56,49 @@ func revealingAReferenceUsesTextKitTwoAndReportsAVisibleSourceLineWithoutSelecti
     #expect(reader.visiblePosition == nil)
     #expect(throws: ReadingError.closed) { try reader.reveal(anchor) }
 }
+
+@Test @MainActor
+func reflowPreservesTheCurrentLineAcrossNeighborExtractionStyleAndResize() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let reading = try await owner.open(OpenPDF(data: ScaleManual.text()))
+    let reader = NativeReader(frame: NSRect(x: 0, y: 0, width: 900, height: 640), owner: owner)
+    let host = NSWindow(contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    host.isReleasedWhenClosed = false
+    host.contentView = reader
+    defer {
+        owner.close()
+        host.close()
+    }
+    let middle = try await owner.slice(pages: 4..<8, for: reading.revision)
+    try reader.display(middle, scheme: .light, increasedContrast: false)
+    let flow = try owner.read(middle)
+    let anchor = try #require(
+        flow.items.first(where: { $0.block?.text.hasPrefix("Record 39.") == true })?.block?.id)
+    try reader.reveal(anchor, distanceFromTop: 16)
+    let start = reader.visiblePosition
+    let initial = try #require(start)
+    #expect(initial.page == 5)
+    let baseline = try visibleLine(reader, position: initial, flow: flow)
+    let around = try await owner.slice(pages: 1..<11, for: reading.revision)
+    try reader.display(around, scheme: .light, increasedContrast: false)
+    let completed = try owner.read(around)
+    let expanded = try visibleLine(reader, position: initial, flow: completed)
+    #expect(abs(expanded - baseline) < 3)
+    var style = reading.style
+    style.pointSize = 25
+    style.measure = 570
+    style.lineHeight = 1.8
+    try owner.perform(.style(style))
+    try reader.display(around, scheme: .dark, increasedContrast: true)
+    let styled = try visibleLine(reader, position: initial, flow: completed)
+    #expect(abs(styled - baseline) < 4)
+    for width: CGFloat in [500, 1010] {
+        host.setContentSize(NSSize(width: width, height: 590))
+        reader.layoutSubtreeIfNeeded()
+        let resized = try visibleLine(reader, position: initial, flow: completed)
+        #expect(abs(resized - baseline) < 4)
+    }
+    #expect(reader.isUsingTextKit2)
+    #expect(reader.text.selectedRange().length == 0)
+}

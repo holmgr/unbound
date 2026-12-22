@@ -7,6 +7,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     private weak var owner: WindowSession?
     private var slice: ReadingSlice?
     private var measure: CGFloat = 660
+    private var aligningViewport = false
     let text = PassageView(usingTextLayoutManager: true)
     public var onOriginal: ((Int) -> Void)?
     public var isUsingTextKit2: Bool { text.textLayoutManager != nil }
@@ -71,6 +72,18 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         layout?.textViewportLayoutController.layoutViewport()
     }
 
+    public override func setFrameSize(_ newSize: NSSize) {
+        guard !aligningViewport, newSize != frame.size, let saved = captureViewport() else {
+            super.setFrameSize(newSize)
+            return
+        }
+        aligningViewport = true
+        defer { aligningViewport = false }
+        super.setFrameSize(newSize)
+        tile()
+        try? reveal(saved.position, distanceFromTop: saved.y)
+    }
+
     public override func tile() {
         super.tile()
         if documentView === text { setMargins() }
@@ -88,6 +101,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         let colors = style.palette.colors(system: scheme, increasedContrast: increasedContrast)
         let attributed = try NativeTypesetter.render(
             flow, style: style, colors: colors, permit: owner.permit())
+        let viewport = captureViewport()
         let oldRange = text.selectedRange()
         let oldPosition = oldRange.length > 0 ? selectionStart : nil
         try owner.bind(self, to: slice.revision)
@@ -113,6 +127,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
             text.setSelectedRange(NSRange(location: start, length: oldRange.length))
         } else {
             text.setSelectedRange(NSRange(location: 0, length: 0))
+        }
+        if let viewport, flow.offset(for: viewport.position) != nil {
+            try reveal(viewport.position, distanceFromTop: viewport.y)
         }
     }
 
@@ -192,14 +209,24 @@ final class PassageView: NSTextView {
 extension NativeReader {
     public var visiblePosition: SourcePosition? {
         guard let owner, let slice, let flow = try? owner.read(slice),
-            !flow.text.isEmpty, !text.visibleRect.isEmpty
+            !flow.text.isEmpty, !contentView.documentVisibleRect.isEmpty
         else { return nil }
-        let visible = text.visibleRect
+        // The text view is already clipped by the new window during setFrameSize.
+        // The clip view still describes the actual pre-resize passage.
+        let visible = contentView.documentVisibleRect
         let point = NSPoint(
             x: text.textContainerOrigin.x + 1,
             y: visible.minY + min(20, visible.height * 0.1))
         let index = text.characterIndexForInsertion(at: point)
         return flow.position(at: index)
+    }
+
+    private func captureViewport() -> (position: SourcePosition, y: CGFloat)? {
+        guard let owner, let slice, let flow = try? owner.read(slice),
+            let position = visiblePosition, let index = flow.offset(for: position),
+            let line = lineFrame(at: index), line.intersects(contentView.documentVisibleRect)
+        else { return nil }
+        return (position, line.minY - contentView.documentVisibleRect.minY)
     }
 
     private func lineFrame(at index: Int) -> NSRect? {
@@ -227,6 +254,11 @@ extension NativeReader {
             throw ReadingError.invalidPosition
         }
         layoutSubtreeIfNeeded()
+        // Stabilize TextKit's estimated fragment heights in this bounded slice before scrolling.
+        if let layout = text.textLayoutManager, let range = layout.textContentManager?.documentRange {
+            layout.ensureLayout(for: range)
+            layout.textViewportLayoutController.layoutViewport()
+        }
         text.scrollRangeToVisible(NSRange(location: index, length: 0))
         guard let frame = lineFrame(at: index), frame.minY.isFinite else {
             throw ReadingError.invalidPosition
