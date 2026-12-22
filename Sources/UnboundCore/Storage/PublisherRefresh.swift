@@ -3,6 +3,7 @@ import Foundation
 public enum RefreshResult: Equatable, Sendable {
     case candidate(UUID)
     case unchanged
+    case retryUnconditionally, onlineOnly
 }
 
 struct RefreshAttempt: Sendable {

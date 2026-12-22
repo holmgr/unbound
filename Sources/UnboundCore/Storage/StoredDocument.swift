@@ -53,7 +53,8 @@ struct StoredDocument: Codable, Sendable {
         let policy = current.response.policy
         return LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
-            publisher: publisher, reuse: intact ? policy.reuse(at: date) : .connectionRequired,
+            publisher: publisher,
+            reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
             isFresh: intact && policy.isFresh(at: date), isPinned: pinned, verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try revision(publisher).response.policy.verifiedAt,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0
