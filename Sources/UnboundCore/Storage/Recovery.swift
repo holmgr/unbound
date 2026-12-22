@@ -37,6 +37,7 @@ extension ManagedFiles {
     struct Inventory {
         var stages = Set<UUID>()
         var bodies = Set<UUID>()
+        var markers = Set<UUID>()
     }
 
     func inventory() throws -> Inventory {
@@ -44,7 +45,7 @@ extension ManagedFiles {
         var result = Inventory()
         do {
             for item in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-                guard ["partial", "body"].contains(item.pathExtension),
+                guard ["partial", "body", "view"].contains(item.pathExtension),
                     let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
                     item.lastPathComponent == id.uuidString + "." + item.pathExtension,
                     try manager.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType
@@ -52,6 +53,8 @@ extension ManagedFiles {
                 else { continue }
                 if item.pathExtension == "partial" {
                     result.stages.insert(id)
+                } else if item.pathExtension == "view" {
+                    result.markers.insert(id)
                 } else {
                     result.bodies.insert(id)
                 }
@@ -70,6 +73,7 @@ extension LibraryStore {
         let inventory = try files.inventory()
         var report = RecoveryReport()
         var references = Set<UUID>()
+        var viewable = Set<UUID>()
         // Authenticate the entire catalog before any destructive cleanup.
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             for kind in try db.kinds() {
@@ -84,6 +88,7 @@ extension LibraryStore {
                             if let body = revision.body {
                                 guard body.scope == scope else { throw StorageFailure.corrupt }
                                 references.insert(body.id)
+                                viewable.insert(revision.id)
                             }
                         }
                     case .local: _ = try db.local(id)
@@ -94,6 +99,18 @@ extension LibraryStore {
                         report.interrupted += 1
                     }
                 }
+            }
+        }
+        for id in inventory.markers.subtracting(viewable) {
+            try permit.check()
+            try Task.checkCancellation()
+            do {
+                let unused = try RevisionLease(files, revision: id, exclusive: true)
+                try unused.retire(in: files)
+            } catch StorageFailure.conflict {
+                // A window can keep viewing a response that has since lost offline permission.
+            } catch StorageFailure.corrupt {
+                // Never delete an unexpected file just because the name matches.
             }
         }
         report.missing = references.subtracting(inventory.bodies).count

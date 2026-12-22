@@ -151,3 +151,45 @@ func recoveryRefusesCleanupWhenAnUnknownRowMayOwnAPinnedBody() async throws {
         #expect(try await store.item(item.id, permit: grant).isPinned)
     }
 }
+
+@Test @MainActor
+func recoveryDiscardsOnlyAbandonedViewMarkersAfterAuthenticatingTheCatalog() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let stranger = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer {
+        session.close()
+        stranger.close()
+    }
+    try await session.unlock()
+    try await stranger.unlock()
+    let grant = try session.permit()
+    let first = try await store.saveTestManual(
+        .original, response: TestDates().response("public"), permit: grant
+    ).item
+    try await session.openSaved(first.id, from: store)
+    let live = UUID()
+    let idle = UUID()
+    let folder = space.root.appending(component: "Protected.noindex")
+    func location(_ id: UUID) -> URL { folder.appending(component: id.uuidString + ".view") }
+    let bad = location(UUID())
+    let symbolic = location(UUID())
+    try Data([42]).write(to: bad)
+    try FileManager.default.createSymbolicLink(at: symbolic, withDestinationURL: bad)
+    _ = try await store.reserveRevision(idle, forReclaiming: true, permit: grant)
+    var lease: RevisionLease? = try await store.reserveRevision(live, forReclaiming: false, permit: grant)
+    await #expect(throws: StorageFailure.corrupt) { try await store.recover(permit: stranger.permit()) }
+    #expect(FileManager.default.fileExists(atPath: location(idle).path))
+    _ = try await store.recover(permit: grant)
+    #expect(!FileManager.default.fileExists(atPath: location(idle).path))
+    #expect(FileManager.default.fileExists(atPath: location(first.revision).path))
+    #expect(FileManager.default.fileExists(atPath: location(live).path))
+    #expect(lease != nil)
+    lease = nil
+    _ = try await store.recover(permit: grant)
+    #expect(!FileManager.default.fileExists(atPath: location(live).path))
+    #expect(try Data(contentsOf: bad) == Data([42]))
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: symbolic.path) == bad.path)
+}

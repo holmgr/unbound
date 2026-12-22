@@ -6,6 +6,7 @@ import Foundation
 /// actual PDF immediately. A process exit releases all its locks.
 final class RevisionLease: Sendable {
     private let descriptor: Int32
+    private let marker: String?
 
     init(_ files: ManagedFiles, revision: UUID, exclusive: Bool) throws {
         let parent = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
@@ -30,8 +31,26 @@ final class RevisionLease: Sendable {
         guard fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
             current.st_dev == status.st_dev, current.st_ino == status.st_ino, current.st_nlink == 1
         else { throw StorageFailure.conflict }
+        marker = exclusive ? name : nil
         descriptor = fd
         keep = true
+    }
+
+    /// Only the exclusive holder can retire its own marker. A reader
+    /// racing unlink must pass the inode check after acquiring its lock.
+    func retire(in files: ManagedFiles) throws {
+        guard let marker else { throw StorageFailure.conflict }
+        let parent = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
+        guard parent >= 0 else { throw StorageFailure.unavailable }
+        defer { Darwin.close(parent) }
+        var actual = stat()
+        var path = stat()
+        guard fstat(descriptor, &actual) == 0,
+            fstatat(parent, marker, &path, AT_SYMLINK_NOFOLLOW) == 0,
+            actual.st_dev == path.st_dev, actual.st_ino == path.st_ino,
+            path.st_nlink == 1, path.st_size == 0
+        else { throw StorageFailure.conflict }
+        guard unlinkat(parent, marker, 0) == 0 else { throw StorageFailure.unavailable }
     }
 
     deinit {
