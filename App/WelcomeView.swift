@@ -46,7 +46,7 @@ struct WelcomeView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .accessibilityIdentifier("welcome.open")
-            .help("Choose a PDF to read (⌘O)")
+            .accessibilityHint("Choose a PDF to read (⌘O)")
             .padding(.top, recents ? 4 : 16)
             if reader.filesUnavailable && reader.recovery.state != .unavailable {
                 Text("Recent PDFs couldn’t be loaded.")

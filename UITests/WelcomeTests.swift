@@ -52,6 +52,25 @@ final class WelcomeTests: XCTestCase {
     }
 
     @MainActor
+    func testWelcomeAccessibilityWhileHoveringOpen() throws {
+        for name in ["light", "dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-appearance", name, "-ApplePersistenceIgnoreState", "YES"]
+            app.launch()
+            let open = app.buttons["welcome.open"]
+            guard open.waitForExistence(timeout: 8) else { return XCTFail("Missing Open PDF") }
+            open.hover()
+            // Hover help appears asynchronously and is part of the window audit.
+            if app.helpTags.firstMatch.waitForExistence(timeout: 2) {
+                XCTAssertFalse(app.helpTags.firstMatch.label.isEmpty)
+            }
+            XCTAssertEqual(open.label, "Open PDF…")
+            try app.performAccessibilityAudit()
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testWelcomeAccessibility() throws {
         for name in ["light", "dark"] {
             let app = XCUIApplication()
