@@ -52,7 +52,9 @@ final class OrdinaryScene {
         return nil
     }
 
-    func settle(line: Int = #line, until ready: @MainActor () -> Bool) async throws {
+    func settle(at location: SourceLocation = #_sourceLocation, until ready: @MainActor () -> Bool)
+        async throws
+    {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         repeat {
             view.layoutSubtreeIfNeeded()
@@ -60,7 +62,8 @@ final class OrdinaryScene {
             if ready() { return }
             try await Task.sleep(for: .milliseconds(16))
         } while ContinuousClock.now < deadline
-        throw Failure.timeout(line)
+        Issue.record("The ordinary scene did not reach the expected state.", sourceLocation: location)
+        throw Failure.timeout(location.line)
     }
 
     enum Failure: Error {

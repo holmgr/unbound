@@ -58,6 +58,17 @@ final class WelcomeTests: XCTestCase {
             app.launchArguments = ["-appearance", name, "-ApplePersistenceIgnoreState", "YES"]
             app.launch()
             XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
+            let window = app.windows.firstMatch
+            let groups = window.descendants(matching: .group).allElementsBoundByIndex
+            XCTAssertTrue(groups.contains { $0.label == "Welcome" })
+            XCTAssertTrue(groups.contains { $0.label == "Reader window" })
+            let images = window.images.allElementsBoundByIndex
+            for group in groups where group.frame.width == window.frame.width {
+                XCTAssertFalse(group.label.isEmpty, "A full-width group needs a purpose")
+            }
+            XCTAssertFalse(images.contains { $0.frame.width > 32 }, "Only announce the Unbound heading")
+            XCTAssertEqual(window.staticTexts.matching(identifier: "welcome.title").count, 1)
+            XCTAssertTrue(window.buttons["welcome.open"].isEnabled)
             try app.performAccessibilityAudit()
             app.terminate()
         }

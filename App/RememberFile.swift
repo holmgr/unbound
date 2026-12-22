@@ -66,8 +66,15 @@ struct FileAccessButton: View {
 /// reflow without taking over the preferred position for future opens.
 struct ReaderFocus: NSViewRepresentable {
     let reader: ReaderWindow
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.contentView?.setAccessibilityLabel(String(localized: "Reader window"))
+        }
+    }
+
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = Anchor()
         view.setAccessibilityElement(false)
         reader.checkFocus { [weak view] in view?.window?.isKeyWindow == true }
         return view

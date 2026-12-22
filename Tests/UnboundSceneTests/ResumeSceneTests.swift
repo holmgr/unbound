@@ -8,8 +8,16 @@ extension OrdinaryScene {
     // SwiftUI publishes accessibility elements through Objective-C selectors.
     // They are not NSView subclasses or formal NSAccessibilityProtocol instances.
     func element(_ identifier: String) -> AnyObject? {
-        for node in view.accessibilityChildrenInNavigationOrder() ?? [] {
+        var queue: [AnyObject] = [view]
+        var seen = Set<ObjectIdentifier>()
+        while let node = queue.popLast(), seen.count < 1024 {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
             if node.accessibilityIdentifier?() == identifier { return node }
+            // Follow only the navigation tree, including named content groups.
+            // Reaching into backing subviews would bypass modal hiding.
+            if let children = node.accessibilityChildrenInNavigationOrder?() as NSArray? {
+                for child in children.reversed() { queue.append(child as AnyObject) }
+            }
         }
         return nil
     }

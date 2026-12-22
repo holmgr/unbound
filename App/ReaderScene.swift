@@ -65,6 +65,10 @@ struct ReaderScene: View {
         }
         .background(.background)
         .disabled(reader.savedChange != nil || reader.libraryID != nil)
+        // Apply modal visibility to one container. Setting hidden to false
+        // on every child also exposes decorative images to VoiceOver.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(reader.display.reading == nil ? Text("Welcome") : Text("Document"))
         .accessibilityHidden(reader.savedChange != nil || reader.libraryID != nil)
         .overlay {
             if let token = reader.libraryID {
