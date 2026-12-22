@@ -24,7 +24,7 @@ Normalize to NFC and split on Unicode whitespace. Join a wrap hyphen only at an 
 
 ## Reading-quality corpus
 
-The [corpus checks](../Tests/UnboundCoreTests/Corpus) create real PDFs locally. The prose, numbers, layout and diagrams were authored for these tests. No imported documents, private inputs or downloaded fonts. Keep T1–T4 together. The target set has 24 documents in 21 families. Reserve H01–H05 as five different families for evaluation after development. The scale inputs below do not count toward this split.
+The [corpus checks](../Tests/UnboundCoreTests/Corpus) create real PDFs locally. The prose, numbers, layout and diagrams were authored for these tests. No imported documents, private inputs or downloaded fonts. Keep T1–T4 together. The frozen set has 24 documents in 21 families. H01–H05 are reserved for evaluation after development, five of 24 documents (20.8%) and five of 21 families (23.8%). The scale inputs below do not count toward this split.
 
 The tests compare each clean document with a separate transcript and verify every required phrase in order on the specified page. Each phrase must round-trip through the shared Reader offset map, its matched source line must equal PDFKit's underlying text and its selection must cover the marked baseline within two PDF points. Manual labels can additionally require block kind, exact code spacing and warning reason. Check warning links at the page level and activation through the native view. The scorer has deliberately broken controls for missing pages, bad order, missing warnings, false fallback and incorrect links. It emits only document codes and counts.
 
@@ -42,6 +42,10 @@ The tests compare each clean document with a separate transcript and verify ever
 | D11–D12 | Side-by-side prose and a gridless inventory. Preserve the surrounding passages and flag each page for Original. |
 | D13–D14 | A raised exponent and a rotated spine title must trigger layout warnings even on a page of selectable text. |
 | D15 | Preserve three bullet items as separate ordered blocks. |
+| H01–H02 | Two complete prose transcripts. An accented café scene with embedded fonts and a two-chapter keeper story with a genuine compound. |
+| H03 | An indented shelf card configuration with leading zeros, a heading and instructions. |
+| H04 | A two-page sewing manual. Confirm the selectable caption and link to a diagram of four squares. |
+| H05 | A luggage stub with perpendicular text. Flag the layout and keep the horizontal instructions in order. |
 
 Layout warnings use geometry and PDF paint operators. A rotated baseline, text rise, invisible text, exceptional spacing or two differently sized baselines in one selection can signal lost meaning. The controls exercise these cases. No general table or formula recognition guarantee.
 
