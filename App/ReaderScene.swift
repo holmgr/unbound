@@ -29,16 +29,7 @@ struct ReaderScene: View {
     var body: some View {
         VStack(spacing: 0) {
             if reader.isOpening {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text("Opening PDF…")
-                    Spacer()
-                    Button("Cancel") { reader.cancelOpen() }
-                        .keyboardShortcut(.cancelAction)
-                        .accessibilityIdentifier("open.cancel")
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+                OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: reader.cancelOpen)
                 Divider()
             }
             if let problem = reader.problem, reader.savedChange == nil {

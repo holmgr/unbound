@@ -16,12 +16,18 @@ final class OrdinaryScene {
 
     init(
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
-        restoration: Binding<String?>? = nil
+        restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil
     ) {
         #expect(HostedScene.isActive)
         _ = NSApplication.shared
         let id = restoration?.wrappedValue.flatMap(UUID.init(uuidString:)) ?? UUID()
-        reader = ReaderWindow(session: WindowSession(scope: .ordinary, id: id), store: store)
+        let owner = WindowSession(scope: .ordinary, id: id)
+        if let client {
+            #expect(store == nil && client.store.scope == .ordinary)
+            reader = ReaderWindow(session: owner, client: client)
+        } else {
+            reader = ReaderWindow(session: owner, store: store)
+        }
         self.dark = dark
         let host = NSHostingController(
             rootView: ReaderScene(reader: reader, restoration: restoration).environment(
