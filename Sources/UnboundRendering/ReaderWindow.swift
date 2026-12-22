@@ -15,6 +15,7 @@ public final class ReaderWindow: ReadingSurface {
     public let recovery: WindowRecovery
     public let removal: FileRemoval
     public let changes: LocalReview
+    public let link: WindowLink
     public let finder: WindowFind
     public let pages: WindowContents
     public var session: WindowSession { display.session }
@@ -102,6 +103,7 @@ public final class ReaderWindow: ReadingSurface {
         recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
+        link = WindowLink(display: display, client: client)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
@@ -511,6 +513,7 @@ public final class ReaderWindow: ReadingSurface {
                 if case .file = source, self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
                 guard self.request == id else { return }
+                self.link.attach(temporaryHost: self.openingHost)
                 await self.changes.attach()
                 if source.accepting || source.selection != nil && self.display.progress.document != nil {
                     await self.loadRecentFiles()

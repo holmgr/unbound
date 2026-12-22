@@ -1,0 +1,109 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+public final class WindowLink: ReadingSurface {
+    public enum Status: Equatable { case inactive, inspecting, ready, temporary, unavailable }
+    public private(set) var status = Status.inactive
+    public private(set) var item: LibraryItem?
+    public private(set) var choices: [RevisionChoice] = []
+    public private(set) var host: String?
+
+    private let display: ReadingPresentation
+    private let client: LinkedLibrary?
+    private let wait: @Sendable (TimeInterval) async throws -> Void
+    private var session: WindowSession { display.session }
+
+    package init(
+        display: ReadingPresentation, client: LinkedLibrary?,
+        wait: @escaping @Sendable (TimeInterval) async throws -> Void = {
+            try await Task.sleep(for: .seconds($0))
+        }
+    ) {
+        self.display = display
+        self.client = client
+        self.wait = wait
+    }
+
+    @ObservationIgnored private var current = UUID()
+    @ObservationIgnored private var inspecting: Task<Void, Never>?
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+
+    /// Never delay the first page on an integrity scan of a large saved body.
+    @discardableResult package func attach(temporaryHost: String? = nil) -> Task<Void, Never>? {
+        clearReading()
+        guard let reading = try? session.perform(.inspect), reading.origin != .local,
+            (try? session.bind(self, to: reading.revision)) != nil
+        else { return nil }
+        if reading.origin == .onlineOnly {
+            status = .temporary
+            host = temporaryHost
+            return nil
+        }
+        status = .inspecting
+        return inspect()
+    }
+
+    /// Re-evaluate the saved copies on wake, clock changes and expiry.
+    /// No link is contacted, even for an expired must-revalidate response.
+    @discardableResult public func inspect() -> Task<Void, Never>? {
+        guard status != .inactive, status != .temporary, let client,
+            let grant = try? session.permit()
+        else { return nil }
+        resetInspection()
+        status = .inspecting
+        let request = current
+        let work = Task { [weak self] in
+            guard let self, self.current == request else { return }
+            defer { if self.current == request { self.inspecting = nil } }
+            do {
+                let item = try await self.session.linkedItem(in: client.store)
+                try Task.checkCancellation()
+                let choices = try await self.session.revisionChoices(in: client.store)
+                let now = client.store.now()
+                guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
+                if item.reuse == .onlineOnly { self.display.progress.clearReading() }
+                self.item = item
+                self.host = item.host
+                self.choices = choices
+                self.status = .ready
+                self.scheduleExpiry(after: now, request: request)
+            } catch {
+                guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
+                self.status = .unavailable
+            }
+        }
+        inspecting = work
+        return work
+    }
+
+    private func scheduleExpiry(after now: Date, request: UUID) {
+        let deadlines = choices.compactMap { choice -> Date? in
+            if case .offlineUntil(let date) = choice.reuse { return date }
+            return nil
+        }
+        guard let next = (deadlines + [item?.freshUntil].compactMap { $0 }).min() else { return }
+        let interval = max(0, next.timeIntervalSince(now))
+        expiry = Task { [weak self, wait] in
+            do { try await wait(interval) } catch { return }
+            guard !Task.isCancelled, self?.current == request else { return }
+            self?.inspect()
+        }
+    }
+
+    private func resetInspection() {
+        current = UUID()
+        inspecting?.cancel()
+        inspecting = nil
+        expiry?.cancel()
+        expiry = nil
+        item = nil
+        choices = []
+    }
+
+    public func clearReading() {
+        resetInspection()
+        host = nil
+        status = .inactive
+    }
+}

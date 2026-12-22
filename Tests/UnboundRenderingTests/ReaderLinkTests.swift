@@ -51,6 +51,10 @@ func readerOpensOnlySubmittedAddressesAndRestoresWithoutAPageTurnOrNetwork() asy
     await restored.value
     #expect(fresh.display.reading?.revision == page.revision)
     #expect(fresh.display.progress.document == page.document && fresh.problem == nil)
+    let readingStatus = try #require(fresh.link.inspect())
+    await readingStatus.value
+    #expect(fresh.link.item?.revision == page.revision)
+    #expect(fresh.link.item?.reuse == .offline && fresh.link.host == "manuals.example.com")
     #expect(await fresh.finishWrites())
     #expect(server.requests.count == 1)
 }
@@ -83,6 +87,8 @@ func publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest() async t
     #expect(reader.display.reading?.origin == .onlineOnly && reader.display.reading?.summary.pageCount == 5)
     #expect(!reader.canRemember && !reader.canRetry && reader.problem == nil)
     #expect(reader.display.progress.status == .inactive)
+    #expect(reader.link.status == .temporary && reader.link.host == "manuals.example.com")
+    #expect(reader.link.item == nil && reader.link.choices.isEmpty && reader.link.inspect() == nil)
     #expect(try await store.documentIDs(permit: reader.session.permit()) == [before.document])
     #expect(server.requests.count == 3)
 }
