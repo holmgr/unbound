@@ -290,12 +290,20 @@ public final class WindowSession {
             }
         }
         if let change = request.activation {
-            try require(change.choice.context)
-            let prior = try perform(.inspect)
-            guard prior.anchor == change.previous.passage.position,
-                prior.mode == change.previous.mode, prior.style == change.previous.style
-            else { throw ReadingError.stale }
-            reading.appearance = prior.appearance
+            switch change.decision {
+            case .displayed(let choice, let previous):
+                try require(choice.context)
+                let prior = try perform(.inspect)
+                guard prior.anchor == previous.passage.position,
+                    prior.mode == previous.mode, prior.style == previous.style
+                else { throw ReadingError.stale }
+                reading.appearance = prior.appearance
+            case .saved(let review):
+                guard ticket.id == review.ticket.id, review.choice.context.permit === grant,
+                    review.choice.context.window == id, review.store === change.store,
+                    request.revision == review.id, request.document == review.document
+                else { throw ReadingError.stale }
+            }
             let record = ReadingRecord(
                 order: InputOrder(.focusedNavigation), revision: reading.revision,
                 passage: try page.passage(at: start), style: reading.style, mode: reading.mode)

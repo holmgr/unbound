@@ -1,7 +1,7 @@
 import Foundation
 
 public enum RevisionResolution: Sendable {
-    case automatic, beginning, previousPosition
+    case automatic, beginning, previousPosition, samePage
     case match(SourcePosition)
 }
 
@@ -10,9 +10,22 @@ public enum RevisionResult: Sendable, Equatable {
     case needsChoice(PassageMatch)
 }
 
+enum RevisionDecision: Sendable {
+    case displayed(RevisionChoice, ReadingRecord)
+    case saved(SavedUpdate)
+
+    var choice: RevisionChoice {
+        switch self {
+        case .displayed(let value, _): value
+        case .saved(let review): review.choice
+        }
+    }
+}
+
 struct RevisionActivation: Sendable {
-    let choice: RevisionChoice
-    let previous: ReadingRecord
+    let decision: RevisionDecision
+    var choice: RevisionChoice { decision.choice }
+    let previous: ReadingRecord?
     let returnPosition: SourcePosition?
     let body: UUID
     let expectedDefault: UUID
@@ -34,6 +47,16 @@ enum RevisionTarget: Sendable {
         } else if case .previousPosition = resolution {
             guard let saved = prior else { throw ReadingError.invalidPosition }
             target = saved
+        } else if case .samePage = resolution {
+            // This is an explicit page choice, never an inferred passage match.
+            let source = SourcePDF(data: bytes, permit: permit)
+            do {
+                target = try await source.readingPage(at: passage.position.page).start
+            } catch PDFReadError.pageOutOfBounds {
+                throw ReadingError.invalidPosition
+            }
+            await source.release()
+            try afterSearch()
         } else {
             let source = SourcePDF(data: bytes, permit: permit)
             let result = try await source.resolve(passage)
@@ -72,7 +95,7 @@ extension WindowSession {
         try require(choice.context)
         let current = try captureProgress(.restoreWindow).record
         let ticket = try beginOpen()
-        let (bytes, activation) = try await store.prepare(choice, from: current)
+        let (bytes, activation) = try await store.prepare(.displayed(choice, current))
         return try await displayRevision(
             bytes, activation: activation, ticket: ticket, resolution: resolution)
     }
@@ -80,8 +103,7 @@ extension WindowSession {
     func displayRevision(
         _ bytes: Data, activation: RevisionActivation, ticket: OpenTicket, resolution: RevisionResolution
     ) async throws -> RevisionResult {
-        let choice = activation.choice
-        let current = activation.previous
+        guard case .displayed(let choice, let current) = activation.decision else { throw ReadingError.stale }
         try require(choice.context)
         let mapped = try await mapRevision(
             current, in: bytes, context: choice.context, resolution: resolution,
@@ -117,19 +139,27 @@ extension StoredDocument {
 
 extension LibraryStore {
     func prepare(
-        _ choice: RevisionChoice, from current: ReadingRecord, validation: ViewValidation? = nil
+        _ decision: RevisionDecision, validation: ViewValidation? = nil
     ) throws -> (Data, RevisionActivation) {
+        let choice = decision.choice
         let context = choice.context
         let document = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
             try $0.document(context.document)
         }
         let target = try document.target(of: choice)
+        let previous: ReadingRecord?
+        switch decision {
+        case .displayed(_, let current): previous = current
+        case .saved(let review):
+            guard review.store === self else { throw ReadingError.stale }
+            previous = try document.previousReading(for: review)
+        }
         let bytes = try readForView(target, in: document, permit: context.permit, validation: validation)
         guard let receipt = target.body else { throw StorageFailure.notFound }
         return (
             bytes,
             RevisionActivation(
-                choice: choice, previous: current,
+                decision: decision, previous: previous,
                 returnPosition: document.history?.departures?[context.window]?[choice.id], body: receipt.id,
                 expectedDefault: document.defaultRevision, validation: validation, store: self)
         )
@@ -149,6 +179,9 @@ extension LibraryStore {
             guard document.defaultRevision == change.expectedDefault, target.body?.id == change.body else {
                 throw ReadingError.stale
             }
+            if case .saved(let review) = change.decision {
+                _ = try document.previousReading(for: review)
+            }
             let previous = try document.revision(context.displayed)
             let policy = target.response.policy
             if let validation = change.validation {
@@ -157,9 +190,9 @@ extension LibraryStore {
                 guard policy.mayPin(at: now()) else { throw ReadingError.restricted }
             }
             var history = document.history ?? ReadingHistory()
-            if previous.response.policy.allowsStorage {
+            if previous.response.policy.allowsStorage, let departing = change.previous {
                 var departures = history.departures ?? [:]
-                departures[context.window, default: [:]][previous.id] = change.previous.passage.position
+                departures[context.window, default: [:]][previous.id] = departing.passage.position
                 history.departures = departures
             }
             history.record(edit, allowText: policy.allowsQuotedAnchors)
