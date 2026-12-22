@@ -155,3 +155,30 @@ func cachedMaterialCannotCrossWindowsOrOutliveItsReuseDeadline() async throws {
     owner.close()
     other.close()
 }
+
+@Test @MainActor
+func discoveryListsOnlyCommittedRecordsInsideTheAuthorizedScope() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let vault = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let ordinary = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let stranger = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let normal = WindowSession(scope: .ordinary)
+    try await owner.unlock()
+    try await stranger.unlock()
+    let grant = try owner.permit()
+    let entry = try await vault.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    let pending = try await vault.startLink(
+        PublisherURL("https://example.com/other"), response: dates.response("public"), permit: grant)
+    #expect(try await vault.documentIDs(permit: grant) == [entry.item.id])
+    #expect(try await ordinary.documentIDs(permit: normal.permit()) == [])
+    await #expect(throws: ReadingError.restricted) { try await vault.documentIDs(permit: normal.permit()) }
+    await #expect(throws: StorageFailure.corrupt) { try await vault.documentIDs(permit: stranger.permit()) }
+    owner.lock()
+    await #expect(throws: ReadingError.stale) { try await vault.documentIDs(permit: grant) }
+    await vault.cancel(pending.ticket)
+    stranger.close()
+    normal.close()
+}

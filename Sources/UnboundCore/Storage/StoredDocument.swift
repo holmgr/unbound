@@ -183,3 +183,11 @@ extension WindowSession {
         return try await open(request, ticket: ticket)
     }
 }
+
+extension LibraryStore {
+    public func documentIDs(permit: SessionPermit) throws -> [UUID] {
+        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            try db.ids(.document).map { try db.document($0).id }
+        }
+    }
+}
