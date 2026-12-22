@@ -1,6 +1,7 @@
 import SwiftUI
 import UnboundCore
 import UnboundRendering
+import UniformTypeIdentifiers
 
 struct ReaderScene: View {
     @State private var reader: ReaderWindow
@@ -56,6 +57,12 @@ struct ReaderScene: View {
             }
         }
         .background(.background)
+        .overlay {
+            if reader.showsDropTarget && !reader.session.isLocked {
+                FileDropPrompt().allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [UTType.fileURL], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
         .navigationTitle(Text(verbatim: reader.display.fileName ?? "Unbound"))
         .onAppear { events?.attach(reader, request: request) }
         .focusedSceneValue(reader)
@@ -244,6 +251,7 @@ extension ReaderProblem {
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
+        case .drop: "Drop one PDF here, or choose it with Open PDF."
         }
     }
 }

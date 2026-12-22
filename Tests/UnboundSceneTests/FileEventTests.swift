@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 import UnboundCore
 import UnboundFixtures
@@ -62,4 +62,26 @@ func externalEventsQueueBeforeTheFirstSceneAndAfterClosing() throws {
     events.present { requests.append($0) }
     #expect(Set(requests).count == 3)
     #expect(!empty.isOpening)
+}
+
+@Test @MainActor
+func ordinarySceneFileDropShowsATargetInBothAppearances() async throws {
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
+        defer { scene.close() }
+        scene.reader.showsDropTarget = true
+        try await scene.settle { scene.view.bounds.width >= 480 }
+        let frame = try scene.snapshot("file-drop")
+        var rim = [Int](repeating: 0, count: 4)
+        var base = rim
+        let scale = frame.pixelsWide / 480
+        frame.getPixel(&base, atX: 8 * scale, y: frame.pixelsHigh / 2)
+        frame.getPixel(&rim, atX: 17 * scale, y: frame.pixelsHigh / 2)
+        #expect(zip(rim, base).contains { abs($0 - $1) > 40 })
+        scene.reader.showsDropTarget = false
+        try await scene.settle { scene.view.bounds.width >= 480 }
+        let reset = try scene.snapshot("after-drop")
+        reset.getPixel(&rim, atX: 17 * scale, y: reset.pixelsHigh / 2)
+        #expect(rim == base)
+    }
 }

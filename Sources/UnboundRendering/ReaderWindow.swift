@@ -1,9 +1,10 @@
 import Foundation
 import Observation
 import UnboundCore
+import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable {
-    case missing, permission, invalid, tooLarge, password, changed, unavailable, display
+    case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
 }
 
 @MainActor @Observable
@@ -13,6 +14,7 @@ public final class ReaderWindow {
     public let pages: WindowContents
     public var session: WindowSession { display.session }
     public private(set) var isOpening = false
+    public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
     public private(set) var dimOriginal: Bool
     private var retryFile: URL?
@@ -50,6 +52,45 @@ public final class ReaderWindow {
     @ObservationIgnored private let files = LocalFiles()
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var drop: Progress?
+
+    public func acceptFileDrop(_ providers: [NSItemProvider]) -> Bool {
+        showsDropTarget = false
+        guard let grant = try? session.permit() else { return false }
+        cancelOpen()
+        dismissProblem()
+        guard providers.count == 1, let item = providers.first,
+            item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        else {
+            problem = .drop
+            return false
+        }
+        let id = UUID()
+        request = id
+        isOpening = true
+        // Request the Finder URL. A temporary copy supplied by a provider
+        // cannot track a move or a later change to the original.
+        drop = item.loadObject(ofClass: URL.self) { [weak self] url, _ in
+            Task { @MainActor in
+                guard let self, self.request == id else { return }
+                self.drop = nil
+                self.cancelOpen()
+                guard (try? self.session.validate(grant)) != nil else { return }
+                guard let url, url.isFileURL else {
+                    self.problem = .drop
+                    return
+                }
+                self.openFile(url)
+            }
+        }
+        job = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, let self, self.request == id else { return }
+            self.cancelOpen()
+            if (try? self.session.validate(grant)) != nil { self.problem = .drop }
+        }
+        return true
+    }
 
     @discardableResult
     public func openFile(_ file: URL) -> Task<Void, Never> {
@@ -111,6 +152,8 @@ public final class ReaderWindow {
     public func cancelOpen() {
         guard request != nil else { return }
         request = nil
+        drop?.cancel()
+        drop = nil
         job?.cancel()
         job = nil
         session.cancelOpen()
@@ -118,6 +161,7 @@ public final class ReaderWindow {
     }
 
     public func close() {
+        showsDropTarget = false
         session.close()
         cancelOpen()
         dismissProblem()

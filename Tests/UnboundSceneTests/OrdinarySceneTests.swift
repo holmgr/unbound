@@ -60,7 +60,8 @@ final class OrdinaryScene {
         case snapshot
     }
 
-    func snapshot(_ name: String) throws {
+    @discardableResult
+    func snapshot(_ name: String) throws -> NSBitmapImageRep {
         guard reader.session.scope == .ordinary,
             let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { throw Failure.snapshot }
@@ -87,6 +88,7 @@ final class OrdinaryScene {
             }
         }
         #expect(ink > 100)
+        return bitmap
     }
 }
 

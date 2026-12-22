@@ -87,3 +87,28 @@ final class FileEvents {
         }
     }
 }
+
+struct FileDropPrompt: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "arrow.down.doc")
+                .font(.system(size: 46, weight: .light))
+                .accessibilityHidden(true)
+            Text("Drop a PDF to open it")
+                .font(.title2.weight(.medium))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(contrast == .increased ? Color.primary : Color.accentColor, lineWidth: 3)
+                .padding(16)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("open.drop")
+    }
+}
