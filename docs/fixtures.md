@@ -39,6 +39,11 @@ The tests compare each clean document with a separate transcript and verify ever
 | D08 | The map contains a blue stream, a path and the bridge. Require the exact page in Original even when all labels are selectable. |
 | D09 | A Quartz document made with Times and Core Text. Fewer glyphs than characters must be drawn for the first line. The transcript uses ordinary letter sequences. |
 | D10 | Quartz produces an opening page, a simulated scan with two entries and a page with the same bitmap plus a selectable caption. Require both gaps. |
+| D11–D12 | Side-by-side prose and a gridless inventory. Preserve the surrounding passages and flag each page for Original. |
+| D13–D14 | A raised exponent and a rotated spine title must trigger layout warnings even on a page of selectable text. |
+| D15 | Preserve three bullet items as separate ordered blocks. |
+
+Layout warnings use geometry and PDF paint operators. A rotated baseline, text rise, invisible text, exceptional spacing or two differently sized baselines in one selection can signal lost meaning. The controls exercise these cases. No general table or formula recognition guarantee.
 
 ## Performance inputs
 

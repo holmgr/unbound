@@ -60,3 +60,18 @@ func fontMeasurementsFollowTextAndPageTransformsAndLeading() async throws {
     #expect(styles.map(\.isBold) == [false, true, false, false])
     #expect(styles.map(\.isCode) == [false, false, true, false])
 }
+
+@Test @MainActor
+func textRiseAndInvisibleCharactersNeedAnOriginalComparison() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    var exponent = ProofPage()
+    exponent.content = "BT /F1 14 Tf 72 600 Td (Area = radius) Tj 5 Ts /F1 9 Tf (2) Tj ET\n"
+    var invisible = ProofPage()
+    invisible.content = "BT /F1 14 Tf 72 600 Td (Visible) Tj 3 Tr ( hidden) Tj ET\n"
+    let source = try SourcePDF(data: SyntheticPDF.render([exponent, invisible]), permit: owner.permit())
+    for i in 0..<2 {
+        let page = try await source.readingPage(at: i)
+        #expect(page.warning == .complexLayout)
+    }
+}

@@ -45,6 +45,8 @@ struct PagePaint {
     private struct State {
         var transform = CGAffineTransform.identity
         var leading: CGFloat = 0
+        var rise: CGFloat = 0
+        var invisible = false
         var font: Font?
     }
 
@@ -96,6 +98,25 @@ struct PagePaint {
             }
         }
         guard let candidates, let first = candidates.first else { return nil }
+        // PDFKit can flatten an entire row of cells or a raised exponent into a
+        // single string. A second baseline within its ink or exceptionally wide
+        // spacing makes the resulting character order unreliable.
+        if box.width > CGFloat(range.length) * first.font.size * 1.35 || text.contains("\t") {
+            return nil
+        }
+        let radius = Int(min(96, ceil(box.height)))
+        for row in (center - radius)...(center + radius) {
+            guard CGFloat(row) > box.minY, CGFloat(row) < box.maxY,
+                abs(row - center) > max(2, Int(first.font.size * 0.16)),
+                let other = rows[row]
+            else { continue }
+            if other.contains(where: { run in
+                run.x >= box.minX - 2 && run.x <= box.maxX + 2
+                    && min(first.font.size, run.font.size) < max(first.font.size, run.font.size) * 0.85
+            }) {
+                return nil
+            }
+        }
         if candidates.allSatisfy({ $0.font == first.font }) { return [first.font.style(range)] }
         let runs = candidates.sorted { $0.x < $1.x }
         var offsets: [Int] = []
@@ -155,6 +176,12 @@ struct PagePaint {
             for i in 0..<length where [9, 10, 13, 32, 160].contains(data[i]) { glyphs -= 1 }
         }
         guard glyphs > 0 else { return }
+        if warning == nil
+            && (transform.a <= 0 || abs(transform.b) > abs(transform.a) * 0.08
+                || state.rise != 0 || state.invisible)
+        {
+            warning = .complexLayout
+        }
         runCount += 1
         let key = Int(transform.ty.rounded())
         if let last = rows[key]?.last, last.font == font {
@@ -244,6 +271,16 @@ extension PagePaint {
         }
         CGPDFOperatorTableSetCallback(table, "Tf") { scanner, p in
             PagePaint.context(p)?.pointee.selectFont(scanner)
+        }
+        CGPDFOperatorTableSetCallback(table, "Ts") { scanner, p in
+            var value: CGFloat = 0
+            if CGPDFScannerPopNumber(scanner, &value) { PagePaint.context(p)?.pointee.state.rise = value }
+        }
+        CGPDFOperatorTableSetCallback(table, "Tr") { scanner, p in
+            var value: CGPDFInteger = 0
+            if CGPDFScannerPopInteger(scanner, &value) {
+                PagePaint.context(p)?.pointee.state.invisible = value == 3 || value == 7
+            }
         }
         CGPDFOperatorTableSetCallback(table, "TL") { scanner, p in
             var amount: CGFloat = 0
