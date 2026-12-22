@@ -1,0 +1,202 @@
+import Foundation
+import Testing
+import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test(arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@MainActor
+func linkRemovalPersistsOnlyTheRequestedStateAndNeverTouchesAnotherDocument(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let owner = StorageOwner()
+    let store = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let reader = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        reader.close()
+        manager.close()
+    }
+    if scope == .protected {
+        try await reader.unlock()
+        try await manager.unlock()
+    }
+    let grant = try manager.permit()
+    let marker = UUID()
+    let bytes = ReferenceManual.pdf(.original, sentinel: marker)
+    let copy = space.root.appending(component: "Personal.pdf")
+    try bytes.write(to: copy)
+    let item = try await store.saveTestManual(
+        .original, response: dates.response("public"), permit: grant, sentinel: marker
+    ).item
+    let other = try await store.saveTestManual(.original, response: dates.response("public"), permit: grant)
+        .item
+    _ = try await store.pin(item.id, enabled: true, permit: grant)
+    try await reader.openSaved(item.id, from: store)
+    let target = SourcePosition(page: 1, offset: 334)
+    try await reader.showPage(1, at: target)
+    try await store.save(reader.captureProgress(.focusedNavigation))
+    try await store.markPending(reader.captureProgress(.restoreWindow))
+    let source = try await store.storedLink(item.id, permit: grant).source
+    _ = try await store.refreshManual(item.id, .inserted, response: dates.response("public"), permit: grant)
+    let entry = try #require(try await store.linkedItems(permit: grant).first { $0.id == item.id })
+    let review = try await manager.reviewRemoval(action, of: entry, in: store)
+    #expect(review.action == action)
+    #expect(review.downloadCount == 2)
+    #expect(review.host == source.host)
+    #expect(review.document == item.id)
+    await #expect(throws: LinkRemovalFailure.inUse) { try await manager.confirmRemoval(review) }
+    #expect(space.files.filter { $0.pathExtension == "body" }.count == 3)
+    #expect(try reader.perform(.read).anchor == target)
+    reader.close()
+    let confirmed = try await manager.reviewRemoval(action, of: entry, in: store)
+    try await manager.confirmRemoval(confirmed)
+    let cold = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let restored = WindowSession(scope: scope, id: reader.id, authenticator: owner)
+    defer { restored.close() }
+    if scope == .protected { try await restored.unlock() }
+    let files = await cold.files
+    #expect(try Data(contentsOf: copy) == bytes)
+    #expect(space.files.filter { $0.pathExtension == "body" }.count == 1)
+    #expect(!space.files.contains { $0.pathExtension == "view" })
+    #expect(try await cold.item(other.id, permit: grant).reuse == .offline)
+    if scope == .protected || action == .link {
+        #expect(try !MarkerCheck(marker).detectsFiles(in: files.directory))
+    }
+    let report = try await cold.recover(permit: grant)
+    #expect(report.missing == 0 && report.orphans == 0)
+    if action == .download {
+        #expect(report.interrupted == 1)
+        #expect(try await restored.destination(in: cold) == .linked(item.id))
+        #expect(try await cold.linkedDocument(for: source, permit: grant) == item.id)
+        let remaining = try await cold.storedLink(item.id, permit: grant)
+        #expect(remaining.revisions.values.allSatisfy { $0.body == nil })
+        #expect(remaining.history?.focused[item.revision]?.passage.position == target)
+        #expect(!remaining.pinned && remaining.updates == .manualOnly)
+        #expect(try await cold.item(item.id, permit: grant).reuse == .connectionRequired)
+        await #expect(throws: ReadingError.stale) { try await manager.confirmRemoval(confirmed) }
+        let current = try #require(try await cold.linkedItems(permit: grant).first { $0.id == item.id })
+        await #expect(throws: LinkRemovalFailure.noDownload) {
+            try await manager.reviewRemoval(.download, of: current, in: cold)
+        }
+        try await manager.confirmRemoval(manager.reviewRemoval(.link, of: current, in: cold))
+    } else {
+        #expect(report.interrupted == 0)
+        #expect(try await restored.destination(in: cold) == nil)
+        #expect(try await cold.linkedDocument(for: source, permit: grant) == nil)
+    }
+    #expect(try await cold.documentIDs(permit: grant) == [other.id])
+}
+
+@Test @MainActor
+func linkRemovalRejectsStaleConsentWrongWindowsAndReauthorization() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let owner = StorageOwner()
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let first = WindowSession(scope: .protected, authenticator: owner)
+    let peer = WindowSession(scope: .protected, authenticator: owner)
+    defer {
+        first.close()
+        peer.close()
+    }
+    try await first.unlock()
+    try await peer.unlock()
+    let grant = try first.permit()
+    let item = try await store.saveTestManual(
+        .original, response: TestDates().response("public"), permit: grant
+    ).item
+    let entry = try #require(try await store.linkedItems(permit: grant).first)
+    await #expect(throws: ReadingError.stale) { try await peer.reviewRemoval(.link, of: entry, in: store) }
+    let review = try await first.reviewRemoval(.link, of: entry, in: store)
+    await #expect(throws: ReadingError.stale) { try await peer.confirmRemoval(review) }
+    _ = try await store.pin(item.id, enabled: true, permit: peer.permit())
+    await #expect(throws: ReadingError.stale) { try await first.confirmRemoval(review) }
+    await #expect(throws: ReadingError.stale) { try await first.reviewRemoval(.link, of: entry, in: store) }
+    let pinned = try #require(try await store.linkedItems(permit: grant).first)
+    let later = try await first.reviewRemoval(.download, of: pinned, in: store)
+    first.lock()
+    #expect(later.host == nil && later.title == nil && later.downloadCount == nil)
+    try await first.unlock()
+    await #expect(throws: ReadingError.stale) { try await first.confirmRemoval(later) }
+    #expect(try await store.item(item.id, permit: first.permit()).isPinned)
+}
+
+@Test(arguments: [StorageCheckpoint.willCommitRemoval, .committedRemoval]) @MainActor
+func linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock(stop: StorageCheckpoint) async throws
+{
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let owner = StorageOwner()
+    let first = WindowSession(scope: .protected, authenticator: owner)
+    let peer = WindowSession(scope: .protected, authenticator: owner)
+    defer {
+        first.close()
+        peer.close()
+    }
+    try await first.unlock()
+    try await peer.unlock()
+    let grant = try first.permit()
+    let store = LibraryStore(
+        root: space.root, scope: .protected, now: { Date() },
+        checkpoint: { checkpoint in if checkpoint == stop { grant.revoke() } })
+    let item = try await store.saveTestManual(
+        .original, response: TestDates().response("public"), permit: grant
+    ).item
+    let entry = try #require(try await store.linkedItems(permit: grant).first)
+    let removal = try await first.reviewRemoval(.link, of: entry, in: store)
+    await #expect(throws: ReadingError.stale) { try await first.confirmRemoval(removal) }
+    let committed = stop == .committedRemoval
+    #expect(try await store.documentIDs(permit: peer.permit()).isEmpty == committed)
+    #expect(space.files.contains { $0.pathExtension == "body" } == !committed)
+    if !committed { try await peer.openSaved(item.id, from: store) }
+}
+
+@Test @MainActor
+func linkRemovalInvalidatesAnInflightRefreshFromAnotherStore() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let first = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let second = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let manager = WindowSession(scope: .ordinary)
+    defer { manager.close() }
+    let permit = try manager.permit()
+    let item = try await first.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item
+    let attempt = try await second.prepareRefresh(item.id, permit: permit)
+    let transfer = try await second.startResponse(attempt, response: dates.response("public"))
+    try await second.append(ReferenceManual.pdf(.inserted), to: transfer.ticket)
+    let entry = try #require(try await first.linkedItems(permit: permit).first)
+    try await manager.confirmRemoval(manager.reviewRemoval(.download, of: entry, in: first))
+    await #expect(throws: ReadingError.stale) { try await second.finishResponse(transfer) }
+    #expect(!space.files.contains { ["body", "partial"].contains($0.pathExtension) })
+    #expect(try await second.item(item.id, permit: permit).reuse == .connectionRequired)
+}
+
+@Test @MainActor
+func linkRemovalReportsIncompleteCleanupWithoutRestoringReusePermission() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let manager = WindowSession(scope: .ordinary)
+    defer { manager.close() }
+    let permit = try manager.permit()
+    let item = try await store.saveTestManual(
+        .original, response: TestDates().response("public"), permit: permit
+    ).item
+    let entry = try #require(try await store.linkedItems(permit: permit).first)
+    let removal = try await manager.reviewRemoval(.download, of: entry, in: store)
+    let body = try #require(space.files.first { $0.pathExtension == "body" })
+    let displaced = space.root.appending(component: "Fixture")
+    try FileManager.default.moveItem(at: body, to: displaced)
+    try FileManager.default.createDirectory(at: body, withIntermediateDirectories: false)
+    await #expect(throws: LinkRemovalFailure.cleanupPending) { try await manager.confirmRemoval(removal) }
+    try FileManager.default.removeItem(at: body)
+    try FileManager.default.moveItem(at: displaced, to: body)
+    #expect(try await store.item(item.id, permit: permit).reuse == .connectionRequired)
+    #expect(try await store.recover(permit: permit).orphans == 1)
+}

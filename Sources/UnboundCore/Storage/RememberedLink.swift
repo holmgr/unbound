@@ -15,7 +15,7 @@ public struct RememberedLink: Identifiable, Sendable {
     public var title: String? { (try? permit.check()) == nil ? nil : name }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
 
-    fileprivate let permit: SessionPermit
+    let permit: SessionPermit
     fileprivate let name: String?
     fileprivate let publisher: String
 }
