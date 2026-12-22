@@ -344,3 +344,91 @@ func linkManagementCancelsInspectionAndWithdrawsAConfirmationInOtherWindows() as
     #expect(manage.confirm(pending.id) == nil)
     #expect(reader.library.linkedItems.isEmpty)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func libraryStorageMeasuresOnDemandAndTracksAnotherWindowsLimitWithoutOpeningThePublisher(scope: Protection)
+    async throws
+{
+    let p = try await ListProfile(scope)
+    defer { p.close() }
+    let id = try await p.link(0)
+    if scope == .protected { try await p.welcome.session.unlock() }
+    let first = p.welcome
+    let next = p.reader
+    await first.checkLibrary()
+    #expect(first.storage.usage == nil)
+    first.showLibrary()
+    next.showLibrary()
+    let panel = try #require(first.libraryID)
+    let otherPanel = try #require(next.libraryID)
+    #expect(first.manageStorage(from: UUID()) == nil)
+    let ticket = try #require(first.manageStorage(from: panel))
+    let peer = try #require(next.manageStorage(from: otherPanel))
+    try await p.waitForList { first.storage.usage != nil && next.storage.usage != nil }
+    let usage = try #require(first.storage.usage)
+    #expect(usage.bytes == usage.bytes(for: id) && usage.count == 1 && usage.limit == .standard)
+    #expect(!first.dismissLibrary(panel))
+    let entry = try #require(first.library.linkedItems.first)
+    #expect(first.manageLink(entry, from: panel) == nil)
+    #expect(first.openEntry(entry, from: panel) == nil)
+    let small = try #require(DownloadLimit.presets.first)
+    #expect(first.storage.review(small, from: UUID()) == nil)
+    #expect(first.storage.review(.standard, from: ticket) == nil)
+    let discard = try #require(first.storage.review(small, from: ticket))
+    #expect(!first.storage.cancel(UUID()) && first.storage.cancel(discard))
+    #expect(first.storage.confirm(discard) == nil && first.storage.prompt == nil)
+    let pending = try #require(first.storage.review(small, from: ticket))
+    let second = try #require(next.storage.review(small, from: peer))
+    let task = try #require(next.storage.confirm(second))
+    #expect(!next.storage.back(peer) && next.hasPendingWrites)
+    #expect(next.storage.confirm(second) == nil)
+    #expect(await next.finishWrites())
+    await task.value
+    #expect(!next.hasPendingWrites && next.storage.usage?.limit == small)
+    try await p.waitForList { first.storage.usage?.limit == small }
+    #expect(first.storage.problem == .changed && first.storage.confirm(pending) == nil)
+    #expect(first.storage.back(ticket) && first.dismissLibrary(panel))
+    #expect(first.storage.usage == nil && first.storage.id == nil)
+    #expect(p.server.requests.count == 1)
+    if scope == .protected {
+        let prompt = try #require(next.storage.review(.standard, from: peer))
+        let previous = try #require(next.storage.usage)
+        next.session.lock()
+        #expect(next.storage.id == nil && next.storage.prompt == nil && next.storage.usage == nil)
+        #expect(previous.bytes == nil && previous.limit == nil)
+        try await next.session.unlock()
+        #expect(next.storage.confirm(prompt) == nil)
+    }
+}
+
+@Test @MainActor
+func libraryStorageExplainsPressureAndRecoversFromUnreadableStorageWithoutLosingTheLimit() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let id = try await p.link(0)
+    let reader = p.welcome
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let ticket = try #require(reader.manageStorage(from: panel))
+    try await p.waitForList { reader.storage.usage != nil }
+    let tiny = try #require(DownloadLimit(bytes: 1))
+    let confirm = try #require(reader.storage.review(tiny, from: ticket))
+    #expect(reader.storage.prompt?.willReclaim == true)
+    await reader.storage.confirm(confirm)?.value
+    #expect(reader.storage.problem == .insufficient && reader.storage.usage?.limit == .standard)
+    #expect(reader.storage.id == ticket && reader.storage.prompt == nil)
+    #expect(try await p.store.item(id, permit: reader.session.permit()).reuse == .offline)
+    let root = p.root.appending(component: "Ordinary.noindex")
+    let backup = p.root.appending(component: "backup")
+    try FileManager.default.moveItem(at: root, to: backup)
+    try Data([0]).write(to: root)
+    await reader.storage.retry(ticket)?.value
+    #expect(reader.storage.problem == .unavailable && reader.storage.usage == nil)
+    try FileManager.default.removeItem(at: root)
+    try FileManager.default.moveItem(at: backup, to: root)
+    await reader.storage.retry(ticket)?.value
+    #expect(reader.storage.usage?.limit == .standard && reader.storage.problem == nil)
+    #expect(reader.storage.back(ticket))
+    #expect(reader.storage.retry(ticket) == nil && reader.storage.review(tiny, from: ticket) == nil)
+    #expect(p.server.requests.count == 1)
+}

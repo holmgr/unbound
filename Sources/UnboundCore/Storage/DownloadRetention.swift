@@ -151,9 +151,13 @@ extension LibraryStore {
                 try db.save(desired)
             }
         } catch {
-            if committed { await notifyRetirement(retired) }
+            if committed {
+                await changes.changedLimit(in: self)
+                await notifyRetirement(retired)
+            }
             throw error
         }
+        await changes.changedLimit(in: self)
         await notifyRetirement(retired)
         try permit.check()
         if !clean { throw DownloadMaintenanceFailure.cleanupPending }
