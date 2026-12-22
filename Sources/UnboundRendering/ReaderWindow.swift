@@ -28,6 +28,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var isRemembering = false
     public var confirmRemember = false
     public private(set) var filesUnavailable = false
+    public private(set) var removedDestination = false
 
     public func checkFocus(_ isFocused: @escaping @MainActor () -> Bool) {
         display.isFocused = isFocused
@@ -59,6 +60,7 @@ public final class ReaderWindow: ReadingSurface {
         self.defaults = session.scope == .ordinary ? defaults : nil
         dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
         session.bindWindow(self)
+        store?.changes.observe(self)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
@@ -288,6 +290,7 @@ public final class ReaderWindow: ReadingSurface {
                     return
                 }
                 self.isOpening = false
+                self.removedDestination = false
                 if case .file = source, self.display.progress.status == .inactive { try self.applyDefaults() }
                 try await self.display.presentCurrent()
                 guard self.request == id else { return }
@@ -413,6 +416,7 @@ public final class ReaderWindow: ReadingSurface {
         showsDropTarget = false
         confirmRemember = false
         filesUnavailable = false
+        removedDestination = false
         listing = UUID()
         localItems = []
         isRemembering = false
@@ -434,6 +438,30 @@ extension ReaderProblem {
         case PDFReadError.passwordRequired: self = .password
         case PDFReadError.invalid, LocalFailure.notRegular: self = .invalid
         default: self = .unavailable
+        }
+    }
+}
+
+extension ReaderWindow: LibraryObserver {
+    package func localFileChanged(_ document: UUID, removed: Bool) {
+        guard let grant = try? session.permit() else { return }
+        if !removed {
+            Task { [weak self] in
+                guard let self, (try? self.session.validate(grant)) != nil else { return }
+                await self.loadRecentFiles()
+            }
+            return
+        }
+        // Invalidate a list read that started before the removal committed.
+        listing = UUID()
+        localItems.removeAll { $0.id == document }
+        if display.reading?.document == document {
+            removedDestination = true
+            confirmRemember = false
+        }
+        if relinkTarget == document {
+            if display.reading == nil { removedDestination = true }
+            dismissProblem()
         }
     }
 }

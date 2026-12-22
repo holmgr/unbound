@@ -1,16 +1,43 @@
 import Foundation
 
+@MainActor package protocol LibraryObserver: AnyObject {
+    var session: WindowSession { get }
+    func localFileChanged(_ document: UUID, removed: Bool)
+}
+
 /// Scoped to the store that owns the documents. There is no global stream of
 /// private document IDs and observing a store cannot extend a window's life.
 @MainActor package final class LibraryChanges {
     nonisolated init() {}
     private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
 
+    private lazy var observers = NSHashTable<AnyObject>.weakObjects()
+
+    package func observe(_ observer: any LibraryObserver) {
+        observers.add(observer)
+    }
+
+    private func notify(_ document: UUID, removed: Bool, in store: LibraryStore, except: WindowSession? = nil)
+    {
+        for case let observer as any LibraryObserver in observers.allObjects {
+            let session = observer.session
+            guard session !== except, let permit = try? session.permit(),
+                (try? permit.require(store.scope)) != nil
+            else { continue }
+            observer.localFileChanged(document, removed: removed)
+        }
+    }
+
+    func retainedLocal(_ document: UUID, in store: LibraryStore, from session: WindowSession) {
+        notify(document, removed: false, in: store, except: session)
+    }
+
     func watch(_ session: WindowSession) {
         sessions.add(session)
     }
 
     func forgotLocal(_ document: UUID, in store: LibraryStore) {
+        notify(document, removed: true, in: store)
         for session in sessions.allObjects {
             session.didForgetLocal(document, in: store)
         }

@@ -62,3 +62,25 @@ func ordinarySceneIgnoresInvalidRestorationTextAndNeverOpensItAsALocation() asyn
     try await scene.settle { scene.element("welcome.open") != nil && value.value == nil }
     #expect(!scene.reader.isOpening && scene.reader.problem == nil && scene.reader.display.reading == nil)
 }
+
+@Test @MainActor
+func ordinarySceneForgettingFromAnotherWindowClearsTheRestorationTokenAndList() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Waves.pdf")
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .ordinary)
+    try ReferenceManual.pdf(.original).write(to: file)
+    let value = SceneValue()
+    let scene = OrdinaryScene(dark: true, store: store, restoration: value.binding)
+    defer { scene.close() }
+    await scene.reader.openFile(file).value
+    await scene.reader.remember()?.value
+    try await scene.settle { value.value == scene.reader.session.id.uuidString }
+    let document = try #require(scene.reader.display.progress.document)
+    let other = WindowSession(scope: .ordinary)
+    try await other.forgetLocal(document, in: store)
+    try await scene.settle { scene.element("welcome.open") != nil }
+    #expect(value.value == nil)
+    #expect(scene.element("resume.file.0") == nil && scene.child(NativeReader.self) == nil)
+}

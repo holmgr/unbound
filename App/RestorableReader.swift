@@ -29,7 +29,8 @@ enum RestorationUpdate: Equatable {
 
 extension ReaderWindow {
     var restorationUpdate: RestorationUpdate {
-        guard let reading = display.reading, !session.isLocked, !session.isClosed else { return .preserve }
+        guard !session.isLocked, !session.isClosed else { return .preserve }
+        guard let reading = display.reading else { return removedDestination ? .clear : .preserve }
         guard reading.document == display.progress.document else { return .clear }
         return display.progress.status == .saved ? .remember(session.id) : .preserve
     }
