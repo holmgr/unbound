@@ -12,7 +12,9 @@
     {"wait": "empty", "timeoutMS": 1},
     {"command": "openManual"},
     {"wait": "ready", "timeoutMS": 1},
+    {"command": "findPassage", "expect": {"atPassage": true}},
     {"command": "lock"},
+    {"command": "findPassage", "expect": {"error": "locked"}},
     {"command": "read", "expect": {"error": "locked"}},
     {"command": "close"},
     {"command": "read", "expect": {"error": "closed"}}

@@ -108,6 +108,15 @@ struct ScenarioRun {
             } catch {
                 throw ReadingError.invalidPDF
             }
+        case .findPassage:
+            let phrase = "Compare the two readings before you leave."
+            guard let match = try await session.find(phrase), match.utf16Count == phrase.utf16.count
+            else { throw ReadingError.invalidPosition }
+            try await session.visit(match)
+        case .findAbsent:
+            guard try await session.find("Ferry timetable on the moon") == nil else {
+                throw ReadingError.invalidPosition
+            }
         case .selectPassage:
             let page: ReadingSnapshot
             do {

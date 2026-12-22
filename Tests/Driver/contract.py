@@ -107,6 +107,21 @@ class DriverContract(unittest.TestCase):
                         scope="protected")
         self.assertEqual(locked["state"], "locked")
 
+    def test_search_reports_only_the_match_state_and_obeys_lock(self):
+        result = custom([
+            {"command": "unlock"},
+            {"command": "openManual"},
+            {"command": "findAbsent", "expect": {"atPassage": False}},
+            {"command": "findPassage", "expect": {"atPassage": True}},
+            {"command": "lock"},
+            {"command": "findPassage", "expect": {"error": "locked"}},
+            {"command": "findAbsent", "expect": {"error": "locked"}},
+        ], scope="protected")
+        self.assertEqual(result["state"], "locked")
+        self.assertNotIn("Compare the two readings", json.dumps(result))
+        rejected = custom([{"command": "findPassage", "query": "DO-NOT-LOG"}], status=2)
+        self.assertEqual(rejected["error"], "invalidInput")
+
     def test_reading_assertions_are_evaluated(self):
         result = custom([
             {"command": "openManual"},

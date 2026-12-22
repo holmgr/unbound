@@ -4,6 +4,8 @@
     {"wait": "empty", "timeoutMS": 1},
     {"command": "openManual"},
     {"wait": "ready", "timeoutMS": 1},
+    {"command": "findAbsent", "expect": {"atPassage": false}},
+    {"command": "findPassage", "expect": {"atPassage": true, "mode": "reader"}},
     {"command": "selectPassage", "expect": {"atPassage": true, "mode": "reader"}},
     {"command": "dark", "expect": {"atPassage": true, "appearance": "dark"}},
     {"command": "larger", "expect": {"atPassage": true, "pointSize": 21}},
