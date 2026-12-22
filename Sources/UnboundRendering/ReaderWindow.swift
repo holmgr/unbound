@@ -652,6 +652,11 @@ public final class ReaderWindow: ReadingSurface {
         return true
     }
 
+    public var needsLinkRetry: Bool {
+        (link.hasPendingWrites && !link.isSavingSetting)
+            || (versions.hasPendingWrites && !versions.isDeferring)
+    }
+
     public var hasPendingWrites: Bool {
         link.hasPendingWrites || versions.hasPendingWrites || removal.isRemoving || registration != nil
             || display.progress.status == .saving

@@ -82,7 +82,7 @@ struct DocumentCommands: Commands {
 
 extension ReaderWindow {
     var canCheckForChanges: Bool {
-        guard !isOpening, savedChange == nil, libraryID == nil, linkDraft == nil,
+        guard !isOpening, !needsLinkRetry, savedChange == nil, libraryID == nil, linkDraft == nil,
             let reading = display.reading
         else { return false }
         switch reading.origin {

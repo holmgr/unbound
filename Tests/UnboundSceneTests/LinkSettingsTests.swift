@@ -86,3 +86,44 @@ func ordinarySceneLinkSettingsPinUntilExpiryAndChangeTheSavedSchedule() async th
         #expect(fixture.server.requests.count == 2)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLinkSettingsRetryTheFailedWriteWithoutReplacingTheOpenPDF() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, body: ReferenceManual.pdf(.original))
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let scene = fixture.scene
+        let reader = fixture.reader
+        let item = try #require(reader.link.item)
+        let focus = try #require(reader.display.focus)
+        let files = FileManager.default
+        let destination = files.temporaryDirectory.appending(component: UUID().uuidString)
+        try files.moveItem(at: fixture.root, to: destination)
+        defer { try? files.removeItem(at: destination) }
+        try Data([1]).write(to: fixture.root)
+        let failure = try #require(reader.link.change(.pin(true), for: item))
+        await failure.value
+        #expect(reader.hasPendingWrites && reader.link.status == .unavailable)
+        #expect(!reader.canCheckForChanges && reader.needsLinkRetry)
+        try files.removeItem(at: fixture.root)
+        try files.moveItem(at: destination, to: fixture.root)
+        try await scene.settle { scene.element("link.status") != nil }
+        let retry = try #require(scene.element("link.retrySetting"))
+        #expect(retry.accessibilityLabel?() == "Retry Saving Link Change")
+        #expect(scene.element("link.retryStatus") == nil)
+        let frame = try #require(retry.accessibilityFrame?())
+        let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        #expect(!frame.isEmpty && bounds.contains(frame))
+        try #require(retry.accessibilityPerformPress?() == true)
+        try await scene.settle { reader.link.item?.isPinned == true && !reader.hasPendingWrites }
+        #expect(reader.link.settingFailure == nil && reader.display.focus?.id == focus.id)
+        #expect(
+            reader.display.reading?.revision == item.revision && scene.element("link.retrySetting") == nil)
+        #expect(fixture.server.requests.count == 1)
+    }
+}

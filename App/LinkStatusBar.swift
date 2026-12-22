@@ -152,6 +152,9 @@ struct LinkStatusBar: View {
             if reader.display.progress.status == .failed {
                 Button("Retry Saving Position") { reader.display.progress.retry() }
                     .accessibilityIdentifier("link.retrySave")
+            } else if reader.needsLinkRetry {
+                Button("Retry Saving Link Change") { reader.retryWrite() }
+                    .accessibilityIdentifier("link.retrySetting")
             } else if link.status == .unavailable {
                 Button("Try Again") { link.inspect() }
                     .accessibilityHint("Check the saved copy again.")

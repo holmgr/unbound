@@ -76,6 +76,6 @@ struct LinkSettings: View {
                     .onAppear { AccessibilityNotification.Announcement(message).post() }
             }
         }
-        .disabled(link.isSavingSetting)
+        .disabled(link.isSavingSetting || link.settingFailure == .unavailable)
     }
 }
