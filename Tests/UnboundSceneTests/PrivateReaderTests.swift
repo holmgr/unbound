@@ -1,0 +1,187 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+@MainActor private final class PrivateProfile {
+    let app = NotificationCenter()
+    let owner = SceneOwner()
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let marker = UUID()
+    var manual: URL { directory.appending(component: marker.uuidString + ".pdf") }
+    var store: LibraryStore {
+        LibraryStore(root: directory.appending(component: "library"), scope: .protected)
+    }
+    var saved: String?
+    var restoration: Binding<String?> { Binding(get: { self.saved }, set: { self.saved = $0 }) }
+    lazy var windows = PrivateWindows(
+        application: app, workspace: NotificationCenter(), distributed: NotificationCenter())
+
+    init() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try ReferenceManual.pdf(.original, sentinel: marker).write(to: manual)
+    }
+
+    func create(dark: Bool) throws -> (PrivateReading, ShieldedHost) {
+        let session = WindowSession(
+            scope: .protected, id: saved.flatMap(UUID.init(uuidString:)) ?? UUID(),
+            authenticator: owner)
+        let surface = PrivateWindowSurface()
+        let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
+        let protection = try #require(candidate)
+        let reading = PrivateReading(protection: protection, surface: surface, store: store)
+        let host = ShieldedHost(dark: dark) {
+            PrivateReader(reading: reading, windows: windows, restoration: restoration)
+        }
+        return (reading, host)
+    }
+}
+
+extension ShieldedHost {
+    func child<T: NSView>(_ type: T.Type, in parent: NSView? = nil) -> T? {
+        let root = parent ?? view
+        if let match = root as? T { return match }
+        for subview in root.subviews {
+            if let match = child(type, in: subview) { return match }
+        }
+        return nil
+    }
+
+    func exposes(_ marker: UUID) -> Bool {
+        let text = marker.uuidString
+        if window.title.contains(text) || window.representedURL != nil { return true }
+        for node in elements() + elements(windowRoot: true) {
+            let value: Any? = node.accessibilityValue?()
+            let fields: [String?] = [
+                value as? String, node.accessibilityLabel?(), node.accessibilityHelp?(),
+                node.accessibilityTitle?(), node.accessibilityIdentifier?(),
+            ]
+            if fields.contains(where: { $0?.contains(text) == true }) { return true }
+        }
+        return false
+    }
+}
+
+@Test @MainActor
+func privateReaderReopensOnlyAfterFreshAuthenticationAndRestoresAnOpaqueWindow() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    let reader = book.reader
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(host.window.accessibilityChildren()?.isEmpty == false)
+    #expect(host.elements(windowRoot: true).contains { $0.accessibilityIdentifier?() == "private.unlock" })
+    #expect(host.window.accessibilityChildrenInNavigationOrder()?.isEmpty == false)
+    try #require(book.surface.window === host.window)
+    #expect(profile.owner.prompts == 0 && !host.exposes(profile.marker))
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    #expect(reader.display.fileName == nil && host.window.representedURL == nil)
+    #expect(profile.saved == nil && !host.window.title.contains(profile.marker.uuidString))
+    try await reader.display.go(to: 2, mode: .original)
+    await reader.remember()?.value
+    try await host.settle { profile.saved == reader.session.id.uuidString }
+    try await host.settle { host.child(OriginalReader.self)?.pageIndex == 2 }
+    let captured = try reader.session.permit()
+    profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    #expect(reader.session.isLocked && !reader.session.isClosed)
+    #expect(host.view.isHidden && reader.display.reading == nil && reader.localItems.isEmpty)
+    #expect(!host.exposes(profile.marker))
+    #expect(throws: ReadingError.stale) { try captured.check() }
+    try await host.settle { !host.view.isHidden && host.element("private.unlock") != nil }
+    #expect(host.child(OriginalReader.self) == nil && !host.exposes(profile.marker))
+    #expect(profile.saved == reader.session.id.uuidString)
+    #expect(host.window.accessibilityChildren()?.isEmpty == false)
+    #expect(host.elements(windowRoot: true).contains { $0.accessibilityIdentifier?() == "private.unlock" })
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.child(OriginalReader.self)?.pageIndex == 2 }
+    #expect(profile.owner.prompts == 2)
+    book.protection.lock()
+    try await host.settle { host.element("private.unlock") != nil }
+    profile.app.post(name: NSWindow.willCloseNotification, object: host.window)
+    #expect(reader.session.isClosed)
+    let (fresh, light) = try profile.create(dark: false)
+    defer {
+        fresh.reader.close()
+        light.window.close()
+    }
+    try await light.settle { light.element("private.unlock") != nil }
+    #expect(fresh.reader.session.isLocked && profile.owner.prompts == 2)
+    #expect(!light.exposes(profile.marker) && fresh.reader.localItems.isEmpty)
+    try #require(light.press("private.unlock"))
+    try await light.settle { light.child(OriginalReader.self)?.pageIndex == 2 }
+    #expect(fresh.reader.display.reading?.anchor.page == 2 && profile.owner.prompts == 3)
+    #expect(fresh.reader.session.id == reader.session.id)
+}
+
+@Test @MainActor
+func privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    let reader = book.reader
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    let text = try #require(host.child(NSTextView.self))
+    let positiveControl = text.string.contains(profile.marker.uuidString)
+    #expect(positiveControl)
+    try reader.finder.begin()
+    try reader.finder.edit(profile.marker.uuidString)
+    try await reader.finder.search().value
+    try await host.settle { host.child(NSTextField.self) != nil }
+    let field = try #require(host.child(NSTextField.self))
+    #expect(field.accessibilityIdentifier() == "find.query")
+    #expect(field.stringValue == profile.marker.uuidString)
+    #expect(field.accessibilityLabel() == "Find in document")
+    #expect((field.cell as AnyObject).accessibilityIdentifier?() == "find.query")
+    #expect(host.element("find.query") != nil)
+    #expect(host.element("find.status") != nil)
+    #expect(host.exposes(profile.marker))
+    book.protection.lock()
+    #expect(reader.finder.query.isEmpty && reader.display.reading == nil)
+    #expect(field.stringValue.isEmpty)
+    #expect(text.string.isEmpty && text.selectedRange().length == 0)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker) && host.child(NativeReader.self) == nil)
+    #expect(profile.saved == nil)
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(reader.display.reading == nil && profile.saved == nil)
+    await reader.openFile(profile.manual).value
+    await reader.remember()?.value
+    try await host.settle { profile.saved != nil }
+    // A separate fresh window can show recent names only after authenticating.
+    profile.saved = nil
+    let (next, recent) = try profile.create(dark: true)
+    defer {
+        next.reader.close()
+        recent.window.close()
+    }
+    try await recent.settle { recent.element("private.unlock") != nil }
+    #expect(!recent.exposes(profile.marker))
+    try #require(recent.press("private.unlock"))
+    try await recent.settle { recent.element("resume.file.0") != nil }
+    #expect(recent.exposes(profile.marker))
+    next.protection.lock()
+    #expect(next.reader.localItems.isEmpty && !reader.session.isLocked)
+    #expect(!recent.elements(windowRoot: true).contains { $0.accessibilityIdentifier?() == "resume.file.0" })
+    try await recent.settle { recent.element("private.unlock") != nil }
+    #expect(!recent.exposes(profile.marker))
+}

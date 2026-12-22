@@ -97,7 +97,9 @@ struct ReaderScene: View {
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
         .navigationTitle(
-            Text(verbatim: reader.savedChange == nil ? reader.display.fileName ?? "Unbound" : "Unbound")
+            reader.session.scope == .protected
+                ? Text("Private Window")
+                : Text(verbatim: reader.savedChange == nil ? reader.display.fileName ?? "Unbound" : "Unbound")
         )
         .onAppear {
             windows?.attach(reader)
@@ -216,6 +218,8 @@ struct ReaderScene: View {
         }
         .onDisappear {
             navigation?.cancel()
+            // A private lock removes this view while its window remains open.
+            guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
         }
     }

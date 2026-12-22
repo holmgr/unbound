@@ -1,0 +1,69 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+@MainActor final class PrivateReading {
+    let protection: WindowProtection
+    let surface: PrivateWindowSurface
+    let reader: ReaderWindow
+
+    init(protection: WindowProtection, surface: PrivateWindowSurface, store: LibraryStore) {
+        self.protection = protection
+        self.surface = surface
+        reader = ReaderWindow(session: protection.session, store: store)
+    }
+}
+
+struct PrivateReader: View {
+    let reading: PrivateReading
+    let windows: PrivateWindows
+    let restoration: Binding<String?>
+    var body: some View {
+        ZStack {
+            if reading.protection.state == .unlocked {
+                ReaderScene(reader: reading.reader, restoration: restoration)
+                    .toolbar {
+                        ToolbarItem(placement: .navigation) {
+                            Button(action: reading.protection.lock) {
+                                Label("Lock Now", systemImage: "lock")
+                            }
+                            .accessibilityIdentifier("private.lock")
+                            .help("Lock This Private Window (⇧⌘L)")
+                        }
+                    }
+            } else {
+                PrivateGate(protection: reading.protection, surface: reading.surface)
+            }
+        }
+        .background(WindowMount(reading: reading, windows: windows))
+        .navigationTitle("Private Window")
+        .focusedSceneValue(reading.protection)
+        .animation(nil, value: reading.protection.state)
+        .onDisappear { reading.reader.close() }
+    }
+}
+
+private struct WindowMount: NSViewRepresentable {
+    let reading: PrivateReading
+    let windows: PrivateWindows
+
+    final class Attachment: NSView {
+        var attach: (@MainActor (NSWindow) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { attach?(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Attachment {
+        let view = Attachment()
+        view.setAccessibilityElement(false)
+        view.attach = { [weak reading, weak windows] window in
+            guard let reading, let windows else { return }
+            reading.surface.attach(window, protection: reading.protection, to: windows)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: Attachment, context: Context) {}
+}
