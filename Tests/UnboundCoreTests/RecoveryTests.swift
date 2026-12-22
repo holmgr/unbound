@@ -82,3 +82,28 @@ func recoveryReportsMissingBodiesWithoutForgettingTheLink() async throws {
     #expect(try await store.item(entry.item.id, permit: permit).reuse == .connectionRequired)
     owner.close()
 }
+
+@Test @MainActor
+func recoveryRefusesCleanupUntilEveryInterruptedSaveIsWellFormed() async throws {
+    for scope in [Protection.ordinary, .protected] {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let owner = WindowSession(scope: scope, authenticator: StorageOwner())
+        try await owner.unlock()
+        let permit = try owner.permit()
+        let store = LibraryStore(root: space.root, scope: scope)
+        let files = await store.files
+        let invalid = UUID()
+        try CatalogDatabase.transaction(files, .write, permit: permit) {
+            try $0.put(Data(repeating: 0x20, count: 36), id: invalid, kind: .recovery)
+        }
+        let staged = files.path(UUID(), staged: true)
+        try Data([1]).write(to: staged)
+        await #expect(throws: StorageFailure.corrupt) { try await store.recover(permit: permit) }
+        #expect(FileManager.default.fileExists(atPath: staged.path))
+        try CatalogDatabase.transaction(files, .write, permit: permit) {
+            try $0.remove(invalid, kind: .recovery)
+        }
+        #expect(try await store.recover(permit: permit).stages == 1)
+    }
+}
