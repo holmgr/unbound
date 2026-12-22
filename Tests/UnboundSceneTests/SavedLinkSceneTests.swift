@@ -1,0 +1,70 @@
+import AppKit
+import SwiftUI
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+extension PublisherScene {
+    /// Mount the real scene with only its opaque restoration ID. The new
+    /// session must recover all other information from durable storage.
+    func restoredScene() -> OrdinaryScene {
+        let id = reader.session.id.uuidString
+        reader.close()
+        let store = LibraryStore(root: root, scope: .ordinary, now: { [clock] in clock.withLock { $0 } })
+        let client = LinkedLibrary(store: store, route: server.route)
+        return OrdinaryScene(
+            dark: scene.dark, width: 480, height: 420, restoration: .constant(id), client: client)
+    }
+}
+
+@MainActor private func choose(_ id: String, in scene: OrdinaryScene) throws {
+    let element = try #require(scene.element(id))
+    #expect(element.accessibilityRole?() == .button)
+    let frame = try #require(element.accessibilityFrame?())
+    let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+    #expect(!frame.isEmpty && bounds.contains(frame))
+    #expect(element.accessibilityPerformPress?() == true)
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneSavedLinkReviewsTheHostAndAsksWhereToStartWithoutAStoredQuote() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        try await fixture.reader.display.go(to: 1)
+        #expect(await fixture.reader.finishWrites())
+        let check = try #require(fixture.reader.link.check())
+        await check.value
+        let b = try #require(fixture.reader.versions.update)
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        try await scene.settle { scene.reader.savedUpdate != nil }
+        #expect(scene.reader.display.reading == nil && scene.element("saved.locate") == nil)
+        #expect(scene.element("open.problem") == nil && scene.element("welcome.link") == nil)
+        let publisher = try #require(scene.element("saved.publisher"))
+        let host: Any? = publisher.accessibilityValue?()
+        #expect(host as? String == "manuals.example.com")
+        try scene.snapshot("saved-link")
+        try choose("saved.viewUpdate", in: scene)
+        try await scene.settle { scene.element("saved.samePage") != nil }
+        #expect(scene.element("change.beginning") != nil && scene.reader.display.reading == nil)
+        try scene.snapshot("saved-link-page")
+        try choose("saved.samePage", in: scene)
+        try await scene.settle {
+            scene.reader.display.reading?.revision == b.id && scene.reader.link.status == .ready
+        }
+        #expect(scene.reader.display.reading?.page.index == 1 && fixture.server.requests.count == 2)
+        #expect(scene.reader.savedUpdate == nil && scene.element("saved.publisher") == nil)
+    }
+}

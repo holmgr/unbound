@@ -365,6 +365,26 @@ public final class ReaderWindow: ReadingSurface {
         return open(.linked(id, restoring: false, reconnect: true))
     }
 
+    public private(set) var savedUpdate: SavedUpdate?
+    @discardableResult
+    public func acceptSavedUpdate(
+        _ update: SavedUpdate, resolution: RevisionResolution = .automatic
+    ) -> Task<Void, Never>? {
+        guard savedUpdate?.inspection == update.inspection, !isOpening, !isRemembering,
+            (try? session.permit()) != nil
+        else { return nil }
+        switch (savedChange, resolution) {
+        case (.available, .automatic), (.superseded, .automatic), (.choose, .beginning): break
+        case (.choose, .samePage) where !update.hasTextContext && update.savedPage != nil: break
+        case (.choose(.ambiguous(let points)), .match(let point)) where points.contains(point): break
+        case (.choose(.missing(let section)), .match(let point)) where point == section: break
+        default: return nil
+        }
+        // Transfer this open ticket to the request before dismissing the panel.
+        savedUpdate = nil
+        return open(.savedRevision(update, resolution))
+    }
+
     public private(set) var savedChange: SavedChangeNotice?
     private var savedOffer: LocalReplacement?
 
@@ -432,7 +452,7 @@ public final class ReaderWindow: ReadingSurface {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
         if case .publisher(let input) = source { openingHost = input.host }
-        if case .linked(let document, _, true) = source, let store {
+        if let document = source.linkToShow, let store {
             let host = try await store.publisherHost(document, permit: grant)
             try session.validate(grant)
             guard request == id else { throw ReadingError.stale }
@@ -546,6 +566,11 @@ public final class ReaderWindow: ReadingSurface {
                     case .replacement(let offer, _): self.changes.choose(match, for: offer)
                     case .revision(let choice, _, let position, let focus):
                         self.versions.choose(match, for: choice, position: position, focus: focus)
+                    case .savedRevision(let offer, _):
+                        self.savedUpdate = offer
+                        self.savedChange = .choose(match)
+                        self.reconnectHost = self.openingHost
+                        self.problem = .publisher(.changed)
                     case .accepting(let offer, let original, _):
                         self.showChange(offer, from: original, notice: .choose(match))
                     default: self.problem = .unavailable
@@ -613,7 +638,9 @@ public final class ReaderWindow: ReadingSurface {
             guard request == id, (try? session.validate(grant)) != nil else { return }
             reconnectHost = recovery.host
             problem = recovery.problem
-            retrySource = recovery.retry
+            savedUpdate = recovery.offer
+            savedChange = recovery.notice
+            retrySource = recovery.offer == nil ? recovery.retry : nil
             return
         }
         let stale = (failure as? ReadingError) == .stale
@@ -670,8 +697,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func dismissProblem() {
-        if savedOffer != nil { session.cancelOpen() }
+        if savedOffer != nil || savedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
+        savedUpdate = nil
         savedChange = nil
         reconnectHost = nil
         problem = nil

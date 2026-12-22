@@ -171,3 +171,108 @@ func readerReconnectDistinguishesEntryFailuresAndForgetsTheRetryOnDismissal() as
     reader.dismissProblem()
     #expect(reader.problem == nil && reader.retry() == nil && fixture.server.requests.count == 3)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerSavedUpdateOffersTheVerifiedReplacementWithoutOpeningOrValidatingARestrictedBody(scope: Protection)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        ], scope: scope)
+    defer { fixture.close() }
+    let previous = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let restore = try #require(reader.restoreWindow(fixture.window))
+    await restore.value
+    let offer = try #require(reader.savedUpdate)
+    #expect(offer.savedPage == 1 && !offer.hasTextContext && offer.reuse == .offline)
+    #expect(reader.savedChange == .available && reader.reconnectHost == "manuals.example.com")
+    #expect(reader.display.reading == nil && reader.relinkTarget == nil && reader.canRetry == false)
+    #expect(reader.retry() == nil && reader.acceptSavedChange() == nil)
+    #expect(reader.acceptSavedUpdate(offer, resolution: .samePage) == nil)
+    let review = try #require(reader.acceptSavedUpdate(offer))
+    await review.value
+    #expect(reader.savedChange == .choose(.missing(section: nil)) && reader.display.reading == nil)
+    #expect(
+        reader.savedUpdate?.id == offer.id
+            && reader.acceptSavedUpdate(offer, resolution: .match(previous.anchor)) == nil)
+    let choice = try #require(reader.acceptSavedUpdate(offer, resolution: .samePage))
+    await choice.value
+    #expect(reader.savedChange == nil && reader.savedUpdate == nil && reader.reconnectHost == nil)
+    #expect(reader.problem == nil && reader.display.reading?.page.index == 1)
+    #expect(reader.display.reading?.revision == offer.id && reader.display.reading?.anchor != previous.anchor)
+    #expect(await reader.finishWrites())
+    reader.close()
+    let fresh = try await fixture.cold(UUID())
+    defer { fresh.close() }
+    let open = try #require(fresh.reopenLinked(previous.document))
+    await open.value
+    #expect(fresh.display.reading?.revision == offer.id && fresh.display.reading?.page.index == 1)
+    #expect(fixture.server.requests.count == 2)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF(entered: Bool) async throws {
+    let fixture = try await SavedReader([
+        .init(
+            200, headers: ["Cache-Control": "no-cache", "ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)
+        ),
+        .init(200, headers: ["ETag": "\"c\""], body: ReferenceManual.pdf(.deleted)),
+    ])
+    defer { fixture.close() }
+    let a = try await fixture.save()
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    let request: Task<Void, Never>?
+    if entered {
+        let draft = try #require(reader.enterLink(fixture.address))
+        request = reader.submitLink(draft)
+    } else {
+        request = reader.reopenLinked(a.document)
+    }
+    let open = try #require(request)
+    await open.value
+    let b = try #require(reader.savedUpdate)
+    #expect(b.reuse == .connectionRequired && reader.savedChange == .available)
+    let next = try #require(reader.acceptSavedUpdate(b))
+    await next.value
+    #expect(reader.savedChange == .choose(.missing(section: nil)) && fixture.server.requests.count == 2)
+    let start = try #require(reader.acceptSavedUpdate(b, resolution: .beginning))
+    await start.value
+    let c = try #require(reader.savedUpdate)
+    #expect(reader.savedChange == .superseded && c.id != b.id && c.reuse == .offline)
+    #expect(reader.display.reading == nil && reader.acceptSavedUpdate(b) == nil)
+    reader.dismissProblem()
+    #expect(reader.savedUpdate == nil && reader.acceptSavedUpdate(c) == nil)
+    let reopen = try #require(reader.reopenLinked(a.document))
+    await reopen.value
+    let current = try #require(reader.savedUpdate)
+    #expect(current.id == c.id && reader.acceptSavedUpdate(c) == nil)
+    await reader.acceptSavedUpdate(current)?.value
+    let begin = try #require(reader.acceptSavedUpdate(current, resolution: .beginning))
+    await begin.value
+    #expect(reader.display.reading?.revision == c.id && reader.display.reading?.page.index == 0)
+    #expect(fixture.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
+}
+
+@Test @MainActor
+func readerSavedUpdateClearsReviewAndHostOnLockAndRejectsRetainedActions() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+        ], scope: .protected)
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let b = try #require(reader.savedUpdate)
+    reader.session.lock()
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil && reader.reconnectHost == nil)
+    try await reader.session.unlock()
+    await reader.restoreWindow(fixture.window)?.value
+    #expect(reader.savedUpdate?.id == b.id && reader.acceptSavedUpdate(b) == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+}

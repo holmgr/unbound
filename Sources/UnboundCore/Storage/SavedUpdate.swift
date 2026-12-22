@@ -6,7 +6,8 @@ public struct SavedUpdate: Identifiable, Sendable {
     let store: LibraryStore
     let choice: RevisionChoice
     let ticket: OpenTicket
-    let restoring: Bool
+    package let restoring: Bool
+    package var inspection: UUID { choice.inspection }
     let expectedDefault: UUID
     let order: InputOrder?
     let preferences: InputOrder?

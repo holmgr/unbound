@@ -15,6 +15,7 @@ enum ReaderRequest {
     case replacement(LocalReplacement, RevisionResolution)
     case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
     case linked(UUID, restoring: Bool, reconnect: Bool = false)
+    case savedRevision(SavedUpdate, RevisionResolution)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
 
     enum Outcome {
@@ -61,6 +62,15 @@ enum ReaderRequest {
         case .file(let url):
             let selection = try await session.openSelection(url, using: files, matching: store)
             return .displayed(selection.retention)
+        case .savedRevision(let offer, let resolution):
+            guard let client else { throw StorageFailure.unavailable }
+            let result = try await session.acceptSavedUpdate(
+                offer, using: offer.reuse == .connectionRequired ? client : nil, resolution: resolution,
+                progress: progress)
+            switch result {
+            case .needsChoice(let match): return .choose(match)
+            case .displayed: return .displayed(.remembered)
+            }
         case .linked(let id, let restoring, let reconnect):
             guard let client else { throw StorageFailure.unavailable }
             if reconnect {
@@ -82,6 +92,14 @@ enum ReaderRequest {
 }
 
 extension ReaderRequest {
+    var linkToShow: UUID? {
+        switch self {
+        case .linked(let document, _, true): document
+        case .savedRevision(let offer, _): offer.document
+        default: nil
+        }
+    }
+
     var webLocation: URL? {
         guard case .file(let file) = self, file.pathExtension.lowercased() == "webloc" else { return nil }
         return file
@@ -97,6 +115,9 @@ extension ReaderRequest {
 
     var original: ReaderRequest {
         if case .accepting(_, let source, _) = self { return source }
+        if case .savedRevision(let offer, _) = self {
+            return .linked(offer.document, restoring: offer.restoring)
+        }
         return self
     }
 

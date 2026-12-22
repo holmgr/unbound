@@ -5,6 +5,8 @@ struct LinkRecovery {
     let problem: ReaderProblem
     let retry: ReaderRequest
     var host: String?
+    var offer: SavedUpdate?
+    var notice: SavedChangeNotice?
 }
 
 extension ReaderRequest {
@@ -13,7 +15,21 @@ extension ReaderRequest {
         _ failure: Error, session: WindowSession, store: LibraryStore?, permit: SessionPermit,
         openingHost: String?
     ) async -> LinkRecovery? {
+        if let store {
+            do {
+                if let review = try await reviewLink(
+                    after: failure, session: session, store: store, permit: permit)
+                {
+                    return review
+                }
+            } catch {
+                return LinkRecovery(problem: .publisher(PublisherProblem(error)), retry: original)
+            }
+        }
         switch self {
+        case .savedRevision:
+            return LinkRecovery(
+                problem: .publisher(PublisherProblem(failure)), retry: original, host: openingHost)
         case .linked(let document, let restoring, let explicit):
             guard let store else { return nil }
             if explicit {
@@ -40,5 +56,49 @@ extension ReaderRequest {
             return LinkRecovery(problem: problem, retry: self)
         default: return nil
         }
+    }
+}
+
+extension ReaderRequest {
+    /// A failed restoration can review a different permitted revision. Do not
+    /// try to read an expired old body, or validate the update before consent.
+    @MainActor private func reviewLink(
+        after failure: Error, session: WindowSession, store: LibraryStore, permit: SessionPermit
+    ) async throws -> LinkRecovery? {
+        let document: UUID
+        let restoring: Bool
+        let notice: SavedChangeNotice
+        switch failure {
+        case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition,
+            StorageFailure.notFound, StorageFailure.corrupt:
+            break
+        default: return nil
+        }
+        switch self {
+        case .linked(let id, let restore, _):
+            document = id
+            restoring = restore
+            notice = .available
+        case .publisher(let link):
+            guard (failure as? ReadingError) == .stale,
+                let saved = try await link.savedDocument(in: store, for: session)
+            else { return nil }
+            document = saved
+            restoring = false
+            notice = .available
+        case .savedRevision(let previous, _):
+            document = previous.document
+            restoring = previous.restoring
+            notice = .superseded
+        default: return nil
+        }
+        try Task.checkCancellation()
+        try session.validate(permit)
+        guard let offer = try await session.reviewSavedUpdate(document, in: store, restoring: restoring)
+        else { return nil }
+        let host = try await store.publisherHost(document, permit: permit)
+        return LinkRecovery(
+            problem: .publisher(.changed), retry: .linked(document, restoring: restoring),
+            host: host, offer: offer, notice: notice)
     }
 }

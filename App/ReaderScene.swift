@@ -72,7 +72,11 @@ struct ReaderScene: View {
             } else if let token = reader.libraryID {
                 LibraryPanel(reader: reader, token: token).id(token)
             } else if let notice = reader.savedChange {
-                SavedChangePanel(reader: reader, notice: notice)
+                if let update = reader.savedUpdate {
+                    SavedLinkPanel(reader: reader, update: update, notice: notice)
+                } else {
+                    SavedChangePanel(reader: reader, notice: notice)
+                }
             }
         }
         .background(ReaderFocus(reader: reader))

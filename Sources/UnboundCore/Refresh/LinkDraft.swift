@@ -11,6 +11,16 @@ public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugString
     public var description: String { "[approved link]" }
     public var debugDescription: String { description }
 
+    @MainActor package func savedDocument(in store: LibraryStore, for session: WindowSession) async throws
+        -> UUID?
+    {
+        try validate(in: session)
+        let document = try await store.linkedDocument(for: source, permit: grant)
+        try validate(in: session)
+        try Task.checkCancellation()
+        return document
+    }
+
     @MainActor public func validate(in session: WindowSession) throws(ReadingError) {
         try session.validate(grant)
     }
