@@ -7,6 +7,7 @@ enum InputError: String, Error {
 
 enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
+    case recoverCommit, recoverStage, recoverRename
     case selectPassage, dark, larger, original, reader
 }
 
@@ -32,8 +33,10 @@ struct Scenario: Codable {
         let appearance: Appearance?
         let pointSize: Int?
         let atPassage: Bool?
+        let offlineReady: Bool?
 
-        func matches(_ reading: ReadingSnapshot?) -> Bool {
+        func matches(_ reading: ReadingSnapshot?, offline: Bool) -> Bool {
+            if let offlineReady, offlineReady != offline { return false }
             if let mode, reading?.mode != mode { return false }
             if let appearance, reading?.appearance != appearance { return false }
             if let pointSize, reading?.style.pointSize != pointSize { return false }
@@ -63,7 +66,7 @@ struct Scenario: Codable {
                     throw InputError.invalidInput
                 }
                 if let value = row["expect"] {
-                    let keys = ["error", "mode", "appearance", "pointSize", "atPassage"]
+                    let keys = ["error", "mode", "appearance", "pointSize", "atPassage", "offlineReady"]
                     guard let fields = value as? [String: Any], !fields.isEmpty,
                         fields.keys.allSatisfy(keys.contains),
                         !fields.values.contains(where: { $0 is NSNull })
@@ -96,6 +99,7 @@ struct Scenario: Codable {
                         "appearance": ["enum": Appearance.allCases.map(\.rawValue)],
                         "pointSize": ["type": "integer", "minimum": 13, "maximum": 38],
                         "atPassage": ["type": "boolean"],
+                        "offlineReady": ["type": "boolean"],
                     ],
                 ],
             ],

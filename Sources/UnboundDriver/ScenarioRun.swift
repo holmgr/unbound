@@ -21,6 +21,8 @@ final class ScriptedAuth: SessionAuthenticating {
 struct ScenarioRun {
     let session: WindowSession
     let prompt: ScriptedAuth
+    let profile: URL
+    var offline = false
     var trace: [[String: Any]] = []
     var elapsed = 0
 
@@ -44,13 +46,16 @@ struct ScenarioRun {
                 do {
                     try await apply(operation)
                 } catch {
-                    failure = error.rawValue
+                    failure = (error as? ReadingError)?.rawValue ?? "restartFailed"
                 }
-                var entry = ["command": operation.rawValue, "state": state.rawValue]
+                var entry: [String: Any] = ["command": operation.rawValue, "state": state.rawValue]
                 entry["error"] = failure
+                if offline && state == .ready { entry["offlineReady"] = true }
                 trace.append(entry)
                 if step.expect?.error?.rawValue != failure { return "assertion" }
-                if let expected = step.expect, !expected.matches(try? session.perform(.inspect)) {
+                if let expected = step.expect,
+                    !expected.matches(try? session.perform(.inspect), offline: offline && state == .ready)
+                {
                     return "assertion"
                 }
             }
@@ -58,17 +63,21 @@ struct ScenarioRun {
         return nil
     }
 
-    private func apply(_ operation: Operation) async throws(ReadingError) {
+    private mutating func apply(_ operation: Operation) async throws {
         switch operation {
+        case .recoverCommit, .recoverStage, .recoverRename:
+            try await ColdRestart.run(operation, profile: profile, session: session)
+            offline = true
         case .openManual, .openInvalid:
             let ticket = try session.beginOpen()
             let data = operation == .openManual ? ReferenceManual.pdf(.original) : Data()
             do {
                 try await session.open(OpenPDF(data: data), ticket: ticket)
+                offline = false
             } catch let error as ReadingError {
                 throw error
             } catch {
-                throw .invalidPDF
+                throw ReadingError.invalidPDF
             }
         case .selectPassage:
             let page: ReadingSnapshot
@@ -77,13 +86,13 @@ struct ScenarioRun {
             } catch let error as ReadingError {
                 throw error
             } catch {
-                throw .invalidPDF
+                throw ReadingError.invalidPDF
             }
             guard
                 let paragraph = page.page.blocks.first(where: {
                     $0.text.hasPrefix("Compare the two readings")
                 })
-            else { throw .invalidPosition }
+            else { throw ReadingError.invalidPosition }
             try session.perform(.move(revision: page.revision, to: paragraph.id))
         case .dark: try session.perform(.appearance(.dark))
         case .larger:

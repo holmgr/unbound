@@ -4,7 +4,7 @@ import UnboundCore
 @main
 @MainActor
 enum Driver {
-    static let scenarios = ["private-lock", "reader-smoke"]
+    static let scenarios = ["cold-restart", "private-lock", "reader-smoke"]
 
     static func main() async {
         do {
@@ -17,6 +17,7 @@ enum Driver {
     }
 
     static func dispatch(_ arguments: [String]) async throws {
+        if arguments.first == "--cold-worker" { return try await ColdRestart.worker(arguments) }
         guard arguments.last == "--json" else { throw InputError.invalidInput }
         let args = Array(arguments.dropLast())
         if args == ["list"] {
@@ -62,7 +63,7 @@ enum Driver {
         } catch { throw InputError.profileFailure }
         let prompt = ScriptedAuth()
         let session = WindowSession(scope: scenario.scope ?? .ordinary, authenticator: prompt)
-        var run = ScenarioRun(session: session, prompt: prompt)
+        var run = ScenarioRun(session: session, prompt: prompt, profile: profile)
         let failure = await run.execute(scenario)
         defer { session.close() }
         do {

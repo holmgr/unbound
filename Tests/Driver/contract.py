@@ -122,6 +122,29 @@ class DriverContract(unittest.TestCase):
         for expect in [{"mode": None}, {"pointSize": -3}, {"atPassage": 1}, {"error": "secret.invalid"}]:
             custom([{"command": "inspect", "expect": expect}], status=2)
 
+    def test_cold_restart_isolated_per_scenario_and_stable_across_replay(self):
+        def run(seed):
+            report = invoke("run", "cold-restart", "--seed", str(seed))
+            self.assertEqual(report["state"], "ready")
+            events = [entry for entry in report["trace"] if "command" in entry]
+            self.assertEqual([entry["command"] for entry in events],
+                             ["recoverCommit", "recoverStage", "recoverRename"])
+            self.assertTrue(all(entry["offlineReady"] for entry in events))
+            return events
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            left, right = pool.map(run, [15, 35])
+        self.assertEqual(left, right)
+        custom([{"command": "recoverCommit", "expect": {"error": "locked"}}],
+               scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverStage", "expect": {"error": "restricted"}}],
+               scope="protected")
+        rejected = custom([{"command": "recoverCommit", "path": "DO-NOT-LOG"}], status=2)
+        self.assertEqual(rejected["error"], "invalidInput")
+        failed = custom([{"command": "recoverCommit", "expect": {"offlineReady": False}}], status=1)
+        self.assertEqual(failed["error"], "assertion")
+        self.assertEqual(failed["step"], 1)
+
     def test_isolated_parallel_runs(self):
         def run(seed):
             report = invoke("run", "private-lock", "--seed", str(seed))

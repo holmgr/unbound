@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverCommit", "expect": {"atPassage": true, "offlineReady": true, "mode": "original"}},
+    {"command": "recoverStage", "expect": {"atPassage": true, "offlineReady": true, "mode": "original"}},
+    {"command": "recoverRename", "expect": {"atPassage": true, "offlineReady": true, "mode": "original"}},
+    {"wait": "ready", "timeoutMS": 1}
+  ]
+}
