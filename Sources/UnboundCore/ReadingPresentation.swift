@@ -13,13 +13,29 @@ public struct ReadingFocus: Identifiable, Sendable {
 @MainActor @Observable
 public final class ReadingPresentation: ReadingSurface {
     public let session: WindowSession
-    public private(set) var reading: ReadingSnapshot?
+    public private(set) var reading: ReadingSnapshot? {
+        didSet {
+            // Publishing another slice, redrawing or restoring the first frame
+            // is never a new choice of reading position.
+            guard let prior = oldValue, let reading,
+                reading.revision == prior.revision, reading.document == progress.document,
+                reading.anchor != prior.anchor || reading.mode != prior.mode || reading.style != prior.style
+            else { return }
+            progress.note(isFocused() ? .focusedNavigation : .restoreWindow)
+        }
+    }
     public private(set) var slice: ReadingSlice?
     public private(set) var focus: ReadingFocus?
     public private(set) var fileName: String?
     public private(set) var isExpanding = false
 
-    public init(session: WindowSession) { self.session = session }
+    public let progress: WindowProgress
+    @ObservationIgnored package var isFocused: @MainActor () -> Bool = { false }
+
+    public init(session: WindowSession) {
+        self.session = session
+        progress = WindowProgress(session: session)
+    }
 
     @ObservationIgnored private var preparation: UUID?
 

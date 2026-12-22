@@ -104,3 +104,48 @@ func windowProgressDropsUnsealedPrivateWorkOnRevocation() async throws {
     let current = try await owner.openSaved(id, from: store, restoring: true)
     #expect(current.anchor.page == 1)
 }
+
+@Test @MainActor
+func windowProgressTracksNavigationAndSearchButNeverPromotesBackgroundViewportChanges() async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let file = source.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    let display = ReadingPresentation(session: owner)
+    let files = LocalFiles()
+    let opened = try await owner.openFile(file, using: files)
+    try await display.presentCurrent()
+    try await owner.rememberLocal(in: store, using: files)
+    try display.progress.begin(in: store)
+    display.isFocused = { true }
+    try await display.go(to: 3)
+    #expect(await display.progress.flush() == .saved)
+    let moved = try await store.localFile(opened.document, permit: owner.permit())
+    #expect(moved.history.focused[opened.revision]?.passage.position.page == 3)
+    let hit = try #require(try await owner.find("Compare the two readings"))
+    try await display.visit(hit)
+    var style = ReaderStyle()
+    style.pointSize = 23
+    try display.setStyle(style)
+    try await display.setMode(.original)
+    #expect(await display.progress.flush() == .saved)
+    let saved = try await store.localFile(opened.document, permit: owner.permit())
+    let focused = try #require(saved.history.focused[opened.revision])
+    #expect(focused.passage.position == hit.position && focused.mode == .original)
+    #expect(focused.style == style)
+    display.isFocused = { false }
+    let anchor = try #require(display.focus)
+    try await display.follow(SourcePosition(page: 2, offset: 0), from: anchor)
+    try await display.presentCurrent()
+    #expect(await display.progress.flush() == .saved)
+    let latest = try await store.localFile(opened.document, permit: owner.permit())
+    #expect(latest.history.windows[owner.id]?.passage.position.page == 2)
+    #expect(latest.history.focused[opened.revision]?.passage.position == hit.position)
+    #expect(latest.history.focused[opened.revision]?.order.focusedOrder == focused.order.focusedOrder)
+    owner.close()
+    #expect(display.progress.status == .inactive)
+}
