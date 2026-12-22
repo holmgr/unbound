@@ -15,8 +15,7 @@ final class WelcomeTests: XCTestCase {
             XCTAssertTrue(window.exists)
             let screenshot = window.screenshot()
             let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
-            let pixel = image.colorAt(x: image.pixelsWide / 5, y: image.pixelsHigh / 2)
-            let surface = try XCTUnwrap(pixel?.usingColorSpace(.sRGB))
+            let surface = try image.measuredRGB(x: image.pixelsWide / 5, y: image.pixelsHigh / 2)
             if name == "dark" {
                 XCTAssertLessThan(surface.brightnessComponent, 0.4)
             } else {
