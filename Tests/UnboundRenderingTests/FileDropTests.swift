@@ -171,3 +171,42 @@ func welcomePasteReviewsOneTextOrBrowserAddressWithoutConsumingTheSystemClipboar
     #expect(!reader.pasteLink([text]) && reader.problem == nil && reader.linkDraft == nil)
     #expect(await reader.finishWrites())
 }
+
+@Test @MainActor
+func browserDropChecksTheOriginalTextOfAnInferredWebAddress() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    // Some drag sources include a generated URL alongside the literal text.
+    let item = NSItemProvider()
+    item.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) {
+        reply in
+        reply(Data("https://manuals.example.com/book\nhttps://manuals.example.com/other".utf8), nil)
+        return nil
+    }
+    item.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .all) { reply in
+        reply(Data("https://manuals.example.com/book".utf8), nil)
+        return nil
+    }
+    try #require(reader.acceptFileDrop([item]))
+    try await waitForDrop(reader)
+    #expect(reader.problem == .drop && reader.linkDraft == nil)
+    #expect(reader.display.reading == nil && !reader.canRetry)
+    let namedLink = NSItemProvider()
+    namedLink.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .all) {
+        reply in
+        reply(Data("https://manuals.example.com/book".utf8), nil)
+        return nil
+    }
+    namedLink.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all)
+    { reply in
+        reply(Data("A Field Guide".utf8), nil)
+        return nil
+    }
+    try #require(reader.acceptFileDrop([namedLink]))
+    try await waitForDrop(reader)
+    #expect(reader.problem == nil && reader.linkDraft?.host == "manuals.example.com")
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}

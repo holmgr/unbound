@@ -156,7 +156,15 @@ public final class ReaderWindow: ReadingSurface {
         // browser's public.url representation into a request to read a file.
         let expectsFile = item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         return receive(grant: grant, failure: .drop) { reply in
-            item.loadObject(ofClass: URL.self) { url, _ in
+            // A text-first source can offer a derived URL even for multiple
+            // lines. A browser link can instead lead with its URL and supply
+            // a human-readable title as the lower-fidelity text.
+            if !expectsFile, let primary = item.registeredTypeIdentifiers.first,
+                UTType(primary)?.conforms(to: .plainText) == true
+            {
+                return Self.readAddress(from: item, reply: reply)
+            }
+            return item.loadObject(ofClass: URL.self) { url, _ in
                 guard let url, url.isFileURL == expectsFile else { return reply(nil) }
                 reply(expectsFile ? .file(url) : .address(url.absoluteString))
             }
