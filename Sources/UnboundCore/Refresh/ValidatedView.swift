@@ -43,8 +43,13 @@ extension LibraryStore {
 extension LinkedLibrary {
     func validateView(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket,
-        progress: @escaping @Sendable (TransferProgress) async -> Void
+        slot: PublisherChecks.ViewSlot? = nil, progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ViewValidation {
+        try permit.require(store.scope)
+        let reservation = slot ?? PublisherChecks.ViewSlot(checks: store.checks)
+        guard reservation.checks === store.checks else { throw ReadingError.stale }
+        defer { if slot == nil { reservation.finish() } }
+        try await reservation.wait(for: document, permit: permit)
         let attempt = try await store.prepareRefresh(document, permit: permit)
         switch try await check(attempt, automatic: false, progress: progress) {
         case .unchanged:
@@ -65,10 +70,12 @@ extension WindowSession {
     ) async throws -> ReadingSnapshot {
         let grant = try permit()
         let ticket = try beginOpen()
+        let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
+        defer { slot.finish() }
         let window = restoring ? id : nil
         let request = try await duringOpen(ticket) {
             let validation = try await client.validateView(
-                document, permit: grant, ticket: ticket, progress: progress)
+                document, permit: grant, ticket: ticket, slot: slot, progress: progress)
             return try await client.store.reopen(
                 document, permit: grant, restoring: window, validation: validation)
         }
@@ -88,9 +95,11 @@ extension WindowSession {
         guard choice.action == .viewUpdate else { throw ReadingError.restricted }
         let current = try captureProgress(.restoreWindow).record
         let ticket = try beginOpen()
+        let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
+        defer { slot.finish() }
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client.validateView(
-                context.document, permit: context.permit, ticket: ticket, progress: progress)
+                context.document, permit: context.permit, ticket: ticket, slot: slot, progress: progress)
             return try await client.store.prepare(.displayed(choice, current), validation: validation)
         }
         try requirePending(ticket)

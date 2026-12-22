@@ -65,6 +65,62 @@ actor PublisherChecks {
         }
     }
 
+    /// A validation belongs to one open. Hold its slot through publication
+    /// so a check cannot replace its exact representation in the meantime.
+    struct ViewSlot: Sendable {
+        private let id = UUID()
+        let checks: PublisherChecks
+
+        func wait(for document: UUID, permit: SessionPermit) async throws {
+            try await checks.reserve(id, document: document, permit: permit)
+        }
+
+        func finish() {
+            Task { await checks.release(id) }
+        }
+    }
+
+    private struct WaitingReader {
+        let id: UUID
+        let document: UUID
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private var readers: [WaitingReader] = []
+    private var activeViews: [UUID: UUID] = [:]
+
+    func waitingReaders(for document: UUID) -> Int {
+        readers.filter { $0.document == document }.count
+    }
+
+    private func reserve(_ id: UUID, document: UUID, permit: SessionPermit) async throws {
+        let hook = try permit.cancelOnRevoke { [weak self] in
+            Task { await self?.withdrawReader(id) }
+        }
+        defer { permit.finished(hook) }
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try permit.check()
+            try await withCheckedThrowingContinuation { continuation in
+                readers.append(WaitingReader(id: id, document: document, continuation: continuation))
+                startReady()
+            }
+        } onCancel: { [weak self] in
+            Task { await self?.withdrawReader(id) }
+        }
+        try permit.check()
+        try Task.checkCancellation()
+    }
+
+    private func withdrawReader(_ id: UUID) {
+        guard let index = readers.firstIndex(where: { $0.id == id }) else { return }
+        readers.remove(at: index).continuation.resume(throwing: CancellationError())
+    }
+
+    private func release(_ id: UUID) {
+        if activeViews.removeValue(forKey: id) != nil { startReady() }
+    }
+
     func subscribers(for id: UUID) -> Int {
         jobs.reduce(0) { $0 + ($1.document == id ? $1.waiting.count : 0) }
     }
@@ -133,6 +189,15 @@ actor PublisherChecks {
 
     private func startReady() {
         var running = Set(jobs.compactMap { $0.worker == nil ? nil : $0.document })
+        running.formUnion(activeViews.values)
+        // Prefer a waiting reader over a background job, but never bypass
+        // another foreground reader or the two-transfer bound.
+        while running.count < 2, let next = readers.firstIndex(where: { !running.contains($0.document) }) {
+            let view = readers.remove(at: next)
+            running.insert(view.document)
+            activeViews[view.id] = view.document
+            view.continuation.resume()
+        }
         for i in jobs.indices where running.count < 2 && !running.contains(jobs[i].document) {
             let job = jobs[i]
             running.insert(job.document)

@@ -300,3 +300,99 @@ func closingTheFirstOrdinaryReaderLeavesOnlyAuthorizedSubscribers(closeBoth: Boo
     }
     #expect(await store.checks.subscribers(for: id) == 0)
 }
+
+@Test @MainActor
+func scheduledRefreshCannotInvalidateAForegroundValidationBetweenRequestAndPublication() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "no-cache", etag: "\"a\""),
+        .init(304), .init(304),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let session = WindowSession(scope: .ordinary)
+    let other = WindowSession(scope: .ordinary)
+    defer {
+        session.close()
+        other.close()
+    }
+    let opened = try await session.openLink(
+        PublisherURL("https://manuals.example.com/current"), using: client)
+    let document = opened.reading.document
+    dates.advance(86_400)
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let user = Task { try await other.openValidated(document, using: client, progress: pause.stop) }
+    try await observeCheck { pause.waiting }
+    let permit = try session.permit()
+    let automatic = Task { try await client.check(document, permit: permit, automatic: true) }
+    try await observeCheck {
+        if server.requests.count > 1 { return true }
+        return await store.checks.subscribers(for: document) == 1
+    }
+    #expect(server.requests.count == 1)
+    pause.resume()
+    let reading = try? await user.value
+    let refreshed = try? await automatic.value
+    #expect(reading?.revision == opened.reading.revision)
+    #expect(refreshed == .unchanged && server.requests.count == 3)
+    #expect(try other.perform(.inspect).revision == opened.reading.revision)
+    #expect(try await store.item(document, permit: permit).reuse == .connectionRequired)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let identity = StorageOwner()
+    let first = WindowSession(scope: .protected, authenticator: identity)
+    let second = WindowSession(scope: .protected, authenticator: identity)
+    defer {
+        first.close()
+        second.close()
+    }
+    try await first.unlock()
+    try await second.unlock()
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "no-cache", etag: "\"a\""),
+        .init(304), .init(304), .init(304),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let a = try await first.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+    let document = a.reading.document
+    let grant = try first.permit()
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let background = Task {
+        try await client.check(document, permit: grant, automatic: true, progress: pause.stop)
+    }
+    try await observeCheck { pause.waiting }
+    let opening = Task { try await second.openValidated(document, using: client) }
+    try await observeCheck {
+        if server.requests.count > 1 { return true }
+        return await store.checks.waitingReaders(for: document) == 1
+    }
+    #expect(server.requests.count == 1)
+    if lock {
+        second.lock()
+        try await observeCheck { await store.checks.waitingReaders(for: document) == 0 }
+    }
+    pause.resume()
+    let refreshed = try? await background.value
+    let visible = try? await opening.value
+    #expect(refreshed == .unchanged)
+    if lock {
+        #expect(visible == nil && server.requests.count == 2)
+        try await second.unlock()
+        #expect(throws: ReadingError.empty) { try second.perform(.inspect) }
+    } else {
+        #expect(visible?.revision == a.reading.revision && server.requests.count == 3)
+    }
+    #expect(try await client.check(document, permit: grant) == .unchanged)
+    #expect(server.requests.count == (lock ? 3 : 4))
+}

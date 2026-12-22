@@ -17,10 +17,12 @@ extension WindowSession {
         }
 
         let ticket = review.ticket
+        let slot = PublisherChecks.ViewSlot(checks: store.checks)
+        defer { slot.finish() }
         let permit = review.choice.context.permit
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client?.validateView(
-                review.document, permit: permit, ticket: ticket, progress: progress)
+                review.document, permit: permit, ticket: ticket, slot: slot, progress: progress)
             return try await store.prepare(.saved(review), validation: validation)
         }
         try require(review)

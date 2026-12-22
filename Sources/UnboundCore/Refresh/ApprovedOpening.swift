@@ -10,9 +10,12 @@ extension WindowSession {
         let grant = try permit()
         try grant.require(client.store.scope)
         let ticket = try beginOpen()
+        let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
+        defer { slot.finish() }
         let request = try await duringOpen(ticket) {
             if let id = try await client.store.linkedDocument(for: input.source, permit: grant) {
-                return try await client.explicitOpen(id, permit: grant, ticket: ticket, progress: progress)
+                return try await client.explicitOpen(
+                    id, permit: grant, ticket: ticket, slot: slot, progress: progress)
             }
             do {
                 return try await client.download(
@@ -23,7 +26,8 @@ extension WindowSession {
                 // Keep its identity and update preference, even if ours differed.
                 guard let id = try await client.store.linkedDocument(for: input.source, permit: grant)
                 else { throw StorageFailure.conflict }
-                return try await client.explicitOpen(id, permit: grant, ticket: ticket, progress: progress)
+                return try await client.explicitOpen(
+                    id, permit: grant, ticket: ticket, slot: slot, progress: progress)
             }
         }
         try Task.checkCancellation()
@@ -36,7 +40,7 @@ extension LinkedLibrary {
     /// An explicit user open can reconnect. Restored windows use openSaved
     /// and never infer network permission from a stored window identifier.
     fileprivate func explicitOpen(
-        _ document: UUID, permit: SessionPermit, ticket: OpenTicket,
+        _ document: UUID, permit: SessionPermit, ticket: OpenTicket, slot: PublisherChecks.ViewSlot,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> OpenPDF {
         do {
@@ -53,7 +57,7 @@ extension LinkedLibrary {
         }
         try Task.checkCancellation()
         let validation = try await validateView(
-            document, permit: permit, ticket: ticket, progress: progress)
+            document, permit: permit, ticket: ticket, slot: slot, progress: progress)
         return try await store.reopen(document, permit: permit, validation: validation)
     }
 }
