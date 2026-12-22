@@ -44,6 +44,8 @@ The Ordinary plan includes `LocalReadingTests`. In its isolated target only, the
 
 The core lane also hosts the same SwiftUI scene without driving system UI. In a local checkout use `UNBOUND_ORDINARY_PREVIEWS=1 swift test -Xswiftc -warnings-as-errors --filter ordinaryScene` to inspect eight ordinary content previews under `.build/OrdinaryScene/`. Check the wide and minimum window, ink, adaptive backgrounds, retained reading on failure and the narrow recovery bar. The SwiftPM host uses the system's placeholder app icon. These views omit the title bar and cannot verify real input delivery, first-frame timing, installed branding or the file panel.
 
+The two `LocalReadingTests/testReadingAppearanceIn…Mode` cases start from a known typography baseline. Inspect the Appearance attachments after ⌘= and Sepia. Check the point-size value, Reset and the restored canvas in both app appearances. In the shared scene tests, change every palette and the typeface, line width and spacing with a selected match. Verify the same source position and text range. Dim and restore the original diagram without replacing PDFKit's document or changing any bytes. Exercise the stored style in a disposable defaults domain and require private changes to leave that domain alone.
+
 After archiving and building the UITest configuration, use the profile check and its negative controls.
 
 ```sh

@@ -9,7 +9,10 @@ final class LocalReadingTests: XCTestCase {
     func launch(_ appearance: String, data: Data = ReferenceManual.pdf(.original)) throws -> XCUIApplication {
         let directory = try ordinaryFolder([guide + ".pdf": data])
         let app = XCUIApplication()
-        app.launchArguments = ["-appearance", appearance, "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = [
+            "-appearance", appearance, "-ApplePersistenceIgnoreState", "YES", "-readerStyle", "baseline",
+            "-dimOriginal", "NO",
+        ]
         app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
         app.launch()
         addTeardownBlock { @MainActor in
@@ -79,5 +82,47 @@ final class LocalReadingTests: XCTestCase {
         app.buttons["open.dismiss"].click()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 4))
         XCTAssertTrue(open.isEnabled)
+    }
+
+    func testReadingAppearanceInDarkMode() throws { try checkAppearance("dark") }
+    func testReadingAppearanceInLightMode() throws { try checkAppearance("light") }
+
+    private func checkAppearance(_ scheme: String) throws {
+        let app = try launch(scheme)
+        try chooseManual(in: app)
+        let button = app.buttons["toolbar.typography"]
+        guard button.waitForExistence(timeout: 5) else { return XCTFail("Missing appearance control") }
+        app.typeKey("=", modifierFlags: .command)
+        button.click()
+        let current = app.staticTexts["type.size"]
+        guard current.waitForExistence(timeout: 5) else { return XCTFail("Missing type size") }
+        XCTAssertEqual(current.label, "Text size")
+        XCTAssertEqual(current.value as? String, "20 points")
+        let picker = app.popovers.firstMatch
+        guard picker.waitForExistence(timeout: 4) else { return XCTFail("Missing reading controls") }
+        app.buttons["palette.sepia"].click()
+        let capture = XCTAttachment(screenshot: picker.screenshot())
+        capture.name = "Appearance-\(scheme)"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(
+            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+        let paper = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
+        XCTAssertGreaterThan(paper.redComponent, 0.88)
+        XCTAssertGreaterThan(paper.redComponent - paper.blueComponent, 0.11)
+        button.click()
+        let resetButton = app.buttons["type.reset"]
+        guard resetButton.waitForExistence(timeout: 5) else { return XCTFail("Missing Reset button") }
+        resetButton.click()
+        XCTAssertEqual(current.value as? String, "19 points")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        let reset = try XCTUnwrap(
+            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+        let canvas = try reset.measuredRGB(x: reset.pixelsWide / 20, y: reset.pixelsHigh * 2 / 3)
+        XCTAssertTrue(
+            scheme == "dark" ? canvas.brightnessComponent < 0.26 : canvas.brightnessComponent > 0.92)
     }
 }

@@ -4,11 +4,12 @@ import UnboundRendering
 
 struct ReaderScene: View {
     @State private var reader: ReaderWindow
+    @State private var showingAppearance = false
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
     private enum Focus { case welcome, recovery }
 
-    init(reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary))) {
+    init(reader: ReaderWindow = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: .standard)) {
         _reader = State(initialValue: reader)
     }
 
@@ -33,7 +34,7 @@ struct ReaderScene: View {
             }
             if reader.display.reading != nil {
                 ReaderCanvas(
-                    display: reader.display, dimOriginal: false,
+                    display: reader.display, dimOriginal: reader.dimOriginal,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
             } else {
@@ -70,8 +71,21 @@ struct ReaderScene: View {
                 ToolbarItem(placement: .primaryAction) {
                     pageControls(reading)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showingAppearance.toggle()
+                    } label: {
+                        Label(
+                            "Reading Appearance",
+                            systemImage: reading.mode == .reader ? "textformat.size" : "sun.min")
+                    }
+                    .accessibilityIdentifier("toolbar.typography")
+                    .help("Reading appearance")
+                    .popover(isPresented: $showingAppearance) { ReadingAppearance(reader: reader) }
+                }
             }
         }
+        .onChange(of: reader.display.reading?.revision) { showingAppearance = false }
         .onChange(of: reader.problem) { _, problem in
             if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }
         }

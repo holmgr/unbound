@@ -11,7 +11,10 @@ struct UnboundApp: App {
                 .frame(minWidth: 480, minHeight: 420)
         }
         .defaultSize(width: 880, height: 720)
-        .commands { DocumentCommands() }
+        .commands {
+            DocumentCommands()
+            ReadingAppearanceCommands()
+        }
 
         Settings {
             AppearanceSettings()
