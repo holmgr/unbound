@@ -9,6 +9,7 @@ public struct TransferTicket: Sendable {
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
     case willCommitActivation, committedActivation
+    case willCommitRemoval, committedRemoval
     case recordedOnlinePolicy, removedRevokedBody
 }
 
@@ -17,6 +18,7 @@ public actor LibraryStore {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
+    package nonisolated let changes = LibraryChanges()
     let now: @Sendable () -> Date
     let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles

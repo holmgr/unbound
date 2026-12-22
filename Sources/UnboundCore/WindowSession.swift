@@ -31,6 +31,8 @@ public final class WindowSession {
     private var stopPending: (@Sendable () -> Void)?
     private var navigation: UUID?
     private var committingRevision = false
+    private var installingLocal: (document: UUID, store: LibraryStore)?
+    private var registering: (opening: UUID, store: LibraryStore)?
     private var content: WindowContent?
     private let surfaces = ReadingSurfaces()
     private let windowSurfaces = ReadingSurfaces()
@@ -91,6 +93,7 @@ public final class WindowSession {
     private func revoke() {
         current?.revoke()
         current = nil
+        registering = nil
         content = nil
         surfaces.clear()
         windowSurfaces.clear(keepingBindings: !isClosed)
@@ -111,7 +114,38 @@ public final class WindowSession {
         guard content?.id == opening else { throw .stale }
     }
 
-    func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
+    func didForgetLocal(_ document: UUID, in store: LibraryStore) {
+        if installingLocal?.document == document, installingLocal?.store === store {
+            // A successful open can still be queued for publication when a
+            // different window removes its catalog entry.
+            navigation = nil
+        }
+        guard let content, content.reading.document == document, content.local != nil,
+            content.localLibrary === store
+                || registering?.opening == content.id && registering?.store === store
+        else { return }
+        self.content = nil
+        surfaces.clear()
+    }
+
+    func registerLocal(
+        _ store: LibraryStore, opening: UUID, edit: ProgressEdit,
+        bookmark: Data, allowText: Bool
+    ) async throws {
+        try requireOpening(opening)
+        guard let file = content?.local, content?.localLibrary == nil, registering?.opening != opening
+        else { throw StorageFailure.conflict }
+        store.changes.watch(self)
+        // Remember only the identity. Retaining WindowContent across this
+        // suspension would keep the PDF alive after a private lock.
+        registering = (opening, store)
+        defer { if registering?.opening == opening { registering = nil } }
+        try await store.remember(file, bookmark: bookmark, edit: edit, allowText: allowText)
+        try validate(edit.permit)
+        try attachLibrary(store, to: opening)
+    }
+
+    private func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
         try requireOpening(opening)
         guard let content, content.local != nil, content.localLibrary == nil else { throw ReadingError.stale }
         content.localLibrary = store
@@ -242,6 +276,9 @@ public final class WindowSession {
                 record: record, file: .init(digest: local.digest, allowsCopy: summary.allowsCopy))
             committingRevision = true
             defer { committingRevision = false }
+            access.store.changes.watch(self)
+            installingLocal = (reading.document, access.store)
+            defer { installingLocal = nil }
             if let change = request.localChange {
                 try await access.store.acceptFile(change, request: request, edit: edit)
             } else {

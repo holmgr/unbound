@@ -28,11 +28,33 @@ extension CatalogDatabase {
 extension LibraryStore {
     /// Never resolve a bookmark or touch a user file to forget it. Unavailable
     /// files must be just as removable as files the reader can still open.
-    func eraseLocal(_ document: UUID, permit: SessionPermit) throws {
-        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
-            _ = try db.local(document)
-            try db.removeReferences(to: .local(document))
-            try db.remove(document, kind: .local)
+    func eraseLocal(_ document: UUID, permit: SessionPermit) async throws {
+        var committed = false
+        do {
+            let didCommit = { [checkpoint] in
+                committed = true
+                checkpoint(.committedRemoval)
+            }
+            try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: didCommit) { db in
+                _ = try db.local(document)
+                try db.removeReferences(to: .local(document))
+                try db.remove(document, kind: .local)
+                checkpoint(.willCommitRemoval)
+            }
+        } catch {
+            // A revocation after COMMIT denies the initiator without leaving
+            // other authorized windows on a forgotten document.
+            if committed { await changes.forgotLocal(document, in: self) }
+            throw error
         }
+        await changes.forgotLocal(document, in: self)
+    }
+}
+
+extension WindowSession {
+    public func forgetLocal(_ document: UUID, in store: LibraryStore) async throws {
+        let grant = try permit()
+        try await store.eraseLocal(document, permit: grant)
+        try validate(grant)
     }
 }
