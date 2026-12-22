@@ -38,7 +38,14 @@ public final class WindowProgress: ReadingSurface {
         self.warning = warning
         self.store = store
         document = reading.document
-        status = .saved
+        if reading.origin == .linked {
+            // A user can close this scene without navigating. Save its initial
+            // position and destination without claiming focused navigation.
+            note(.restoreWindow)
+        } else {
+            // Local registration and reopen already committed the destination.
+            status = .saved
+        }
     }
 
     public func note(_ intent: ProgressIntent) {
