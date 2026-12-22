@@ -5,15 +5,18 @@ import UnboundCore
 public struct ReaderCanvas: View {
     private let display: ReadingPresentation
     private let dimOriginal: Bool
+    private let wantsFocus: Bool
     private let onOriginal: (Int) -> Void
     private let onFailure: () -> Void
 
     public init(
-        display: ReadingPresentation, dimOriginal: Bool, onOriginal: @escaping (Int) -> Void,
+        display: ReadingPresentation, dimOriginal: Bool, wantsFocus: Bool = true,
+        onOriginal: @escaping (Int) -> Void,
         onFailure: @escaping () -> Void
     ) {
         self.display = display
         self.dimOriginal = dimOriginal
+        self.wantsFocus = wantsFocus
         self.onOriginal = onOriginal
         self.onFailure = onFailure
     }
@@ -31,12 +34,12 @@ public struct ReaderCanvas: View {
                 if current.mode == .original {
                     OriginalSurface(
                         display: display, revision: current.revision, focus: focus,
-                        scheme: scheme, dim: dimOriginal, failure: onFailure)
+                        scheme: scheme, dim: dimOriginal, wantsFocus: wantsFocus, failure: onFailure)
                 } else if let slice = display.slice {
                     TextSurface(
                         display: display, slice: slice, focus: focus, style: current.style,
                         scheme: scheme, stronger: stronger, expanding: display.isExpanding,
-                        link: onOriginal, failure: onFailure)
+                        wantsFocus: wantsFocus, link: onOriginal, failure: onFailure)
                 } else if display.isExpanding {
                     ProgressView("Preparing page…").accessibilityIdentifier("reader.preparing")
                 }
@@ -49,6 +52,31 @@ public struct ReaderCanvas: View {
             Color.clear.accessibilityHidden(true)
         }
     }
+}
+
+/// Take focus once on insertion or return from a control. Ordinary redraws,
+/// including progressive layout, must not take it back during keyboard navigation.
+@MainActor
+private final class DocumentFocus {
+    private var requested = false
+    private var pending: Task<Void, Never>?
+
+    func update(_ requested: Bool, target: NSView, owner: WindowSession, revision: UUID) {
+        guard self.requested != requested else { return }
+        self.requested = requested
+        pending?.cancel()
+        guard requested, let permit = try? owner.permit() else { return }
+        pending = Task { [weak target, weak owner] in
+            await Task.yield()
+            guard !Task.isCancelled, let target, let window = target.window, window.attachedSheet == nil,
+                let owner, (try? owner.validate(permit)) != nil,
+                (try? owner.perform(.read).revision) == revision
+            else { return }
+            window.makeFirstResponder(target)
+        }
+    }
+
+    func stop() { pending?.cancel() }
 }
 
 /// Reduce a burst of clip changes to its last observation. Never cancel an
@@ -120,6 +148,7 @@ private struct TextSurface: NSViewRepresentable {
     let scheme: Scheme
     let stronger: Bool
     let expanding: Bool
+    let wantsFocus: Bool
     let link: (Int) -> Void
     let failure: () -> Void
 
@@ -133,6 +162,7 @@ private struct TextSurface: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         let reporter = ViewportReporter()
+        let keyboard = DocumentFocus()
         var layout: Layout?
         var focus: UUID?
     }
@@ -174,6 +204,7 @@ private struct TextSurface: NSViewRepresentable {
             view.onPosition = { [weak reporter = state.reporter] position in
                 reporter?.report(position, from: focus, to: display, failure: failure)
             }
+            state.keyboard.update(wantsFocus, target: view.text, owner: session, revision: slice.revision)
             if !expanding, slice.pages.upperBound < (display.reading?.summary.pageCount ?? 0) {
                 view.onViewportChange = { [weak view, weak reporter = state.reporter] in
                     guard let view else { return }
@@ -192,6 +223,7 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: NativeReader, coordinator: Coordinator) {
+        coordinator.keyboard.stop()
         coordinator.reporter.stop()
         view.onOriginal = nil
         view.clearReading()
@@ -205,11 +237,13 @@ private struct OriginalSurface: NSViewRepresentable {
     let focus: ReadingFocus
     let scheme: Scheme
     let dim: Bool
+    let wantsFocus: Bool
     let failure: () -> Void
 
     @MainActor
     final class Coordinator {
         let reporter = ViewportReporter()
+        let keyboard = DocumentFocus()
         var focus: UUID?
         var scheme: Scheme?
     }
@@ -233,6 +267,7 @@ private struct OriginalSurface: NSViewRepresentable {
             }
             state.scheme = scheme
             view.isDimmed = dim
+            state.keyboard.update(wantsFocus, target: view.pdf, owner: session, revision: revision)
             view.onPosition = { [weak reporter = state.reporter] position in
                 reporter?.report(position, from: focus, to: display, failure: failure)
             }
@@ -246,6 +281,7 @@ private struct OriginalSurface: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: OriginalReader, coordinator: Coordinator) {
+        coordinator.keyboard.stop()
         coordinator.reporter.stop()
         view.clearReading()
     }

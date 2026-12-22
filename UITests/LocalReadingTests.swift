@@ -157,5 +157,15 @@ extension LocalReadingTests {
         add(capture)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        func checkPage(_ number: Int, line: UInt = #line) {
+            let page = app.staticTexts.matching(
+                NSPredicate(
+                    format: "identifier == %@ AND label == %@ AND value == %@", "page.current",
+                    "Current page", "\(number) of 4"))
+            XCTAssertTrue(page.firstMatch.waitForExistence(timeout: 4), "Expected page \(number)", line: line)
+        }
+        checkPage(2)
+        app.typeKey(.upArrow, modifierFlags: .command)
+        checkPage(1)
     }
 }

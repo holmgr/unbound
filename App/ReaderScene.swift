@@ -39,6 +39,7 @@ struct ReaderScene: View {
                 }
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
+                    wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
             } else {
@@ -124,7 +125,8 @@ struct ReaderScene: View {
             .help("Previous page")
             Text("\(index + 1) of \(count)")
                 .monospacedDigit()
-                .accessibilityLabel("Page \(index + 1) of \(count)")
+                .accessibilityLabel("Current page")
+                .accessibilityValue("\(index + 1) of \(count)")
                 .accessibilityIdentifier("page.current")
                 .fixedSize()
             Button {
@@ -136,6 +138,7 @@ struct ReaderScene: View {
             .accessibilityIdentifier("page.next")
             .help("Next page")
         }
+        .accessibilityElement(children: .contain)
     }
 
     private func move(_ action: @escaping @MainActor () async throws -> Void) {
