@@ -230,6 +230,13 @@ final class PassageView: NSTextView {
     weak var owner: WindowSession?
     var revision: UUID?
 
+    override func accessibilityValue() -> String? {
+        guard !isHiddenOrHasHiddenAncestor, let revision,
+            (try? owner?.perform(.read).revision) == revision
+        else { return nil }
+        return super.accessibilityValue()
+    }
+
     // Route selection through AppKit's mouse-tracking path. With the macOS 27
     // SDK a fresh set of text-selection recognizers otherwise survives each view.
     override func mouseDown(with event: NSEvent) {
@@ -238,7 +245,8 @@ final class PassageView: NSTextView {
     }
 
     private var mayCopy: Bool {
-        guard let owner, let revision, let snapshot = try? owner.perform(.copy) else { return false }
+        guard !isHiddenOrHasHiddenAncestor, let owner, let revision, let snapshot = try? owner.perform(.copy)
+        else { return false }
         return snapshot.revision == revision
     }
 

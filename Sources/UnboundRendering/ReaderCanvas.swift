@@ -174,6 +174,8 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NativeReader, context: Context) {
+        // SwiftUI can hide its own accessibility group while AppKit still exposes the document.
+        view.isHidden = !context.environment.isEnabled
         let state = context.coordinator
         // SwiftUI can insert the text surface at zero width on a mode change.
         // TextKit cannot resolve a line or an insertion point until it is sized.
@@ -255,6 +257,8 @@ private struct OriginalSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: OriginalReader, context: Context) {
+        // SwiftUI can hide its own accessibility group while AppKit still exposes the document.
+        view.isHidden = !context.environment.isEnabled
         let state = context.coordinator
         // The size SwiftUI proposes before insertion can put the center of
         // the viewport on an adjacent page. Wait for the first real layout.
