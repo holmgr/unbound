@@ -11,6 +11,7 @@ enum StoredRecord: Sendable {
     case window(UUID)
     case recovery(UUID)
     case downloadLimit(UUID)
+    case bookmarks(UUID)
     case policy(UUID)
     case chunk(UUID, Int)
     case end(UUID, Int)
@@ -24,6 +25,7 @@ enum StoredRecord: Sendable {
         case .local(let id): role = "local/\(id.uuidString)"
         case .recovery(let id): role = "recovery/\(id.uuidString)"
         case .downloadLimit(let id): role = "downloadLimit/\(id.uuidString)"
+        case .bookmarks(let id): role = "bookmarks/\(id.uuidString)"
         case .policy(let id): role = "policy/\(id.uuidString)"
         case .chunk(let id, let index): role = "body/\(id.uuidString)/\(index)"
         case .end(let id, let count): role = "end/\(id.uuidString)/\(count)"

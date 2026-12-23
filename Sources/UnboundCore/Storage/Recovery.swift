@@ -105,6 +105,7 @@ extension LibraryStore {
                             }
                         }
                     case .local: _ = try db.local(id)
+                    case .bookmarks: try db.verifyBookmarks(id)
                     case .window:
                         guard try db.window(id) != nil else { throw StorageFailure.corrupt }
                     case .downloadLimit: _ = try db.downloadLimit()
@@ -179,6 +180,8 @@ extension CatalogDatabase {
             switch kind {
             case .document: continue
             case .downloadLimit: _ = try downloadLimit()
+            case .bookmarks:
+                for id in try ids(kind) { try verifyBookmarks(id) }
             case .local:
                 for id in try ids(kind) {
                     try Task.checkCancellation()

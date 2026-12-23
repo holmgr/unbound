@@ -12,6 +12,10 @@ extension CatalogDatabase {
         switch destination {
         case .local(let id), .linked(let id): document = id
         }
+        if let bookmarks = try storedBookmarks(document) {
+            guard bookmarks.source == destination else { throw StorageFailure.corrupt }
+            try remove(document, kind: .bookmarks)
+        }
         for marker in try ids(.recovery) where try recoveryDocument(marker) == document {
             try remove(marker, kind: .recovery)
         }

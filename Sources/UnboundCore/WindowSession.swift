@@ -189,6 +189,23 @@ public final class WindowSession {
         return (content.id, file, content.localLibrary)
     }
 
+    func bookmarkAccess(in store: LibraryStore) throws -> BookmarkAccess {
+        let grant = try permit()
+        try grant.require(store.scope)
+        guard let content else { throw ReadingError.empty }
+        let reading = content.reading
+        switch reading.origin {
+        case .onlineOnly: throw ReadingError.restricted
+        case .local:
+            guard content.localLibrary === store, content.local != nil else { throw ReadingError.restricted }
+        case .linked:
+            guard content.linkedLibrary === store else { throw ReadingError.restricted }
+        }
+        return BookmarkAccess(
+            opening: content.id, permit: grant, document: reading.document, revision: reading.revision,
+            digest: content.local?.digest, allowsCopy: reading.summary.allowsCopy)
+    }
+
     func requirePending(_ ticket: OpenTicket) throws {
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
     }
@@ -363,6 +380,7 @@ public final class WindowSession {
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
         linkedLease = lease
         content?.localLibrary = request.remembered?.store
+        content?.linkedLibrary = library
         surfaces.clear()
         try validate(grant)
         return reading

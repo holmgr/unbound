@@ -9,6 +9,7 @@ enum CatalogKind: Int, Sendable {
     case local = 3
     case window = 4
     case downloadLimit = 5
+    case bookmarks = 6
 
     func record(_ id: UUID) -> StoredRecord {
         switch self {
@@ -17,6 +18,7 @@ enum CatalogKind: Int, Sendable {
         case .local: .local(id)
         case .window: .window(id)
         case .downloadLimit: .downloadLimit(id)
+        case .bookmarks: .bookmarks(id)
         }
     }
 }
@@ -162,6 +164,7 @@ final class CatalogDatabase {
             // Validate every old row in place before declaring the catalog
             // upgraded. A wrong key, interruption or full disk leaves v1 intact.
             if scope == .protected { _ = try verifyLibraryKey() }
+            guard try ids(.bookmarks).isEmpty else { throw StorageFailure.incompatible }
             try verifyOtherRecordsBeforeDeletion()
             for id in try ids(.document) {
                 let record = try document(id)

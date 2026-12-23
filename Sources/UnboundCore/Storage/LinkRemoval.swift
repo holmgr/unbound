@@ -24,9 +24,15 @@ public struct LinkRemoval: Identifiable, Sendable {
 extension CatalogDatabase {
     /// Compare the actual stored payload, including any intervening progress
     /// or preference edit. Re-encoding a dictionary could reorder its keys.
-    fileprivate func linkVersion(_ id: UUID) throws -> Data {
+    fileprivate func linkVersion(_ id: UUID, for action: LinkRemoval.Action) throws -> Data {
         guard let data = try read(id) else { throw StorageFailure.notFound }
-        return Data(SHA256.hash(data: data))
+        var version = Data(SHA256.hash(data: data))
+        // Removing the link also discards personal bookmarks. Withdrawing
+        // just the download leaves the bookmark set untouched.
+        if action == .link, let marks = try read(id, kind: .bookmarks) {
+            version.append(contentsOf: SHA256.hash(data: marks))
+        }
+        return version
     }
 
     fileprivate func validateOwnership(of record: StoredDocument, scope: Protection) throws -> Set<UUID> {
@@ -66,7 +72,7 @@ extension LibraryStore {
             guard action == .link || count > 0 else { throw LinkRemovalFailure.noDownload }
             return LinkRemoval(
                 action: action, entry: entry, store: self, count: count,
-                version: try db.linkVersion(record.id))
+                version: try db.linkVersion(record.id, for: action))
         }
     }
 
@@ -109,7 +115,9 @@ extension LibraryStore {
             }
         }
         try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: finish) { db in
-            guard try db.linkVersion(id) == removal.version else { throw ReadingError.stale }
+            guard try db.linkVersion(id, for: removal.action) == removal.version else {
+                throw ReadingError.stale
+            }
             var record = try db.document(id)
             bodies = try db.validateOwnership(of: record, scope: scope)
             for revision in record.revisions.values {

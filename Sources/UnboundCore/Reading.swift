@@ -60,6 +60,7 @@ final class WindowContent {
     let bytes: Data
     let local: LocalSource?
     var localLibrary: LibraryStore?
+    var linkedLibrary: LibraryStore?
     var reading: ReadingSnapshot
 
     init(source: SourcePDF, bytes: Data, local: LocalSource?, reading: ReadingSnapshot) {

@@ -138,6 +138,7 @@ extension CatalogDatabase {
         _ = try document.revision(document.defaultRevision)
         _ = try document.revision(document.publisher)
         guard let data = try? JSONEncoder().encode(document) else { throw StorageFailure.corrupt }
+        try limitBookmarks(using: document)
         try put(data, id: document.id)
     }
 }
