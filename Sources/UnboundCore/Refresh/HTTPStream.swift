@@ -75,6 +75,8 @@ extension PublisherHTTP {
         }
         let registration = try permit.cancelOnRevoke(stop)
         defer { permit.finished(registration) }
+        let observation = try authorization?.observeRevocation(stop)
+        defer { observation?.cancel() }
 
         var head: ReceivedHead?
         var transferred = 0

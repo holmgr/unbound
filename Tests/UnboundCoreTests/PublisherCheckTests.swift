@@ -565,3 +565,38 @@ private func crossStoreOptOutStopsAnAutomaticCheckAtEveryDispatchBoundary(scope:
     }
     #expect(try reader.perform(.read).revision == first.revision)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let body = ReferenceManual.pdf(.inserted)
+    let server = try await LocalPublisher.start([
+        .init(200, headers: ["Content-Type": "application/pdf"], body: body, hold: true),
+        .manual(.inserted, etag: "\"b\""),
+    ])
+    defer { server.stop() }
+    let store = p.store
+    let client = LinkedLibrary(store: store, route: server.route, timeout: 25)
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let received = OSAllocatedUnfairLock(initialState: false)
+    let download = Task {
+        try await client.check(id, permit: p.permit, automatic: true) { event in
+            if case .receiving(let bytes, _) = event, bytes == body.count { received.withLock { $0 = true } }
+        }
+    }
+    defer { download.cancel() }
+    let arrived: Void? = try? await observeCheck { received.withLock { $0 } }
+    try #require(arrived != nil, "The fixture must deliver the PDF before stalling")
+    try await peer.setUpdates(.manualOnly, for: id, permit: p.reader.permit())
+    let stopped: Void? = try? await observeCheck { await store.checks.subscribers(for: id) == 0 }
+    try #require(stopped != nil, "The check must stop without waiting for another response byte")
+    await #expect(throws: CancellationError.self) { try await download.value }
+    #expect(server.requests.count == 1)
+    #expect(try await p.reader.revisionChoices(in: peer).isEmpty)
+    #expect(!p.space.files.contains { $0.pathExtension == "partial" || $0.pathExtension == "policy" })
+    let explicit = try await client.check(id, permit: p.permit)
+    let offer = try #require(try await p.reader.revisionChoices(in: peer).first)
+    #expect(explicit == .candidate(offer.id) && server.requests.count == 2)
+}
