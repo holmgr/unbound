@@ -18,6 +18,18 @@ func systemPublisherActivityMakesADeferrableHourlyOpportunityPerBundle() {
     adapter.invalidate()
 }
 
+@Test @MainActor
+func systemPublisherActivityOnlyConsultsTheSystemDuringItsOwnJob() {
+    let adapter = SystemPublisherActivity(identifier: "com.holmgr.Unbound.SyntheticTests")
+    adapter.schedule { .finished }
+    // The scheduler raises an Objective-C exception outside its activity.
+    #expect(!adapter.shouldDefer)
+    adapter.schedule { .finished }
+    #expect(!adapter.shouldDefer)
+    adapter.invalidate()
+    #expect(!adapter.shouldDefer)
+}
+
 @Test(arguments: [true, false]) @MainActor
 func systemPublisherActivityMapsDeferredAndCompletedPasses(deferPass: Bool) async {
     let result = await SystemPublisherActivity.outcome { deferPass ? .deferred : .finished }
