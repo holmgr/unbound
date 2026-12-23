@@ -26,6 +26,11 @@ struct ReaderScene: View {
         self.request = request
     }
 
+    private var isCovered: Bool {
+        reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil
+            || reader.versions.previousID != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if reader.isOpening {
@@ -44,7 +49,7 @@ struct ReaderScene: View {
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
-                        && !reader.pages.isPresented && reader.libraryID == nil && reader.linkDraft == nil,
+                        && !reader.pages.isPresented && !isCovered,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender)
                 if let reading = reader.display.reading, reading.origin != .local {
@@ -60,17 +65,19 @@ struct ReaderScene: View {
             SaveRecoveryBar(reader: reader)
         }
         .background(.background)
-        .disabled(reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil)
+        .disabled(isCovered)
         // Apply modal visibility to one container. Setting hidden to false
         // on every child also exposes decorative images to VoiceOver.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(reader.display.reading == nil ? Text("Welcome") : Text("Document"))
-        .accessibilityHidden(reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil)
+        .accessibilityHidden(isCovered)
         .overlay {
             if let draft = reader.linkDraft {
                 LinkPanel(reader: reader, draft: draft).id(draft.id)
             } else if let token = reader.libraryID {
                 LibraryPanel(reader: reader, token: token).id(token)
+            } else if let review = reader.versions.previousID {
+                PreviousVersionsPanel(reader: reader, token: review).id(review)
             } else if let notice = reader.savedChange {
                 if let update = reader.savedUpdate {
                     SavedLinkPanel(reader: reader, update: update, notice: notice)
@@ -131,7 +138,7 @@ struct ReaderScene: View {
             }
         }
         .focusedSceneValue(
-            reader.savedChange == nil && reader.libraryID == nil && reader.linkDraft == nil ? reader : nil
+            isCovered ? nil : reader
         )
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
@@ -148,9 +155,7 @@ struct ReaderScene: View {
             }
         }
         .toolbar {
-            if let reading = reader.display.reading, reader.savedChange == nil, reader.libraryID == nil,
-                reader.linkDraft == nil
-            {
+            if let reading = reader.display.reading, !isCovered {
                 ToolbarItem(placement: .navigation) {
                     Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
                         .accessibilityIdentifier("toolbar.open")
@@ -271,7 +276,7 @@ struct ReaderScene: View {
     }
 
     private func jump(_ destination: ReadingJump) {
-        guard reader.libraryID == nil, reader.linkDraft == nil,
+        guard !isCovered,
             let revision = reader.display.reading?.revision
         else { return }
         move {

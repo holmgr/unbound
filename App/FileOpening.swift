@@ -78,6 +78,9 @@ struct DocumentCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(reader?.canViewUpdate != true)
+            Button("Previous Versions…") { reader?.showPreviousVersions() }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(reader?.canShowPreviousVersions != true)
         }
     }
 }

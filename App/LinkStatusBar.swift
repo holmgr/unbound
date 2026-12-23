@@ -196,6 +196,18 @@ struct LinkStatusBar: View {
                 {
                     ViewLinkUpdate(reader: reader, choice: choice).controlSize(.small)
                 }
+                if !reader.versions.previous.isEmpty {
+                    Button {
+                        reader.showPreviousVersions()
+                    } label: {
+                        Label("Previous Versions…", systemImage: "clock.arrow.circlepath")
+                            .labelStyle(.iconOnly)
+                    }
+                    .controlSize(.small)
+                    .disabled(!reader.canShowPreviousVersions)
+                    .help("Previous Versions (⌥⌘R)")
+                    .accessibilityIdentifier("link.previous")
+                }
                 if storage == nil { PublisherCheckButton(reader: reader) }
             }
         }

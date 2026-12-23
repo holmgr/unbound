@@ -448,3 +448,54 @@ func privateLibraryStorageHidesTotalsLimitsAndConfirmationAcrossLock() async thr
     let latest = try await profile.store.downloadUsage(permit: book.reader.session.permit())
     #expect(latest.limit == .standard)
 }
+
+@Test(.hostedScene) @MainActor
+func privatePreviousVersionsCannotActOnTheNextAuthorization() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let seed = WindowSession(scope: .protected, authenticator: profile.owner)
+    defer { seed.close() }
+    try await seed.unlock()
+    let server = try await LocalPublisher.start([
+        .init(200, body: ReferenceManual.pdf(.original, sentinel: profile.marker)),
+        .init(200, body: ReferenceManual.pdf(.inserted, sentinel: profile.marker)),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: profile.store, route: server.route)
+    let secret = UUID()
+    let source = try PublisherURL("https://manuals.example.com/current?v=" + secret.uuidString)
+    let first = try await seed.openLink(source, using: client, updates: .manualOnly).reading
+    _ = try await client.check(first.document, permit: seed.permit())
+    let update = try #require(try await seed.revisionChoices(in: client.store).first)
+    _ = try await seed.activate(update, in: client.store, resolution: .beginning)
+    seed.close()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("resume.link.0") != nil }
+    try #require(host.press("resume.link.0"))
+    try await host.settle { host.element("link.previous") != nil }
+    try #require(host.press("link.previous"))
+    try await host.settle { host.element("previous.match.0") != nil }
+    let choice = try #require(book.reader.versions.previous.first)
+    let token = try #require(book.reader.versions.previousID)
+    #expect(!host.exposes(profile.marker))
+    #expect(!host.exposes(secret))
+    let readingView = host.child(NativeReader.self)
+    let readingValue: Any? = readingView?.documentView?.accessibilityValue()
+    #expect(!(readingValue as? String ?? "").contains(profile.marker.uuidString))
+    #expect(!(readingView?.isHiddenOrHasHiddenAncestor == false))
+    profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    #expect(book.reader.versions.previousID == nil && book.reader.versions.previous.isEmpty)
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(host.element("previous.title") == nil && host.element("previous.match.0") == nil)
+    #expect(!host.exposes(profile.marker) && !host.exposes(secret))
+    try #require(host.press("private.unlock"))
+    try await host.settle { book.reader.link.status == .ready }
+    #expect(book.reader.returnToVersion(choice, from: token) == nil)
+    #expect(book.reader.display.reading?.revision == update.id && server.requests.count == 2)
+}
