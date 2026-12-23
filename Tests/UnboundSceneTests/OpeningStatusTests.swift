@@ -40,7 +40,7 @@ func ordinarySceneTransferReportsThePublisherAndCanCancelOrRetryAtMinimumWidth()
         let amount = try #require(scene.element("open.received"))
         #expect(amount.accessibilityLabel?() == "Downloaded")
         let detail: Any? = amount.accessibilityValue?()
-        #expect((detail as? String)?.contains("50%") == true)
+        #expect((detail as? String)?.contains(0.5.formatted(.percent)) == true)
         let cancel = try #require(scene.element("open.cancel"))
         let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
         for item in [publisher, activity, amount, cancel] {
