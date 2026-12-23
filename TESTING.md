@@ -18,7 +18,7 @@ Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, includ
 
 ### CI lanes
 
-The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs the three standard lanes. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.
+The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs `core` and `app`. Run `scripts/verify ui` locally before merging a change to the app, or start the workflow manually with `ui` selected. The nightly run includes it. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.
 
 | Command | Evidence |
 | --- | --- |
