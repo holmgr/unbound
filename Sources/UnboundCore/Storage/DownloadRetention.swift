@@ -114,6 +114,7 @@ extension CatalogDatabase {
             total -= item.bytes
         }
         guard total <= maximum else { throw StorageFailure.downloadLimit }
+        if !result.selected.isEmpty { try verifyOtherRecordsBeforeDeletion() }
         for (id, items) in result.selected {
             var record = try document(id)
             for item in items {

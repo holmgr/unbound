@@ -146,3 +146,31 @@ extension LibraryStore {
         return report
     }
 }
+
+extension CatalogDatabase {
+    /// Callers check all linked documents in the same transaction. A damaged kind
+    /// column can also hide a document or an interrupted save among other rows.
+    func verifyOtherRecordsBeforeDeletion() throws {
+        for kind in try kinds() {
+            switch kind {
+            case .document: continue
+            case .downloadLimit: _ = try downloadLimit()
+            case .local:
+                for id in try ids(kind) {
+                    try Task.checkCancellation()
+                    _ = try local(id)
+                }
+            case .window:
+                for id in try ids(kind) {
+                    try Task.checkCancellation()
+                    guard try window(id) != nil else { throw StorageFailure.corrupt }
+                }
+            case .recovery:
+                for id in try ids(kind) {
+                    try Task.checkCancellation()
+                    _ = try recoveryDocument(id)
+                }
+            }
+        }
+    }
+}

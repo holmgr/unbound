@@ -193,3 +193,34 @@ func recoveryDiscardsOnlyAbandonedViewMarkersAfterAuthenticatingTheCatalog() asy
     #expect(try Data(contentsOf: bad) == Data([42]))
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: symbolic.path) == bad.path)
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [CatalogKind.window, .local]) @MainActor
+func reclamationDoesNotLoseASaveWarningReclassifiedAsAnotherValidCatalogKind(
+    scope: Protection, hiddenAs: CatalogKind
+) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let newest = try await p.publish(.inserted)
+    let target = try await p.size(newest)
+    try await p.store.markPending(p.reader.captureProgress(.restoreWindow))
+    p.reader.close()
+    let files = await p.store.files
+    func reclassify(from: CatalogKind, to: CatalogKind) throws {
+        var raw: OpaquePointer?
+        let path = files.directory.appending(component: "catalog.sqlite").path
+        try #require(sqlite3_open(path, &raw) == SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        let query = "UPDATE objects SET kind = \(to.rawValue) WHERE kind = \(from.rawValue)"
+        try #require(sqlite3_exec(raw, query, nil, nil, nil) == SQLITE_OK)
+        try #require(sqlite3_changes(raw) == 1)
+    }
+    try reclassify(from: .recovery, to: hiddenAs)
+    let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    let prompt = try await p.manager.reviewRemoval(.download, of: entry, in: p.store)
+    await #expect(throws: StorageFailure.corrupt) { try await p.apply(target) }
+    await #expect(throws: StorageFailure.corrupt) { try await p.manager.confirmRemoval(prompt) }
+    let usage = try await p.store.downloadUsage(permit: p.permit)
+    #expect(usage.count == 2 && usage.limit == .standard)
+    #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 2)
+    await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
+}

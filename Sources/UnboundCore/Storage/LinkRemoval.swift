@@ -30,7 +30,7 @@ extension CatalogDatabase {
     }
 
     fileprivate func validateOwnership(of record: StoredDocument, scope: Protection) throws -> Set<UUID> {
-        _ = try kinds()
+        try verifyOtherRecordsBeforeDeletion()
         var objects = Set<UUID>()
         for (id, revision) in record.revisions {
             guard id == revision.id else { throw StorageFailure.corrupt }
