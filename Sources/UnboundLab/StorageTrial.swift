@@ -124,8 +124,7 @@ extension Experiment {
             if !large {
                 print("LAB:verified")
                 fflush(nil)
-                kill(getpid(), SIGKILL)
-                throw TrialError.storage
+                stopFixtureProcess()
             }
         default: throw TrialError.unsupported
         }

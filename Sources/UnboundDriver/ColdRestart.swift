@@ -143,8 +143,7 @@ enum ColdRestart {
                 try await store.install(verified)
             }
         }
-        kill(getpid(), SIGKILL)
-        throw InputError.profileFailure
+        stopFixtureProcess()
     }
 
     @MainActor private static func check(_ store: LibraryStore, session: WindowSession) async throws {

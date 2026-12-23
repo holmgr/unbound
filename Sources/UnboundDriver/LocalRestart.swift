@@ -43,8 +43,7 @@ enum LocalRestart {
         try await store.save(reader.captureProgress(.focusedNavigation))
         try await reader.showPage(2)
         try await store.save(reader.captureProgress(.restoreWindow))
-        kill(getpid(), SIGKILL)
-        throw InputError.profileFailure
+        stopFixtureProcess()
     }
 
     static func inspect(_ profile: URL, session: WindowSession) async throws {

@@ -16,8 +16,7 @@ private final class StreamProbe {
             if mode == "write-network-staging" {
                 print("LAB:verified")
                 fflush(nil)
-                kill(getpid(), SIGKILL)
-                throw TrialError.storage
+                stopFixtureProcess()
             }
             if mode == "write-network-lock" { owner.lock() }
         } catch {
@@ -69,8 +68,7 @@ extension Experiment {
         if mode == "write-network-committed" {
             print("LAB:verified")
             fflush(nil)
-            kill(getpid(), SIGKILL)
-            throw TrialError.storage
+            stopFixtureProcess()
         }
     }
 }

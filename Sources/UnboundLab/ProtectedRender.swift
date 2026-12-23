@@ -88,8 +88,7 @@ extension Experiment {
         if interrupt {
             print("LAB:verified")
             fflush(nil)
-            kill(getpid(), SIGKILL)
-            throw TrialError.setup
+            stopFixtureProcess()
         }
         // Deliberately revoke while a second web load is still outstanding.
         try web.display(slice, scheme: .dark, increasedContrast: false)

@@ -68,8 +68,7 @@ enum LeaseRestart {
             guard reading.anchor == position,
                 try session.originalBytes(for: reading.revision) == ReferenceManual.pdf(.original)
             else { throw InputError.profileFailure }
-            kill(getpid(), SIGKILL)
-            throw InputError.profileFailure
+            stopFixtureProcess()
         }
         try await session.confirmRemoval(session.reviewRemoval(.download, of: entry, in: store))
         guard let detached = try await store.linkedItems(permit: permit).first,
