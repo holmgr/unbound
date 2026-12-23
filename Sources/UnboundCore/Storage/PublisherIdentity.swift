@@ -42,3 +42,32 @@ extension LibraryStore {
         }
     }
 }
+
+extension LibraryStore {
+    enum FirstTarget: Sendable {
+        case saved(UUID)
+        case new(FirstOpen)
+    }
+
+    /// Take a place in the registration group before yielding to the window.
+    /// Keep known links available even when a different process owns the first-open lock.
+    func firstTarget(_ source: PublisherURL, permit: SessionPermit) throws -> FirstTarget {
+        if let id = try linkedDocument(for: source, permit: permit) { return .saved(id) }
+        let first = try FirstOpen(files: files, source: source, permit: permit)
+        // Another process may have registered between the first read and the lock.
+        if let id = try linkedDocument(for: source, permit: permit) { return .saved(id) }
+        return .new(first)
+    }
+
+    func confirmFirstTarget(_ source: PublisherURL, winner: UUID?, permit: SessionPermit) throws {
+        guard try linkedDocument(for: source, permit: permit) == winner else { throw ReadingError.stale }
+        if let winner {
+            // A download removed during the connecting callback is an explicit
+            // decision. Permission for this older open cannot undo it.
+            let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
+                try $0.document(winner)
+            }
+            guard try record.revision(record.defaultRevision).body != nil else { throw ReadingError.stale }
+        }
+    }
+}

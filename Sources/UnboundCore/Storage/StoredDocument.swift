@@ -145,9 +145,16 @@ extension LibraryStore {
     ) throws
         -> LinkTransfer
     {
+        try stageLink(source, response: response, permit: permit, updates: updates, registration: nil)
+    }
+
+    func stageLink(
+        _ source: PublisherURL, response: Representation, permit: SessionPermit,
+        updates: UpdatePreference, registration: FirstOpen?
+    ) throws -> LinkTransfer {
         try permit.require(scope)
         guard response.policy.allowsStorage else { throw ReadingError.restricted }
-        let registration = try FirstOpen(files: files, source: source, permit: permit)
+        let registration = try registration ?? FirstOpen(files: files, source: source, permit: permit)
         try CatalogDatabase.transaction(files, .read, permit: permit) { _ in }
         return LinkTransfer(
             registration: registration,
@@ -161,7 +168,9 @@ extension LibraryStore {
             transfer.registration.finish()
             cancel(ticket)
         }
-        guard try await transfer.registration.enter() == nil else { throw StorageFailure.conflict }
+        guard try await transfer.registration.enter(publishing: true) == nil else {
+            throw StorageFailure.conflict
+        }
         let receipt = try seal(ticket)
         let verified = try await verify(ticket)
         let response = transfer.response

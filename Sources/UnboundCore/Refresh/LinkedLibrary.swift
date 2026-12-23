@@ -34,15 +34,37 @@ public struct LinkedLibrary: Sendable {
 extension LinkedLibrary {
     func download(
         _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
+        slot: PublisherChecks.ViewSlot? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
         try Task.checkCancellation()
+        let first: FirstOpen
+        switch try await store.firstTarget(source, permit: permit) {
+        case .saved(let id):
+            guard let slot else { throw StorageFailure.conflict }
+            return (
+                try await explicitOpen(id, permit: permit, ticket: ticket, slot: slot, progress: progress),
+                nil
+            )
+        case .new(let registration): first = registration
+        }
+        defer { first.finish() }
+        await progress(.connecting)
+        let winner = try await first.enter()
+        try await store.confirmFirstTarget(source, winner: winner, permit: permit)
+        if let winner {
+            guard let slot else { throw StorageFailure.conflict }
+            return (
+                try await explicitOpen(
+                    winner, permit: permit, ticket: ticket, slot: slot, progress: progress), nil
+            )
+        }
         let sink = PDFResponse(store: store, permit: permit, progress: progress) { response in
-            try await store.startLink(source, response: response, permit: permit, updates: updates)
+            try await store.stageLink(
+                source, response: response, permit: permit, updates: updates, registration: first)
         }
         do {
-            await progress(.connecting)
             try await http.transfer(
                 from: source, permit: permit, now: store.now, receive: { try await sink.consume($0) })
             switch try await sink.finish() {

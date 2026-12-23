@@ -89,3 +89,99 @@ func approvedURLIsRejectedBeforeLookupOrTransportAcrossGrants() async throws {
     await #expect(throws: ReadingError.stale) { try await owner.openApproved(request, using: client) }
     #expect(server.requests.isEmpty && space.files.isEmpty)
 }
+
+private actor FirstOpenPause {
+    private let gate = AsyncStream<Void>.makeStream()
+    private var waiting = false
+    nonisolated func resume() { gate.continuation.finish() }
+
+    func stop() async {
+        waiting = true
+        for await _ in gate.stream { break }
+    }
+
+    func observe() async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(3))
+        while !waiting {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
+            await Task.yield()
+        }
+    }
+}
+
+private enum ConcurrentDecision: CaseIterable, Sendable {
+    case noStore, noCache, forget, removeDownload
+}
+
+@Test(arguments: [Protection.ordinary, .protected], ConcurrentDecision.allCases) @MainActor
+private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
+    scope: Protection, decision: ConcurrentDecision
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let a = WindowSession(scope: scope, authenticator: owner)
+    let b = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        a.close()
+        b.close()
+        manager.close()
+    }
+    if scope == .protected {
+        try await a.unlock()
+        try await b.unlock()
+        try await manager.unlock()
+    }
+    let policy = decision == .noStore ? "no-store" : (decision == .noCache ? "no-cache" : "public")
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "public", etag: "\"a\""),
+        .manual(.original, policy: policy, etag: "\"b\""),
+    ])
+    defer { server.stop() }
+    let marker = UUID()
+    let input = "https://manuals.example.com/current?q=\(marker)"
+    let queued = try LinkDraft(in: b, text: input + "#page4").submit()
+    let pause = FirstOpenPause()
+    let delayed = Task {
+        try await b.openApproved(queued, using: LinkedLibrary(store: peer, route: server.route)) { event in
+            if event == .connecting { await pause.stop() }
+        }
+    }
+    defer {
+        pause.resume()
+        delayed.cancel()
+    }
+    try await pause.observe()
+    let first = try LinkDraft(in: a, text: input)
+    try first.choose(.manualOnly)
+    let original = try await a.openApproved(
+        first.submit(), using: LinkedLibrary(store: store, route: server.route))
+    #expect(server.requests.count == 1)
+    let grant = try manager.permit()
+    if decision == .forget || decision == .removeDownload {
+        a.close()
+        let entry = try #require(try await store.linkedItems(permit: grant).first)
+        let removal = try await manager.reviewRemoval(
+            decision == .forget ? .link : .download, of: entry, in: store)
+        try await manager.confirmRemoval(removal)
+        pause.resume()
+        await #expect(throws: ReadingError.stale) { try await delayed.value }
+        let items = try await peer.linkedItems(permit: grant)
+        #expect(items.count == (decision == .forget ? 0 : 1))
+        #expect(items.allSatisfy { $0.updates == .manualOnly && !$0.hasDownloads })
+        #expect(!space.files.contains { $0.pathExtension == "body" })
+    } else {
+        pause.resume()
+        let joined = try await delayed.value
+        #expect(joined.document == original.document && joined.revision == original.revision)
+        let item = try await peer.item(original.document, permit: grant)
+        #expect(item.updates == .manualOnly && item.reuse == .offline)
+    }
+    #expect(server.requests.count == 1)
+    #expect(!space.files.contains { $0.pathExtension == "partial" })
+    if scope == .protected { #expect(try !MarkerCheck(marker).detectsFiles(in: space.root)) }
+}

@@ -33,22 +33,10 @@ extension WindowSession {
         let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
         defer { slot.finish() }
         let request = try await duringOpen(ticket) {
-            if let id = try await client.store.linkedDocument(for: input.source, permit: grant) {
-                return try await client.explicitOpen(
-                    id, permit: grant, ticket: ticket, slot: slot, progress: progress)
-            }
-            do {
-                return try await client.download(
-                    input.source, permit: grant, ticket: ticket, updates: input.updates, progress: progress
-                ).0
-            } catch StorageFailure.conflict {
-                // A concurrent first open may have won the registration race.
-                // Keep its identity and update preference, even if ours differed.
-                guard let id = try await client.store.linkedDocument(for: input.source, permit: grant)
-                else { throw StorageFailure.conflict }
-                return try await client.explicitOpen(
-                    id, permit: grant, ticket: ticket, slot: slot, progress: progress)
-            }
+            try await client.download(
+                input.source, permit: grant, ticket: ticket, updates: input.updates, slot: slot,
+                progress: progress
+            ).0
         }
         try Task.checkCancellation()
         try validate(grant)
@@ -59,7 +47,7 @@ extension WindowSession {
 extension LinkedLibrary {
     /// An explicit user open can reconnect. Restored windows use openSaved
     /// and never infer network permission from a stored window identifier.
-    fileprivate func explicitOpen(
+    func explicitOpen(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket, slot: PublisherChecks.ViewSlot,
         restoring window: UUID? = nil, progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> OpenPDF {

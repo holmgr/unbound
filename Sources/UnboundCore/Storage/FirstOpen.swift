@@ -80,7 +80,7 @@ final class FirstOpen: Sendable {
 
     /// Enter after the connecting callback. A prior winner can be used
     /// only by its original catalog ID, never by looking up a later replacement.
-    func enter() async throws -> UUID? {
+    func enter(publishing: Bool = false) async throws -> UUID? {
         try Task.checkCancellation()
         let hook = try permit.cancelOnRevoke { [weak self] in self?.withdraw(ReadingError.stale) }
         defer { permit.finished(hook) }
@@ -98,6 +98,8 @@ final class FirstOpen: Sendable {
                     let current = list[index]
                     if let id = current.registered {
                         ready.resume(returning: id)
+                    } else if current.sending && publishing {
+                        ready.resume(returning: nil)
                     } else if current.sending || current.waiting != nil {
                         ready.resume(throwing: StorageFailure.conflict)
                     } else if list.contains(where: { $0.sending && current.matches($0) }) {
