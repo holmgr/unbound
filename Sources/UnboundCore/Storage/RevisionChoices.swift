@@ -17,6 +17,7 @@ public struct RevisionChoice: Identifiable, Sendable {
     public let verifiedAt: Date
     public let reuse: Reuse
     let context: RevisionContext
+    let downloadGeneration: UUID
 }
 
 extension WindowSession {
@@ -80,7 +81,7 @@ extension LibraryStore {
                 hasPreviousPosition: record.history?.departures?[context.window]?[id] != nil,
                 verifiedAt: policy.verifiedAt,
                 reuse: available ? policy.reuse(at: now()) : .connectionRequired,
-                context: context)
+                context: context, downloadGeneration: record.downloadGeneration)
         }
     }
 
@@ -88,7 +89,8 @@ extension LibraryStore {
         let context = choice.context
         try CatalogDatabase.transaction(files, .write, permit: context.permit) { db in
             var record = try db.document(context.document)
-            guard choice.action == .viewUpdate, choice.id == record.publisher,
+            guard record.downloadGeneration == choice.downloadGeneration,
+                choice.action == .viewUpdate, choice.id == record.publisher,
                 try record.canOfferUpdate(to: context)
             else { throw ReadingError.stale }
             if let saved { _ = try record.previousReading(for: saved) }

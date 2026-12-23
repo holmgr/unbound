@@ -106,7 +106,8 @@ extension WindowSession {
         defer { slot.finish() }
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client.validateView(
-                context.document, permit: context.permit, ticket: ticket, slot: slot, progress: progress)
+                context.document, permit: context.permit, ticket: ticket, slot: slot,
+                generation: choice.downloadGeneration, progress: progress)
             return try await client.store.prepare(.displayed(choice, current), validation: validation)
         }
         try requirePending(ticket)

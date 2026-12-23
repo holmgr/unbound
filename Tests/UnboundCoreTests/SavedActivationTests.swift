@@ -237,3 +237,62 @@ func savedActivationDoesNotInventProgressOrClampASavedPage(hasPrior: Bool) async
     let saved = try CatalogDatabase.transaction(files, .read, permit: grant) { try $0.document(item.id) }
     #expect(saved.history?.departures?[reader.id]?[item.revision]?.page == (hasPrior ? 3 : nil))
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func removingADownloadInvalidatesSavedAcceptanceAndDeferral(scope: Protection, deferUpdate: Bool) async throws
+{
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let setup = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    let reader = WindowSession(scope: scope, id: setup.id, authenticator: owner)
+    defer {
+        setup.close()
+        manager.close()
+        reader.close()
+    }
+    if scope == .protected {
+        try await setup.unlock()
+        try await manager.unlock()
+        try await reader.unlock()
+    }
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "no-cache", etag: "\"a\""),
+        .manual(.inserted, policy: "no-cache", etag: "\"b\""),
+        .manual(.inserted, policy: "no-cache", etag: "\"b\""),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let old = try await setup.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+        .reading
+    let id = old.document
+    try await setup.showPage(1, at: SourcePosition(page: 1, offset: 334))
+    try await store.save(setup.captureProgress(.focusedNavigation))
+    setup.close()
+    let grant = try manager.permit()
+    _ = try await client.check(id, permit: grant)
+    let stale = try #require(try await reader.reviewSavedUpdate(id, in: store, restoring: true))
+    try #require(stale.savedPage == 1 && !stale.hasTextContext && stale.reuse == .connectionRequired)
+    let entry = try #require(try await peer.linkedItems(permit: grant).first)
+    try await manager.confirmRemoval(manager.reviewRemoval(.download, of: entry, in: peer))
+    if deferUpdate {
+        await #expect(throws: ReadingError.stale) { try await reader.later(stale) }
+    } else {
+        await #expect(throws: ReadingError.stale) {
+            try await reader.acceptSavedUpdate(stale, using: client, resolution: .samePage)
+        }
+    }
+    #expect(server.requests.count == 2)
+    #expect(!space.files.contains { $0.pathExtension == "body" })
+    #expect(try await store.item(id, permit: grant).defaultRevision == old.revision)
+    let fresh = try #require(try await reader.reviewSavedUpdate(id, in: store, restoring: true))
+    #expect(fresh.id == stale.id && !fresh.isDeferred)
+    #expect(
+        try await reader.acceptSavedUpdate(fresh, using: client, resolution: .samePage)
+            == .displayed(fresh.id))
+    #expect(try reader.perform(.read).anchor.page == 1)
+    #expect(server.requests.count == 3 && server.requests.last?.fields["if-none-match"] == nil)
+}

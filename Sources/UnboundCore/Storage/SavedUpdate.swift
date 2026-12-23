@@ -41,6 +41,7 @@ extension StoredDocument {
         let context = review.choice.context
         let previous = try savedReading(restoring: review.restoring ? context.window : nil)
         guard id == context.document, defaultRevision == review.expectedDefault,
+            downloadGeneration == review.choice.downloadGeneration,
             (previous?.revision ?? defaultRevision) == context.displayed,
             previous?.order == review.order, previous?.preferenceOrder == review.preferences,
             (previous?.passage.quote != nil) == review.hasTextContext
@@ -68,7 +69,7 @@ extension LibraryStore {
             id: target.id, action: .viewUpdate, isDeferred: record.deferred?[window] == target.id,
             hasPreviousPosition: record.history?.departures?[window]?[target.id] != nil,
             verifiedAt: policy.verifiedAt, reuse: present ? policy.reuse(at: now()) : .connectionRequired,
-            context: context)
+            context: context, downloadGeneration: record.downloadGeneration)
         return SavedUpdate(
             store: self, choice: choice, ticket: ticket, restoring: restoring,
             expectedDefault: record.defaultRevision, order: previous?.order,

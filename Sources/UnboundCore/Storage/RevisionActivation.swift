@@ -125,6 +125,7 @@ extension WindowSession {
 
 extension StoredDocument {
     func target(of choice: RevisionChoice) throws -> StoredRevision {
+        guard downloadGeneration == choice.downloadGeneration else { throw ReadingError.stale }
         switch choice.action {
         case .viewUpdate:
             guard choice.id == publisher, try canOfferUpdate(to: choice.context) else {

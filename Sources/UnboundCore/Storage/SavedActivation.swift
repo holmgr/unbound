@@ -22,7 +22,8 @@ extension WindowSession {
         let permit = review.choice.context.permit
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client?.validateView(
-                review.document, permit: permit, ticket: ticket, slot: slot, progress: progress)
+                review.document, permit: permit, ticket: ticket, slot: slot,
+                generation: review.choice.downloadGeneration, progress: progress)
             return try await store.prepare(.saved(review), validation: validation)
         }
         try require(review)
