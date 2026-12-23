@@ -4,6 +4,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      ui:
+        type: boolean
+        description: Include the window tests
+        default: false
       extended:
         type: boolean
         description: Include Release and both sanitizer jobs
@@ -27,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [core, app, ui]
+        lane: [core, app]
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -35,6 +39,16 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/verify "${{ matrix.lane }}"
+
+  ui:
+    if: inputs.ui || (github.event_name == 'schedule' && vars.UNBOUND_NIGHTLY == 'true')
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: scripts/verify ui
 
   extended:
     if: inputs.extended || (github.event_name == 'schedule' && vars.UNBOUND_NIGHTLY == 'true')
