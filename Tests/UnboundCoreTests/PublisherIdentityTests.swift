@@ -98,3 +98,30 @@ func stagedFirstResponseCannotRecreateARegistrationForgottenWhileItWasWaiting(sc
     #expect(try await peer.documentIDs(permit: grant).isEmpty)
     #expect(!space.files.contains { ["body", "partial"].contains($0.pathExtension) })
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func firstTargetUsesTheSavedIdentityAndTheCurrentDownloadDecision(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let source = try await p.store.storedLink(id, permit: p.permit).source
+    let peer = LibraryStore(root: p.space.root, scope: scope)
+    guard case .saved(let first, let original) = try await peer.firstTarget(source, permit: p.permit) else {
+        Issue.record("Expected an existing registration")
+        return
+    }
+    #expect(first == id && original == id)
+    try await peer.confirmFirstTarget(source, winner: id, permit: p.permit)
+    p.reader.close()
+    let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    try await p.manager.confirmRemoval(p.manager.reviewRemoval(.download, of: entry, in: p.store))
+    guard case .saved(let saved, let current) = try await peer.firstTarget(source, permit: p.permit) else {
+        Issue.record("The entry should outlive the download")
+        return
+    }
+    #expect(saved == id && current != original)
+    #expect(try await peer.downloadGeneration(id, permit: p.permit) == current)
+    await #expect(throws: ReadingError.stale) {
+        try await peer.confirmFirstTarget(source, winner: id, permit: p.permit)
+    }
+}
