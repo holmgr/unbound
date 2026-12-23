@@ -53,27 +53,8 @@ extension LibraryStore {
             let current = try record.revision(attempt.publisher)
             guard current.response == attempt.response else { throw ReadingError.stale }
             let matches = try match.revisions(in: record, current: current)
-            var bodies = Set<UUID>()
-            for var previous in matches {
-                if let receipt = previous.body {
-                    guard receipt.scope == scope else { throw StorageFailure.corrupt }
-                    bodies.insert(receipt.id)
-                }
-                previous.body = nil
-                previous.detached = nil
-                previous.response = Representation(
-                    effective: record.source, headers: ["Cache-Control": "no-store"],
-                    requested: verified, received: verified)
-                record.revisions[previous.id] = previous
-                if record.defaultRevision == previous.id { record.pinned = false }
-                record.limitMetadata(for: previous.id)
-            }
-            if let matched = matches.first { record.publisher = matched.id }
-            record.onlineChange = matches.first?.id == record.defaultRevision ? nil : verified
-            record.onlineGeneration = attempt.id
-            record.deferred = nil
-            record.refreshID = nil
-            record.lastFailure = nil
+            let bodies = try record.withdraw(
+                matches.map(\.id), verified: verified, generation: attempt.id, scope: scope)
             try db.save(record)
             return bodies
         }
@@ -83,5 +64,35 @@ extension LibraryStore {
         }
         try attempt.permit.require(scope)
         return .onlineOnly
+    }
+}
+
+extension StoredDocument {
+    mutating func withdraw(_ ids: [UUID], verified: Date, generation: UUID, scope: Protection) throws -> Set<
+        UUID
+    > {
+        var bodies = Set<UUID>()
+        for id in ids {
+            var previous = try revision(id)
+            if let receipt = previous.body {
+                guard receipt.scope == scope else { throw StorageFailure.corrupt }
+                bodies.insert(receipt.id)
+            }
+            previous.body = nil
+            previous.detached = nil
+            previous.response = Representation(
+                effective: source, headers: ["Cache-Control": "no-store"],
+                requested: verified, received: verified)
+            revisions[id] = previous
+            if defaultRevision == id { pinned = false }
+            limitMetadata(for: id)
+        }
+        if let matched = ids.first { publisher = matched }
+        onlineChange = ids.first == defaultRevision ? nil : verified
+        onlineGeneration = generation
+        deferred = nil
+        refreshID = nil
+        lastFailure = nil
+        return bodies
     }
 }
