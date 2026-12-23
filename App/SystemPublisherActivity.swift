@@ -4,12 +4,16 @@ import UnboundCore
 @MainActor final class SystemPublisherActivity: PublisherActivity {
     private let identifier: String
     private var scheduler: NSBackgroundActivityScheduler?
+    private var generation = UUID()
+    private var isExecuting = false
 
     init(identifier: String) {
         self.identifier = identifier
     }
 
-    var shouldDefer: Bool { scheduler?.shouldDefer ?? false }
+    /// The system answers only while its own job is running and raises an
+    /// Objective-C exception otherwise. Launch, wake and unlock passes proceed.
+    var shouldDefer: Bool { isExecuting && scheduler?.shouldDefer == true }
 
     func makeScheduler() -> NSBackgroundActivityScheduler {
         let activity = NSBackgroundActivityScheduler(identifier: identifier + ".checkPublishers")
@@ -32,15 +36,27 @@ import UnboundCore
         invalidate()
         let activity = makeScheduler()
         scheduler = activity
-        activity.schedule { completion in
+        let id = generation
+        activity.schedule { [weak self] completion in
             Task(priority: .background) {
-                completion(await SystemPublisherActivity.outcome(job))
+                completion(await self?.execute(job, for: id) ?? .finished)
             }
         }
+    }
+
+    private func execute(
+        _ job: @MainActor @Sendable () async -> LinkedLibrary.ScheduledPass, for id: UUID
+    ) async -> NSBackgroundActivityScheduler.Result {
+        guard id == generation else { return .finished }
+        isExecuting = true
+        defer { if id == generation { isExecuting = false } }
+        return await Self.outcome(job)
     }
 
     func invalidate() {
         scheduler?.invalidate()
         scheduler = nil
+        generation = UUID()
+        isExecuting = false
     }
 }
