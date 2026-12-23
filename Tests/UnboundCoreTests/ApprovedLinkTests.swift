@@ -185,3 +185,74 @@ private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
     #expect(!space.files.contains { $0.pathExtension == "partial" })
     if scope == .protected { #expect(try !MarkerCheck(marker).detectsFiles(in: space.root)) }
 }
+
+@Test(arguments: [Protection.ordinary, .protected], ["public", "no-cache", "no-store"]) @MainActor
+private func overlappingApprovedViewsReuseOnlyWhatTheWinnerAllows(scope: Protection, policy: String)
+    async throws
+{
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let a = WindowSession(scope: scope, authenticator: owner)
+    let b = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        a.close()
+        b.close()
+    }
+    if scope == .protected {
+        try await a.unlock()
+        try await b.unlock()
+    }
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: policy, etag: "\"a\""),
+        policy == "no-cache" ? .init(304) : .manual(.inserted, policy: "no-store"),
+    ])
+    defer { server.stop() }
+    let source = "https://manuals.example.com/current"
+    let one = try LinkDraft(in: a, text: source).submit()
+    let two = try LinkDraft(in: b, text: source).submit()
+    let verifying = FirstOpenPause()
+    let connecting = FirstOpenPause()
+    let first = Task {
+        try await a.openApproved(one, using: LinkedLibrary(store: store, route: server.route)) { event in
+            if event == .verifying { await verifying.stop() }
+        }
+    }
+    defer {
+        verifying.resume()
+        first.cancel()
+    }
+    try await verifying.observe()
+    let second = Task {
+        try await b.openApproved(two, using: LinkedLibrary(store: peer, route: server.route)) { event in
+            if event == .connecting { await connecting.stop() }
+        }
+    }
+    defer {
+        connecting.resume()
+        second.cancel()
+    }
+    try await connecting.observe()
+    connecting.resume()
+    verifying.resume()
+    let initial = try await first.value
+    let companion = try await second.value
+    #expect(initial.summary.pageCount == 4)
+    if policy == "no-store" {
+        #expect(initial.origin == .onlineOnly && companion.origin == .onlineOnly)
+        #expect(companion.summary.pageCount == 5 && companion.document != initial.document)
+        #expect(server.requests.count == 2 && space.files.isEmpty)
+    } else {
+        #expect(companion.revision == initial.revision && companion.document == initial.document)
+        #expect(try await store.documentIDs(permit: a.permit()) == [initial.document])
+        if policy == "no-cache" {
+            #expect(server.requests.count == 2)
+            #expect(server.requests.last?.fields["if-none-match"] == "\"a\"")
+            #expect(try await store.item(initial.document, permit: a.permit()).reuse == .connectionRequired)
+        } else {
+            #expect(server.requests.count == 1)
+        }
+    }
+}
