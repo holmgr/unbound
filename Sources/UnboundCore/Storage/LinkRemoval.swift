@@ -129,6 +129,7 @@ extension LibraryStore {
                 for revision in record.revisions.keys {
                     record.revisions[revision]?.detachDownload()
                 }
+                record.lastRemoval = UUID()
                 record.refreshID = nil
                 record.validatedBy = nil
                 record.pinned = false

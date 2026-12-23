@@ -600,3 +600,72 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     let offer = try #require(try await p.reader.revisionChoices(in: peer).first)
     #expect(explicit == .candidate(offer.id) && server.requests.count == 2)
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore(
+    scope: Protection, joining: Bool
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let a = WindowSession(scope: scope, authenticator: owner)
+    let b = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        a.close()
+        b.close()
+        manager.close()
+    }
+    if scope == .protected {
+        try await a.unlock()
+        try await b.unlock()
+        try await manager.unlock()
+    }
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "no-cache", etag: "\"a\""),
+        .manual(.original, policy: "public", etag: "\"b\""),
+    ])
+    defer { server.stop() }
+    let origin = LinkedLibrary(store: store, route: server.route)
+    let client = LinkedLibrary(store: peer, route: server.route)
+    let input = "https://manuals.example.com/current"
+    let one = try LinkDraft(in: a, text: input).submit()
+    let two = try LinkDraft(in: b, text: input).submit()
+    let first = PublisherChecks.ViewSlot(checks: peer.checks)
+    let second = PublisherChecks.ViewSlot(checks: peer.checks)
+    try await first.wait(for: UUID(), permit: b.permit())
+    defer { first.finish() }
+    try await second.wait(for: UUID(), permit: b.permit())
+    defer { second.finish() }
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let pending: Task<ReadingSnapshot, any Error>
+    let original: ReadingSnapshot
+    if joining {
+        pending = Task { try await b.openApproved(two, using: client, progress: pause.stop) }
+        try await observeCheck { pause.waiting }
+        original = try await a.openApproved(one, using: origin)
+        pause.resume()
+    } else {
+        original = try await a.openApproved(one, using: origin)
+        pending = Task { try await b.openLinked(original.document, using: client) }
+    }
+    defer { pending.cancel() }
+    let id = original.document
+    try await observeCheck { await peer.checks.waitingReaders(for: id) == 1 }
+    a.close()
+    let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
+    try await manager.confirmRemoval(manager.reviewRemoval(.download, of: entry, in: store))
+    first.finish()
+    await #expect(throws: ReadingError.stale) { try await pending.value }
+    #expect(server.requests.count == 1)
+    #expect(!space.files.contains { $0.pathExtension == "body" })
+    let detached = try await peer.item(id, permit: b.permit())
+    #expect(detached.reuse == .connectionRequired && detached.updates == .manualOnly)
+    // Approval given after removal can explicitly restore the same identity.
+    let restored = try await b.openLinked(id, using: client)
+    #expect(restored.revision == original.revision && server.requests.count == 2)
+    #expect(try await peer.item(id, permit: b.permit()).updates == .manualOnly)
+}

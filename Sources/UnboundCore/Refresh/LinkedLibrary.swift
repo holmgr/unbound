@@ -41,17 +41,19 @@ extension LinkedLibrary {
         try Task.checkCancellation()
         let first: FirstOpen
         switch try await store.firstTarget(source, permit: permit) {
-        case .saved(let id):
+        case .saved(let id, let generation):
             if let slot {
                 return (
                     try await explicitOpen(
-                        id, permit: permit, ticket: ticket, slot: slot, progress: progress),
+                        id, permit: permit, ticket: ticket, slot: slot, generation: generation,
+                        progress: progress),
                     nil
                 )
             }
             // The direct transfer command explicitly requests a publisher
             // response, even for an offline-ready link. Keep its saved ID.
-            let validation = try await validateView(id, permit: permit, ticket: ticket, progress: progress)
+            let validation = try await validateView(
+                id, permit: permit, ticket: ticket, generation: generation, progress: progress)
             let opening = try await store.reopen(id, permit: permit, validation: validation)
             return (opening, try await store.item(id, permit: permit))
         case .new(let registration): first = registration
@@ -64,7 +66,8 @@ extension LinkedLibrary {
             guard let slot else { throw StorageFailure.conflict }
             return (
                 try await explicitOpen(
-                    winner, permit: permit, ticket: ticket, slot: slot, progress: progress), nil
+                    winner, permit: permit, ticket: ticket, slot: slot, generation: winner, progress: progress
+                ), nil
             )
         }
         let sink = PDFResponse(store: store, permit: permit, progress: progress) { response in

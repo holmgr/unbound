@@ -49,8 +49,15 @@ extension LinkedLibrary {
     /// and never infer network permission from a stored window identifier.
     func explicitOpen(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket, slot: PublisherChecks.ViewSlot,
-        restoring window: UUID? = nil, progress: @escaping @Sendable (TransferProgress) async -> Void
+        restoring window: UUID? = nil, generation: UUID? = nil,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> OpenPDF {
+        let expected: UUID
+        if let generation {
+            expected = generation
+        } else {
+            expected = try await store.downloadGeneration(document, permit: permit)
+        }
         do {
             return try await store.reopen(document, permit: permit, restoring: window)
         } catch {
@@ -70,7 +77,7 @@ extension LinkedLibrary {
         }
         try Task.checkCancellation()
         let validation = try await validateView(
-            document, permit: permit, ticket: ticket, slot: slot, progress: progress)
+            document, permit: permit, ticket: ticket, slot: slot, generation: expected, progress: progress)
         return try await store.reopen(document, permit: permit, restoring: window, validation: validation)
     }
 }

@@ -43,14 +43,21 @@ extension LibraryStore {
 extension LinkedLibrary {
     func validateView(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket,
-        slot: PublisherChecks.ViewSlot? = nil, progress: @escaping @Sendable (TransferProgress) async -> Void
+        slot: PublisherChecks.ViewSlot? = nil, generation: UUID? = nil,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ViewValidation {
         try permit.require(store.scope)
         let reservation = slot ?? PublisherChecks.ViewSlot(checks: store.checks)
         guard reservation.checks === store.checks else { throw ReadingError.stale }
         defer { if slot == nil { reservation.finish() } }
+        let expected: UUID
+        if let generation {
+            expected = generation
+        } else {
+            expected = try await store.downloadGeneration(document, permit: permit)
+        }
         try await reservation.wait(for: document, permit: permit)
-        let attempt = try await store.prepareRefresh(document, permit: permit)
+        let attempt = try await store.prepareRefresh(document, permit: permit, downloadGeneration: expected)
         switch try await check(attempt, automatic: false, progress: progress) {
         case .unchanged:
             let target = try await store.validatedRevision(for: attempt)

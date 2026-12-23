@@ -79,7 +79,7 @@ extension StoredDocument {
 extension LibraryStore {
     func prepareRefresh(
         _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
-        onlineVersion: UUID? = nil
+        onlineVersion: UUID? = nil, downloadGeneration: UUID? = nil
     ) throws -> RefreshAttempt {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
@@ -91,6 +91,9 @@ extension LibraryStore {
         defer { if reserving { needsCleanup() } }
         return try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: acknowledged) { db in
             var record = try db.document(id)
+            if let downloadGeneration, record.downloadGeneration != downloadGeneration {
+                throw ReadingError.stale
+            }
             if let onlineVersion, try record.pendingOnlineVersion() != onlineVersion {
                 throw ReadingError.stale
             }

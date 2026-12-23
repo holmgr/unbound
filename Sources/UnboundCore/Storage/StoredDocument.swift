@@ -65,6 +65,10 @@ struct StoredDocument: Codable, Sendable {
     var lastRead: Date?
     var lastReadOrder: InputOrder?
     var history: ReadingHistory?
+    // Each intentional removal invalidates all older requests, even if a
+    // different window subsequently restores the same bytes and revision ID.
+    var lastRemoval: UUID?
+    var downloadGeneration: UUID { lastRemoval ?? id }
     var refreshID: UUID?
     var automaticRefreshID: UUID?
     var policyReservation: UUID?
