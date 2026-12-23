@@ -135,6 +135,16 @@ File capabilities must match user-selected read-only and [app-scoped security bo
 
 The check inspects entitlements, deployment floor, runtime flags, signature, resources and known fixture names. Review new dependencies and the final link graph too. Developer ID, notarization, Gatekeeper and installation checks remain separate.
 
+### Catalog upgrades
+
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'CatalogMigrationTests|CatalogDatabaseTests|RecoveryTests|LibraryCredentialsTests|SealedWarningTests|WindowProgressTests|OfflineLibraryTests|CatalogPressureTests'`. Seed pre-bookmark rows in both scopes and set the scratch catalog version to one. The schema and sealed record formats are shared. Require the exact prior payloads, local access, independent recovery warning and offline passage after opening on version two. Interrupt before commit, check version one and retry. A wrong key, malformed row, mismatched protection scope or future catalog must fail closed. Keep installed upgrades between actual signed builds as a separate check.
+
+### Returning to a previous version
+
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRevisionTests|CoveredReaderTests|LinkUpdateTests|PrivateReaderTests'`. Open two readers on the same saved link, accept revisions, move independently and open Previous Versions (⌥⌘R). Try matching the current passage and returning to a saved position. Cancelling leaves the selection intact. An inserted chapter requires an explicit destination. Check that the other reader stays put, the next fresh open uses the chosen version, the publisher version remains available and rollback sends no request. A restricted copy must explain why it cannot open. A stale panel or an earlier private authorization cannot approve a choice.
+
+Check the panel at 480 × 420 in both appearances with `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinaryScenePreviousVersions`. Inspect the ordinary previews in `.build/OrdinaryScene`. In Reader and Original verify that native content behind a panel disappears from the accessible hierarchy and returns on cancel. Repeat the keyboard and VoiceOver walkthrough on the installed build. Keep private checks assertion-only.
+
 ### Development driver
 
 ```sh

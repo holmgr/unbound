@@ -16,6 +16,12 @@ Create files exclusively in a scope-specific directory with mode 0600. Flush com
 
 Use the system SQLite library with [WAL](https://www.sqlite.org/wal.html), synchronous FULL, [fullfsync](https://www.sqlite.org/pragma.html#pragma_fullfsync), memory-only temporary tables and short transactions on the store executor. Bind encrypted payloads before SQLite sees protected content. Transactions check authority at entry, before commit and before returning. A durable commit can complete after the last precommit check, while a locked window receives no acknowledgment. Reject unknown schema versions and foreign files. SQLite's NOFOLLOW rejects the macOS /var alias, so resolve the prepared parent directory and keep the final database path protected against links.
 
+### Catalog upgrade before personal bookmarks
+
+Catalog version two reserves personal reading state for the bookmark-capable writer. A reader built for version one rejects it before opening a document. Keeping the old version would let a writer that knows nothing about bookmarks replace a record or forget a source without accounting for them. The SQLite tables, sealed role names, library key and body format are unchanged. New catalogs start at two. Never ask an older build to open an upgraded profile.
+
+For the [supported transition](../TESTING.md#catalog-upgrades), take the SQLite writer lock and recheck the schema version inside the transaction. Authenticate the existing protected library proof and all rows, including destinations, interrupted saves, download limits and linked revision pointers. Advance the version in the same transaction. The first caller can be a read. Cancellation before commit rolls back and the next open retries. After commit, reopen at version two without replaying the upgrade. A full disk, wrong key or malformed library must preserve the previous committed state. A missing proof on a protected prototype, a protected catalog in the ordinary directory or a future format requires investigation. Refuse to reinitialize or silently downgrade it. This path does not alter bookmarks granted by the system or grant access to new files.
+
 ### Policy changes during an open
 
 A prepared view carries a permit, the immutable body identifier and the reuse deadline. Recheck the catalog after PDF extraction and before publication. A downgrade can otherwise admit a new view that started before the policy changed. An existing view can keep reading.
