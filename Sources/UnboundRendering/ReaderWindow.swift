@@ -19,6 +19,7 @@ public final class ReaderWindow: ReadingSurface {
     public let versions: LinkReview
     public let finder: WindowFind
     public let pages: WindowContents
+    public let bookmarks: WindowBookmarks
     public var session: WindowSession { display.session }
     public private(set) var linkDraft: LinkDraft?
     public private(set) var transfer: TransferProgress?
@@ -42,7 +43,9 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var removedDestination = false
 
     public var canPresentFilePanel: Bool {
-        guard versions.previousID == nil, (try? session.permit()) != nil else { return false }
+        guard bookmarks.id == nil, versions.previousID == nil, (try? session.permit()) != nil else {
+            return false
+        }
         return session.scope == .ordinary || display.isFocused()
     }
 
@@ -65,7 +68,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func showLibrary() {
-        guard store != nil, libraryID == nil, linkDraft == nil, versions.previousID == nil, !isOpening,
+        guard store != nil, libraryID == nil, linkDraft == nil, versions.previousID == nil,
+            bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening,
             !isRemembering,
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
             (try? session.permit()) != nil
@@ -99,6 +103,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public var canRemember: Bool {
         store != nil && linkDraft == nil && display.reading?.origin == .local
+            && (bookmarks.id == nil || bookmarks.state == .remembering)
             && display.progress.status == .inactive
             && !isRemembering && !isOpening
     }
@@ -127,6 +132,7 @@ public final class ReaderWindow: ReadingSurface {
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
+        bookmarks = WindowBookmarks(display: display, store: store)
         // Never consult or mutate ordinary preferences for protected reading.
         self.defaults = session.scope == .ordinary ? defaults : nil
         dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
@@ -160,7 +166,8 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var provider: Progress?
 
     public var canReceiveDrop: Bool {
-        versions.previousID == nil && linkDraft == nil && libraryID == nil && savedChange == nil
+        bookmarks.id == nil && versions.previousID == nil && linkDraft == nil && libraryID == nil
+            && savedChange == nil
             && removal.prompt == nil
             && !confirmRemember && !pages.isPresented && !session.isLocked && !session.isClosed
     }
@@ -282,7 +289,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var canEnterLink: Bool {
-        client != nil && linkDraft == nil && versions.previousID == nil && !isOpening && !isRemembering
+        client != nil && linkDraft == nil && versions.previousID == nil && bookmarks.id == nil
+            && !bookmarks.hasPendingWrites && !isOpening && !isRemembering
             && !confirmRemember
             && libraryID == nil && savedChange == nil && removal.prompt == nil && !pages.isPresented
             && (try? session.permit()) != nil
@@ -356,7 +364,9 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func requestRemoval(_ document: UUID) -> UUID? {
-        guard !isOpening, !isRemembering, management.id == nil, storage.id == nil else { return nil }
+        guard !isOpening, !isRemembering, management.id == nil, storage.id == nil, bookmarks.id == nil,
+            !bookmarks.hasPendingWrites
+        else { return nil }
         let item = localItems.first { $0.id == document }
         guard item != nil || rememberedDocument == document || relinkTarget == document else { return nil }
         return removal.request(
@@ -431,8 +441,33 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
     }
 
+    public var canShowBookmarks: Bool {
+        guard store != nil, let reading = display.reading, reading.origin != .onlineOnly,
+            bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening, !isRemembering,
+            !needsLinkRetry, problem == nil, versions.previousID == nil, libraryID == nil,
+            savedChange == nil, linkDraft == nil, !pages.isPresented, !confirmRemember,
+            removal.prompt == nil, (try? session.permit()) != nil
+        else { return false }
+        return true
+    }
+
+    @discardableResult public func showBookmarks() -> Task<Void, Never>? {
+        guard canShowBookmarks else { return nil }
+        return bookmarks.begin(adding: false)
+    }
+
+    @discardableResult public func addBookmark() -> Task<Void, Never>? {
+        guard canShowBookmarks else { return nil }
+        return bookmarks.begin(adding: true)
+    }
+
+    @discardableResult public func rememberAndBookmark(from token: UUID) -> Task<Void, Never>? {
+        bookmarks.remember(from: token) { remember() }
+    }
+
     public var canShowPreviousVersions: Bool {
-        guard !isOpening, !isRemembering, !needsLinkRetry, problem == nil, versions.previousID == nil,
+        guard bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening, !isRemembering, !needsLinkRetry,
+            problem == nil, versions.previousID == nil,
             libraryID == nil, savedChange == nil, linkDraft == nil, !pages.isPresented,
             !confirmRemember, removal.prompt == nil, let choice = versions.previous.first
         else { return false }
@@ -598,6 +633,7 @@ public final class ReaderWindow: ReadingSurface {
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
+        guard bookmarks.id == nil else { return Task {} }
         if management.isRemoving || storage.isSaving, let grant = try? session.permit() {
             return Task { [weak self, management, storage] in
                 await management.finish()
@@ -654,7 +690,9 @@ public final class ReaderWindow: ReadingSurface {
                 if source == nil { source = try await self.previousSource() }
                 guard let source, self.request == id else { return }
                 await self.registration?.value
-                guard self.request == id else { return }
+                guard self.request == id, await self.bookmarks.finish(), self.request == id,
+                    self.bookmarks.id == nil
+                else { return }
                 if let file = source.webLocation {
                     // This grants access to the selected file. Contacting its
                     // publisher still requires confirmation in this window.
@@ -917,7 +955,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var hasPendingWrites: Bool {
-        isPostponing || savedLaterFailed || link.hasPendingWrites || versions.hasPendingWrites
+        bookmarks.hasPendingWrites || isPostponing || savedLaterFailed || link.hasPendingWrites
+            || versions.hasPendingWrites
             || removal.isRemoving || management.isRemoving || storage.isSaving || registration != nil
             || display.progress.status == .saving
             || display.progress.status == .failed
@@ -934,7 +973,8 @@ public final class ReaderWindow: ReadingSurface {
         await postponement?.value
         await management.finish()
         await storage.finish()
-        guard !savedLaterFailed, await removal.finish(), await finishLinkChoices() else { return false }
+        guard !savedLaterFailed, await removal.finish(), await finishLinkChoices(), await bookmarks.finish()
+        else { return false }
         if let registration {
             await registration.value
             if problem == .retention { return false }
@@ -943,7 +983,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func retryWrite() {
-        if savedLaterFailed, let savedUpdate {
+        if bookmarks.hasPendingWrites, let token = bookmarks.id {
+            bookmarks.retry(from: token)
+        } else if savedLaterFailed, let savedUpdate {
             postponeSavedUpdate(savedUpdate)
         } else if link.hasPendingWrites {
             link.retrySetting()
@@ -998,6 +1040,8 @@ extension ReaderProblem {
 }
 
 extension ReaderWindow: LibraryObserver {
+    package func bookmarksChanged(_ document: UUID) { bookmarks.changed(document) }
+
     package func readingOrderChanged(_ document: UUID) { library.readingOrderChanged(document) }
 
     package func downloadLimitChanged() { storage.changed() }

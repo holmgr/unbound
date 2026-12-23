@@ -48,10 +48,13 @@ import Observation
     }
 
     package func remember(from token: UUID, _ action: () -> Task<Void, Never>?) -> Task<Void, Never>? {
-        guard isCurrent(token), state == .permission || state == .failed(.remember),
-            let registration = action()
+        guard isCurrent(token), state == .permission || state == .failed(.remember)
         else { return nil }
         state = .remembering
+        guard let registration = action() else {
+            state = .failed(.remember)
+            return nil
+        }
         return run { panel, ticket in
             await registration.value
             guard panel.request == ticket else { return }
@@ -140,6 +143,15 @@ import Observation
         case .locate, .load, .stale: return load()
         case .remember, .restricted: return nil
         }
+    }
+
+    package func changed(_ document: UUID) {
+        guard id != nil, document == display.reading?.document, state == .ready || state == .loading
+        else { return }
+        // A second reader may have committed between our list read and its
+        // delivery. The earlier request can no longer publish its snapshot.
+        worker?.cancel()
+        _ = load()
     }
 
     package func finish() async -> Bool {

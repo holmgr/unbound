@@ -104,6 +104,7 @@ extension WindowSession {
         if edit.marker != nil, await !edit.store.finishWarnings() { throw StorageFailure.unavailable }
         try requireOpening(edit.access.opening)
         let saved = try await edit.store.commitBookmark(edit)
+        edit.store.changes.changedBookmarks(edit.access.document, in: edit.store, from: self)
         try requireOpening(edit.access.opening)
         return saved
     }

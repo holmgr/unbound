@@ -1,0 +1,157 @@
+import CryptoKit
+import Foundation
+import Testing
+import UnboundCore
+import UnboundFixtures
+
+@testable import UnboundRendering
+
+@MainActor private final class BookmarkOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+@MainActor private final class BookmarkReaders {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let file: URL
+    let other: URL
+    let root: URL
+    let store: LibraryStore
+    let first: ReaderWindow
+    let second: ReaderWindow
+
+    init(_ scope: Protection = .ordinary) async throws {
+        file = directory.appending(component: "Gauge.pdf")
+        other = directory.appending(component: "North.pdf")
+        root = directory.appending(component: "library")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try ReferenceManual.pdf(.original).write(to: file)
+        try ReferenceManual.pdf(.inserted).write(to: other)
+        store = LibraryStore(root: root, scope: scope)
+        let owner = BookmarkOwner()
+        first = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
+        second = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
+        for reader in [first, second] {
+            if scope == .protected { try await reader.session.unlock() }
+            reader.checkFocus { true }
+        }
+    }
+
+    func close() {
+        first.close()
+        second.close()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func waitForList(_ count: Int) async throws {
+        let until = ContinuousClock.now.advanced(by: .seconds(3))
+        while second.bookmarks.state != .ready || second.bookmarks.entries.count != count {
+            guard ContinuousClock.now < until else { throw TransportFailure.timedOut }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerBookmarksRequireFileConsentBeforeSavingAndAllowOnlyTheirOwnCommands(scope: Protection) async throws
+{
+    let pair = try await BookmarkReaders(scope)
+    defer { pair.close() }
+    let reader = pair.first
+    #expect(!reader.canShowBookmarks && reader.addBookmark() == nil)
+    await reader.openFile(pair.file).value
+    try await reader.display.go(to: 1)
+    let before = try #require(reader.display.reading)
+    #expect(reader.canShowBookmarks)
+    await reader.addBookmark()?.value
+    let token = try #require(reader.bookmarks.id)
+    #expect(reader.bookmarks.state == .permission && reader.rememberedDocument == nil)
+    #expect(!reader.canPresentFilePanel && !reader.canReceiveDrop && !reader.canEnterLink)
+    #expect(!reader.canShowBookmarks && !reader.canShowPreviousVersions && !reader.canRemember)
+    #expect(reader.remember() == nil && reader.showBookmarks() == nil)
+    reader.showLibrary()
+    #expect(reader.libraryID == nil && reader.rememberAndBookmark(from: UUID()) == nil)
+    await reader.openFile(pair.other).value
+    #expect(reader.display.reading?.document == before.document && reader.rememberedDocument == nil)
+    let save = try #require(reader.rememberAndBookmark(from: token))
+    #expect(reader.hasPendingWrites)
+    #expect(await reader.finishWrites())
+    await save.value
+    #expect(!reader.hasPendingWrites && reader.rememberedDocument == before.document)
+    #expect(reader.bookmarks.entries.first?.position == before.anchor)
+    #expect(reader.requestRemoval(before.document) == nil)
+    #expect(reader.bookmarks.dismiss(token))
+    try await reader.display.go(to: 3)
+    #expect(await reader.finishWrites())
+    await reader.showBookmarks()?.value
+    let review = try #require(reader.bookmarks.id)
+    let entry = try #require(reader.bookmarks.entries.first)
+    await reader.bookmarks.visit(entry, from: review)?.value
+    #expect(reader.display.reading?.anchor == before.anchor)
+    #expect(await reader.finishWrites())
+    await pair.second.reopenLocal(before.document).value
+    #expect(pair.second.display.reading?.anchor == before.anchor)
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerBookmarksRefreshAnOpenListWithoutMovingTheOtherWindow(scope: Protection) async throws {
+    let pair = try await BookmarkReaders(scope)
+    defer { pair.close() }
+    let first = pair.first
+    let second = pair.second
+    await first.openFile(pair.file).value
+    await first.remember()?.value
+    let document = try #require(first.rememberedDocument)
+    await second.reopenLocal(document).value
+    await second.showBookmarks()?.value
+    let token = try #require(second.bookmarks.id)
+    #expect(second.bookmarks.entries.isEmpty)
+    let before = try #require(second.display.focus)
+    try await first.display.go(to: 1)
+    await first.addBookmark()?.value
+    try await pair.waitForList(1)
+    #expect(second.bookmarks.id == token && second.display.focus?.id == before.id)
+    let entry = try #require(second.bookmarks.entries.first)
+    await first.showBookmarks()?.value
+    let approval = try #require(first.bookmarks.id)
+    let item = try #require(first.bookmarks.entries.first)
+    #expect(first.bookmarks.requestRemoval(item, from: approval))
+    await first.bookmarks.confirmRemoval(from: approval)?.value
+    try await pair.waitForList(0)
+    #expect(second.bookmarks.visit(entry, from: token) == nil)
+    #expect(second.display.focus?.id == before.id)
+    #expect(first.bookmarks.dismiss(approval))
+    if scope == .protected { second.session.lock() } else { second.close() }
+    await first.addBookmark()?.value
+    #expect(second.bookmarks.id == nil && second.bookmarks.entries.isEmpty)
+}
+
+@Test @MainActor
+func readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose() async throws {
+    let pair = try await BookmarkReaders()
+    defer { pair.close() }
+    let reader = pair.first
+    await reader.openFile(pair.file).value
+    await reader.remember()?.value
+    let id = try #require(reader.rememberedDocument)
+    let aside = pair.directory.appending(component: "aside")
+    try FileManager.default.moveItem(at: pair.root, to: aside)
+    try Data([1]).write(to: pair.root)
+    await reader.addBookmark()?.value
+    #expect(reader.hasPendingWrites && reader.bookmarks.state == .failed(.save))
+    #expect(await !reader.finishWrites())
+    await reader.openFile(pair.other).value
+    #expect(reader.display.reading?.document == id)
+    try FileManager.default.removeItem(at: pair.root)
+    try FileManager.default.moveItem(at: aside, to: pair.root)
+    reader.retryWrite()
+    #expect(await reader.finishWrites())
+    #expect(!reader.hasPendingWrites && reader.bookmarks.entries.count == 1)
+    let token = try #require(reader.bookmarks.id)
+    #expect(reader.bookmarks.dismiss(token))
+    await reader.openFile(pair.other).value
+    #expect(reader.display.reading?.document != id && reader.bookmarks.feedback == nil)
+    await reader.reopenLocal(id).value
+    #expect(try await reader.session.bookmarks(in: pair.store).count == 1)
+}

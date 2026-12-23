@@ -4,6 +4,7 @@ import Foundation
     var session: WindowSession { get }
     func localFileChanged(_ document: UUID, removed: Bool)
     func readingOrderChanged(_ document: UUID)
+    func bookmarksChanged(_ document: UUID)
     func downloadLimitChanged()
     func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?)
 }
@@ -40,6 +41,15 @@ import Foundation
                 (try? permit.require(store.scope)) != nil
             else { continue }
             observer.linkedDocumentChanged(document, removed: removed)
+        }
+    }
+
+    func changedBookmarks(_ document: UUID, in store: LibraryStore, from writer: WindowSession) {
+        for case let observer as any LibraryObserver in observers.allObjects {
+            guard observer.session !== writer, let permit = try? observer.session.permit(),
+                (try? permit.require(store.scope)) != nil
+            else { continue }
+            observer.bookmarksChanged(document)
         }
     }
 
