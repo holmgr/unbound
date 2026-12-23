@@ -29,7 +29,7 @@ func windowLinkRechecksTheDeadlineWithoutAnyNetworkOrReaderActivity() async thro
     await started.value
     let timeout = ContinuousClock.now.advanced(by: .seconds(3))
     while monitor.item?.reuse != .connectionRequired && ContinuousClock.now < timeout {
-        await Task.yield()
+        try await Task.sleep(for: .milliseconds(5))
     }
     #expect(monitor.status == .ready && monitor.item?.reuse == .connectionRequired)
     #expect(monitor.item?.verifiedAt == item.verifiedAt && monitor.item?.isFresh == false)

@@ -184,7 +184,7 @@ func lockingADelayedPromptAllowsAnIndependentRetryBeforeTheOldCallback() async t
     let owner = WindowSession(scope: .protected, authenticator: device)
     let pending = Task { try await owner.unlock() }
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-    while release == nil && ContinuousClock.now < deadline { await Task.yield() }
+    while release == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     try #require(release != nil)
     await #expect(throws: ReadingError.restricted) { try await owner.setUpPrivateLibrary() }
     owner.lock()
