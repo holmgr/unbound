@@ -155,3 +155,59 @@ func readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose() async thr
     await reader.reopenLocal(id).value
     #expect(try await reader.session.bookmarks(in: pair.store).count == 1)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerBookmarkExcerptsLeaveThePanelOnDismissalLockOrRestrictiveRevalidation(scope: Protection)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LibraryStore(root: directory, scope: scope)
+    let server = try await LocalPublisher.start([
+        .init(200, headers: ["ETag": "\"first\""], body: ReferenceManual.pdf(.original)),
+        .init(304, headers: ["Cache-Control": "no-cache"]),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: scope, authenticator: BookmarkOwner()), client: client)
+    defer { reader.close() }
+    if scope == .protected { try await reader.session.unlock() }
+    let draft = try #require(reader.enterLink("https://manuals.example.com/current"))
+    try draft.choose(.manualOnly)
+    await reader.submitLink(draft)?.value
+    let reading = try #require(reader.display.reading)
+    try await reader.display.go(to: 1)
+    let focus = try #require(reader.display.focus)
+    try await reader.display.follow(SourcePosition(page: 1, offset: 334), from: focus)
+    await reader.addBookmark()?.value
+    let panel = reader.bookmarks
+    await reader.showBookmarks()?.value
+    let entry = try #require(panel.entries.first)
+    let visible = panel.excerpt(for: entry) == "Compare the two readings before you leave."
+    #expect(visible)
+    let token = try #require(panel.id)
+    #expect(panel.dismiss(token))
+    #expect(panel.excerpt(for: entry) == nil)
+    if scope == .protected {
+        await reader.showBookmarks()?.value
+        reader.session.lock()
+        #expect(panel.entries.isEmpty && panel.excerpt(for: entry) == nil)
+        try await reader.session.unlock()
+        await reader.reopenLinked(reading.document)?.value
+    }
+    await reader.showBookmarks()?.value
+    let current = try #require(panel.entries.first)
+    #expect(panel.excerpt(for: current) != nil)
+    if scope == .protected { #expect(panel.excerpt(for: entry) == nil) }
+    _ = try await client.check(reading.document, permit: reader.session.permit())
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while panel.state == .loading {
+        guard ContinuousClock.now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(panel.state == .ready && panel.entries.count == 1)
+    #expect(panel.excerpt(for: current) == nil)
+    #expect(panel.entries.first?.position == SourcePosition(page: 1, offset: 334))
+    #expect(server.requests.count == 2)
+}

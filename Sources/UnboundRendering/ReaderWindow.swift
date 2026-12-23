@@ -1054,7 +1054,10 @@ extension ReaderWindow: LibraryObserver {
             withdrawDecision(for: document, forgotten: removed == .link)
         }
         library.reloadLinks()
-        if display.reading?.document == document { link.publisherChanged() }
+        if display.reading?.document == document {
+            bookmarks.changed(document)
+            link.publisherChanged()
+        }
     }
 
     private func withdrawDecision(for document: UUID, forgotten: Bool) {

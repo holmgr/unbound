@@ -1,7 +1,7 @@
 import Foundation
 
-/// A list row is valid for one opening and authorization. Copied text used
-/// for matching stays with the catalog, outside the display and driver API.
+/// The public list row is valid for one opening and authorization. It
+/// carries no copied text. Only the visible panel asks for excerpts.
 public struct PersonalBookmark: Sendable, Identifiable {
     public let id: UUID
     let opening: UUID
@@ -119,6 +119,22 @@ extension WindowSession {
 }
 
 extension LibraryStore {
+    func bookmarkRows(_ access: BookmarkAccess) throws -> (rows: [PersonalBookmark], excerpts: [UUID: String])
+    {
+        try CatalogDatabase.transaction(files, .read, permit: access.permit) { db in
+            let loaded = try access.read(db)
+            var captions: [UUID: String] = [:]
+            let rows = loaded.set.entries.map { entry in
+                if loaded.text, let quote = entry.passage.quote {
+                    let line = quote.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                    if !line.isEmpty { captions[entry.id] = line }
+                }
+                return PersonalBookmark(entry, access: access)
+            }
+            return (rows, captions)
+        }
+    }
+
     fileprivate func bookmarks(_ access: BookmarkAccess) throws -> [PersonalBookmark] {
         try CatalogDatabase.transaction(files, .read, permit: access.permit) { db in
             try access.read(db).set.entries.map { PersonalBookmark($0, access: access) }

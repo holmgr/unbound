@@ -21,6 +21,7 @@ import Observation
     private let store: LibraryStore?
     private var session: WindowSession { display.session }
     private var pending: BookmarkEdit?
+    private var excerpts: [UUID: String] = [:]
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
@@ -129,6 +130,11 @@ import Observation
         return true
     }
 
+    public func excerpt(for entry: PersonalBookmark) -> String? {
+        guard id != nil, entry.opening == session.installedOpening, entry.position != nil else { return nil }
+        return excerpts[entry.id]
+    }
+
     public func clearFeedback(_ token: UUID) {
         if feedback == token { feedback = nil }
     }
@@ -146,8 +152,11 @@ import Observation
     }
 
     package func changed(_ document: UUID) {
-        guard id != nil, document == display.reading?.document, state == .ready || state == .loading
-        else { return }
+        guard id != nil, document == display.reading?.document else { return }
+        // A newly restricted response can revoke the quote while the window
+        // is showing a removal confirmation or an unresolved match.
+        excerpts = [:]
+        guard state == .ready || state == .loading else { return }
         // A second reader may have committed between our list read and its
         // delivery. The earlier request can no longer publish its snapshot.
         worker?.cancel()
@@ -168,6 +177,7 @@ import Observation
         feedback = nil
         state = .idle
         entries = []
+        excerpts = [:]
         pending = nil
     }
 
@@ -206,9 +216,12 @@ import Observation
         guard let store else { return }
         target = nil
         do {
-            let rows = try await session.bookmarks(in: store)
+            let access = try session.bookmarkAccess(in: store)
+            let result = try await store.bookmarkRows(access)
+            try session.requireOpening(access.opening)
             guard request == ticket else { return }
-            entries = rows
+            entries = result.rows
+            excerpts = result.excerpts
             state = .ready
         } catch {
             if request == ticket { failed(error, fallback: .load) }
