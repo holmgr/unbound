@@ -367,3 +367,108 @@ func readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization(scope: 
             == prior.revision)
     #expect(pair.server.requests.count == 3)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerPreviousVersionsNeedFreshConsentAndRestoreOnlyTheChoosingWindow(scope: Protection) async throws {
+    let pair = try await ReadingPair(
+        [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))], scope: scope)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let one = pair.first
+    let two = pair.second
+    let a = try #require(one.display.reading)
+    #expect(one.showPreviousVersions() == nil)
+    let update = try #require(one.versions.update)
+    let task = try #require(one.acceptUpdate(update))
+    await task.value
+    try await pair.settle { one.link.status == .ready && one.versions.previous.first != nil }
+    let b = try #require(one.display.reading)
+    try #require(b.revision == update.id)
+    let other = try #require(two.versions.update)
+    let accept = try #require(two.acceptUpdate(other))
+    await accept.value
+    try await pair.settle { two.link.status == .ready && one.link.status == .ready }
+    let sibling = try #require(two.display.reading)
+    let otherFocus = try #require(two.display.focus)
+    try #require(sibling.revision == b.revision)
+    try await one.display.go(to: 3)
+    #expect(await one.finishWrites())
+    let focus = try #require(one.display.focus)
+    let old = try #require(one.versions.previous.first)
+    try #require(old.id == a.revision && old.hasPreviousPosition)
+    #expect(one.acceptUpdate(old) == nil)
+    let dismissed = try #require(one.showPreviousVersions())
+    #expect(!one.canReceiveDrop && !one.canEnterLink)
+    #expect(one.showPreviousVersions() == nil)
+    one.showLibrary()
+    #expect(one.libraryID == nil)
+    one.versions.dismissPrevious(dismissed)
+    #expect(one.display.focus?.id == focus.id && one.display.reading?.revision == b.revision)
+    let token = try #require(one.showPreviousVersions())
+    #expect(token != dismissed)
+    one.versions.dismissPrevious(dismissed)
+    #expect(one.versions.previousID == token)
+    #expect(one.returnToVersion(old, from: dismissed) == nil)
+    #expect(two.returnToVersion(old, from: token) == nil)
+    #expect(one.returnToVersion(update, from: token) == nil)
+    if scope == .protected {
+        one.session.lock()
+        #expect(one.versions.previousID == nil && one.versions.previous.isEmpty)
+        #expect(one.returnToVersion(old, from: token) == nil)
+        try await one.session.unlock()
+        #expect(one.returnToVersion(old, from: token) == nil)
+        await one.restoreWindow(one.session.id)?.value
+        try await pair.settle { one.link.status == .ready && one.versions.previous.first != nil }
+    }
+    let current = try #require(one.versions.previous.first)
+    let review = try #require(scope == .protected ? one.showPreviousVersions() : one.versions.previousID)
+    let restore = try #require(one.returnToVersion(current, from: review, resolution: .previousPosition))
+    await restore.value
+    try await pair.settle { one.link.status == .ready && one.versions.update != nil }
+    #expect(one.versions.previousID == nil && one.problem == nil)
+    #expect(one.display.reading?.revision == a.revision && one.display.reading?.anchor == a.anchor)
+    #expect(
+        two.display.reading?.revision == sibling.revision && two.display.reading?.anchor == sibling.anchor)
+    #expect(two.display.focus?.id == otherFocus.id)
+    let item = try await pair.store.item(a.document, permit: one.session.permit())
+    #expect(item.defaultRevision == a.revision && item.publisher == b.revision)
+    #expect(pair.server.requests.count == 2)
+}
+
+@Test @MainActor
+func readerPreviousVersionsKeepAnUnresolvedPassageUntilTheReaderChooses() async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let a = try #require(reader.display.reading)
+    let update = try #require(reader.versions.update)
+    let advance = try #require(reader.acceptUpdate(update))
+    await advance.value
+    try await pair.settle { reader.link.status == .ready && reader.versions.previous.first != nil }
+    try await reader.display.go(to: 1)
+    let start = try #require(reader.display.focus)
+    try await reader.display.follow(SourcePosition(page: 1, offset: 75), from: start)
+    let page = try #require(reader.display.reading)
+    let previous = try #require(reader.versions.previous.first)
+    let token = try #require(reader.showPreviousVersions())
+    #expect(reader.returnToVersion(previous, from: token, resolution: .beginning) == nil)
+    let attempt = try #require(reader.returnToVersion(previous, from: token))
+    await attempt.value
+    try #require(reader.versions.previousMatch != nil)
+    #expect(reader.versions.match == nil)
+    #expect(
+        reader.display.reading?.anchor == page.anchor && reader.display.reading?.revision == page.revision)
+    #expect(
+        try await pair.store.item(a.document, permit: reader.session.permit()).defaultRevision == update.id)
+    let decision = try #require(reader.versions.previousID)
+    #expect(reader.returnToVersion(previous, from: token, resolution: .beginning) == nil)
+    #expect(reader.returnToVersion(previous, from: decision, resolution: .match(a.anchor)) == nil)
+    let beginning = try #require(reader.returnToVersion(previous, from: decision, resolution: .beginning))
+    await beginning.value
+    #expect(reader.display.reading?.revision == a.revision && reader.display.reading?.anchor.page == 0)
+    #expect(reader.versions.previousID == nil && reader.versions.previousMatch == nil)
+    #expect(pair.server.requests.count == 2)
+}

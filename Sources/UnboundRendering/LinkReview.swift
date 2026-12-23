@@ -14,6 +14,71 @@ public final class LinkReview: ReadingSurface {
     @ObservationIgnored private var saving: Task<Void, Never>?
     public var update: RevisionChoice? { link.choices.first { $0.action == .viewUpdate } }
 
+    private var review: (id: UUID, focus: UUID, anchor: SourcePosition, target: UUID?)?
+
+    public var previousID: UUID? {
+        guard let review, display.focus?.id == review.focus, display.reading?.anchor == review.anchor
+        else { return nil }
+        return review.id
+    }
+
+    /// Keep a position question attached to one previous version, even if a
+    /// background inspection changes the order or removes the chosen copy.
+    public var previous: [RevisionChoice] {
+        let target = previousID == nil ? nil : review?.target
+        return link.choices.filter { $0.action == .rollback && (target == nil || target == $0.id) }
+    }
+
+    public var previousMatch: PassageMatch? {
+        guard previousID != nil, let target = review?.target,
+            previous.contains(where: { $0.id == target }), decision?.target == target
+        else { return nil }
+        return decision?.match
+    }
+
+    func beginPrevious() -> UUID? {
+        guard previousID == nil, !hasPendingWrites, let choice = previous.first, isCurrent(choice),
+            let focus = display.focus?.id, let page = display.reading,
+            (try? session.bind(self, to: page.revision)) != nil
+        else { return nil }
+        decision = nil
+        let token = UUID()
+        review = (token, focus, page.anchor, nil)
+        return token
+    }
+
+    public func dismissPrevious(_ token: UUID) {
+        guard previousID == token else { return }
+        review = nil
+        decision = nil
+    }
+
+    public func canReturn(to choice: RevisionChoice) -> Bool {
+        guard previousID != nil, isCurrent(choice), !hasPendingWrites,
+            previous.contains(where: { $0.inspection == choice.inspection })
+        else { return false }
+        // A request to the latest publisher cannot validate a prior copy.
+        switch choice.reuse {
+        case .offline, .offlineUntil: return true
+        case .connectionRequired, .onlineOnly: return false
+        }
+    }
+
+    func returnRequest(_ choice: RevisionChoice, token: UUID, resolution: RevisionResolution)
+        -> ReaderRequest?
+    {
+        guard previousID == token, let review, canReturn(to: choice) else { return nil }
+        switch (resolution, previousMatch) {
+        case (.automatic, nil), (.beginning, .some): break
+        case (.previousPosition, _) where choice.hasPreviousPosition: break
+        case (.match(let point), .ambiguous(let points)) where points.contains(point): break
+        case (.match(let point), .missing(let section)) where section == point: break
+        default: return nil
+        }
+        dismissPrevious(token)
+        return .revision(choice, resolution, review.anchor, review.focus)
+    }
+
     private var decision: (target: UUID, focus: UUID, position: SourcePosition, match: PassageMatch)?
 
     /// Validation may renew the inspection of the same revision. Navigation
@@ -26,7 +91,7 @@ public final class LinkReview: ReadingSurface {
     }
 
     func request(_ choice: RevisionChoice, resolution: RevisionResolution) -> ReaderRequest? {
-        guard choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
+        guard previousID == nil, choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
             let position = display.reading?.anchor, let focus = display.focus?.id,
             let revision = display.reading?.revision, (try? session.bind(self, to: revision)) != nil
         else { return nil }
@@ -42,6 +107,7 @@ public final class LinkReview: ReadingSurface {
 
     func choose(_ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: UUID) {
         decision = (choice.id, focus, position, match)
+        if choice.action == .rollback { review = (UUID(), focus, position, choice.id) }
     }
 
     func superseded() {
@@ -71,7 +137,9 @@ public final class LinkReview: ReadingSurface {
     }
 
     @discardableResult public func later(_ choice: RevisionChoice) -> Task<Void, Never>? {
-        guard choice.action == .viewUpdate, !choice.isDeferred, isCurrent(choice) else { return nil }
+        guard previousID == nil, choice.action == .viewUpdate, !choice.isDeferred, isCurrent(choice) else {
+            return nil
+        }
         return saveDeferral(choice)
     }
 
@@ -120,6 +188,7 @@ public final class LinkReview: ReadingSurface {
     }
 
     public func clearReading() {
+        review = nil
         deferral = nil
         decision = nil
         unsaved = nil

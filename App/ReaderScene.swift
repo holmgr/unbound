@@ -384,6 +384,7 @@ extension ReaderProblem {
         case .display: "This page couldn’t be displayed. Try another page or view."
         case .paste: "Paste a single public HTTPS link to a PDF, or choose Open URL."
         case .drop: "Drop one PDF or a link to a PDF. You can also use Open PDF or Open URL."
+        case .previousVersion: "That version couldn’t be opened. Your current PDF is unchanged."
         case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
         case .linkSettings: "The link change couldn’t be saved. Check available storage and try again."
         case .progress: "Your position couldn’t be saved. Check available storage and try again."

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, linkSettings, differentFile, webLocation, paste
+    case retention, progress, linkSettings, differentFile, webLocation, paste, previousVersion
     case publisher(PublisherProblem)
 }
 
@@ -42,7 +42,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var removedDestination = false
 
     public var canPresentFilePanel: Bool {
-        guard (try? session.permit()) != nil else { return false }
+        guard versions.previousID == nil, (try? session.permit()) != nil else { return false }
         return session.scope == .ordinary || display.isFocused()
     }
 
@@ -65,7 +65,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public func showLibrary() {
-        guard store != nil, libraryID == nil, linkDraft == nil, !isOpening, !isRemembering,
+        guard store != nil, libraryID == nil, linkDraft == nil, versions.previousID == nil, !isOpening,
+            !isRemembering,
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
             (try? session.permit()) != nil
         else { return }
@@ -159,7 +160,8 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var provider: Progress?
 
     public var canReceiveDrop: Bool {
-        linkDraft == nil && libraryID == nil && savedChange == nil && removal.prompt == nil
+        versions.previousID == nil && linkDraft == nil && libraryID == nil && savedChange == nil
+            && removal.prompt == nil
             && !confirmRemember && !pages.isPresented && !session.isLocked && !session.isClosed
     }
 
@@ -280,7 +282,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var canEnterLink: Bool {
-        client != nil && linkDraft == nil && !isOpening && !isRemembering && !confirmRemember
+        client != nil && linkDraft == nil && versions.previousID == nil && !isOpening && !isRemembering
+            && !confirmRemember
             && libraryID == nil && savedChange == nil && removal.prompt == nil && !pages.isPresented
             && (try? session.permit()) != nil
     }
@@ -428,10 +431,33 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
     }
 
+    public var canShowPreviousVersions: Bool {
+        guard !isOpening, !isRemembering, !needsLinkRetry, problem == nil, versions.previousID == nil,
+            libraryID == nil, savedChange == nil, linkDraft == nil, !pages.isPresented,
+            !confirmRemember, removal.prompt == nil, let choice = versions.previous.first
+        else { return false }
+        return versions.isCurrent(choice)
+    }
+
+    @discardableResult public func showPreviousVersions() -> UUID? {
+        guard canShowPreviousVersions else { return nil }
+        return versions.beginPrevious()
+    }
+
+    @discardableResult public func returnToVersion(
+        _ choice: RevisionChoice, from token: UUID, resolution: RevisionResolution = .automatic
+    ) -> Task<Void, Never>? {
+        guard !isOpening, !isRemembering, !needsLinkRetry, problem == nil, libraryID == nil,
+            linkDraft == nil, savedChange == nil,
+            let source = versions.returnRequest(choice, token: token, resolution: resolution)
+        else { return nil }
+        return open(source)
+    }
+
     public private(set) var savedOnline: OnlineUpdate?
     @discardableResult public func acceptOnline(_ offer: OnlineUpdate) -> Task<Void, Never>? {
         guard !isOpening, !isRemembering, !needsLinkRetry, linkDraft == nil, libraryID == nil,
-            savedChange == nil, offer.host != nil, (try? session.permit()) != nil
+            savedChange == nil, versions.previousID == nil, offer.host != nil, (try? session.permit()) != nil
         else { return nil }
         if savedOnline?.id == offer.id, case .linked(_, let restoring, _) = retrySource {
             return open(.online(offer, restoring: restoring))
@@ -589,6 +615,7 @@ public final class ReaderWindow: ReadingSurface {
         }
         guard !savedLaterFailed else { return Task {} }
         if let linkDraft { dismissLink(linkDraft) }
+        if let review = versions.previousID { versions.dismissPrevious(review) }
         guard interruptOpen() else {
             // Complete the already committed view before replacing it. Keep
             // only the latest request and discard it immediately on lock.
@@ -738,9 +765,13 @@ public final class ReaderWindow: ReadingSurface {
             if versions.update != nil { versions.superseded() }
             return
         }
-        if case .revision = source, isOpening {
+        if case .revision(let choice, _, _, _) = source, isOpening {
             await link.inspect()?.value
             guard request == id, (try? session.validate(grant)) != nil else { return }
+            if choice.action == .rollback {
+                problem = .previousVersion
+                return
+            }
             switch failure {
             case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition:
                 versions.superseded()
@@ -801,6 +832,12 @@ public final class ReaderWindow: ReadingSurface {
     public func retry() -> Task<Void, Never>? {
         guard savedOnline == nil, let retrySource else { return nil }
         if case .revision(let offer, let resolution, let position, let focus) = retrySource {
+            if offer.action == .rollback {
+                if problem == .progress { display.progress.retry() }
+                dismissProblem()
+                showPreviousVersions()
+                return nil
+            }
             guard let current = versions.update, current.id == offer.id, current.reuse == offer.reuse,
                 position == display.reading?.anchor, focus == display.focus?.id
             else {
