@@ -197,3 +197,29 @@ func onlineOpeningCancelsAHeldRequestOnLockOrNewInput(lock: Bool) async throws {
     #expect(current.revision == a.revision && current.hasOnlineUpdate && current.reuse == .offline)
     #expect(server.requests.count == 3 && !space.files.contains { $0.pathExtension == "partial" })
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func removeDownloadInvalidatesAnOnlineOfferWithoutLosingTheLivePublisher(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    p.reader.close()
+    let server = try await LocalPublisher.start([
+        .manual(.inserted, policy: "no-store"), .manual(.inserted, policy: "no-store"),
+    ])
+    defer { server.stop() }
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let client = LinkedLibrary(store: peer, route: server.route)
+    let attempt = try await peer.prepareRefresh(id, permit: p.permit)
+    _ = try await peer.finishOnlineCheck(
+        attempt, response: p.dates.response("no-store"), bytes: ReferenceManual.pdf(.inserted))
+    let stale = try #require(try await p.manager.reviewOnlineUpdate(id, in: peer))
+    let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    try await p.manager.confirmRemoval(p.manager.reviewRemoval(.download, of: entry, in: p.store))
+    await #expect(throws: ReadingError.stale) { try await p.manager.openOnline(stale, using: client) }
+    #expect(server.requests.isEmpty)
+    let current = try #require(try await p.manager.reviewOnlineUpdate(id, in: peer))
+    #expect(try await p.manager.openOnline(current, using: client).origin == .onlineOnly)
+    #expect(server.requests.count == 1)
+    #expect(!p.space.files.contains { $0.pathExtension == "body" })
+}

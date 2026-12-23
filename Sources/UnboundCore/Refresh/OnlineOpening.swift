@@ -8,6 +8,7 @@ public struct OnlineUpdate: Identifiable, Sendable {
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     fileprivate let publisher: String
     fileprivate let generation: UUID
+    fileprivate let downloadGeneration: UUID
     fileprivate let permit: SessionPermit
     fileprivate let opening: UUID?
     fileprivate let store: LibraryStore
@@ -27,6 +28,7 @@ struct OnlineAccess: Sendable {
     let store: LibraryStore
     let document: UUID
     let generation: UUID
+    let downloadGeneration: UUID
     let permit: SessionPermit
     let ticket: UUID
 }
@@ -41,6 +43,7 @@ extension LibraryStore {
             return OnlineUpdate(
                 document: document, isDeferred: record.deferred?[window] == generation,
                 publisher: record.source.host, generation: generation,
+                downloadGeneration: record.downloadGeneration,
                 permit: permit, opening: opening, store: self)
         }
     }
@@ -48,7 +51,9 @@ extension LibraryStore {
     fileprivate func postponeOnline(_ offer: OnlineUpdate, for window: UUID) throws {
         try CatalogDatabase.transaction(files, .write, permit: offer.permit) { db in
             var record = try db.document(offer.document)
-            guard record.onlineChange != nil, try record.pendingOnlineVersion() == offer.generation else {
+            guard record.onlineChange != nil, record.downloadGeneration == offer.downloadGeneration,
+                try record.pendingOnlineVersion() == offer.generation
+            else {
                 throw ReadingError.stale
             }
             // Only a per-window choice and an opaque token are retained.
@@ -62,7 +67,9 @@ extension LibraryStore {
     func validateOnline(_ access: OnlineAccess) throws {
         try CatalogDatabase.transaction(files, .read, permit: access.permit) { db in
             let record = try db.document(access.document)
-            guard try record.pendingOnlineVersion() == access.generation, record.refreshID == nil else {
+            guard record.downloadGeneration == access.downloadGeneration,
+                try record.pendingOnlineVersion() == access.generation, record.refreshID == nil
+            else {
                 throw ReadingError.stale
             }
         }
@@ -76,7 +83,8 @@ extension LinkedLibrary {
     ) async throws -> OpenPDF {
         try await slot.wait(for: offer.document, permit: offer.permit)
         let attempt = try await store.prepareRefresh(
-            offer.document, permit: offer.permit, onlineVersion: offer.generation)
+            offer.document, permit: offer.permit, onlineVersion: offer.generation,
+            downloadGeneration: offer.downloadGeneration)
         let delivery: Delivery
         do {
             try Task.checkCancellation()
@@ -95,7 +103,8 @@ extension LinkedLibrary {
         var request = OpenPDF(data: data)
         request.origin = .onlineOnly
         request.onlineAccess = OnlineAccess(
-            store: store, document: offer.document, generation: attempt.id, permit: offer.permit,
+            store: store, document: offer.document, generation: attempt.id,
+            downloadGeneration: offer.downloadGeneration, permit: offer.permit,
             ticket: ticket.id)
         return request
     }
