@@ -26,6 +26,9 @@ enum CatalogKind: Int, Sendable {
 final class CatalogDatabase {
     enum Access { case read, write }
 
+    // A v1 writer could silently discard the new personal reading state. Keep
+    // the authenticated payload contexts stable across this catalog upgrade.
+    private static let currentVersion = 2
     private static let applicationID = 0x5542_5047
     private static let proof = Data("Unbound private library".utf8)
     private static let maximum = 16 * 1024 * 1024
@@ -68,6 +71,11 @@ final class CatalogDatabase {
         try catalog.execute(access == .write ? "BEGIN IMMEDIATE" : "BEGIN")
         do {
             try catalog.validate()
+            guard try catalog.number("PRAGMA user_version") == Self.currentVersion,
+                try catalog.number("PRAGMA application_id") == Self.applicationID
+            else {
+                throw StorageFailure.incompatible
+            }
             if files.scope == .protected {
                 let proof = try catalog.verifyLibraryKey()
                 files.identity.remember(proof)
@@ -105,17 +113,39 @@ final class CatalogDatabase {
                 throw StorageFailure.incompatible
             }
         } else {
-            guard version == 1, app == Self.applicationID else { throw StorageFailure.incompatible }
+            guard (1...Self.currentVersion).contains(version), app == Self.applicationID else {
+                throw StorageFailure.incompatible
+            }
+            if scope == .ordinary {
+                guard try number("SELECT COUNT(*) FROM sqlite_schema WHERE name='library_key'") == 0
+                else { throw StorageFailure.incompatible }
+            }
         }
         try execute("PRAGMA fullfsync = ON; PRAGMA synchronous = FULL; PRAGMA journal_mode = WAL")
         guard try number("PRAGMA secure_delete") == 1, try number("PRAGMA fullfsync") == 1,
             try number("PRAGMA synchronous") == 2,
             try number("SELECT journal_mode = 'wal' FROM pragma_journal_mode") == 1
         else { throw StorageFailure.unavailable }
+        if version < Self.currentVersion { try installCatalog(from: version, files: files) }
+        if access == .read { try execute("PRAGMA query_only = ON") }
+    }
+
+    private func installCatalog(from observedVersion: Int, files: ManagedFiles) throws {
+        try execute("BEGIN IMMEDIATE")
+        defer {
+            if sqlite3_get_autocommit(db) == 0 { try? execute("ROLLBACK") }
+        }
+        let version = try number("PRAGMA user_version")
+        // A second process can have completed setup while this one waited.
+        if version == Self.currentVersion { return }
+        guard version == observedVersion else { throw StorageFailure.incompatible }
+        try validate()
         if version == 0 {
+            guard try number("PRAGMA application_id") == 0,
+                try number("SELECT COUNT(*) FROM sqlite_schema") == 0
+            else { throw StorageFailure.incompatible }
             try execute(
                 """
-                BEGIN IMMEDIATE;
                 CREATE TABLE objects(
                     kind INTEGER NOT NULL,
                     id TEXT NOT NULL,
@@ -123,14 +153,30 @@ final class CatalogDatabase {
                     PRIMARY KEY(kind, id)
                 ) STRICT, WITHOUT ROWID;
                 PRAGMA application_id = \(Self.applicationID);
-                PRAGMA user_version = 1;
                 """)
             if scope == .protected { try bindLibraryKey() }
-            try permit.require(scope)
-            try Task.checkCancellation()
-            try execute("COMMIT")
+        } else {
+            guard version == 1, try number("PRAGMA application_id") == Self.applicationID else {
+                throw StorageFailure.incompatible
+            }
+            // Validate every old row in place before declaring the catalog
+            // upgraded. A wrong key, interruption or full disk leaves v1 intact.
+            if scope == .protected { _ = try verifyLibraryKey() }
+            try verifyOtherRecordsBeforeDeletion()
+            for id in try ids(.document) {
+                let record = try document(id)
+                _ = try record.revision(record.defaultRevision)
+                _ = try record.revision(record.publisher)
+                for (revision, copy) in record.revisions {
+                    guard revision == copy.id, copy.body.map({ $0.scope == scope }) ?? true
+                    else { throw StorageFailure.corrupt }
+                }
+            }
         }
-        if access == .read { try execute("PRAGMA query_only = ON") }
+        try execute("PRAGMA user_version = \(Self.currentVersion)")
+        if version != 0 { files.checkpoint(.willCommitUpgrade) }
+        try validate()
+        try execute("COMMIT")
     }
 
     // Bind even an empty protected library. Create the proof in the same transaction
@@ -340,7 +386,7 @@ extension CatalogDatabase {
                 SELECT \(CatalogKind.recovery.rawValue), '\(id.uuidString)', ?
                 FROM library_key WHERE id = 1 AND proof = ?
                 AND (SELECT application_id FROM pragma_application_id) = \(CatalogDatabase.applicationID)
-                AND (SELECT user_version FROM pragma_user_version) = 1
+                AND (SELECT user_version FROM pragma_user_version) = \(CatalogDatabase.currentVersion)
                 """
             try payload.withUnsafeBytes { bytes in
                 try proof.withUnsafeBytes { seal in

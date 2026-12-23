@@ -8,6 +8,7 @@ public struct TransferTicket: Sendable {
 /// Synchronous, payload-free observations of durability boundaries. The production
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
+    case willCommitUpgrade
     case willCommitActivation, committedActivation
     case willCommitRemoval, committedRemoval
     case authorizedRestriction, willWriteRestrictionFallback
@@ -66,7 +67,7 @@ public actor LibraryStore {
         self.checkpoint = checkpoint
         self.now = now
         self.scope = scope
-        files = ManagedFiles(root: root, scope: scope)
+        files = ManagedFiles(root: root, scope: scope, checkpoint: checkpoint)
         identity = files.identity
     }
 

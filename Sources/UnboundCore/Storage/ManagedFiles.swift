@@ -7,7 +7,12 @@ struct ManagedFiles: Sendable {
     let scope: Protection
     let identity = CatalogDatabase.Identity()
 
-    init(root: URL, scope: Protection) {
+    let checkpoint: @Sendable (StorageCheckpoint) -> Void
+
+    init(
+        root: URL, scope: Protection, checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
+    ) {
+        self.checkpoint = checkpoint
         self.scope = scope
         directory = root.appending(component: scope == .ordinary ? "Ordinary.noindex" : "Protected.noindex")
     }
