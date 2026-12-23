@@ -77,3 +77,64 @@ func onlineWithdrawalOfAnOlderRevisionKeepsTheNewDefaultAndItsPin(scope: Protect
     #expect(pinned.isPinned && pinned.reuse == .offline && pinned.hasOnlineUpdate)
     #expect(try await p.manager.openSaved(id, from: p.store).revision == newer)
 }
+
+@Test(arguments: [true, false], [true, false]) @MainActor
+func withdrawnCopiesArePurgedAfterLateLockAndFailedUnlinksAreRetried(lock: Bool, obstruct: Bool) async throws
+{
+    let owner = StorageOwner()
+    let reader = WindowSession(scope: .protected, authenticator: owner)
+    let peer = WindowSession(scope: .protected, authenticator: owner)
+    let space = try ScratchSpace()
+    defer {
+        reader.close()
+        peer.close()
+        try? space.remove()
+    }
+    try await reader.unlock()
+    try await peer.unlock()
+    let permit = try reader.permit()
+    let grant = try peer.permit()
+    let dates = TestDates()
+    let store = LibraryStore(
+        root: space.root, scope: .protected, now: { dates.now },
+        checkpoint: { point in
+            if lock && point == .recordedOnlinePolicy { permit.revoke() }
+        })
+    let original = try await store.saveTestManual(
+        .original, response: dates.response("public"), permit: permit
+    ).item
+    let extra = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item
+    let files = await store.files
+    try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+        var record = try db.document(original.id)
+        record.revisions[extra.revision] = try db.document(extra.id).revision(extra.revision)
+        try db.remove(extra.id)
+        try db.save(record)
+    }
+    try await store.prepareForReading(permit: permit)
+    let attempt = try await store.prepareRefresh(original.id, permit: permit)
+    let bodies = space.files.filter { $0.pathExtension == "body" }
+    try #require(bodies.count == 2)
+    do {
+        if obstruct {
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bodies[0].path)
+        }
+        defer {
+            if obstruct {
+                try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: bodies[0].path)
+            }
+        }
+        do {
+            _ = try await store.validateFixture(attempt, dates: dates, headers: ["Cache-Control": "no-store"])
+            #expect(!lock && !obstruct)
+        } catch ReadingError.stale { #expect(lock) } catch StorageFailure.unavailable {
+            #expect(!lock && obstruct)
+        }
+        #expect(!FileManager.default.fileExists(atPath: bodies[1].path))
+        #expect(FileManager.default.fileExists(atPath: bodies[0].path) == obstruct)
+    }
+    try await store.prepareForReading(permit: grant)
+    #expect(!space.files.contains { $0.pathExtension == "body" })
+    #expect(try await store.item(original.id, permit: grant).reuse == .onlineOnly)
+}

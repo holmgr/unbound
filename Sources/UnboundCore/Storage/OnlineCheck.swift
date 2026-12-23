@@ -45,24 +45,33 @@ extension LibraryStore {
     func finishRestricted(_ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch) throws
         -> RefreshResult
     {
-        let recorded = { [checkpoint] in checkpoint(.recordedOnlinePolicy) }
-        let orphans: Set<UUID> = try CatalogDatabase.transaction(
+        var orphans = Set<UUID>()
+        var removalFailure: (any Error)?
+        defer { if removalFailure != nil { needsCleanup() } }
+        let recorded = { [checkpoint, files] in
+            checkpoint(.recordedOnlinePolicy)
+            // This list was authorized in the transaction. No key or further
+            // reads are necessary even if the initiating window has locked.
+            for orphan in orphans {
+                do {
+                    try files.remove(orphan, staged: false)
+                    checkpoint(.removedRevokedBody)
+                } catch { removalFailure = error }
+            }
+        }
+        try CatalogDatabase.transaction(
             files, .write, permit: attempt.permit, didCommit: recorded
         ) { db in
             var record = try db.current(attempt)
             let current = try record.revision(attempt.publisher)
             guard current.response == attempt.response else { throw ReadingError.stale }
             let matches = try match.revisions(in: record, current: current)
-            let bodies = try record.withdraw(
+            orphans = try record.withdraw(
                 matches.map(\.id), verified: verified, generation: attempt.id, scope: scope)
             try db.save(record)
-            return bodies
-        }
-        for orphan in orphans {
-            try files.remove(orphan, staged: false)
-            checkpoint(.removedRevokedBody)
         }
         try attempt.permit.require(scope)
+        if let removalFailure { throw removalFailure }
         return .onlineOnly
     }
 }
