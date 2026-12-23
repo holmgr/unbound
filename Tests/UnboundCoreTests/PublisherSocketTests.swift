@@ -135,3 +135,24 @@ private struct ChangedAddress: PublisherRoute {
     }
     #expect(server.requests.isEmpty)
 }
+
+@Test(arguments: [false, true])
+func socketEndsAResponseThatFallsBehindItsPace(steady: Bool) async throws {
+    let source = try PublisherURL("https://manuals.example.com/guide")
+    let body = Data(repeating: 49, count: 1024 * 1024)
+    let server = try await LocalPublisher.start([.init(200, body: body)])
+    defer { server.stop() }
+    let socket = try await server.socket(for: source)
+    let pace = TransferPace(allowance: steady ? 5 : 0, bytesPerSecond: steady ? 1 : .infinity)
+    let result = await Task {
+        try await socket.stream(
+            URLRequest(url: source.url), source: source, limit: body.count, timeout: 5, pace: pace,
+            permit: SessionPermit()
+        ) { _ in }
+    }.result
+    if steady {
+        #expect(throws: Never.self) { try result.get() }
+    } else {
+        #expect(throws: TransportFailure.timedOut) { try result.get() }
+    }
+}
