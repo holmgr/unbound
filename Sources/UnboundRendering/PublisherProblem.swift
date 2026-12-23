@@ -3,7 +3,7 @@ import UnboundCore
 
 public enum PublisherProblem: Equatable, Sendable {
     case offline, timeout, missing, authentication, untrusted, destination, incomplete
-    case outOfSpace, storage, changed, restricted, unavailable
+    case downloadLimit, outOfSpace, storage, changed, restricted, unavailable
 
     init(_ error: any Error) {
         switch error {
@@ -14,6 +14,7 @@ public enum PublisherProblem: Equatable, Sendable {
         case TransportFailure.untrusted: self = .untrusted
         case TransportFailure.redirectLimit, is LinkFailure: self = .destination
         case TransportFailure.truncated, TransportFailure.invalidResponse: self = .incomplete
+        case StorageFailure.downloadLimit: self = .downloadLimit
         case StorageFailure.outOfSpace: self = .outOfSpace
         case is StorageFailure: self = .storage
         case ReadingError.stale: self = .changed

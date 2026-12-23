@@ -1,7 +1,8 @@
 import Foundation
 
 public enum CheckFailure: String, Sendable, Codable {
-    case notFound, invalidPDF, interrupted, timedOut, offline, storage, policy, unavailable
+    case notFound, invalidPDF, interrupted, timedOut, offline, downloadLimit, outOfSpace, storage, policy,
+        unavailable
 
     init(_ error: any Error) {
         switch error {
@@ -10,6 +11,8 @@ public enum CheckFailure: String, Sendable, Codable {
         case TransportFailure.truncated, is CancellationError: self = .interrupted
         case TransportFailure.timedOut: self = .timedOut
         case TransportFailure.offline: self = .offline
+        case StorageFailure.downloadLimit: self = .downloadLimit
+        case StorageFailure.outOfSpace: self = .outOfSpace
         case is StorageFailure: self = .storage
         case is LinkFailure, TransportFailure.untrusted, TransportFailure.authentication,
             TransportFailure.costRestricted, TransportFailure.redirectLimit, TransportFailure.tooLarge:

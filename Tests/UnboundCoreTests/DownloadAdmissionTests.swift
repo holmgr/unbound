@@ -32,7 +32,7 @@ func firstLinkAndRefreshRejectOverflowWithoutPublishingOrLeavingTheNewBytes(scop
     #expect(
         previous.verifiedAt == p.first.verifiedAt && previous.isPinned
             && previous.lastAttempt > previous.verifiedAt)
-    #expect(previous.lastFailure != nil)
+    #expect(previous.lastFailure?.rawValue == "downloadLimit")
     #expect(try await p.store.recover(permit: p.permit) == RecoveryReport())
     #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 1)
     #expect(!p.space.files.contains { $0.pathExtension == "partial" })
@@ -97,4 +97,11 @@ func publisherAdmissionRetiresOlderSurplusAndNeverDropsADeferredOfferOnFailure()
     #expect(retained.id == offer.id && retained.isDeferred)
     #expect(try await p.store.recover(permit: p.permit) == RecoveryReport())
     #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 2)
+}
+
+@Test
+func checkFailureSeparatesFullDiskFromDownloadLimitAndOtherStorageFailures() {
+    #expect(CheckFailure(StorageFailure.outOfSpace).rawValue == "outOfSpace")
+    #expect(CheckFailure(StorageFailure.downloadLimit).rawValue == "downloadLimit")
+    #expect(CheckFailure(StorageFailure.unavailable) == .storage)
 }

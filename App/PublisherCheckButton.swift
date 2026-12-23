@@ -10,6 +10,8 @@ extension CheckFailure {
         case .interrupted: String(localized: "Interrupted")
         case .timedOut: String(localized: "Timed out")
         case .offline: String(localized: "No connection")
+        case .downloadLimit: String(localized: "Download limit reached")
+        case .outOfSpace: String(localized: "Disk full")
         case .storage: String(localized: "Storage issue")
         case .policy: String(localized: "Check blocked")
         case .unavailable: String(localized: "Check failed")
@@ -29,8 +31,12 @@ extension CheckFailure {
             String(localized: "The publisher took too long to respond. Check your connection and try again.")
         case .offline:
             String(localized: "Unbound couldn’t reach the publisher. Try again when you’re online.")
+        case .downloadLimit:
+            String(localized: "Raise the limit or remove other downloads, then check again.")
+        case .outOfSpace:
+            String(localized: "Free up space on this Mac, then check again.")
         case .storage:
-            String(localized: "The check couldn’t be saved. Check free space on this Mac and try again.")
+            String(localized: "The check couldn’t be saved. Check your storage and try again.")
         case .policy:
             String(
                 localized:

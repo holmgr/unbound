@@ -558,3 +558,11 @@ func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bo
     await retry?.value
     #expect(fixture.server.requests.count == (repeatedAddress ? 2 : 1))
 }
+
+@Test
+func publisherOpeningReportsTheLibraryLimitSeparatelyFromDiskPressure() {
+    #expect(PublisherProblem(StorageFailure.downloadLimit) == .downloadLimit)
+    #expect(PublisherProblem(StorageFailure.downloadLimit) != .outOfSpace)
+    #expect(PublisherProblem(StorageFailure.outOfSpace) == .outOfSpace)
+    #expect(PublisherProblem(StorageFailure.unavailable) == .storage)
+}
