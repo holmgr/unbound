@@ -47,9 +47,9 @@ extension LibraryStore {
     {
         var orphans = Set<UUID>()
         var removalFailure: (any Error)?
-        defer { if removalFailure != nil { needsCleanup() } }
-        let recorded = { [checkpoint, files] in
-            checkpoint(.recordedOnlinePolicy)
+        var journaled = false
+        var committed = false
+        let purge = { [checkpoint, files] in
             // This list was authorized in the transaction. No key or further
             // reads are necessary even if the initiating window has locked.
             for orphan in orphans {
@@ -59,6 +59,19 @@ extension LibraryStore {
                 } catch { removalFailure = error }
             }
         }
+        let recorded = { [checkpoint] in
+            committed = true
+            checkpoint(.recordedOnlinePolicy)
+            purge()
+        }
+        defer {
+            if journaled && !committed {
+                purge()
+                needsCleanup()
+            } else if removalFailure != nil {
+                needsCleanup()
+            }
+        }
         try CatalogDatabase.transaction(
             files, .write, permit: attempt.permit, didCommit: recorded
         ) { db in
@@ -66,8 +79,13 @@ extension LibraryStore {
             let current = try record.revision(attempt.publisher)
             guard current.response == attempt.response else { throw ReadingError.stale }
             let matches = try match.revisions(in: record, current: current)
-            orphans = try record.withdraw(
-                matches.map(\.id), verified: verified, generation: attempt.id, scope: scope)
+            let ids = matches.map(\.id)
+            orphans = try record.withdraw(ids, verified: verified, generation: attempt.id, scope: scope)
+            if !ids.isEmpty {
+                guard record.policyReservation == attempt.id else { throw ReadingError.stale }
+                try db.policies.record(.withdrawn(ids, verified: verified), for: attempt.id)
+                journaled = true
+            }
             try db.save(record)
         }
         try attempt.permit.require(scope)

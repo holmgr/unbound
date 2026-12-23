@@ -78,7 +78,10 @@ extension LibraryStore {
         _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
         onlineVersion: UUID? = nil
     ) throws -> RefreshAttempt {
-        try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+        try permit.require(scope)
+        let lease = try DirectoryLease(files, exclusive: false)
+        defer { withExtendedLifetime(lease) {} }
+        return try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var record = try db.document(id)
             if let onlineVersion, try record.pendingOnlineVersion() != onlineVersion {
                 throw ReadingError.stale
@@ -90,6 +93,9 @@ extension LibraryStore {
             let attempt = RefreshAttempt(
                 permit: permit, document: id, source: record.source, publisher: current.id,
                 response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
+            if let previous = record.policyReservation { db.retirePolicies.insert(previous) }
+            try db.policies.reserve(attempt.id)
+            record.policyReservation = attempt.id
             record.refreshID = attempt.id
             record.validatedBy = nil
             record.lastAttempt = instant

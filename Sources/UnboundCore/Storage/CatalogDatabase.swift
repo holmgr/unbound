@@ -34,10 +34,13 @@ final class CatalogDatabase {
     private let scope: Protection
     private let access: Access
     private var active = true
+    let policies: PolicyJournal
+    var retirePolicies = Set<UUID>()
 
-    private init(db: OpaquePointer, scope: Protection, permit: SessionPermit, access: Access) {
+    private init(db: OpaquePointer, files: ManagedFiles, permit: SessionPermit, access: Access) {
         self.db = db
-        self.scope = scope
+        self.scope = files.scope
+        policies = PolicyJournal(files: files, permit: permit)
         self.permit = permit
         self.access = access
     }
@@ -59,7 +62,7 @@ final class CatalogDatabase {
         let status = sqlite3_open_v2(path, &connection, flags, nil)
         defer { if let connection { sqlite3_close_v2(connection) } }
         guard status == SQLITE_OK, let connection else { throw failure(status) }
-        let catalog = CatalogDatabase(db: connection, scope: files.scope, permit: permit, access: access)
+        let catalog = CatalogDatabase(db: connection, files: files, permit: permit, access: access)
         defer { catalog.active = false }
         try catalog.prepare(files)
         try catalog.execute(access == .write ? "BEGIN IMMEDIATE" : "BEGIN")
@@ -75,6 +78,9 @@ final class CatalogDatabase {
             if access == .write {
                 // A cancelled task cannot undo a successful SQLite commit. Its caller
                 // still needs the durable result to advance the consenting window.
+                // A failed commit leaves the old catalog pointing at its decision.
+                // Authorized recovery also collects a marker left behind by a crash.
+                for id in catalog.retirePolicies { try? files.retirePolicy(id) }
                 didCommit()
                 try permit.require(files.scope)
             } else {

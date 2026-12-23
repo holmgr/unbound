@@ -65,6 +65,7 @@ struct StoredDocument: Codable, Sendable {
     var lastReadOrder: InputOrder?
     var history: ReadingHistory?
     var refreshID: UUID?
+    var policyReservation: UUID?
     var validatedBy: UUID?
     var lastAttempt: Date?
     var lastFailure: CheckFailure?
@@ -102,12 +103,29 @@ struct StoredDocument: Codable, Sendable {
 extension CatalogDatabase {
     func document(_ id: UUID) throws -> StoredDocument {
         guard let payload = try read(id) else { throw StorageFailure.notFound }
-        guard let document = try? JSONDecoder().decode(StoredDocument.self, from: payload), document.id == id
+        guard var document = try? JSONDecoder().decode(StoredDocument.self, from: payload), document.id == id
         else { throw StorageFailure.corrupt }
+        // A terminal decision outlives a failed SQL write. Apply it on every
+        // read, including the final authorization of previously prepared bytes.
+        if let attempt = document.policyReservation {
+            guard document.refreshID == attempt else { throw StorageFailure.corrupt }
+            switch try policies.read(attempt) {
+            case .checking: break
+            case .withdrawn(let ids, let verified):
+                guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
+                _ = try document.withdraw(
+                    ids, verified: verified, generation: attempt, scope: policies.files.scope)
+            }
+        }
         return document
     }
 
     func save(_ document: StoredDocument) throws {
+        var document = document
+        if let attempt = document.policyReservation, attempt != document.refreshID {
+            retirePolicies.insert(attempt)
+            document.policyReservation = nil
+        }
         _ = try document.revision(document.defaultRevision)
         _ = try document.revision(document.publisher)
         guard let data = try? JSONEncoder().encode(document) else { throw StorageFailure.corrupt }

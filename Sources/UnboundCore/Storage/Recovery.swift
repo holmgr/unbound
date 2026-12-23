@@ -38,6 +38,7 @@ extension ManagedFiles {
         var stages = Set<UUID>()
         var bodies = Set<UUID>()
         var markers = Set<UUID>()
+        var policies = Set<UUID>()
     }
 
     func inventory() throws -> Inventory {
@@ -45,7 +46,7 @@ extension ManagedFiles {
         var result = Inventory()
         do {
             for item in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-                guard ["partial", "body", "view"].contains(item.pathExtension),
+                guard ["partial", "body", "view", "policy"].contains(item.pathExtension),
                     let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
                     item.lastPathComponent == id.uuidString + "." + item.pathExtension,
                     try manager.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType
@@ -55,6 +56,8 @@ extension ManagedFiles {
                     result.stages.insert(id)
                 } else if item.pathExtension == "view" {
                     result.markers.insert(id)
+                } else if item.pathExtension == "policy" {
+                    result.policies.insert(id)
                 } else {
                     result.bodies.insert(id)
                 }
@@ -74,6 +77,8 @@ extension LibraryStore {
         var report = RecoveryReport()
         var references = Set<UUID>()
         var viewable = Set<UUID>()
+        var policyRefs = Set<UUID>()
+        var repair = Set<UUID>()
         var reviewHistory = false
         // Authenticate the entire catalog before any destructive cleanup.
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
@@ -82,6 +87,10 @@ extension LibraryStore {
                     switch kind {
                     case .document:
                         let record = try db.document(id)
+                        if let check = record.policyReservation {
+                            guard policyRefs.insert(check).inserted else { throw StorageFailure.corrupt }
+                            if record.refreshID == nil { repair.insert(id) }
+                        }
                         _ = try record.revision(record.defaultRevision)
                         _ = try record.revision(record.publisher)
                         if record.revisions.values.count(where: { $0.body != nil }) > 3 {
@@ -105,6 +114,21 @@ extension LibraryStore {
                     }
                 }
             }
+        }
+        // Capture the restricted view in SQLite now that it is writable again.
+        // Re-read under the writer lock so intervening edits cannot be lost.
+        if !repair.isEmpty {
+            try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+                for id in repair {
+                    let record = try db.document(id)
+                    if record.policyReservation != nil && record.refreshID == nil { try db.save(record) }
+                }
+            }
+        }
+        for id in inventory.policies.subtracting(policyRefs) {
+            try permit.check()
+            try Task.checkCancellation()
+            try files.retirePolicy(id)
         }
         for id in inventory.markers.subtracting(viewable) {
             try permit.check()

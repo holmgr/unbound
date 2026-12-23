@@ -87,3 +87,46 @@ func fullCatalogKeepsAnInterruptedProgressWarningUntilTheSameEditCanBeRetried(sc
     let updated = try await p.manager.openSaved(p.first.id, from: p.store)
     #expect(updated.anchor == SourcePosition(page: 2, offset: 0))
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func fullCatalogCannotReviveAWithdrawnResponseOrItsSavedText(scope: Protection, matching304: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let a = p.first.revision
+    _ = try await p.store.pin(id, enabled: true, permit: p.permit)
+    let prepared = try await p.store.reopen(id, permit: p.permit)
+    let prior = try await p.store.storedLink(id, permit: p.permit)
+    try #require(prior.history?.focused[a]?.passage.quote != nil)
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+    p.dates.advance(60)
+    try await p.store.setCatalogPressure(true)
+    await #expect(throws: StorageFailure.outOfSpace) {
+        if matching304 {
+            return try await p.store.validateFixture(
+                attempt, dates: p.dates, headers: ["Cache-Control": "no-store"])
+        }
+        return try await p.store.finishOnlineCheck(
+            attempt, response: p.dates.response("no-store"),
+            bytes: ReferenceManual.pdf(.original))
+    }
+    #expect(try p.reader.perform(.read).revision == a)
+    await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let withdrawn = try await cold.item(id, permit: p.permit)
+    #expect(withdrawn.reuse == .onlineOnly && !withdrawn.isPinned && withdrawn.title == nil)
+    #expect(!p.space.files.contains { $0.pathExtension == "body" })
+    await #expect(throws: ReadingError.restricted) { try await p.manager.openSaved(id, from: cold) }
+    try await p.store.setCatalogPressure(false)
+    _ = try await cold.recover(permit: p.permit)
+    let after = try await cold.storedLink(id, permit: p.permit)
+    #expect(after.revisions[a]?.body == nil && after.revisions[a]?.detached == nil)
+    #expect(
+        after.history?.focused[a]?.passage.quote == nil
+            && after.history?.windows[p.reader.id]?.passage.quote == nil)
+    #expect(after.history?.focused[a]?.passage.position == SourcePosition(page: 1, offset: 334))
+    let snapshots = try p.space.files.map { try Data(contentsOf: $0) }
+    #expect(snapshots.allSatisfy { $0.range(of: Data("Compare the two readings".utf8)) == nil })
+}

@@ -136,6 +136,7 @@ extension LibraryStore {
                 record.updatePreference = .manualOnly
                 try db.save(record)
             case .link:
+                if let check = record.policyReservation { db.retirePolicies.insert(check) }
                 try db.removeReferences(to: .linked(id))
                 try db.remove(id, kind: .document)
             }

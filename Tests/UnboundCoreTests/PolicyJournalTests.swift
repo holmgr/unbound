@@ -75,3 +75,46 @@ func policyJournalRejectsIncompleteFilesLinksAndARevokedWriter() throws {
     #expect(throws: ReadingError.stale) { try journal.record(change, for: id) }
     #expect(try Data(contentsOf: target) == original)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func inFlightPolicyReservationsSurviveRecoveryAndRetireWithTheirOwnAttempt(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let first = try await p.store.prepareRefresh(id, permit: p.permit)
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    let orphan = UUID()
+    try PolicyJournal(files: files, permit: p.permit).reserve(orphan)
+    _ = try await cold.recover(permit: p.permit)
+    #expect(try files.inventory().policies == [first.id])
+    #expect(try await p.manager.openSaved(id, from: cold).revision == p.first.revision)
+    let second = try await cold.prepareRefresh(id, permit: p.permit)
+    #expect(try files.inventory().policies == [second.id])
+    await #expect(throws: ReadingError.stale) { try await p.store.failed(first, problem: .offline) }
+    #expect(try files.inventory().policies == [second.id])
+    try await cold.failed(second, problem: .offline)
+    #expect(try files.inventory().policies.isEmpty)
+    #expect(try await p.store.item(id, permit: p.permit).lastFailure == .offline)
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func damagedPolicyReservationBlocksPublicationAndUnrelatedOrphanCleanup(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let prepared = try await p.store.reopen(id, permit: p.permit)
+    let pending = try await p.store.prepareRefresh(id, permit: p.permit)
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    let orphan = UUID()
+    try PolicyJournal(files: files, permit: p.permit).reserve(orphan)
+    let target = files.policyPath(pending.id)
+    try Data().write(to: target)
+    await #expect(throws: StorageFailure.corrupt) { try await p.manager.open(prepared) }
+    await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
+    #expect(try files.inventory().policies == [orphan, pending.id])
+    try FileManager.default.removeItem(at: target)
+    await #expect(throws: StorageFailure.corrupt) { try await p.store.item(id, permit: p.permit) }
+    await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
+    #expect(try files.inventory().policies == [orphan])
+}
