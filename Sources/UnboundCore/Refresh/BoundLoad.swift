@@ -6,6 +6,7 @@ final class BoundLoad: NSObject, Sendable {
     let request: URLRequest
     let socket: PublisherSocket
     let permit: SessionPermit
+    let authorization: RequestAuthorization?
     let timeout: TimeInterval
     let limit: Int
 
@@ -32,7 +33,7 @@ final class BoundLoad: NSObject, Sendable {
 
     init(
         source: PublisherURL, request: URLRequest, socket: PublisherSocket, permit: SessionPermit,
-        timeout: TimeInterval, limit: Int
+        timeout: TimeInterval, limit: Int, authorization: RequestAuthorization? = nil
     ) {
         let signal = Pipe()
         input = signal.fileHandleForReading
@@ -41,6 +42,7 @@ final class BoundLoad: NSObject, Sendable {
         self.request = request
         self.socket = socket
         self.permit = permit
+        self.authorization = authorization
         self.timeout = timeout
         self.limit = limit
     }
@@ -72,7 +74,7 @@ final class BoundLoad: NSObject, Sendable {
             try permit.check()
             try await socket.stream(
                 request, source: source, limit: limit, timeout: timeout,
-                permit: permit
+                permit: permit, authorization: authorization
             ) { batch in
                 try self.permit.check()
                 try await self.deliver(batch)

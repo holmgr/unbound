@@ -24,7 +24,7 @@ package struct PublisherSocket: Sendable {
 
     func stream(
         _ request: URLRequest, source: PublisherURL, limit: Int, timeout: TimeInterval,
-        permit: SessionPermit,
+        permit: SessionPermit, authorization: RequestAuthorization? = nil,
         receive: @Sendable (HTTPWire.Batch) async throws -> Void
     ) async throws {
         try permit.check()
@@ -40,6 +40,7 @@ package struct PublisherSocket: Sendable {
             guard connection.endpoint == endpoint else { throw LinkFailure.nonpublic }
             do {
                 try await bounded(connection, timeout: min(8, timeout)) {
+                    try await authorization?.check()
                     try permit.check()
                     try await establish(connection, target: endpoint)
                 }
@@ -48,6 +49,7 @@ package struct PublisherSocket: Sendable {
                 throw reason
             }
             try await bounded(connection, timeout: timeout) {
+                try await authorization?.check()
                 try permit.check()
                 try await send(get, on: connection)
             }

@@ -17,7 +17,8 @@ extension PublisherHTTP {
     @discardableResult
     func transfer(
         from source: PublisherURL, validating attempt: RefreshAttempt? = nil, automatic: Bool = false,
-        permit: SessionPermit, now: @Sendable () -> Date = { Date() },
+        permit: SessionPermit, authorization: RequestAuthorization? = nil,
+        now: @Sendable () -> Date = { Date() },
         receive: @escaping @Sendable (HTTPPart) async throws -> Void = { _ in }
     ) async throws -> ReceivedHead {
         try permit.check()
@@ -28,6 +29,7 @@ extension PublisherHTTP {
         while true {
             try permit.check()
             try Task.checkCancellation()
+            try await authorization?.check()
             let destination = redirects.current
             let socket = try await route.socket(for: destination, automatic: automatic, permit: permit)
             try socket.validate(using: route)
@@ -36,7 +38,7 @@ extension PublisherHTTP {
             let result = try await hop(
                 request(destination.url, conditions: sent), socket: socket, automatic: automatic,
                 destination: destination,
-                sent: sent, permit: permit, now: now, receive: receive)
+                sent: sent, permit: permit, authorization: authorization, now: now, receive: receive)
             try permit.check()
             try Task.checkCancellation()
             guard let next = result.head.redirect else { return result }
@@ -47,7 +49,7 @@ extension PublisherHTTP {
     private func hop(
         _ request: URLRequest, socket: PublisherSocket, automatic: Bool, destination: PublisherURL,
         sent: [String: String],
-        permit: SessionPermit, now: @Sendable () -> Date,
+        permit: SessionPermit, authorization: RequestAuthorization?, now: @Sendable () -> Date,
         receive: @Sendable (HTTPPart) async throws -> Void
     ) async throws -> ReceivedHead {
         let delegate = HopDelegate()
@@ -57,7 +59,7 @@ extension PublisherHTTP {
         let config = configuration(automatic: automatic)
         let load = BoundLoad(
             source: destination, request: request, socket: socket, permit: permit,
-            timeout: timeout, limit: limit)
+            timeout: timeout, limit: limit, authorization: authorization)
         let local = try load.configure(config)
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: queue)
         let task = session.dataTask(with: local)

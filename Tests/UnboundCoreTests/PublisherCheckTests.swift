@@ -463,3 +463,105 @@ func removingLinkDeclinesAnActiveViewOrInvalidPermitAndReleasesAfterFailure() as
     permit.revoke()
     await #expect(throws: ReadingError.stale) { try await checks.whileRemoving(other, permit: permit) {} }
 }
+
+private enum StopPoint: Sendable, CaseIterable {
+    case connecting, resolved, redirect, retry, verifying, explicit
+}
+
+private final class ConsentRoute: PublisherRoute {
+    let base: FixtureRoute
+    let at: StopPoint
+    let pause = CheckPause()
+    let lookups = OSAllocatedUnfairLock(initialState: 0)
+
+    init(_ base: FixtureRoute, at: StopPoint) {
+        self.base = base
+        self.at = at
+    }
+
+    func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
+        -> PublisherSocket
+    {
+        let index = lookups.withLock { count in
+            count += 1
+            return count
+        }
+        let socket = try await base.socket(for: source, automatic: automatic, permit: permit)
+        if (at == .resolved && index == 1) || (at == .redirect && index == 2) {
+            await pause.stop(.connecting)
+        }
+        return socket
+    }
+
+    func checkPeer(_ address: String?) throws { try base.checkPeer(address) }
+
+    func progress(_ event: TransferProgress) async {
+        switch (at, event) {
+        case (.connecting, .connecting), (.explicit, .connecting), (.verifying, .verifying):
+            await pause.stop(.connecting)
+        case (.retry, .connecting) where lookups.withLock({ $0 }) == 1:
+            await pause.stop(.connecting)
+        default: break
+        }
+    }
+}
+
+@Test(arguments: [Protection.ordinary, .protected], StopPoint.allCases) @MainActor
+private func crossStoreOptOutStopsAnAutomaticCheckAtEveryDispatchBoundary(scope: Protection, point: StopPoint)
+    async throws
+{
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let reader = WindowSession(scope: scope, authenticator: owner)
+    let other = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        reader.close()
+        other.close()
+    }
+    if scope == .protected {
+        try await reader.unlock()
+        try await other.unlock()
+    }
+    let permit = try reader.permit()
+    var replies: [LocalPublisher.Reply] = [.manual(.original, etag: "\"a\"")]
+    if point == .redirect { replies.append(.init(302, headers: ["Location": "/latest"])) }
+    if point == .retry { replies.append(.init(304, headers: ["ETag": "\"mismatch\""])) }
+    replies.append(.manual(.inserted, etag: "\"b\""))
+    let server = try await LocalPublisher.start(replies)
+    defer { server.stop() }
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let first = try await reader.openLink(source, using: LinkedLibrary(store: store, route: server.route))
+        .reading
+    let route = ConsentRoute(server.route, at: point)
+    defer { route.pause.resume() }
+    let client = LinkedLibrary(store: store, route: route)
+    let pending = Task {
+        try await client.check(
+            first.document, permit: permit, automatic: point != .explicit, progress: route.progress)
+    }
+    defer { pending.cancel() }
+    try await observeCheck { route.pause.waiting }
+    try await peer.setUpdates(.manualOnly, for: first.document, permit: other.permit())
+    if point == .retry || point == .resolved {
+        try await peer.setUpdates(.automatic, for: first.document, permit: other.permit())
+    }
+    route.pause.resume()
+    if point == .explicit {
+        let result = try await pending.value
+        let offer = try #require(try await reader.revisionChoices(in: store).first)
+        #expect(result == .candidate(offer.id))
+        #expect(server.requests.count == 2)
+    } else {
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        let allowed = (point == .resolved || point == .connecting) ? 1 : 2
+        #expect(server.requests.count == allowed)
+        if point == .connecting { #expect(route.lookups.withLock { $0 } == 0) }
+        if point == .retry { #expect(route.lookups.withLock { $0 } == 1) }
+        #expect(try await reader.revisionChoices(in: store).isEmpty)
+        #expect(!space.files.contains { $0.pathExtension == "partial" || $0.pathExtension == "policy" })
+    }
+    #expect(try reader.perform(.read).revision == first.revision)
+}
