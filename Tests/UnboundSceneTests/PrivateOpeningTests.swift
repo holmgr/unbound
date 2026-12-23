@@ -136,3 +136,53 @@ func privateOpeningKeepsPrivateNamesOutOfTheFileMenuAndRejectsAnUnfocusedPicker(
         #expect(!reader.canPresentFilePanel)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func openRecentMenuDisplaysOrdinaryPublishersAndNeverListsPrivateSources() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for scope in [Protection.ordinary, .protected] {
+        let marker = UUID()
+        let server = try await LocalPublisher.start([
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.original))
+        ])
+        defer { server.stop() }
+        let store = LibraryStore(root: directory, scope: scope)
+        let session = WindowSession(scope: scope, authenticator: SceneOwner())
+        let reader = ReaderWindow(session: session, client: LinkedLibrary(store: store, route: server.route))
+        defer { reader.close() }
+        if scope == .protected { try await session.unlock() }
+        let draft = try #require(
+            reader.enterLink("https://manuals.example.com/current?personal=\(marker.uuidString)"))
+        try draft.choose(.manualOnly)
+        await reader.submitLink(draft)?.value
+        #expect(await reader.finishWrites())
+        let document = try #require(reader.display.reading?.document)
+        let file = directory.appending(component: "Local.pdf")
+        try ReferenceManual.pdf(.deleted).write(to: file)
+        await reader.openFile(file).value
+        await reader.remember()?.value
+        await reader.loadRecentFiles()
+        try #require(reader.library.recents.count == 2)
+        let host = ShieldedHost(dark: scope == .protected) { VStack { RecentMenuItems(reader: reader) } }
+        defer { host.window.close() }
+        #expect(!host.exposes(marker))
+        if scope == .protected {
+            #expect(host.element("recent.open.0") == nil && host.element("recent.open.1") == nil)
+            session.lock()
+            #expect(host.element("recent.open.0") == nil)
+        } else {
+            try #require(host.element("recent.open.1") != nil)
+            let local = try #require(host.element("recent.open.0"))
+            #expect(local.accessibilityLabel?() == "Local.pdf")
+            let link = try #require(host.element("recent.open.1"))
+            #expect(link.accessibilityLabel?() == "A Field Guide to Tides — manuals.example.com")
+            #expect(link.accessibilityRole?() == .button)
+            #expect(host.fits("recent.open.1"))
+            try #require(host.press("recent.open.1"))
+            try await host.settle { reader.display.reading?.document == document }
+            #expect(reader.problem == nil)
+        }
+        #expect(server.requests.count == 1)
+    }
+}

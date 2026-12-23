@@ -27,6 +27,38 @@ final class LibraryTests: XCTestCase {
         }
     }
 
+    func testFileMenuReopensTheRememberedDocumentAfterRelaunch() throws {
+        let name = "Harbor tables.pdf"
+        let directory = try ordinaryFolder([name: ReferenceManual.pdf(.original)])
+        let app = XCUIApplication()
+        app.launchArguments = ["-appearance", "light", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+        defer { if app.state != .notRunning { app.terminate() } }
+        app.open(directory.appending(component: name))
+        let text = app.textViews["reader.passage"]
+        guard text.waitForExistence(timeout: 8) else { return XCTFail("Missing initial reading") }
+        app.typeKey("s", modifierFlags: .command)
+        let remember = app.buttons["Remember PDF"]
+        guard remember.waitForExistence(timeout: 4) else { return XCTFail("Missing explanation") }
+        remember.click()
+        let saved = app.buttons["file.saved"]
+        guard saved.waitForExistence(timeout: 6) else { return XCTFail("PDF not saved") }
+        app.terminate()
+        app.launch()
+        guard app.buttons["resume.file.0"].waitForExistence(timeout: 6) else {
+            return XCTFail("No recent PDF")
+        }
+        app.menuBars.menuBarItems["File"].click()
+        let recent = app.menuItems["Open Recent"]
+        guard recent.isEnabled else { return XCTFail("Open Recent unavailable") }
+        recent.hover()
+        let choice = app.menuItems[name]
+        guard choice.waitForExistence(timeout: 4) else { return XCTFail("Missing recent menu action") }
+        choice.click()
+        XCTAssertTrue(text.waitForExistence(timeout: 6))
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+    }
+
     func testLibraryCoversCurrentReadingAndReopensTheSavedPDF() throws {
         let bytes = ReferenceManual.pdf(.original)
         let name = "Harbor charts.pdf"

@@ -31,27 +31,29 @@ struct DocumentCommands: Commands {
                 .disabled(reader == nil || reader?.isOpening == true || reader?.isRemembering == true)
             Menu("Open Recent") {
                 if let reader {
-                    ForEach(reader.menuFiles) { item in
-                        Button {
-                            reader.reopenLocal(item.id)
-                        } label: {
-                            Text(verbatim: item.name)
-                        }
+                    RecentMenuItems(reader: reader)
+                    if reader.session.scope == .ordinary,
+                        reader.localItems.count + reader.library.linkedItems.count > reader.menuRecents.count
+                    {
+                        Divider()
+                        Button("Show All in Library", action: reader.showLibrary)
                     }
-                    Divider()
-                    Menu("Forget PDF") {
-                        ForEach(reader.menuFiles) { item in
-                            Button {
-                                reader.requestRemoval(item.id)
-                            } label: {
-                                Text(verbatim: item.name + "…")
+                    if !reader.menuFiles.isEmpty {
+                        Divider()
+                        Menu("Forget PDF") {
+                            ForEach(reader.menuFiles) { item in
+                                Button {
+                                    reader.requestRemoval(item.id)
+                                } label: {
+                                    Text(verbatim: item.name + "…")
+                                }
                             }
                         }
+                        .disabled(reader.isOpening || reader.isRemembering)
                     }
-                    .disabled(reader.isOpening || reader.isRemembering)
                 }
             }
-            .disabled(reader?.menuFiles.isEmpty != false)
+            .disabled(reader?.menuRecents.isEmpty != false)
             if let protection {
                 Button("Lock Now") { protection.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
@@ -231,6 +233,42 @@ struct FileDropPrompt: View {
                 .strokeBorder(contrast == .increased ? Color.primary : Color.accentColor, lineWidth: 3)
                 .padding(16)
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+struct RecentMenuItems: View {
+    let reader: ReaderWindow
+    var body: some View {
+        ForEach(Array(reader.menuRecents.enumerated()), id: \.element.id) { index, item in
+            let name = label(for: item)
+            Button {
+                reader.openRecent(item)
+            } label: {
+                switch item {
+                case .file: Text(verbatim: name)
+                case .link:
+                    Label {
+                        Text(verbatim: name)
+                    } icon: {
+                        Image(systemName: "link")
+                    }
+                }
+            }
+            .accessibilityLabel(Text(verbatim: name))
+            .accessibilityIdentifier("recent.open.\(index)")
+            .disabled(!reader.canEnterLink)
+        }
+    }
+
+    private func label(for item: RecentDocument) -> String {
+        switch item {
+        case .file(let saved): return saved.name
+        case .link(let entry):
+            let name = entry.displayName.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard let host = entry.host, name != host else { return name }
+            let title = name.count > 70 ? String(name.prefix(69)) + "…" : name
+            return title + " — " + host
         }
     }
 }
