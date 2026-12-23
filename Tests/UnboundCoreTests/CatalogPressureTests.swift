@@ -175,3 +175,23 @@ func fullCatalogCannotRestoreOfflineRightsAfterRevalidationBecomesMandatory(
         #expect(try await cold.item(id, permit: p.permit).reuse == .connectionRequired)
     }
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func rejectedRefreshReservationIsCollectedOnTheNextAuthorizedRead(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    let current = try await p.store.prepareRefresh(id, permit: p.permit)
+    try await p.store.prepareForReading(permit: p.permit)
+    try await p.store.setCatalogPressure(true)
+    await #expect(throws: StorageFailure.outOfSpace) {
+        try await p.store.prepareRefresh(id, permit: p.permit)
+    }
+    try await p.store.setCatalogPressure(false)
+    try await p.store.prepareForReading(permit: p.permit)
+    #expect(try files.inventory().policies == [current.id])
+    #expect(try await p.store.validateFixture(current, dates: p.dates) == .unchanged)
+    #expect(try files.inventory().policies.isEmpty)
+    #expect(try await p.store.item(id, permit: p.permit).reuse == .offline)
+}

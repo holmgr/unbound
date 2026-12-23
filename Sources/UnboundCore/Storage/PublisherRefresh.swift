@@ -81,7 +81,12 @@ extension LibraryStore {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
-        return try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+        var reserving = false
+        let acknowledged = { reserving = false }
+        // A failed or ambiguous commit can leave a newly reserved file.
+        // Only a fresh inventory can tell which attempt SQLite retained.
+        defer { if reserving { needsCleanup() } }
+        return try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: acknowledged) { db in
             var record = try db.document(id)
             if let onlineVersion, try record.pendingOnlineVersion() != onlineVersion {
                 throw ReadingError.stale
@@ -94,6 +99,7 @@ extension LibraryStore {
                 permit: permit, document: id, source: record.source, publisher: current.id,
                 response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
             if let previous = record.policyReservation { db.retirePolicies.insert(previous) }
+            reserving = true
             try db.policies.reserve(attempt.id)
             record.policyReservation = attempt.id
             record.refreshID = attempt.id
