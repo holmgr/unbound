@@ -99,9 +99,10 @@ final class OrdinaryScene {
         bitmap.getPixel(&pixel, atX: bitmap.pixelsWide / 48, y: bitmap.pixelsHigh / 2)
         #expect(pixel[3] == 255)
         #expect(dark ? pixel[0] < 70 : pixel[0] > 225)
+        let step = max(1, Int((2 * CGFloat(bitmap.pixelsWide) / view.bounds.width).rounded()))
         var ink = 0
-        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
-            for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: step) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: step) {
                 bitmap.getPixel(&pixel, atX: x, y: y)
                 if dark ? pixel[0] > 128 : pixel[0] < 128 { ink += 1 }
             }

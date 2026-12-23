@@ -105,7 +105,7 @@ private actor FirstOpenPause {
         while !waiting {
             try Task.checkCancellation()
             guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(5))
         }
     }
 }

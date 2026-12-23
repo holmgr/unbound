@@ -24,7 +24,7 @@ private func observeCheck(_ ready: @Sendable () async -> Bool) async throws {
     while !(await ready()) {
         try Task.checkCancellation()
         guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
-        await Task.yield()
+        try await Task.sleep(for: .milliseconds(5))
     }
 }
 

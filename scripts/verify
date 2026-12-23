@@ -39,7 +39,17 @@ case "${1:-}" in
         ;;
     ui)
         # Ordinary fixtures only. XCTest can retain snapshots and recordings even on failure.
-        "${xcode[@]}" "${derived[@]}" test -testPlan Ordinary -parallel-testing-enabled NO
+        ui=("${xcode[@]}" "${derived[@]}" test -testPlan Ordinary -parallel-testing-enabled NO)
+        # On hosted Macs a failed audit can hang every later app launch, so audits run last.
+        audits=(
+            UnboundUITests/LinkEntryTests/testAddressPanelAccessibility
+            UnboundUITests/WelcomeTests/testWelcomeAccessibility
+            UnboundUITests/WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen
+        )
+        status=0
+        "${ui[@]}" "${audits[@]/#/-skip-testing:}" || status=$?
+        "${ui[@]}" "${audits[@]/#/-only-testing:}" || status=$?
+        exit "$status"
         ;;
     tls)
         if [[ ! -r "${UNBOUND_TEST_CERTIFICATE:-}" || ! -r "${UNBOUND_TEST_KEY:-}" ]]; then
