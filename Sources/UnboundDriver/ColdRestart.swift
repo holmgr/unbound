@@ -7,7 +7,8 @@ import UnboundFixtures
 /// can be supplied in the scenario. The child never attaches to a running GUI process.
 enum ColdRestart {
     static let operations: [Operation] = [
-        .recoverCommit, .recoverStage, .recoverRename, .recoverWithdrawal, .recoverPurge, .recoverLocal,
+        .recoverCommit, .recoverStage, .recoverRename, .recoverJournal, .recoverWithdrawal, .recoverPurge,
+        .recoverLocal,
         .recoverLease,
     ]
     enum Phase: String, Sendable { case write, inspect }
@@ -30,7 +31,7 @@ enum ColdRestart {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
-        if operation == .recoverWithdrawal || operation == .recoverPurge {
+        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation) {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
@@ -99,7 +100,7 @@ enum ColdRestart {
         if operation == .recoverLocal {
             return try await LocalRestart.worker(phase, profile: profile)
         }
-        if operation == .recoverWithdrawal || operation == .recoverPurge {
+        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation) {
             return try await PolicyRestart.worker(operation, phase: phase, profile: profile)
         }
         let store = LibraryStore(root: profile, scope: .ordinary, now: { instant })

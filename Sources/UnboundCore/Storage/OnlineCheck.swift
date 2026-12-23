@@ -85,6 +85,7 @@ extension LibraryStore {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }
                 try db.policies.record(.withdrawn(ids, verified: verified), for: attempt.id)
                 journaled = true
+                checkpoint(.journaledWithdrawal)
             }
             try db.save(record)
         }
