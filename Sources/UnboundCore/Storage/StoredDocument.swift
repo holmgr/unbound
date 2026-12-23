@@ -194,7 +194,7 @@ extension LibraryStore {
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
             // Two windows may have looked up the same new link before either
             // finished downloading it. The first commit owns that source.
-            guard try db.linkedDocument(for: record.source) == nil else { throw StorageFailure.conflict }
+            guard try db.linkedRecord(for: record.source) == nil else { throw StorageFailure.conflict }
             try db.save(record)
         }
         await changes.changedLink(record.id, in: self)
