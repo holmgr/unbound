@@ -37,7 +37,8 @@ extension CatalogDatabase {
     /// Protect only matching old responses. A newly downloaded revision
     /// cannot remove offline rights from a different prior representation.
     func saveRevalidation(
-        _ record: StoredDocument, matching copies: [StoredRevision], for attempt: RefreshAttempt
+        _ record: StoredDocument, matching copies: [StoredRevision], for attempt: RefreshAttempt,
+        checkpoint: (StorageCheckpoint) -> Void
     ) throws {
         let limited = try copies.compactMap { copy -> UUID? in
             let policy = try record.revision(copy.id).response.policy
@@ -47,7 +48,7 @@ extension CatalogDatabase {
             guard record.policyReservation == attempt.id, record.refreshID == nil else {
                 throw ReadingError.stale
             }
-            _ = policies.restrict(.requiresValidation(limited), for: attempt.id)
+            _ = policies.restrict(.requiresValidation(limited), for: attempt.id, checkpoint: checkpoint)
         }
         try save(record)
     }
@@ -99,7 +100,7 @@ extension LibraryStore {
             record.refreshID = nil
             record.validatedBy = attempt.id
             record.lastFailure = nil
-            try db.saveRevalidation(record, matching: copies, for: attempt)
+            try db.saveRevalidation(record, matching: copies, for: attempt, checkpoint: checkpoint)
             return .unchanged
         }
     }

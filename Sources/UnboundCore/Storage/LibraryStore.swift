@@ -10,6 +10,7 @@ public struct TransferTicket: Sendable {
 package enum StorageCheckpoint: Sendable {
     case willCommitActivation, committedActivation
     case willCommitRemoval, committedRemoval
+    case authorizedRestriction, willWriteRestrictionFallback
     case journaledWithdrawal, recordedOnlinePolicy, removedRevokedBody
 }
 

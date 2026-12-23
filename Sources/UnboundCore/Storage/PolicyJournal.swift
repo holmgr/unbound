@@ -36,7 +36,7 @@ struct PolicyJournal: Sendable {
     func reserve(_ attempt: UUID) throws {
         let handle = try openRecord(attempt, creating: true, writing: true)
         defer { try? handle.close() }
-        try write(.checking, to: handle, attempt: attempt)
+        try write(seal(.checking, for: attempt), to: handle)
         try syncDirectory()
     }
 
@@ -49,26 +49,40 @@ struct PolicyJournal: Sendable {
 
     func record(_ entry: Entry, for attempt: UUID) throws {
         guard entry != .checking else { throw StorageFailure.conflict }
+        try replaceChecking(with: seal(entry, for: attempt), attempt: attempt)
+    }
+
+    private func replaceChecking(with bytes: Data, attempt: UUID) throws {
         let handle = try openRecord(attempt, creating: false, writing: true)
         defer { try? handle.close() }
         guard try decode(handle, attempt: attempt) == .checking else { throw StorageFailure.conflict }
-        try write(entry, to: handle, attempt: attempt)
+        try write(bytes, to: handle)
     }
 
     /// Called only in the writer transaction after authenticating the current
     /// checking record. A concurrent reader or immutable inode can prevent an
     /// in-place update. Publish an independent terminal entry in that case.
     /// Always allow SQLite to commit the restriction, even on a full volume.
-    func restrict(_ entry: Entry, for attempt: UUID) -> Bool {
-        guard entry != .checking, (try? read(attempt)) == .checking else { return false }
+    func restrict(_ entry: Entry, for attempt: UUID, checkpoint: (StorageCheckpoint) -> Void = { _ in })
+        -> Bool
+    {
+        // Seal the denial before authorizing publication. Once the checking
+        // record has been verified, cancellation cannot discard the denial or
+        // strand a missing policy reference in a rolled-back transaction.
+        guard entry != .checking, let bytes = try? seal(entry, for: attempt),
+            (try? read(attempt)) == .checking
+        else { return false }
+        checkpoint(.authorizedRestriction)
         do {
-            try record(entry, for: attempt)
+            try replaceChecking(with: bytes, attempt: attempt)
             return true
         } catch {
+            checkpoint(.willWriteRestrictionFallback)
             do {
-                let handle = try openRecord(attempt, creating: true, writing: true, restriction: true)
+                // This one create-only write needs no live key or PDF access.
+                let handle = try openFile(files.restrictionPath(attempt), creating: true, writing: true)
                 defer { try? handle.close() }
-                try write(entry, to: handle, attempt: attempt)
+                try write(bytes, to: handle)
                 try syncDirectory()
                 return true
             } catch {
@@ -101,9 +115,13 @@ struct PolicyJournal: Sendable {
     {
         try permit.require(files.scope)
         try Task.checkCancellation()
+        let url = restriction ? files.restrictionPath(attempt) : files.policyPath(attempt)
+        return try openFile(url, creating: creating, writing: writing)
+    }
+
+    private func openFile(_ url: URL, creating: Bool, writing: Bool) throws -> FileHandle {
         var flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (writing ? O_RDWR : O_RDONLY)
         if creating { flags |= O_CREAT | O_EXCL }
-        let url = restriction ? files.restrictionPath(attempt) : files.policyPath(attempt)
         let fd = Darwin.open(url.path, flags, 0o600)
         guard fd >= 0 else {
             switch errno {
@@ -133,9 +151,13 @@ struct PolicyJournal: Sendable {
         return entry
     }
 
-    private func write(_ entry: Entry, to handle: FileHandle, attempt: UUID) throws {
+    private func seal(_ entry: Entry, for attempt: UUID) throws -> Data {
         let bytes = try permit.encode(JSONEncoder().encode(entry), for: .policy(attempt), in: files.scope)
         guard bytes.count <= Self.maximum else { throw StorageFailure.tooLarge }
+        return bytes
+    }
+
+    private func write(_ bytes: Data, to handle: FileHandle) throws {
         // A torn replacement must never decode as the old checking entry.
         try handle.seek(toOffset: 0)
         try handle.truncate(atOffset: 0)

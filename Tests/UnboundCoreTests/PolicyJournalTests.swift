@@ -151,3 +151,66 @@ func fallbackPolicyWriteRequiresACurrentAuthenticatedCheckingRecord() async thro
     #expect(!journal.restrict(withdrawal, for: pending))
     #expect(try Data(contentsOf: files.policyPath(pending)) == before)
 }
+
+@Test(
+    .libraryFixture, arguments: [Protection.ordinary, .protected],
+    [StorageCheckpoint.authorizedRestriction, .willWriteRestrictionFallback])
+@MainActor
+func cancellationAfterPolicyAuthorizationLeavesARecoverableRestriction(
+    scope: Protection, stop: StorageCheckpoint
+) async throws {
+    for directive in ["no-cache", "no-store"] {
+        let p = try await HistoryLibrary(scope)
+        defer { p.close() }
+        let grant = try p.reader.permit()
+        let store = LibraryStore(
+            root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now },
+            checkpoint: { boundary in
+                guard boundary == stop else { return }
+                if scope == .protected {
+                    grant.revoke()
+                } else {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            })
+        let id = p.first.id
+        let attempt = try await store.prepareRefresh(id, permit: grant)
+        let files = ManagedFiles(root: p.space.root, scope: scope)
+        let handle = try FileHandle(forReadingFrom: files.policyPath(attempt.id))
+        defer { try? handle.close() }
+        if stop == .willWriteRestrictionFallback {
+            try #require(flock(handle.fileDescriptor, LOCK_SH | LOCK_NB) == 0)
+        }
+        let destination = attempt.response.effective
+        let sent = attempt.conditions(for: destination)
+        let now = p.dates.now
+        let operation = Task {
+            try await store.notModified(
+                attempt, at: destination, sent: sent, headers: ["Cache-Control": directive],
+                requested: now, received: now)
+        }
+        if scope == .protected {
+            await #expect(throws: ReadingError.stale) { try await operation.value }
+            p.reader.lock()
+            try await p.reader.unlock()
+        } else {
+            await #expect(throws: CancellationError.self) { try await operation.value }
+        }
+        try handle.close()
+        let live = try p.reader.permit()
+        let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+        let expected: Reuse = directive == "no-cache" ? .connectionRequired : .onlineOnly
+        #expect(try files.inventory().policies == [attempt.id])
+        guard let held = try? await cold.item(id, permit: live) else {
+            Issue.record("A cancelled restriction left the catalog unreadable")
+            continue
+        }
+        #expect(held.reuse == expected)
+        _ = try await cold.recover(permit: live)
+        #expect(try await cold.item(id, permit: live).reuse == expected)
+        #expect(try await cold.linkedItems(permit: live).map(\.id) == [id])
+        #expect(try files.inventory().policies.isEmpty)
+        #expect(try files.inventory().bodies.count == (directive == "no-cache" ? 1 : 0))
+        await #expect(throws: ReadingError.restricted) { try await p.manager.openSaved(id, from: cold) }
+    }
+}
