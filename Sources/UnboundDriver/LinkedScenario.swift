@@ -10,6 +10,7 @@ struct LinkState {
     let edition: Edition
     let update: Update
     let check: Check
+    let hasBookmark: Bool?
     let pinned: Bool
     let automaticUpdates: Bool
     let checkDue: Bool
@@ -49,7 +50,8 @@ final class LinkedScenario {
         guard let document, let reading = try? session.perform(.inspect) else { return nil }
         if reading.origin == .onlineOnly {
             return LinkState(
-                edition: .temporary, update: .none, check: .verified, pinned: false, automaticUpdates: false,
+                edition: .temporary, update: .none, check: .verified, hasBookmark: nil, pinned: false,
+                automaticUpdates: false,
                 checkDue: false, offline: false, downloads: nil, atLimit: nil)
         }
         guard reading.document == document else { return nil }
@@ -77,7 +79,8 @@ final class LinkedScenario {
             }
         return LinkState(
             edition: reading.summary.pageCount == 4 ? .original : .inserted,
-            update: update, check: check, pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
+            update: update, check: check, hasBookmark: try await !session.bookmarks(in: store).isEmpty,
+            pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
             checkDue: due, offline: item.reuse == .offline, downloads: count, atLimit: total >= limit.bytes)
     }
 
@@ -116,6 +119,17 @@ final class LinkedScenario {
         }
         guard reading.document == document else { throw ReadingError.restricted }
         switch operation {
+        case .addBookmark:
+            try await session.addBookmark(in: store)
+        case .visitBookmark, .removeBookmark:
+            guard let mark = try await session.bookmarks(in: store).first else { throw ReadingError.empty }
+            if operation == .removeBookmark {
+                try await session.removeBookmark(mark, in: store)
+            } else {
+                guard try await session.visit(mark, in: store) == .displayed else {
+                    throw ReadingError.invalidPosition
+                }
+            }
         case .limitToUsage, .standardLimit:
             let usage = try await store.downloadUsage(permit: permit)
             guard let total = usage.bytes, let exact = DownloadLimit(bytes: total) else {

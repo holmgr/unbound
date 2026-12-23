@@ -152,6 +152,7 @@ swift run unbound-driver list --json
 swift run unbound-driver schema --json
 swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
+swift run unbound-driver run bookmarks --json
 swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
 swift run unbound-driver run lease-restart --json
@@ -173,6 +174,10 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLifecycle|
 `visitChapter` resolves the second observation in the reference manual through the same window-bound table of contents used by the app. It requires the exact source line and omits titles from the trace. Exercise it in reader-smoke and verify locked denial in private-lock. Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter documentContents` for direct and nested PDF destinations, rejection of external actions, a bounded 2,049-entry fixture, cancellation, stale destinations and heading detection when there is no usable outline.
 
 `prepareReader` in reader-smoke and private-lock checks the visible page, monotonically expanding adjacent ranges, a maximum of seven pages and the unchanged source anchor. A locked replay must return `locked` without the text or a page range in the trace.
+
+The [bookmarks scenario](Sources/UnboundDriver/Scenarios/bookmarks.json) starts with `recoverBookmarks`. Force-terminate an ordinary child immediately after committing a bookmark in a remembered synthetic manual. Reopen in a separate process, replace the fixture with inserted, duplicated and missing passages, then restore its original bytes. Verify the untouched bookmark in the parent. There is no transport adapter in the restart worker. On the controlled link, `addBookmark`, `visitBookmark` and `removeBookmark` operate at the current position or on the most recently added entry. Check `hasBookmark` before and after acceptance, offline reopen, rollback and removal. Locked or online-only sessions must not report it. No quote, position, URL or record key belongs in a trace.
+
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PersonalBookmarkTests|BookmarkVisitTests|LinkRemovalTests|PolicyRevocationTests|CatalogMigrationTests'`. Test both privacy scopes, both reading modes, two independent windows, stale actions, interruption on either side of the commit, duplicate positions, corrupt identities and publisher restrictions. Download removal preserves personal state. Forgetting the source must remove it. Only a verified target can move the viewport. An explicit fallback never overwrites the original anchor.
 
 The [local-restart scenario](Sources/UnboundDriver/Scenarios/local-restart.json) runs `recoverLocal` in an isolated ordinary profile. A child generates the manual, explicitly remembers its security bookmark, sets page two, size and mode as focused input, passively records page three for this window, and exits by SIGKILL. A fresh process and the parent independently look up an opaque window ID and require the third page. Each also resolves the bookmark in a new window, checks the original passage on page two and verifies the source bytes. Switch to Reader and require the same passage in the first prepared region. The command accepts no path. A file on disk does not count as a pinned offline copy. A real sandboxed launch remains a separate check.
 
