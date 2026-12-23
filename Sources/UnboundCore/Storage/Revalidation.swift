@@ -7,11 +7,13 @@ extension StoredDocument {
     mutating func suspendReuse(of ids: [UUID]) throws {
         guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
         for id in ids {
-            let previous = try revision(id).response.policy
-            guard previous.allowsStorage else { throw StorageFailure.corrupt }
+            let previous = try revision(id).response
+            guard previous.policy.allowsStorage else { throw StorageFailure.corrupt }
+            // Keep the last committed redirect target for digest matching.
+            // A later withdrawal at that target still governs these bytes.
             let fallback = Representation(
-                effective: source, headers: ["Cache-Control": "no-cache"],
-                requested: previous.verifiedAt, received: previous.verifiedAt)
+                effective: previous.effective, headers: ["Cache-Control": "no-cache"],
+                requested: previous.policy.verifiedAt, received: previous.policy.verifiedAt)
             revisions[id]?.response = fallback
             limitMetadata(for: id)
         }

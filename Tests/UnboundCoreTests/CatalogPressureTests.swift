@@ -195,3 +195,41 @@ func rejectedRefreshReservationIsCollectedOnTheNextAuthorizedRead(scope: Protect
     #expect(try files.inventory().policies.isEmpty)
     #expect(try await p.store.item(id, permit: p.permit).reuse == .offline)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func revalidationRecoveryKeepsTheEffectiveURLForLaterWithdrawal(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let a = p.first.revision
+    let b = try await p.publish(.inserted, accept: false)
+    let effective = try p.dates.response("public").effective
+    let earlier = try await p.store.storedLink(id, permit: p.permit)
+    try #require(earlier.source != effective && earlier.publisher == b && earlier.defaultRevision == a)
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+    p.dates.advance(30)
+    let transfer = try await p.store.startResponse(attempt, response: p.dates.response("no-cache"))
+    try await p.store.append(ReferenceManual.pdf(.original), to: transfer.ticket)
+    try await p.store.setCatalogPressure(true)
+    await #expect(throws: StorageFailure.outOfSpace) { try await p.store.finishResponse(transfer) }
+    try await p.store.setCatalogPressure(false)
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    _ = try await cold.recover(permit: p.permit)
+    let repaired = try await cold.storedLink(id, permit: p.permit)
+    #expect(repaired.publisher == b && repaired.defaultRevision == a)
+    #expect(repaired.revisions[a]?.response.effective == effective)
+    #expect(try repaired.revision(a).response.conditions(for: effective).isEmpty)
+    #expect(try await cold.item(id, permit: p.permit).reuse == .connectionRequired)
+    let next = try await cold.prepareRefresh(id, permit: p.permit)
+    p.dates.advance(30)
+    #expect(
+        try await cold.finishOnlineCheck(
+            next, response: p.dates.response("no-store"),
+            bytes: ReferenceManual.pdf(.original)) == .onlineOnly)
+    let after = try await cold.storedLink(id, permit: p.permit)
+    #expect(after.revisions[a]?.body == nil && after.revisions[a]?.detached == nil)
+    #expect(after.revisions[b]?.body != nil)
+    #expect(try await cold.item(id, permit: p.permit).reuse == .onlineOnly)
+    #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 1)
+    #expect(try p.reader.perform(.read).revision == a)
+}
