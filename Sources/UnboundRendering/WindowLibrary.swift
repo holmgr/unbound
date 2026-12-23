@@ -31,13 +31,15 @@ public final class WindowLibrary {
     public private(set) var linksUnavailable = false
     public var pinnedLinks: [RememberedLink] { linkedItems.filter(\.pinRequested) }
     public var otherLinks: [RememberedLink] { linkedItems.filter { !$0.pinRequested } }
-    public var recents: [RecentDocument] {
-        let local = localItems.prefix(4).map(RecentDocument.file)
-        let linked = linkedItems.prefix(4).map(RecentDocument.link)
+    public var recents: [RecentDocument] { recentDocuments(limit: 4) }
+
+    func recentDocuments(limit: Int) -> [RecentDocument] {
+        let local = localItems.prefix(limit).map(RecentDocument.file)
+        let linked = linkedItems.prefix(limit).map(RecentDocument.link)
         let ordered = (local + linked).sorted {
             $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
         }
-        return Array(ordered.prefix(4))
+        return Array(ordered.prefix(limit))
     }
 
     @ObservationIgnored private var linksTask: Task<Void, Never>?

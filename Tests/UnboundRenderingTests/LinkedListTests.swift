@@ -517,3 +517,55 @@ func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scop
     }
     #expect(p.server.requests.count == 1)
 }
+
+@Test @MainActor
+func recentMenuCombinesLinksAndFilesBeyondWelcomeAndReopensWithoutAnExtraRequest() async throws {
+    let p = try await ListProfile(.ordinary, count: 4)
+    defer { p.close() }
+    let first = try await p.link(0)
+    let reader = p.reader
+    p.clock.withLock { $0.addTimeInterval(60) }
+    let file = p.root.appending(component: "Unique.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let local = try #require(reader.display.reading?.document)
+    let b = try await p.link(1)
+    let c = try await p.link(2)
+    let d = try await p.link(3)
+    await reader.loadRecentFiles()
+    #expect(reader.library.recents.map(\.id) == [d, c, b, local])
+    #expect(reader.menuRecents.map(\.id) == [d, c, b, local, first])
+    let previous = try #require(reader.menuRecents.last)
+    await p.welcome.loadRecentFiles()
+    #expect(p.welcome.openRecent(previous) == nil)
+    reader.showLibrary()
+    #expect(reader.openRecent(previous) == nil)
+    let token = try #require(reader.libraryID)
+    try #require(reader.dismissLibrary(token))
+    await reader.loadRecentFiles()
+    #expect(reader.openRecent(previous) == nil)
+    let link = try #require(reader.menuRecents.first { $0.id == first })
+    let open = try #require(reader.openRecent(link))
+    await open.value
+    #expect(reader.display.reading?.document == first && reader.problem == nil)
+    let manual = try #require(reader.menuRecents.first { $0.id == local })
+    try await #require(reader.openRecent(manual)).value
+    #expect(reader.display.reading?.document == local && reader.problem == nil)
+    #expect(p.server.requests.count == 4)
+    reader.close()
+    #expect(reader.menuRecents.isEmpty && reader.openRecent(link) == nil)
+}
+
+@Test @MainActor
+func recentMenuRejectsAnAuthorizedPrivateRowEvenWhileTheReaderIsUnlocked() async throws {
+    let p = try await ListProfile(.protected)
+    defer { p.close() }
+    _ = try await p.link(0)
+    let reader = p.reader
+    await reader.loadRecentFiles()
+    let item = try #require(reader.library.recents.first)
+    #expect(reader.menuRecents.isEmpty && reader.openRecent(item) == nil)
+    reader.session.lock()
+    #expect(reader.menuRecents.isEmpty && reader.openRecent(item) == nil)
+}
