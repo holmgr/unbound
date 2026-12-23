@@ -92,6 +92,9 @@ public final class WindowProgress: ReadingSurface {
                         self?.clearReading()
                         return
                     }
+                    if edit.intent == .focusedNavigation {
+                        store.changes.moved(in: edit.document, store: store)
+                    }
                 } catch {
                     guard self?.generation == reading else { return }
                     // Retry the same marker first. A failed final commit might

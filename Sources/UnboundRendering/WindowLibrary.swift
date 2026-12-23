@@ -92,6 +92,28 @@ public final class WindowLibrary {
         self.store = store
     }
 
+    @ObservationIgnored private var recentWork: Task<Void, Never>?
+    @ObservationIgnored private var refreshAgain = false
+
+    /// A focused move can change the order across files and links. Keep
+    /// scrolling in the leading document from invalidating every row.
+    func readingOrderChanged(_ document: UUID) {
+        if recentWork != nil {
+            refreshAgain = true
+            return
+        }
+        guard recents.first?.id != document, let grant = try? session.permit() else { return }
+        recentWork = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.recentWork = nil } }
+            repeat {
+                guard !Task.isCancelled, (try? self.session.validate(grant)) != nil else { return }
+                self.refreshAgain = false
+                await self.loadRecentFiles()
+            } while self.refreshAgain
+        }
+    }
+
     func loadRecentFiles() async {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
@@ -142,6 +164,9 @@ public final class WindowLibrary {
     }
 
     func clear() {
+        recentWork?.cancel()
+        recentWork = nil
+        refreshAgain = false
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()

@@ -3,6 +3,7 @@ import Foundation
 @MainActor package protocol LibraryObserver: AnyObject {
     var session: WindowSession { get }
     func localFileChanged(_ document: UUID, removed: Bool)
+    func readingOrderChanged(_ document: UUID)
     func downloadLimitChanged()
     func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?)
 }
@@ -39,6 +40,14 @@ import Foundation
                 (try? permit.require(store.scope)) != nil
             else { continue }
             observer.linkedDocumentChanged(document, removed: removed)
+        }
+    }
+
+    func moved(in document: UUID, store: LibraryStore) {
+        for case let observer as any LibraryObserver in observers.allObjects {
+            guard let permit = try? observer.session.permit(), (try? permit.require(store.scope)) != nil
+            else { continue }
+            observer.readingOrderChanged(document)
         }
     }
 

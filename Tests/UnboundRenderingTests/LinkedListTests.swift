@@ -461,3 +461,59 @@ func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthenticatio
     try await p.waitForList { reader.storage.usage?.limit == tiny }
     #expect(reader.storage.id != nil && p.server.requests.count == 2)
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scope: Protection) async throws {
+    let p = try await ListProfile(scope)
+    defer { p.close() }
+    let linked = p.reader
+    let local = p.welcome
+    if scope == .protected { try await local.session.unlock() }
+    let first = try await p.link(1)
+    p.clock.withLock { $0.addTimeInterval(60) }
+    let file = p.root.appending(component: "Local.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await local.openFile(file).value
+    await local.remember()?.value
+    let second = try #require(local.display.reading?.document)
+    await linked.loadRecentFiles()
+    await local.loadRecentFiles()
+    #expect(local.library.recents.map(\.id) == [second, first])
+    #expect(linked.library.recents.map(\.id) == [second, first])
+    p.clock.withLock { $0.addTimeInterval(60) }
+    linked.checkFocus { false }
+    try await linked.display.go(to: 1)
+    #expect(await linked.finishWrites())
+    linked.checkFocus { true }
+    try await linked.display.setMode(.original)
+    #expect(await linked.finishWrites())
+    #expect(local.library.recents.map(\.id) == [second, first])
+    p.clock.withLock { $0.addTimeInterval(60) }
+    try await linked.display.go(to: 2)
+    #expect(await linked.finishWrites())
+    let persisted = try #require(try await p.store.linkedItems(permit: local.session.permit()).first)
+    #expect(persisted.lastRead == p.clock.withLock { $0 })
+    try await p.waitForList {
+        linked.library.recents.first?.id == first && local.library.recents.first?.id == first
+    }
+    let inspection = try #require(local.library.linkedItems.first?.inspection)
+    try await linked.display.go(to: 3)
+    #expect(await linked.finishWrites())
+    #expect(local.library.linkedItems.first?.inspection == inspection)
+    p.clock.withLock { $0.addTimeInterval(60) }
+    local.checkFocus { true }
+    try await local.display.go(to: 1)
+    #expect(await local.finishWrites())
+    try await p.waitForList {
+        local.library.recents.first?.id == second && linked.library.recents.first?.id == second
+    }
+    if scope == .protected {
+        local.session.lock()
+        p.clock.withLock { $0.addTimeInterval(60) }
+        try await linked.display.go(to: 0)
+        #expect(await linked.finishWrites())
+        try await p.waitForList { linked.library.recents.first?.id == first }
+        #expect(local.library.recents.isEmpty)
+    }
+    #expect(p.server.requests.count == 1)
+}

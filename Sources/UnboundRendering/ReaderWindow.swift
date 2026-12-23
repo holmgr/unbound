@@ -946,6 +946,8 @@ extension ReaderProblem {
 }
 
 extension ReaderWindow: LibraryObserver {
+    package func readingOrderChanged(_ document: UUID) { library.readingOrderChanged(document) }
+
     package func downloadLimitChanged() { storage.changed() }
 
     package func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
