@@ -139,6 +139,10 @@ The check inspects entitlements, deployment floor, runtime flags, signature, res
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'CatalogMigrationTests|CatalogDatabaseTests|RecoveryTests|LibraryCredentialsTests|SealedWarningTests|WindowProgressTests|OfflineLibraryTests|CatalogPressureTests'`. Seed pre-bookmark rows in both scopes and set the scratch catalog version to one. The schema and sealed record formats are shared. Require the exact prior payloads, local access, independent recovery warning and offline passage after opening on version two. Interrupt before commit, check version one and retry. A wrong key, malformed row, mismatched protection scope or future catalog must fail closed. Keep installed upgrades between actual signed builds as a separate check.
 
+### Personal bookmarks
+
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter WindowBookmarksTests` for file consent, quick bookmarking while scrolling, explicit removal, stale clicks, an unresolved choice, failed writes and lock before the worker starts. Retry the captured position after navigation. A private window that locks before dispatch must drop the pending passage and surface an encrypted interruption notice on the next unlock.
+
 ### Returning to a previous version
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRevisionTests|CoveredReaderTests|LinkUpdateTests|PrivateReaderTests'`. Open two readers on the same saved link, accept revisions, move independently and open Previous Versions (⌥⌘R). Try matching the current passage and returning to a saved position. Cancelling leaves the selection intact. An inserted chapter requires an explicit destination. Check that the other reader stays put, the next fresh open uses the chosen version, the publisher version remains available and rollback sends no request. A restricted copy must explain why it cannot open. A stale panel or an earlier private authorization cannot approve a choice.
