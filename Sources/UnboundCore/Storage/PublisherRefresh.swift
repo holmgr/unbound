@@ -29,7 +29,10 @@ extension CatalogDatabase {
     /// Compare at installation too. Another process can start a check during PDF validation.
     func current(_ attempt: RefreshAttempt) throws -> StoredDocument {
         let record = try document(attempt.document)
-        guard record.refreshID == attempt.id, record.publisher == attempt.publisher else {
+        guard record.refreshID == attempt.id, record.publisher == attempt.publisher,
+            record.automaticRefreshID == nil
+                || (record.automaticRefreshID == attempt.id && record.updates == .automatic)
+        else {
             throw ReadingError.stale
         }
         return record
@@ -103,6 +106,7 @@ extension LibraryStore {
             try db.policies.reserve(attempt.id)
             record.policyReservation = attempt.id
             record.refreshID = attempt.id
+            record.automaticRefreshID = automatic ? attempt.id : nil
             record.validatedBy = nil
             record.lastAttempt = instant
             // An unacknowledged reservation counts as an interrupted check

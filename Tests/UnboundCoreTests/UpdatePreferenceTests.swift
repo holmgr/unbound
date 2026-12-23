@@ -91,3 +91,45 @@ func updateConsentBelongsToOneLinkAndUnknownConsentIsManualOnly() async throws {
         try await other.setUpdates(.automatic, for: a.id, permit: grant)
     }
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func optingOutInAnotherStoreInvalidatesOnlyAutomaticPublication(scope: Protection, automatic: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let other = try p.reader.permit()
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit, automatic: automatic)
+    p.dates.advance(30)
+    let transfer = try await p.store.startResponse(
+        attempt, response: p.dates.response("public", etag: "\"b\""))
+    try await p.store.append(ReferenceManual.pdf(.inserted), to: transfer.ticket)
+    try await peer.setUpdates(.manualOnly, for: id, permit: other)
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    if automatic {
+        #expect(try files.inventory().policies.isEmpty)
+        // Enabling new scheduled work must never resurrect the old request.
+        try await peer.setUpdates(.automatic, for: id, permit: other)
+        await #expect(throws: ReadingError.stale) { try await p.store.finishResponse(transfer) }
+        await #expect(throws: ReadingError.stale) {
+            try await p.store.validateFixture(attempt, dates: p.dates)
+        }
+        #expect(try await p.reader.revisionChoices(in: peer).isEmpty)
+        let item = try await peer.item(id, permit: other)
+        #expect(item.publisher == p.first.revision && item.verifiedAt == p.first.verifiedAt)
+        #expect(try files.inventory().bodies.count == 1)
+        let fresh = try await peer.prepareRefresh(id, permit: other, automatic: true)
+        #expect(try await peer.validateFixture(fresh, dates: p.dates) == .unchanged)
+    } else {
+        #expect(try files.inventory().policies == [attempt.id])
+        let result = try await p.store.finishResponse(transfer)
+        let offered = try #require(try await p.reader.revisionChoices(in: peer).first)
+        #expect(result == .candidate(offered.id))
+        #expect(try await peer.item(id, permit: other).updates == .manualOnly)
+    }
+    #expect(try files.inventory().stages.isEmpty)
+    #expect(try files.inventory().policies.isEmpty)
+    #expect(try p.reader.perform(.read).revision == p.first.revision)
+}

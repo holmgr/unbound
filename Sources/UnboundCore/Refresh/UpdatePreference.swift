@@ -9,6 +9,13 @@ extension LibraryStore {
         try permit.require(scope)
         try CatalogDatabase.transaction(files, .write, permit: permit) { db in
             var document = try db.document(id)
+            // The scheduler can also be running in another store or process.
+            // Re-enabling future checks cannot revive the superseded request.
+            if preference == .manualOnly, let automatic = document.automaticRefreshID,
+                automatic == document.refreshID
+            {
+                document.refreshID = nil
+            }
             document.updatePreference = preference
             try db.save(document)
         }

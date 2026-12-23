@@ -65,6 +65,7 @@ struct StoredDocument: Codable, Sendable {
     var lastReadOrder: InputOrder?
     var history: ReadingHistory?
     var refreshID: UUID?
+    var automaticRefreshID: UUID?
     var policyReservation: UUID?
     var validatedBy: UUID?
     var lastAttempt: Date?
@@ -124,6 +125,7 @@ extension CatalogDatabase {
 
     func save(_ document: StoredDocument) throws {
         var document = document
+        if document.automaticRefreshID != document.refreshID { document.automaticRefreshID = nil }
         if let attempt = document.policyReservation, attempt != document.refreshID {
             retirePolicies.insert(attempt)
             document.policyReservation = nil
