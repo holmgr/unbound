@@ -132,7 +132,9 @@ extension StoredDocument {
                 throw ReadingError.stale
             }
         case .rollback:
-            guard rollbackOptions(for: choice.context).contains(choice.id) else { throw ReadingError.stale }
+            guard try rollbackOptions(for: choice.context).contains(choice.id) else {
+                throw ReadingError.stale
+            }
         }
         return try revision(choice.id)
     }
