@@ -122,7 +122,14 @@ func scrollingToTheDiagramActuallyPaintsTheExpectedPage(index: Int) async throws
     reader.layoutSubtreeIfNeeded()
     reader.displayIfNeeded()
     let rep = try #require(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
-    reader.cacheDisplay(in: reader.bounds, to: rep)
+    let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+    // On virtual Macs, cacheDisplay leaves out the page content that PDFView draws.
+    let drawing = try #require(NSPDFImageRep(data: reader.dataWithPDF(inside: reader.bounds)))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    let drawn = drawing.draw(in: reader.bounds)
+    NSGraphicsContext.restoreGraphicsState()
+    #expect(drawn)
     #expect(reader.pageIndex == position.page)
     var pixel = [Int](repeating: 255, count: 4)
     rep.getPixel(&pixel, atX: rep.pixelsWide / 4, y: rep.pixelsHigh * 7 / 10)
