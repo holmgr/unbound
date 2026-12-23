@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import UnboundFixtures
@@ -98,25 +99,85 @@ func inFlightPolicyReservationsSurviveRecoveryAndRetireWithTheirOwnAttempt(scope
     #expect(try await p.store.item(id, permit: p.permit).lastFailure == .offline)
 }
 
-@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
-func damagedPolicyReservationBlocksPublicationAndUnrelatedOrphanCleanup(scope: Protection) async throws {
+private enum PolicyDamage: CaseIterable, Sendable {
+    case tornReservation, missingReservation, unreadableReservation, tornRestriction, unknownRevision
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], PolicyDamage.allCases) @MainActor
+private func damagedPolicyRecordSuspendsOnlyItsOwnLink(scope: Protection, damage: PolicyDamage) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
     let id = p.first.id
+    let healthy = try await p.store.saveTestManual(
+        .inserted, response: p.dates.response("public"), permit: p.permit
+    ).item
     let prepared = try await p.store.reopen(id, permit: p.permit)
     let pending = try await p.store.prepareRefresh(id, permit: p.permit)
     let files = ManagedFiles(root: p.space.root, scope: scope)
-    let orphan = UUID()
-    try PolicyJournal(files: files, permit: p.permit).reserve(orphan)
-    let target = files.policyPath(pending.id)
-    try Data().write(to: target)
-    await #expect(throws: StorageFailure.corrupt) { try await p.manager.open(prepared) }
-    await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
-    #expect(try files.inventory().policies == [orphan, pending.id])
-    try FileManager.default.removeItem(at: target)
-    await #expect(throws: StorageFailure.corrupt) { try await p.store.item(id, permit: p.permit) }
-    await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
-    #expect(try files.inventory().policies == [orphan])
+    try PolicyJournal(files: files, permit: p.permit).reserve(UUID())
+    switch damage {
+    case .tornReservation: try Data().write(to: files.policyPath(pending.id))
+    case .missingReservation: try FileManager.default.removeItem(at: files.policyPath(pending.id))
+    case .unreadableReservation:
+        try #require(chmod(files.policyPath(pending.id).path, 0) == 0)
+    case .tornRestriction: try Data([1]).write(to: files.restrictionPath(pending.id))
+    case .unknownRevision:
+        try PolicyJournal(files: files, permit: p.permit).record(
+            .requiresValidation([UUID()]), for: pending.id)
+    }
+    let bodies = try files.inventory().bodies
+
+    await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
+    await #expect(throws: ReadingError.restricted) { try await p.manager.openSaved(id, from: p.store) }
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    #expect(try await cold.item(id, permit: p.permit).reuse == .connectionRequired)
+    #expect(try await cold.item(healthy.id, permit: p.permit).reuse == .offline)
+    #expect(try await Set(cold.linkedItems(permit: p.permit).map(\.id)) == [id, healthy.id])
+    _ = try await cold.dueDocuments(permit: p.permit)
+
+    _ = try await cold.recover(permit: p.permit)
+    #expect(try files.inventory().policies.isEmpty)
+    #expect(try files.inventory().bodies == bodies)
+    #expect(try await cold.item(id, permit: p.permit).reuse == .connectionRequired)
+    let server = try await LocalPublisher.start([.manual(.original)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: cold, route: server.route)
+    #expect(try await client.check(id, permit: p.permit) == .unchanged)
+    #expect(server.requests.last?.fields["if-none-match"] == nil)
+    #expect(try await p.manager.openSaved(id, from: cold).revision == p.first.revision)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func damagedPolicyRecordCanBeRemovedWithItsLink(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let pending = try await p.store.prepareRefresh(p.first.id, permit: p.permit)
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    try Data().write(to: files.policyPath(pending.id))
+    p.reader.close()
+    let row = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    let removal = try await p.manager.reviewRemoval(.link, of: row, in: p.store)
+    try await p.manager.confirmRemoval(removal)
+    #expect(try await p.store.linkedItems(permit: p.permit).isEmpty)
+    #expect(try files.inventory().policies.isEmpty)
+}
+
+@Test(.libraryFixture) @MainActor
+func recordingARestrictionNeverRewritesTheCheckingRecord() throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let files = ManagedFiles(root: space.root, scope: .ordinary)
+    try files.prepare()
+    let session = WindowSession(scope: .ordinary)
+    defer { session.close() }
+    let journal = PolicyJournal(files: files, permit: try session.permit())
+    let id = UUID()
+    let withdrawal = PolicyJournal.Entry.withdrawn([UUID()], verified: TestDates().now)
+    try journal.reserve(id)
+    let checking = try Data(contentsOf: files.policyPath(id))
+    #expect(journal.restrict(withdrawal, for: id))
+    #expect(try Data(contentsOf: files.policyPath(id)) == checking)
+    #expect(try journal.read(id) == withdrawal)
 }
 
 @Test(.libraryFixture) @MainActor
@@ -152,12 +213,9 @@ func fallbackPolicyWriteRequiresACurrentAuthenticatedCheckingRecord() async thro
     #expect(try Data(contentsOf: files.policyPath(pending)) == before)
 }
 
-@Test(
-    .libraryFixture, arguments: [Protection.ordinary, .protected],
-    [StorageCheckpoint.authorizedRestriction, .willWriteRestrictionFallback])
-@MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func cancellationAfterPolicyAuthorizationLeavesARecoverableRestriction(
-    scope: Protection, stop: StorageCheckpoint
+    scope: Protection, sharedReader: Bool
 ) async throws {
     for directive in ["no-cache", "no-store"] {
         let p = try await HistoryLibrary(scope)
@@ -166,7 +224,7 @@ func cancellationAfterPolicyAuthorizationLeavesARecoverableRestriction(
         let store = LibraryStore(
             root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now },
             checkpoint: { boundary in
-                guard boundary == stop else { return }
+                guard boundary == .authorizedRestriction else { return }
                 if scope == .protected {
                     grant.revoke()
                 } else {
@@ -178,7 +236,7 @@ func cancellationAfterPolicyAuthorizationLeavesARecoverableRestriction(
         let files = ManagedFiles(root: p.space.root, scope: scope)
         let handle = try FileHandle(forReadingFrom: files.policyPath(attempt.id))
         defer { try? handle.close() }
-        if stop == .willWriteRestrictionFallback {
+        if sharedReader {
             try #require(flock(handle.fileDescriptor, LOCK_SH | LOCK_NB) == 0)
         }
         let destination = attempt.response.effective

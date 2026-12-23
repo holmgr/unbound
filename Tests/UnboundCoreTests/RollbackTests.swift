@@ -94,3 +94,48 @@ func retentionOfAnOlderBodyCannotGrantPermissionToRollBackAfterExpiry() async th
     #expect(try await store.item(first.id, permit: permit).revision == update.id)
     reader.close()
 }
+
+@Test(.libraryFixture, arguments: [true, false]) @MainActor
+func acceptedVersionStaysReachableWhenTheNextResponseIsOnlineOnly(rolledBack: Bool) async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    try await p.manager.openSaved(p.first.id, from: p.store)
+    let accepted = try await p.publish(.inserted)
+    if rolledBack {
+        let back = try #require(try await p.reader.revisionChoices(in: p.store).first)
+        try await p.reader.activate(back, in: p.store, resolution: .beginning)
+    }
+    let older = rolledBack ? p.reader : p.manager
+    #expect(try older.perform(.read).revision == p.first.revision)
+    p.dates.advance(60)
+    let server = try await LocalPublisher.start([.manual(.deleted, policy: "no-store")])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    #expect(try await client.check(p.first.id, permit: p.permit) == .onlineOnly)
+
+    let choices = try await older.revisionChoices(in: p.store)
+    #expect(choices.map(\.id) == [accepted] && choices.map(\.action) == [.rollback])
+    let choice = try #require(choices.first)
+    #expect(try await older.activate(choice, in: p.store, resolution: .beginning) == .displayed(accepted))
+}
+
+@Test(.libraryFixture) @MainActor
+func withheldPublisherVersionDoesNotReplaceAnEarlierChoice() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let ids = (0..<4).map { _ in UUID() }
+    var record = try await p.store.storedLink(p.first.id, permit: p.permit)
+    let shown = try record.revision(p.first.revision)
+    for id in ids {
+        record.revisions[id] = StoredRevision(
+            id: id, title: nil, response: shown.response, body: shown.body, detached: nil)
+    }
+    record.defaultRevision = ids[0]
+    record.publisher = ids[0]
+    record.previousDefaults = [ids[1], ids[2], ids[3]]
+    let context = RevisionContext(
+        permit: p.permit, window: UUID(), document: record.id, displayed: shown.id)
+    #expect(try record.rollbackOptions(for: context) == [ids[1], ids[2]])
+    record.onlineChange = p.dates.now
+    #expect(try record.rollbackOptions(for: context) == [ids[0], ids[1], ids[2]])
+}

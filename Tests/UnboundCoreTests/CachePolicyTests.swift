@@ -97,4 +97,13 @@ private func policy(_ fields: [String: String], delay: TimeInterval = 0) -> Cach
     #expect(!old.updating(headers: ["Vary": "*"], requested: now, received: now).allowsStorage)
     #expect(!policy(["Vary": "Accept, Cookie"]).allowsStorage)
     #expect(policy(["Vary": "Accept, Accept-Encoding"]).allowsStorage)
+    #expect(!policy(["Vary": "Origin, If-None-Match"]).allowsStorage)
+}
+
+@Test(arguments: [
+    "Origin", "User-Agent", "Accept-Encoding, Origin",
+    "Origin, Access-Control-Request-Headers, Access-Control-Request-Method",
+])
+func varyingOnAFieldThatNeverChangesStillAllowsSaving(vary: String) {
+    #expect(policy(["Vary": vary, "Cache-Control": "public"]).reuse(at: .now) == .offline)
 }

@@ -11,7 +11,7 @@ import UnboundFixtures
     #expect(config.urlCache == nil && config.urlCredentialStorage == nil && config.httpCookieStorage == nil)
     #expect(!config.httpShouldSetCookies && config.httpCookieAcceptPolicy == .never)
     #expect(!config.allowsExpensiveNetworkAccess && !config.allowsConstrainedNetworkAccess)
-    #expect(config.timeoutIntervalForRequest == 30 && config.timeoutIntervalForResource == 180)
+    #expect(config.timeoutIntervalForRequest == 30)
     #expect(config.requestCachePolicy == .reloadIgnoringLocalCacheData)
     #expect(client.configuration(automatic: false).allowsExpensiveNetworkAccess)
     let request = client.request(
@@ -56,4 +56,22 @@ import UnboundFixtures
     #expect(throws: TransportFailure.invalidResponse) { try head(302) }
     #expect(try head(307, ["Location": "../new"]).redirect == "../new")
     #expect(try head(304, ["Content-Length": "50000"]).expectedBytes == nil)
+}
+
+@Test func aSteadySlowTransferOfTheLargestPDFFitsTheOverallTimeout() {
+    let slowest = 64.0 * 1024
+    let largest = PublisherHTTP().configuration(automatic: false)
+    #expect(largest.timeoutIntervalForResource >= Double(SourcePDF.byteLimit) / slowest)
+    let small = PublisherHTTP(limit: 1024).configuration(automatic: false)
+    #expect(small.timeoutIntervalForResource < 181)
+}
+
+@Test func everyUnconditionalRequestFieldIsAFixedVariant() throws {
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let sent = try #require(PublisherHTTP().request(source.url, conditions: [:]).allHTTPHeaderFields)
+    #expect(sent.count == 3 && sent["Origin"] == nil)
+    for field in sent.keys {
+        let policy = CachePolicy(headers: ["Vary": field], requested: .now, received: .now)
+        #expect(policy.allowsStorage, "\(field)")
+    }
 }

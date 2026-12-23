@@ -46,11 +46,12 @@ extension WindowSession {
 }
 
 extension StoredDocument {
-    func rollbackOptions(for context: RevisionContext) -> [UUID] {
-        let eligible = ([defaultRevision] + (previousDefaults ?? [])).filter {
-            $0 != context.displayed && $0 != publisher && revisions[$0]?.body != nil
+    func rollbackOptions(for context: RevisionContext) throws -> [UUID] {
+        let saved = ([defaultRevision] + (previousDefaults ?? [])).filter {
+            $0 != context.displayed && revisions[$0]?.body != nil
         }
-        return Array(eligible.prefix(2))
+        let withheld = try canOfferUpdate(to: context) ? [] : saved.filter { $0 == publisher }.prefix(1)
+        return Array(withheld) + saved.filter { $0 != publisher }.prefix(2)
     }
 
     func canOfferUpdate(to context: RevisionContext) throws -> Bool {
@@ -69,7 +70,7 @@ extension LibraryStore {
         }
         var items: [(UUID, RevisionChoice.Action)] = []
         if try record.canOfferUpdate(to: context) { items.append((record.publisher, .viewUpdate)) }
-        for previous in record.rollbackOptions(for: context) { items.append((previous, .rollback)) }
+        for previous in try record.rollbackOptions(for: context) { items.append((previous, .rollback)) }
         return try items.map { id, action in
             let target = try record.revision(id)
             let policy = target.response.policy

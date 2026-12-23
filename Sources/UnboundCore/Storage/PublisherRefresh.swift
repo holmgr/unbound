@@ -42,7 +42,7 @@ extension CatalogDatabase {
 extension StoredDocument {
     /// A full 200 confirming the current publisher bytes replaces their policy
     /// even across a redirect. Look farther back only within the same effective
-    /// URL. Accept and Accept-Encoding are fixed. Other Vary responses cannot
+    /// URL. A response varying on anything but a fixed request field cannot
     /// be retained. No validator is inherited from any matching digest.
     func matchingBodies(at effective: PublisherURL, digest: Data, byteCount: Int) throws -> [StoredRevision] {
         let matches = try revisions.compactMap { key, revision -> StoredRevision? in

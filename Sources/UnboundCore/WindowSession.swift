@@ -31,6 +31,8 @@ public final class WindowSession {
     private var attempt: UUID?
     private var pendingOpen: UUID?
     private var stopPending: (@Sendable () -> Void)?
+    private var installing: UUID?
+    private var openedFrom: (document: UUID, revision: UUID, anchor: SourcePosition)?
     private var navigation: UUID?
     private var committingRevision = false
     private var installingLocal: (document: UUID, store: LibraryStore)?
@@ -149,7 +151,7 @@ public final class WindowSession {
         if installingLocal?.document == document, installingLocal?.store === store {
             // A successful open can still be queued for publication when a
             // different window removes its catalog entry.
-            navigation = nil
+            installing = nil
         }
         guard let content, content.reading.document == document, content.local != nil,
             content.localLibrary === store
@@ -217,7 +219,8 @@ public final class WindowSession {
         stopPending?()
         stopPending = nil
         pendingOpen = ticket.id
-        navigation = nil
+        installing = nil
+        openedFrom = content.map { ($0.reading.document, $0.reading.revision, $0.reading.anchor) }
         return ticket
     }
 
@@ -246,7 +249,8 @@ public final class WindowSession {
         pendingOpen = nil
         stopPending?()
         stopPending = nil
-        navigation = nil
+        installing = nil
+        openedFrom = nil
         return true
     }
 
@@ -261,12 +265,12 @@ public final class WindowSession {
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
         pendingOpen = nil
         stopPending = nil
-        navigation = ticket.id
+        installing = ticket.id
         let source = SourcePDF(data: request.data, permit: grant)
         let summary = try await source.inspect()
         try validate(grant)
-        guard navigation == ticket.id else { throw ReadingError.stale }
-        let page = try await source.readingPage(at: request.position?.page ?? 0)
+        guard installing == ticket.id else { throw ReadingError.stale }
+        let firstPage = try await source.readingPage(at: request.position?.page ?? 0)
         // Reserve before validating the catalog. A concurrent maintenance
         // transaction either finished first or must leave this revision intact.
         let library =
@@ -289,19 +293,21 @@ public final class WindowSession {
             }
             try Task.checkCancellation()
             try validate(grant)
-            guard navigation == ticket.id else { throw ReadingError.stale }
+            guard installing == ticket.id else { throw ReadingError.stale }
             guard let queue = surfaces.unfinishedProgress else { break }
             guard queue.status != .failed else { throw UnsavedProgress() }
             _ = await queue.flush()
         }
-        let start = request.position ?? page.start
+        let moved = readingMoved(during: request)
+        let page = moved?.page ?? firstPage
+        let start = moved?.anchor ?? request.position ?? page.start
         guard page.contains(start) else { throw ReadingError.invalidPosition }
-        let preferredMode = request.mode ?? (page.blocks.isEmpty ? .original : .reader)
+        let preferredMode = moved?.mode ?? request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         var reading = ReadingSnapshot(
             origin: request.cachedAccess != nil || request.activation != nil ? .linked : request.origin,
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: summary.allowsCopy ? preferredMode : .original,
-            style: request.style ?? ReaderStyle()
+            style: moved?.style ?? request.style ?? ReaderStyle()
         )
         if let access = request.cachedAccess { reading.reopenedOffline = access.validation == nil }
         try request.cachedAccess?.check(grant, ticket: ticket)
@@ -349,7 +355,7 @@ public final class WindowSession {
             try await change.store.commit(change, edit: edit)
             change.store.changes.changedLink(edit.document, in: change.store)
             try validate(grant)
-            guard navigation == ticket.id else { throw ReadingError.stale }
+            guard installing == ticket.id else { throw ReadingError.stale }
         }
         if let access = request.remembered, let local = request.local {
             // A restored reader can quit without ever moving the viewport.
@@ -372,7 +378,7 @@ public final class WindowSession {
                 try await access.store.resumeFile(request, edit: edit)
             }
             try validate(grant)
-            guard navigation == ticket.id else { throw ReadingError.stale }
+            guard installing == ticket.id else { throw ReadingError.stale }
             if access.renewedBookmark != nil {
                 access.store.changes.retainedLocal(edit.document, in: access.store, from: self)
             }
@@ -386,6 +392,18 @@ public final class WindowSession {
         return reading
     }
 
+    /// Reopening the displayed document must not undo navigation made since the
+    /// open began, when its saved position was read.
+    private func readingMoved(during request: OpenPDF) -> ReadingSnapshot? {
+        guard request.localChange == nil, request.activation == nil,
+            let current = content?.reading, let openedFrom,
+            current.document == request.document, current.revision == request.revision,
+            openedFrom.document == current.document, openedFrom.revision == current.revision,
+            openedFrom.anchor != current.anchor
+        else { return nil }
+        return current
+    }
+
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
@@ -396,7 +414,8 @@ public final class WindowSession {
         let page = try await source.readingPage(at: index)
         try Task.checkCancellation()
         try validate(grant)
-        guard navigation == id, let content, content.source === source else { throw ReadingError.stale }
+        guard navigation == id, !committingRevision, let content, content.source === source
+        else { throw ReadingError.stale }
         let location = position ?? page.start
         guard page.contains(location) else { throw ReadingError.invalidPosition }
         content.reading.page = page

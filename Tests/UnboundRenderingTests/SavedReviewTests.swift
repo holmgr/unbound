@@ -124,3 +124,30 @@ func readerSavedChangeDropsTheOfferAndAllChoicesOnPrivateLock() async throws {
     let denied = reader.acceptSavedChange() == nil && reader.display.reading == nil
     #expect(denied)
 }
+
+@Test @MainActor
+func turningAPageAfterAcceptingASavedChangeShowsNoError() async throws {
+    let f = try await SavedReviewFixture()
+    defer { f.finish() }
+    let reader = f.reader
+    try ReferenceManual.pdf(.inserted).write(to: f.file)
+    await reader.restoreWindow(reader.session.id)?.value
+    try #require(reader.savedChange == .available)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.closeOnNextSlice(of: reader.display)
+    let accepting = try #require(reader.acceptSavedChange())
+    let end = ContinuousClock.now.advanced(by: .seconds(10))
+    while reader.display.slice == nil {
+        try #require(ContinuousClock.now < end)
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(reader.display.isExpanding && !reader.isOpening)
+    let turn = Task { try await reader.display.go(to: 0) }
+    for _ in 0..<20 { await Task.yield() }
+    gate.release()
+    await accepting.value
+    try await turn.value
+    #expect(reader.problem == nil && reader.changes.isMonitoring)
+    #expect(reader.display.reading?.anchor.page == 0)
+}

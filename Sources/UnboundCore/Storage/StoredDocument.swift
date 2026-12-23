@@ -115,14 +115,11 @@ extension CatalogDatabase {
         // read, including the final authorization of previously prepared bytes.
         if let attempt = document.policyReservation {
             guard document.refreshID == attempt else { throw StorageFailure.corrupt }
-            switch try policies.read(attempt) {
-            case .checking: break
-            case .requiresValidation(let ids):
-                try document.suspendReuse(of: ids)
-            case .withdrawn(let ids, let verified):
-                guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
-                _ = try document.withdraw(
-                    ids, verified: verified, generation: attempt, scope: policies.files.scope)
+            do {
+                document = try document.applying(
+                    policies.read(attempt), from: attempt, scope: policies.files.scope)
+            } catch StorageFailure.corrupt {
+                try document.suspendAllReuse()
             }
         }
         return document

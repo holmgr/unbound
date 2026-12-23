@@ -1,6 +1,14 @@
 import Foundation
 import Network
 
+/// Lets a slow but steady response finish without letting a trickle hold a transfer slot.
+struct TransferPace: Sendable {
+    var allowance: TimeInterval = 180
+    var bytesPerSecond = 64.0 * 1024
+
+    func deadline(after bytes: Int) -> TimeInterval { allowance + Double(bytes) / bytesPerSecond }
+}
+
 package struct PublisherSocket: Sendable {
     let endpoints: [NWEndpoint]
     let make: @Sendable (NWEndpoint) -> NWConnection
@@ -24,6 +32,7 @@ package struct PublisherSocket: Sendable {
 
     func stream(
         _ request: URLRequest, source: PublisherURL, limit: Int, timeout: TimeInterval,
+        pace: TransferPace = TransferPace(),
         permit: SessionPermit, authorization: RequestAuthorization? = nil,
         receive: @Sendable (HTTPWire.Batch) async throws -> Void
     ) async throws {
@@ -54,10 +63,16 @@ package struct PublisherSocket: Sendable {
                 try await send(get, on: connection)
             }
             var wire = HTTPWire(source: source, limit: limit)
+            let start = SuspendingClock.now
+            var received = 0
             while !wire.complete {
+                guard start.duration(to: .now) <= .seconds(pace.deadline(after: received)) else {
+                    throw TransportFailure.timedOut
+                }
                 let (data, end) = try await bounded(connection, timeout: timeout) {
                     try await read(connection)
                 }
+                received += data.count
                 try permit.check()
                 let batch = try wire.receive(data, end: end)
                 if batch.response != nil || !batch.body.isEmpty { try await receive(batch) }

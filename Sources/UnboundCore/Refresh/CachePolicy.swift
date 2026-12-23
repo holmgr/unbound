@@ -7,8 +7,8 @@ public enum Reuse: Sendable, Equatable {
     case onlineOnly
 }
 
-/// Private HTTP cache semantics for a single representation. Only Accept and Accept-Encoding
-/// have fixed request values. Never retain a representation varying on an uncontrolled field.
+/// Private HTTP cache semantics for a single representation. Never retain
+/// a representation varying on a field outside `HTTPWire.unvaryingFields`.
 public struct CachePolicy: Sendable, Codable, Equatable {
     public let verifiedAt: Date
     private let directives: Directives
@@ -35,7 +35,7 @@ public struct CachePolicy: Sendable, Codable, Equatable {
         directives = fields["cache-control"].map(Directives.init) ?? previous?.directives ?? Directives("")
         if let vary = fields["vary"] {
             controlledVariant = vary.lowercased().split(separator: ",").allSatisfy {
-                ["accept", "accept-encoding"].contains($0.trimmingCharacters(in: .whitespaces))
+                HTTPWire.unvaryingFields.contains($0.trimmingCharacters(in: .whitespaces))
             }
         } else {
             controlledVariant = previous?.controlledVariant ?? true

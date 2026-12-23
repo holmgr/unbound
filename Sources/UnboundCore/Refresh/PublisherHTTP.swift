@@ -4,6 +4,8 @@ struct PublisherHTTP: Sendable {
     let route: any PublisherRoute
     let timeout: TimeInterval
     let limit: Int
+    private let pace = TransferPace()
+
     init(
         route: any PublisherRoute = PublicRoute(), timeout: TimeInterval = 30,
         limit: Int = SourcePDF.byteLimit
@@ -24,7 +26,7 @@ struct PublisherHTTP: Sendable {
         config.allowsConstrainedNetworkAccess = !automatic
         config.waitsForConnectivity = false
         config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = 180
+        config.timeoutIntervalForResource = pace.deadline(after: limit)
         config.httpMaximumConnectionsPerHost = 2
         return config
     }
