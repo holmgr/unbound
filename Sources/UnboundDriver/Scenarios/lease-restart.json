@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverLease", "expect": {"offlineReady": false}},
+    {"wait": "empty", "timeoutMS": 1}
+  ]
+}

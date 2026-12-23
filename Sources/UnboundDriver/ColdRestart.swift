@@ -8,6 +8,7 @@ import UnboundFixtures
 enum ColdRestart {
     static let operations: [Operation] = [
         .recoverCommit, .recoverStage, .recoverRename, .recoverWithdrawal, .recoverPurge, .recoverLocal,
+        .recoverLease,
     ]
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
@@ -16,6 +17,10 @@ enum ColdRestart {
     @MainActor static func run(_ operation: Operation, profile: URL, session: WindowSession) async throws {
         let permit = try session.permit()
         guard session.scope == .ordinary else { throw ReadingError.restricted }
+        if operation == .recoverLease {
+            try await LeaseRestart.run(profile, session: session)
+            return
+        }
         for phase in [Phase.write, .inspect] {
             try await launch(operation, phase, profile)
             try session.validate(permit)
@@ -33,7 +38,7 @@ enum ColdRestart {
         try await check(store, session: session)
     }
 
-    private static func launch(_ operation: Operation, _ phase: Phase, _ profile: URL) async throws {
+    static func launch(_ operation: Operation, _ phase: Phase, _ profile: URL) async throws {
         guard let executable = Bundle.main.executableURL else { throw InputError.profileFailure }
         let success = await withCheckedContinuation { finished in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -88,6 +93,9 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if operation == .recoverLease {
+            return try await LeaseRestart.worker(phase, profile: profile)
+        }
         if operation == .recoverLocal {
             return try await LocalRestart.worker(phase, profile: profile)
         }

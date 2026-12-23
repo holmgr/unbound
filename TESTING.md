@@ -142,6 +142,7 @@ swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
 swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
+swift run unbound-driver run lease-restart --json
 swift run unbound-driver run policy-restart --json
 swift run unbound-driver run linked-refresh --json
 swift run unbound-driver run linked-online --json
@@ -163,6 +164,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLifecycle|
 The [local-restart scenario](Sources/UnboundDriver/Scenarios/local-restart.json) runs `recoverLocal` in an isolated ordinary profile. A child generates the manual, explicitly remembers its security bookmark, sets page two, size and mode as focused input, passively records page three for this window, and exits by SIGKILL. A fresh process and the parent independently look up an opaque window ID and require the third page. Each also resolves the bookmark in a new window, checks the original passage on page two and verifies the source bytes. Switch to Reader and require the same passage in the first prepared region. The command accepts no path. A file on disk does not count as a pinned offline copy. A real sandboxed launch remains a separate check.
 
 The [cold-restart scenario](Sources/UnboundDriver/Scenarios/cold-restart.json) runs recoverCommit, recoverStage and recoverRename. Each operation starts a writer in the disposable ordinary profile. It dies by SIGKILL after the pinned pointer and position have committed, after sealing another body, or after exclusive rename. A separate child with no transport checks the expected recovery counts, exact PDF bytes, offline eligibility, pin, revision, Original mode and exact passage. The scenario then opens the recovered reading in the parent and checks state. Each child has an eight-second wall limit separate from virtual time. A child failure reports restartFailed. Protected authentication is never involved. Signed installed app restart remains a separate check.
+
+The [lease-restart scenario](Sources/UnboundDriver/Scenarios/lease-restart.json) runs `recoverLease`. Keep a pinned manual open during a second process’s recovery. Both Remove Download and Forget Link must report an active view. The child opens the same bytes at the saved passage and dies by SIGKILL. Close the parent reader normally. A third process must be able to remove the download, verify the detached manual-only link, then forget it. The original process verifies an empty inventory. No transport, custom paths or protected profiles are accepted.
 
 The [policy-restart scenario](Sources/UnboundDriver/Scenarios/policy-restart.json) starts ordinary writers with a pinned manual, a saved passage and a positive check for its quote in the catalog. A local fixture withdraws storage permission. The recoverWithdrawal command kills the writer at SQLite commit on a 304. The recoverPurge command kills it after unlink on an identical 200 response. Separate offline children check the expected orphan counts, confirm the absence of the quote and PDF in regular files and verify that an attempted open is denied. These commands exercise independent profiles and leave the parent window unchanged.
 

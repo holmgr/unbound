@@ -231,6 +231,25 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(failed["error"], "assertion")
         self.assertEqual(failed["step"], 1)
 
+    def test_lease_restart_reserves_a_live_download_until_exit(self):
+        listing = invoke("list")
+        self.assertIn("lease-restart", listing["scenarios"])
+        self.assertIn("recoverLease", listing["commands"])
+        journey = invoke("run", "lease-restart")
+        self.assertEqual(journey, invoke("run", "lease-restart"))
+        self.assertEqual(journey["state"], "empty")
+        self.assertEqual(journey["trace"][0], {"command": "recoverLease", "state": "empty"})
+        self.assertNotIn(".pdf", json.dumps(journey).lower())
+        self.assertNotIn("example.com", json.dumps(journey))
+        self.assertNotIn("tides", json.dumps(journey).lower())
+        custom([{"command": "recoverLease", "expect": {"error": "locked"}}], scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverLease", "expect": {"error": "restricted"}}],
+               scope="protected")
+        custom([{"command": "recoverLease", "path": "DO-NOT-LOG"}], status=2)
+        failed = custom([{"command": "recoverLease", "expect": {"offlineReady": True}}], status=1)
+        self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
+
     def test_local_restart_recovers_a_real_bookmark_and_never_accepts_paths(self):
         report = invoke("run", "local-restart")
         self.assertEqual(report, invoke("run", "local-restart"))

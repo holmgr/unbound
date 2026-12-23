@@ -115,7 +115,7 @@ struct ScenarioRun {
             .viewUpdate, .rollback, .reopenLink, .checkOnline, .openOnline, .manualUpdates, .automaticUpdates,
             .runSchedule:
             try await links.apply(operation)
-        case .recoverWithdrawal, .recoverPurge:
+        case .recoverWithdrawal, .recoverPurge, .recoverLease:
             try await ColdRestart.run(operation, profile: profile, session: session)
         case .recoverLocal:
             try await ColdRestart.run(operation, profile: profile, session: session)
