@@ -119,6 +119,35 @@ struct LinkStatusBar: View {
     var body: some View {
         let link = reader.link
         let summary = OfflineSummary(link)
+        let storage = reader.checkStorageAction
+        if let storage, let failure = link.failure {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: failure.summary)
+                        .font(.callout.weight(.semibold))
+                        .accessibilityLabel("Last check")
+                        .accessibilityValue(Text(verbatim: failure.summary))
+                        .accessibilityIdentifier("link.failure")
+                    Text(verbatim: failure.explanation)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("link.storageReason")
+                }
+                Spacer(minLength: 0)
+                Button("Storage…", action: storage)
+                    .accessibilityLabel("Download Storage…")
+                    .accessibilityIdentifier("link.storage")
+                Button("Try Again", action: reader.checkForChanges)
+                    .disabled(!reader.canCheckForChanges)
+                    .accessibilityHint("Check the publisher again.")
+                    .accessibilityIdentifier("link.tryAgain")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
         Divider()
         HStack(spacing: 10) {
             Button {
@@ -167,7 +196,7 @@ struct LinkStatusBar: View {
                 {
                     ViewLinkUpdate(reader: reader, choice: choice).controlSize(.small)
                 }
-                PublisherCheckButton(reader: reader)
+                if storage == nil { PublisherCheckButton(reader: reader) }
             }
         }
         .font(.callout)

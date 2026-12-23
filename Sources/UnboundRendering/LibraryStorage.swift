@@ -164,3 +164,35 @@ public final class LibraryStorage {
         isChecking = false
     }
 }
+
+extension ReaderWindow {
+    public var openingStorageAction: (@MainActor () -> Void)? {
+        guard let problem, problem == .publisher(.downloadLimit) || problem == .publisher(.outOfSpace)
+        else { return nil }
+        return storageAction { $0.problem == problem && $0.canRetry }
+    }
+
+    public var checkStorageAction: (@MainActor () -> Void)? {
+        guard let failure = link.failure, failure == .downloadLimit || failure == .outOfSpace,
+            let revision = link.item?.revision
+        else { return nil }
+        return storageAction {
+            $0.link.item?.revision == revision && $0.link.failure == failure && $0.link.canCheck
+                && $0.display.progress.status != .failed && !$0.needsLinkRetry
+        }
+    }
+
+    // AppKit can retain an action after the original window has locked.
+    private func storageAction(while applies: @escaping @MainActor (ReaderWindow) -> Bool)
+        -> (@MainActor () -> Void)?
+    {
+        guard applies(self), let grant = try? session.permit() else { return nil }
+        return { [weak self] in
+            guard let self, self.libraryID == nil, (try? self.session.validate(grant)) != nil,
+                applies(self)
+            else { return }
+            self.showLibrary()
+            if let token = self.libraryID { self.manageStorage(from: token) }
+        }
+    }
+}

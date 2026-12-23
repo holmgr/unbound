@@ -432,3 +432,32 @@ func libraryStorageExplainsPressureAndRecoversFromUnreadableStorageWithoutLosing
     #expect(reader.storage.retry(ticket) == nil && reader.storage.review(tiny, from: ticket) == nil)
     #expect(p.server.requests.count == 1)
 }
+
+@Test @MainActor
+func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthentication() async throws {
+    let p = try await ListProfile(.protected, count: 2)
+    defer { p.close() }
+    let reader = p.reader
+    let tiny = try #require(DownloadLimit(bytes: 1))
+    let previous = try await p.store.downloadUsage(permit: reader.session.permit())
+    try await reader.session.setDownloadLimit(tiny, reviewing: previous)
+    func attempt() async throws {
+        let draft = try #require(reader.enterLink("https://manuals.example.com/current"))
+        try draft.choose(.manualOnly)
+        await reader.submitLink(draft)?.value
+        #expect(reader.problem == .publisher(.downloadLimit))
+    }
+    try await attempt()
+    let old = try #require(reader.openingStorageAction)
+    reader.session.lock()
+    old()
+    #expect(reader.storage.id == nil && reader.storage.usage == nil)
+    try await reader.session.unlock()
+    try await attempt()
+    old()
+    #expect(reader.libraryID == nil)
+    let current = try #require(reader.openingStorageAction)
+    current()
+    try await p.waitForList { reader.storage.usage?.limit == tiny }
+    #expect(reader.storage.id != nil && p.server.requests.count == 2)
+}

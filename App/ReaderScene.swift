@@ -339,6 +339,11 @@ struct ReaderScene: View {
                 Button("Try Again") { reader.retry() }
                     .accessibilityIdentifier("open.retry")
             } else if reader.canRetry {
+                if let storage = reader.openingStorageAction {
+                    Button("Storage…", action: storage)
+                        .accessibilityLabel("Download Storage…")
+                        .accessibilityIdentifier("open.storage")
+                }
                 let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
                 Button(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
                     .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
@@ -397,7 +402,7 @@ extension PublisherProblem {
         case .destination: "The link leads to an unsupported address. Use a direct public HTTPS link."
         case .incomplete: "The download was interrupted. Try again to get the complete PDF."
         case .downloadLimit:
-            "This PDF won’t fit the download limit. Raise the limit or remove other downloads, then try again."
+            "This download would exceed the limit. Raise it or remove other downloads, then try again."
         case .outOfSpace: "This Mac is low on space. Free up space and try again."
         case .storage: "Unbound couldn’t access the saved PDF. Check your storage and try again."
         case .changed: "The publisher has a newer version. Review the update before opening it."
