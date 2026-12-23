@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "steps": [
+    {"command":"linkManual","expect":{"downloads":1,"atLimit":false}},
+    {"command":"pin","expect":{"pinned":true}},
+    {"command":"selectPassage","expect":{"atPassage":true}},
+    {"command":"saveProgress"},
+    {"command":"limitToUsage","expect":{"atLimit":true}},
+    {"command":"checkOverLimit","expect":{"check":"downloadLimit","downloads":1,"pinned":true,"atPassage":true,"update":"none"}},
+    {"command":"reopenLink","expect":{"edition":"original","check":"downloadLimit","offlineReady":true,"atPassage":true,"atLimit":true}},
+    {"command":"standardLimit","expect":{"atLimit":false,"downloads":1,"update":"none"}},
+    {"command":"checkUpdate","expect":{"check":"verified","update":"available","downloads":2,"edition":"original"}},
+    {"command":"viewUpdate","expect":{"edition":"inserted","atPassage":true,"downloads":2,"pinned":true}},
+    {"wait":"ready","timeoutMS":1}
+  ]
+}

@@ -250,6 +250,41 @@ class DriverContract(unittest.TestCase):
         failed = custom([{"command": "recoverLease", "expect": {"offlineReady": True}}], status=1)
         self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
 
+    def test_linked_storage_retains_the_pinned_revision_and_redacts_usage_after_lock(self):
+        listing = invoke("list")
+        self.assertIn("linked-storage", listing["scenarios"])
+        for command in ["limitToUsage", "standardLimit", "checkOverLimit"]:
+            self.assertIn(command, listing["commands"])
+        journey = invoke("run", "linked-storage")
+        self.assertEqual(journey, invoke("run", "linked-storage"))
+        actions = {entry["command"]: entry for entry in journey["trace"] if "command" in entry}
+        self.assertTrue(actions["limitToUsage"]["atLimit"])
+        self.assertFalse(actions["standardLimit"]["atLimit"])
+        overflow = actions["checkOverLimit"]
+        self.assertEqual((overflow["check"], overflow["downloads"]), ("downloadLimit", 1))
+        self.assertEqual(overflow["edition"], "original")
+        self.assertTrue(overflow["pinned"] and overflow["offlineReady"])
+        self.assertEqual(actions["checkUpdate"]["downloads"], 2)
+        self.assertEqual(actions["viewUpdate"]["edition"], "inserted")
+        self.assertNotIn("example.com", json.dumps(journey))
+        self.assertNotIn("tides", json.dumps(journey).lower())
+        private = custom([
+            {"command": "unlock"}, {"command": "linkManual"}, {"command": "limitToUsage"},
+            {"command": "checkOverLimit", "expect": {"downloads": 1, "check": "downloadLimit"}},
+            {"command": "lock"}, {"command": "standardLimit", "expect": {"error": "locked"}},
+            {"command": "unlock"}, {"command": "reopenLink", "expect": {"atLimit": True}},
+            {"command": "standardLimit"}, {"command": "checkUpdate", "expect": {"downloads": 2}},
+        ], scope="protected")
+        for entry in private["trace"][4:7]:
+            self.assertNotIn("downloads", entry)
+            self.assertNotIn("atLimit", entry)
+        for key, value in [("downloads", -1), ("downloads", True), ("downloads", 257), ("atLimit", 1)]:
+            custom([{"command": "read", "expect": {key: value}}], status=2)
+        custom([{"command": "limitToUsage", "bytes": 1}], status=2)
+        custom([{"command": "limitToUsage", "expect": {"error": "empty"}}])
+        failed = custom([{"command": "linkManual", "expect": {"atLimit": True}}], status=1)
+        self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
+
     def test_local_restart_recovers_a_real_bookmark_and_never_accepts_paths(self):
         report = invoke("run", "local-restart")
         self.assertEqual(report, invoke("run", "local-restart"))

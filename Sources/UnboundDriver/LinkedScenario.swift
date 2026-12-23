@@ -6,7 +6,7 @@ import os
 struct LinkState {
     enum Edition: String, CaseIterable, Codable { case original, inserted, temporary }
     enum Update: String, CaseIterable, Codable { case none, available, deferred, online, onlineDeferred }
-    enum Check: String, CaseIterable, Codable { case verified, offline, interrupted, failed }
+    enum Check: String, CaseIterable, Codable { case verified, offline, interrupted, downloadLimit, failed }
     let edition: Edition
     let update: Update
     let check: Check
@@ -14,6 +14,8 @@ struct LinkState {
     let automaticUpdates: Bool
     let checkDue: Bool
     let offline: Bool
+    let downloads: Int?
+    let atLimit: Bool?
 }
 
 private struct Outage: PublisherRoute {
@@ -48,13 +50,17 @@ final class LinkedScenario {
         if reading.origin == .onlineOnly {
             return LinkState(
                 edition: .temporary, update: .none, check: .verified, pinned: false, automaticUpdates: false,
-                checkDue: false, offline: false)
+                checkDue: false, offline: false, downloads: nil, atLimit: nil)
         }
         guard reading.document == document else { return nil }
         let grant = try session.permit()
         let item = try await store.item(document, permit: grant)
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
         let online = try await session.reviewOnlineUpdate(document, in: store)
+        let usage = try await store.downloadUsage(permit: grant)
+        guard let total = usage.bytes, let limit = usage.limit, let count = usage.count else {
+            throw ReadingError.stale
+        }
         let due = try await store.dueDocuments(permit: grant).contains(document)
         try session.validate(grant)
         let check: LinkState.Check
@@ -62,6 +68,7 @@ final class LinkedScenario {
         case nil: check = .verified
         case .offline: check = .offline
         case .interrupted: check = .interrupted
+        case .downloadLimit: check = .downloadLimit
         default: check = .failed
         }
         let update: LinkState.Update =
@@ -71,7 +78,7 @@ final class LinkedScenario {
         return LinkState(
             edition: reading.summary.pageCount == 4 ? .original : .inserted,
             update: update, check: check, pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
-            checkDue: due, offline: item.reuse == .offline)
+            checkDue: due, offline: item.reuse == .offline, downloads: count, atLimit: total >= limit.bytes)
     }
 
     func apply(_ operation: Operation) async throws {
@@ -109,6 +116,13 @@ final class LinkedScenario {
         }
         guard reading.document == document else { throw ReadingError.restricted }
         switch operation {
+        case .limitToUsage, .standardLimit:
+            let usage = try await store.downloadUsage(permit: permit)
+            guard let total = usage.bytes, let exact = DownloadLimit(bytes: total) else {
+                throw ReadingError.empty
+            }
+            try await session.setDownloadLimit(
+                operation == .limitToUsage ? exact : .standard, reviewing: usage)
         case .manualUpdates, .automaticUpdates:
             try await store.setUpdates(
                 operation == .manualUpdates ? .manualOnly : .automatic, for: document, permit: permit)
@@ -131,7 +145,7 @@ final class LinkedScenario {
                 _ = try await client.check(document, permit: permit)
                 throw InputError.profileFailure
             } catch TransportFailure.offline {}
-        case .check304, .checkUpdate, .checkOnline, .cancelCheck:
+        case .check304, .checkUpdate, .checkOnline, .cancelCheck, .checkOverLimit:
             try await check(operation, document: document, permit: permit)
         case .openOnline:
             try await openOnline(document)
@@ -180,7 +194,7 @@ final class LinkedScenario {
         let reply: LocalPublisher.Reply
         switch operation {
         case .check304: reply = .init(304)
-        case .checkUpdate:
+        case .checkUpdate, .checkOverLimit:
             reply = .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
         case .checkOnline:
             reply = .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted))
@@ -199,6 +213,11 @@ final class LinkedScenario {
                 _ = try await transfer.value
                 throw InputError.profileFailure
             } catch is CancellationError {}
+        } else if operation == .checkOverLimit {
+            do {
+                _ = try await client.check(document, permit: permit)
+                throw InputError.profileFailure
+            } catch StorageFailure.downloadLimit {}
         } else {
             _ = try await client.check(document, permit: permit)
         }

@@ -146,6 +146,7 @@ swift run unbound-driver run lease-restart --json
 swift run unbound-driver run policy-restart --json
 swift run unbound-driver run linked-refresh --json
 swift run unbound-driver run linked-online --json
+swift run unbound-driver run linked-storage --json
 swift run unbound-driver run linked-schedule --json
 swift run unbound-driver run - --seed 1 --json < Sources/UnboundDriver/Scenarios/private-lock.json
 swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
@@ -178,6 +179,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherIdentity
 The [linked-refresh scenario](Sources/UnboundDriver/Scenarios/linked-refresh.json) uses the application’s URLSession path with scripted loopback HTTP responses and an injected outage. It opens, pins, saves the passage, validates with a 304, reopens offline, interrupts a transfer, defers and accepts an insertion, rechecks and rolls back. Assert edition, check, pinned and update fields only while authorized. A locked step can report denial without emitting these fields. The linkManual command submits the same approved entry as the reader. A repeated linkManual must reuse the eligible copy with no request and keep its existing update preference, pin and deferred choice. The reopenLink command uses a new store with the same window and no transport. Use cold-restart for separate processes.
 
 The [linked-online scenario](Sources/UnboundDriver/Scenarios/linked-online.json) uses `checkOnline` to receive a changed no-store response. After Later and a cold store reopen, `openOnline` requests a different, marked PDF unconditionally. Verify the fresh bytes in the temporary view and scan the isolated profile for the marker. Pin and save must both fail there. Reopen the old offline copy at its pinned passage. Check both commands after lock and reject arbitrary URL arguments.
+
+The [linked-storage scenario](Sources/UnboundDriver/Scenarios/linked-storage.json) applies `limitToUsage` in the disposable library and tries a changed response with `checkOverLimit`. Expect `check: downloadLimit` with the old pin, passage and download intact. Reopen offline. Use `standardLimit` to restore the default before explicitly retrying and viewing the update. The trace and assertions expose only a count (`downloads`, 0–256) and `atLimit` for space usage while showing a linked copy. Lock and online-only reading omit both fields.
 
 The [linked-schedule scenario](Sources/UnboundDriver/Scenarios/linked-schedule.json) shares the virtual clock used for window deadlines. Use `manualUpdates` or `automaticUpdates` to change consent for the displayed link. Use `advance` to move time and `runSchedule` to ask the app whether to send a conditional request to the loopback publisher. Check `automaticUpdates` and `checkDue` under the same authorization as other link observations. This journey covers an opt-out across reopen, a full day, a failed check, both sides of the five-minute retry threshold and a deferred update.
 

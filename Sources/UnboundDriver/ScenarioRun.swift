@@ -75,6 +75,8 @@ struct ScenarioRun {
                     entry["pinned"] = link.pinned
                     entry["automaticUpdates"] = link.automaticUpdates
                     entry["checkDue"] = link.checkDue
+                    entry["downloads"] = link.downloads
+                    entry["atLimit"] = link.atLimit
                 }
                 let ready = link?.offline ?? (offline && state == .ready)
                 if ready { entry["offlineReady"] = true }
@@ -113,7 +115,7 @@ struct ScenarioRun {
             prompt.visible = true
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
             .viewUpdate, .rollback, .reopenLink, .checkOnline, .openOnline, .manualUpdates, .automaticUpdates,
-            .runSchedule:
+            .runSchedule, .limitToUsage, .standardLimit, .checkOverLimit:
             try await links.apply(operation)
         case .recoverWithdrawal, .recoverPurge, .recoverLease:
             try await ColdRestart.run(operation, profile: profile, session: session)

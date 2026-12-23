@@ -10,6 +10,7 @@ enum Operation: String, CaseIterable, Codable {
     case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverWithdrawal, recoverPurge, recoverLocal,
         recoverLease
+    case limitToUsage, standardLimit, checkOverLimit
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink, checkOnline, openOnline, manualUpdates, automaticUpdates, runSchedule
     case prepareReader, selectPassage, visitChapter, findPassage, findAbsent, dark, larger, original, reader
@@ -42,6 +43,8 @@ struct Scenario: Codable {
         let pinned: Bool?
         let automaticUpdates: Bool?
         let checkDue: Bool?
+        let downloads: Int?
+        let atLimit: Bool?
         let edition: LinkState.Edition?
         let check: LinkState.Check?
         let update: LinkState.Update?
@@ -49,6 +52,8 @@ struct Scenario: Codable {
         func matches(_ reading: ReadingSnapshot?, offline: Bool, link: LinkState?) -> Bool {
             if let pinned, pinned != link?.pinned { return false }
             if let automaticUpdates, automaticUpdates != link?.automaticUpdates { return false }
+            if let downloads, downloads != link?.downloads { return false }
+            if let atLimit, atLimit != link?.atLimit { return false }
             if let checkDue, checkDue != link?.checkDue { return false }
             if let edition, edition != link?.edition { return false }
             if let check, check != link?.check { return false }
@@ -92,12 +97,15 @@ struct Scenario: Codable {
                 if let value = row["expect"] {
                     let keys = [
                         "error", "mode", "appearance", "pointSize", "atPassage", "offlineReady", "edition",
-                        "pinned", "check", "update", "automaticUpdates", "checkDue",
+                        "pinned", "check", "update", "automaticUpdates", "checkDue", "downloads", "atLimit",
                     ]
                     guard let fields = value as? [String: Any], !fields.isEmpty,
                         fields.keys.allSatisfy(keys.contains),
                         !fields.values.contains(where: { $0 is NSNull })
                     else { throw InputError.invalidInput }
+                    if let count = fields["downloads"] as? Int, !(0...256).contains(count) {
+                        throw InputError.invalidInput
+                    }
                     if let size = fields["pointSize"] as? Int, !(13...38).contains(size) {
                         throw InputError.invalidInput
                     }
@@ -130,6 +138,8 @@ struct Scenario: Codable {
                         "pinned": ["type": "boolean"],
                         "automaticUpdates": ["type": "boolean"],
                         "checkDue": ["type": "boolean"],
+                        "downloads": ["type": "integer", "minimum": 0, "maximum": 256],
+                        "atLimit": ["type": "boolean"],
                         "edition": ["enum": LinkState.Edition.allCases.map(\.rawValue)],
                         "check": ["enum": LinkState.Check.allCases.map(\.rawValue)],
                         "update": ["enum": LinkState.Update.allCases.map(\.rawValue)],

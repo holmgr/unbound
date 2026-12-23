@@ -7,6 +7,7 @@ import UnboundFixtures
 enum Driver {
     static let scenarios = [
         "cold-restart", "lease-restart", "linked-online", "linked-refresh", "linked-schedule",
+        "linked-storage",
         "local-restart",
         "policy-restart",
         "private-lock", "reader-smoke",
