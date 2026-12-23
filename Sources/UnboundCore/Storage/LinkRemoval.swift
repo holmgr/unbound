@@ -95,6 +95,7 @@ extension LibraryStore {
         var holds = [RevisionLease]()
         var bodies = Set<UUID>()
         var cleanupPending = false
+        defer { if cleanupPending { needsCleanup() } }
         let finish = { [files, checkpoint] in
             didCommit()
             checkpoint(.committedRemoval)

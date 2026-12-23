@@ -146,6 +146,8 @@ extension LibraryStore {
             clean = retired.remove(in: files)
         }
         do {
+            // Invalidate the startup check before any observer can open another window.
+            defer { if !clean { needsCleanup() } }
             try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: finish) { db in
                 retired = try db.retainDownloads(in: files, permit: permit, limit: desired, reviewing: usage)
                 try db.save(desired)

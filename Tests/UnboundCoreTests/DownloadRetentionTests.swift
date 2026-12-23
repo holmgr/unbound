@@ -228,3 +228,37 @@ func cancellingAnAcceptanceBeforeCommitPreservesTheOldestCopyToo() async throws 
     #expect(try await p.store.recover(permit: p.permit) == RecoveryReport())
     #expect(try await p.store.downloadUsage(permit: p.permit).count == 4)
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func failedDownloadDeletionIsRetriedOnTheNextAuthorizedOpenInTheSameProcess(
+    scope: Protection, reduceLimit: Bool
+) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let previous = try #require(p.space.files.first { $0.pathExtension == "body" })
+    let current = try await p.publish(.inserted)
+    let size = try await p.size(current)
+    try await p.store.prepareForReading(permit: p.permit)
+    // Only the disposable fixture is made read-only at the filesystem level.
+    let files = FileManager.default
+    do {
+        try files.setAttributes([.immutable: true], ofItemAtPath: previous.path)
+        defer { try? files.setAttributes([.immutable: false], ofItemAtPath: previous.path) }
+        if reduceLimit {
+            await #expect(throws: DownloadMaintenanceFailure.cleanupPending) { try await p.apply(size) }
+            #expect(try await p.store.downloadUsage(permit: p.permit).limit?.bytes == size)
+        } else {
+            p.reader.close()
+            let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+            let removal = try await p.manager.reviewRemoval(.download, of: entry, in: p.store)
+            await #expect(throws: LinkRemovalFailure.cleanupPending) {
+                try await p.manager.confirmRemoval(removal)
+            }
+        }
+        #expect(files.fileExists(atPath: previous.path))
+    }
+    try await p.store.prepareForReading(permit: p.permit)
+    #expect(!files.fileExists(atPath: previous.path))
+    #expect(try await p.store.downloadUsage(permit: p.permit).count == (reduceLimit ? 1 : 0))
+    #expect(try await p.store.recover(permit: p.permit).orphans == 0)
+}
