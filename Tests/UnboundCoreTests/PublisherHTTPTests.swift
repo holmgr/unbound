@@ -65,3 +65,13 @@ import UnboundFixtures
     let small = PublisherHTTP(limit: 1024).configuration(automatic: false)
     #expect(small.timeoutIntervalForResource < 181)
 }
+
+@Test func everyUnconditionalRequestFieldIsAFixedVariant() throws {
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let sent = try #require(PublisherHTTP().request(source.url, conditions: [:]).allHTTPHeaderFields)
+    #expect(sent.count == 3 && sent["Origin"] == nil)
+    for field in sent.keys {
+        let policy = CachePolicy(headers: ["Vary": field], requested: .now, received: .now)
+        #expect(policy.allowsStorage, "\(field)")
+    }
+}

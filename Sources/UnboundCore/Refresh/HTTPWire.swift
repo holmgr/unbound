@@ -35,6 +35,14 @@ struct HTTPWire {
         var body = Data()
     }
 
+    private static let fixedFields = ["Accept", "Accept-Encoding", "User-Agent"]
+    private static let conditionalFields = ["If-None-Match", "If-Modified-Since"]
+
+    /// Lowercase names whose value, or absence, is the same in every request.
+    static let unvaryingFields = Set(fixedFields.map { $0.lowercased() }).union([
+        "origin", "access-control-request-headers", "access-control-request-method",
+    ])
+
     static func get(_ request: URLRequest, for source: PublisherURL) throws -> Data {
         guard request.url == source.url, request.httpMethod == "GET",
             let parts = URLComponents(url: source.url, resolvingAgainstBaseURL: false)
@@ -46,7 +54,7 @@ struct HTTPWire {
         var authority = source.host.contains(":") ? "[\(source.host)]" : source.host
         if let port = source.url.port { authority += ":\(port)" }
         var lines = ["GET \(target) HTTP/1.1", "Host: \(authority)", "Connection: close"]
-        for field in ["Accept", "Accept-Encoding", "User-Agent", "If-None-Match", "If-Modified-Since"] {
+        for field in fixedFields + conditionalFields {
             guard let value = request.value(forHTTPHeaderField: field) else { continue }
             guard value.utf8.count <= 4096, value.utf8.allSatisfy({ (32...126).contains($0) }) else {
                 throw LinkFailure.invalidLink
