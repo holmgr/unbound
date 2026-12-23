@@ -141,6 +141,17 @@ extension ReadingPresentation {
         }
     }
 
+    public func visit(
+        _ bookmark: PersonalBookmark, in store: LibraryStore, resolution: RevisionResolution = .automatic
+    ) async throws -> BookmarkVisit {
+        let result = try await session.visit(bookmark, in: store, resolution: resolution)
+        if result == .displayed {
+            let next = try session.perform(.read)
+            try await present(next, keeping: retained(for: next.anchor.page))
+        }
+        return result
+    }
+
     public func visit(_ match: SearchHit) async throws {
         let next = try await session.visit(match)
         try await present(next, keeping: retained(for: next.anchor.page), match: match)

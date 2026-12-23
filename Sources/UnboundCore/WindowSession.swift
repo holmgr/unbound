@@ -404,6 +404,34 @@ public final class WindowSession {
         return content.reading
     }
 
+    public func visit(
+        _ bookmark: PersonalBookmark, in store: LibraryStore, resolution: RevisionResolution = .automatic
+    ) async throws -> BookmarkVisit {
+        try Task.checkCancellation()
+        let access = try bookmarkAccess(in: store)
+        try access.require(bookmark)
+        guard !committingRevision, let source = content?.source, let anchor = content?.reading.anchor,
+            let mode = content?.reading.mode
+        else { throw ReadingError.stale }
+        let ticket = UUID()
+        navigation = ticket
+        let target = try await access.target(bookmark.id, in: store, source: source, resolution: resolution)
+        try Task.checkCancellation()
+        try requireOpening(access.opening)
+        guard ticket == navigation, !committingRevision, let content, content.reading.anchor == anchor,
+            content.reading.mode == mode
+        else { throw ReadingError.stale }
+        switch target {
+        case .question(let match):
+            return .needsChoice(match)
+        case .page(let page, let point):
+            guard page.contains(point) else { throw ReadingError.invalidPosition }
+            content.reading.page = page
+            content.reading.anchor = point
+            return .displayed
+        }
+    }
+
     public func originalBytes(for revision: UUID) throws(ReadingError) -> Data {
         _ = try permit()
         guard let content else { throw .empty }

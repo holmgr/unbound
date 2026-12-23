@@ -2,7 +2,7 @@ import Foundation
 
 /// A document's bookmarks have their own authenticated payload. Moving the
 /// viewport never has to decode and re-encrypt all of its saved passages.
-struct StoredBookmark: Codable, Sendable {
+struct StoredBookmark: Codable, Equatable, Sendable {
     let id: UUID
     let revision: UUID
     let savedAt: Date
