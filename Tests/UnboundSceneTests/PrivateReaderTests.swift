@@ -412,3 +412,39 @@ func privateLinkManagementCoversTheConfirmationAndRefusesRetainedActionsAfterLoc
     #expect(book.reader.management.confirm(review.id) == nil)
     #expect(book.reader.library.linkedItems.count == 1 && server.requests.count == 1)
 }
+
+@Test(.hostedScene) @MainActor
+func privateLibraryStorageHidesTotalsLimitsAndConfirmationAcrossLock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { !book.reader.session.isLocked }
+    book.reader.showLibrary()
+    try await host.settle { host.element("library.done") != nil }
+    try #require(host.press("library.storage"))
+    try await host.settle { host.element("storage.limit") != nil }
+    let storage = book.reader.storage
+    let token = try #require(storage.id)
+    let usage = try #require(storage.usage)
+    #expect(usage.bytes == 0 && usage.limit == .standard)
+    let proposed = try #require(DownloadLimit.presets.first)
+    let choice = try #require(storage.review(proposed, from: token))
+    try await host.settle { host.element("storage.confirm") != nil }
+    profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    #expect(storage.id == nil && storage.prompt == nil && storage.usage == nil)
+    #expect(usage.limit == nil && usage.bytes == nil)
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(host.element("storage.confirm") == nil && host.element("storage.total") == nil)
+    #expect(host.element("storage.limit") == nil && host.element("library.storage") == nil)
+    try #require(host.press("private.unlock"))
+    try await host.settle { !book.reader.session.isLocked }
+    #expect(storage.confirm(choice) == nil)
+    let latest = try await profile.store.downloadUsage(permit: book.reader.session.permit())
+    #expect(latest.limit == .standard)
+}

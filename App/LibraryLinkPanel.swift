@@ -6,6 +6,7 @@ struct LibraryLinkPanel: View {
     let management: LibraryManagement
     let token: UUID
     let library: WindowLibrary
+    let usage: DownloadUsage?
     @State private var download = LibraryDownload()
     @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var back: Bool
@@ -89,6 +90,10 @@ struct LibraryLinkPanel: View {
                         value: entry.updates == .automatic
                             ? String(localized: "Automatic") : String(localized: "Manual"),
                         id: "manage.updates")
+                    if let size = usage?.bytes(for: entry.id) {
+                        let amount = Int64(size).formatted(.byteCount(style: .file, spellsOutZero: false))
+                        detail("All downloads", value: amount, id: "manage.size")
+                    }
                     detail("Offline access", value: offlineStatus(entry), id: "manage.offline")
                 }
                 Divider()

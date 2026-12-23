@@ -13,7 +13,11 @@ struct LibraryPanel: View {
 
     var body: some View {
         if let selection = reader.management.id {
-            LibraryLinkPanel(management: reader.management, token: selection, library: reader.library)
+            LibraryLinkPanel(
+                management: reader.management, token: selection, library: reader.library,
+                usage: reader.storage.usage)
+        } else if let selection = reader.storage.id {
+            LibraryStoragePanel(storage: reader.storage, token: selection)
         } else {
             listing
         }
@@ -28,6 +32,9 @@ struct LibraryPanel: View {
                     .accessibilityFocused($heading)
                     .accessibilityIdentifier("library.title")
                 Spacer()
+                Button("Storage…") { reader.manageStorage(from: token) }
+                    .accessibilityLabel("Download Storage…")
+                    .accessibilityIdentifier("library.storage")
                 Button("Done") { reader.dismissLibrary(token) }
                     .keyboardShortcut(.cancelAction)
                     .focused($done)
