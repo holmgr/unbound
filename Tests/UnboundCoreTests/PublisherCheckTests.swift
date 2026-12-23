@@ -704,3 +704,32 @@ func removingADownloadInvalidatesChecksQueuedInAnotherStore(scope: Protection, a
     #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == nil)
     #expect(try await peer.item(id, permit: p.permit).reuse == .offline)
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@MainActor
+func removingALinkOrDownloadCancelsAManualCheckBeforeTheNextRequest(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    p.reader.close()
+    let server = try await LocalPublisher.start([
+        .init(302, headers: ["Location": "/latest"]), .manual(.inserted),
+    ])
+    defer { server.stop() }
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let route = ConsentRoute(server.route, at: action == .link ? .connecting : .redirect)
+    defer { route.pause.resume() }
+    let client = LinkedLibrary(store: peer, route: route)
+    let pending = Task { try await client.check(id, permit: p.permit, progress: route.progress) }
+    defer { pending.cancel() }
+    try await observeCheck { route.pause.waiting }
+    let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    try await p.manager.confirmRemoval(p.manager.reviewRemoval(action, of: entry, in: p.store))
+    route.pause.resume()
+    await #expect(throws: CancellationError.self) { try await pending.value }
+    #expect(server.requests.count == (action == .link ? 0 : 1))
+    if action == .link { #expect(route.lookups.withLock { $0 == 0 }) }
+    #expect(!p.space.files.contains { ["body", "partial", "policy"].contains($0.pathExtension) })
+}

@@ -82,7 +82,7 @@ extension LinkedLibrary {
         _ attempt: RefreshAttempt, conditional: Bool, automatic: Bool,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> Delivery {
-        let authorization: RequestAuthorization? = automatic ? .automatic(store, attempt) : nil
+        let authorization = RequestAuthorization.refresh(store, attempt, automatic: automatic)
         let sink = PDFResponse(store: store, permit: attempt.permit, progress: progress) { response in
             try await store.startResponse(attempt, response: response)
         }
@@ -94,7 +94,7 @@ extension LinkedLibrary {
                 now: store.now,
                 receive: { part in
                     if case .response(let header) = part {
-                        try await authorization?.check()
+                        try await authorization.check()
                         if header.head.status == 304 { return }
                     }
                     try await sink.consume(part)
@@ -107,7 +107,7 @@ extension LinkedLibrary {
                         headers: result.head.fields, requested: result.requested, received: result.received))
             }
             let body = try await sink.finish()
-            try await authorization?.check()
+            try await authorization.check()
             switch body {
             case .stored(let transfer): return .completed(try await store.finishResponse(transfer))
             case .online(let response, let bytes):

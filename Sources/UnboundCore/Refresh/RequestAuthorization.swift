@@ -1,10 +1,10 @@
 import Darwin
 import Foundation
 
-/// A session grant alone does not grant consent for scheduled network activity.
+/// Removing a download or forgetting a link can end even an explicit check.
 /// Validate the same reservation at each point that can initiate a request.
 enum RequestAuthorization: Sendable {
-    case automatic(LibraryStore, RefreshAttempt)
+    case refresh(LibraryStore, RefreshAttempt, automatic: Bool)
 
     /// Waiting for the next chunk would keep a stalled connection alive.
     /// The catalog retires this attempt's marker only after committing a
@@ -13,7 +13,7 @@ enum RequestAuthorization: Sendable {
         -> any DispatchSourceFileSystemObject
     {
         switch self {
-        case .automatic(let store, let attempt):
+        case .refresh(let store, let attempt, _):
             try attempt.permit.require(store.scope)
             let path = store.files.policyPath(attempt.id)
             let fd = Darwin.open(path.path, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
@@ -38,18 +38,20 @@ enum RequestAuthorization: Sendable {
     func check() async throws {
         try Task.checkCancellation()
         switch self {
-        case .automatic(let store, let attempt):
-            try await store.requireAutomaticCheck(attempt)
+        case .refresh(let store, let attempt, let automatic):
+            try await store.requireCheck(attempt, automatic: automatic)
         }
     }
 }
 
 extension LibraryStore {
-    fileprivate func requireAutomaticCheck(_ attempt: RefreshAttempt) throws {
+    fileprivate func requireCheck(_ attempt: RefreshAttempt, automatic: Bool) throws {
         do {
             try CatalogDatabase.transaction(files, .read, permit: attempt.permit) { db in
                 let current = try db.current(attempt)
-                guard current.automaticRefreshID == attempt.id, current.source == attempt.source else {
+                guard current.automaticRefreshID == (automatic ? attempt.id : nil),
+                    current.source == attempt.source
+                else {
                     throw CancellationError()
                 }
             }
