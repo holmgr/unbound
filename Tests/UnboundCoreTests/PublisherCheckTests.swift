@@ -733,3 +733,16 @@ func removingALinkOrDownloadCancelsAManualCheckBeforeTheNextRequest(
     if action == .link { #expect(route.lookups.withLock { $0 == 0 }) }
     #expect(!p.space.files.contains { ["body", "partial", "policy"].contains($0.pathExtension) })
 }
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func failedNameLookupIsRecordedAsOffline(automatic: Bool) async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let route = PublicRoute { _, _ in throw LinkFailure.resolutionFailed }
+    let client = LinkedLibrary(store: p.store, route: route)
+    await #expect(throws: LinkFailure.resolutionFailed) {
+        try await client.check(p.first.id, permit: p.permit, automatic: automatic)
+    }
+    #expect(try await p.store.item(p.first.id, permit: p.permit).lastFailure == .offline)
+    #expect(CheckFailure(LinkFailure.nonpublic) == .policy)
+}

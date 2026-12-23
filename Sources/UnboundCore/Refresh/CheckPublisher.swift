@@ -10,7 +10,7 @@ public enum CheckFailure: String, Sendable, Codable {
         case TransportFailure.notPDF, is PDFReadError: self = .invalidPDF
         case TransportFailure.truncated, is CancellationError: self = .interrupted
         case TransportFailure.timedOut: self = .timedOut
-        case TransportFailure.offline: self = .offline
+        case TransportFailure.offline, LinkFailure.resolutionFailed: self = .offline
         case StorageFailure.downloadLimit: self = .downloadLimit
         case StorageFailure.outOfSpace: self = .outOfSpace
         case is StorageFailure: self = .storage
