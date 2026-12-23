@@ -24,10 +24,20 @@ extension LibraryStore {
         _ installed: FirstLinkView.Installation, document: UUID, revision: UUID, permit: SessionPermit
     ) throws {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
-            let current = try db.document(document).revision(revision)
-            guard current.response.policy.allowsStorage else { throw ReadingError.restricted }
-            guard current.body?.id == installed.body, current.response == installed.response else {
-                throw ReadingError.stale
+            let record = try db.document(document)
+            let current = try record.revision(revision)
+            let response = current.response
+            guard response.policy.allowsStorage else { throw ReadingError.restricted }
+            guard current.body?.id == installed.body else { throw ReadingError.stale }
+            if response != installed.response {
+                // A second window can revalidate these exact bytes before
+                // the originating window finishes layout. Accept only the
+                // same target, validators and mandatory reuse restrictions.
+                let sent = installed.response.conditions(for: response.effective)
+                guard record.publisher == revision, record.validatedBy != nil,
+                    !sent.isEmpty, sent == response.conditions(for: response.effective),
+                    response.policy.reconfirmsNoCache(installed.response.policy)
+                else { throw ReadingError.stale }
             }
         }
     }

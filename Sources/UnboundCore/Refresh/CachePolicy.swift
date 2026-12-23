@@ -60,6 +60,14 @@ public struct CachePolicy: Sendable, Codable, Equatable {
         freshUntil = received.addingTimeInterval(max(0, lifetime - initialAge))
     }
 
+    /// A concurrent validation can advance age metadata during the first
+    /// request. It cannot grant an offline interval to a no-cache response.
+    func reconfirmsNoCache(_ earlier: CachePolicy) -> Bool {
+        allowsStorage && earlier.allowsStorage && directives.noCache
+            && directives == earlier.directives && expires == earlier.expires
+            && verifiedAt >= earlier.verifiedAt
+    }
+
     public func reuse(at now: Date) -> Reuse {
         guard allowsStorage else { return .onlineOnly }
         if directives.noCache { return .connectionRequired }
