@@ -705,14 +705,17 @@ public final class ReaderWindow: ReadingSurface {
                 }
                 self.isOpening = false
                 self.removedDestination = false
-                if case .file = source, self.display.progress.status == .inactive { try self.applyDefaults() }
-                try await self.display.presentCurrent()
-                guard self.request == id else { return }
-                self.link.attach(temporaryHost: self.openingHost, afterOpen: true)
-                await self.changes.attach()
-                if source.accepting || source.selection != nil && self.display.progress.document != nil {
-                    await self.loadRecentFiles()
+                let monitoring = self.monitorOpened(source)
+                do {
+                    if case .file = source, self.display.progress.status == .inactive {
+                        try self.applyDefaults()
+                    }
+                    try await self.display.presentCurrent()
+                } catch {
+                    await monitoring.value
+                    throw error
                 }
+                await monitoring.value
             } catch {
                 guard self.request == id, (try? self.session.validate(grant)) != nil,
                     !(error is CancellationError)
@@ -722,6 +725,18 @@ public final class ReaderWindow: ReadingSurface {
         }
         job = work
         return work
+    }
+
+    /// A page turn or a newer request can end the opening job while it prepares
+    /// nearby pages. The installed document still needs its monitoring.
+    private func monitorOpened(_ source: ReaderRequest) -> Task<Void, Never> {
+        link.attach(temporaryHost: openingHost, afterOpen: true)
+        let changesLibrary =
+            source.accepting || source.selection != nil && display.progress.document != nil
+        return Task { [weak self] in
+            await self?.changes.attach()
+            if changesLibrary { await self?.loadRecentFiles() }
+        }
     }
 
     private func showChange(_ offer: LocalReplacement, from source: ReaderRequest, notice: SavedChangeNotice)
@@ -795,7 +810,7 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         let stale = (failure as? ReadingError) == .stale
-        if stale, source?.accepting != true {
+        if stale, !isOpening || source?.accepting != true {
             if case .replacement = source { changes.check() }
             return
         }
