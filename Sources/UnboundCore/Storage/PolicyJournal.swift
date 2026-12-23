@@ -6,8 +6,16 @@ extension ManagedFiles {
         directory.appending(component: attempt.uuidString + ".policy")
     }
 
+    func restrictionPath(_ attempt: UUID) -> URL {
+        directory.appending(component: attempt.uuidString + ".restriction")
+    }
+
     func retirePolicy(_ attempt: UUID) throws {
-        if unlink(policyPath(attempt).path) != 0 && errno != ENOENT { throw StorageFailure.unavailable }
+        // Remove the earlier checking record first. Even interrupted cleanup
+        // must never leave a checking record in place of a restriction.
+        for url in [policyPath(attempt), restrictionPath(attempt)] {
+            if unlink(url.path) != 0 && errno != ENOENT { throw StorageFailure.unavailable }
+        }
     }
 }
 
@@ -29,6 +37,10 @@ struct PolicyJournal: Sendable {
         let handle = try openRecord(attempt, creating: true, writing: true)
         defer { try? handle.close() }
         try write(.checking, to: handle, attempt: attempt)
+        try syncDirectory()
+    }
+
+    private func syncDirectory() throws {
         let parent = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard parent >= 0 else { throw StorageFailure.unavailable }
         defer { Darwin.close(parent) }
@@ -43,18 +55,56 @@ struct PolicyJournal: Sendable {
         try write(entry, to: handle, attempt: attempt)
     }
 
+    /// Called only in the writer transaction after authenticating the current
+    /// checking record. A concurrent reader or immutable inode can prevent an
+    /// in-place update. Publish an independent terminal entry in that case.
+    /// Always allow SQLite to commit the restriction, even on a full volume.
+    func restrict(_ entry: Entry, for attempt: UUID) -> Bool {
+        guard entry != .checking, (try? read(attempt)) == .checking else { return false }
+        do {
+            try record(entry, for: attempt)
+            return true
+        } catch {
+            do {
+                let handle = try openRecord(attempt, creating: true, writing: true, restriction: true)
+                defer { try? handle.close() }
+                try write(entry, to: handle, attempt: attempt)
+                try syncDirectory()
+                return true
+            } catch {
+                // Invalidate the old checking record if storage cannot accept
+                // either write. A missing or torn record blocks future reads.
+                _ = unlink(files.policyPath(attempt).path)
+                return false
+            }
+        }
+    }
+
     func read(_ attempt: UUID) throws -> Entry {
+        try permit.require(files.scope)
+        var shape = stat()
+        if lstat(files.restrictionPath(attempt).path, &shape) == 0 {
+            let handle = try openRecord(attempt, creating: false, writing: false, restriction: true)
+            defer { try? handle.close() }
+            let decision = try decode(handle, attempt: attempt)
+            guard decision != .checking else { throw StorageFailure.corrupt }
+            return decision
+        }
+        guard errno == ENOENT else { throw StorageFailure.unavailable }
         let handle = try openRecord(attempt, creating: false, writing: false)
         defer { try? handle.close() }
         return try decode(handle, attempt: attempt)
     }
 
-    private func openRecord(_ attempt: UUID, creating: Bool, writing: Bool) throws -> FileHandle {
+    private func openRecord(_ attempt: UUID, creating: Bool, writing: Bool, restriction: Bool = false) throws
+        -> FileHandle
+    {
         try permit.require(files.scope)
         try Task.checkCancellation()
         var flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (writing ? O_RDWR : O_RDONLY)
         if creating { flags |= O_CREAT | O_EXCL }
-        let fd = Darwin.open(files.policyPath(attempt).path, flags, 0o600)
+        let url = restriction ? files.restrictionPath(attempt) : files.policyPath(attempt)
+        let fd = Darwin.open(url.path, flags, 0o600)
         guard fd >= 0 else {
             switch errno {
             case ENOENT, ELOOP: throw StorageFailure.corrupt

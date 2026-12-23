@@ -46,7 +46,7 @@ extension ManagedFiles {
         var result = Inventory()
         do {
             for item in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-                guard ["partial", "body", "view", "policy"].contains(item.pathExtension),
+                guard ["partial", "body", "view", "policy", "restriction"].contains(item.pathExtension),
                     let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
                     item.lastPathComponent == id.uuidString + "." + item.pathExtension,
                     try manager.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType
@@ -56,7 +56,7 @@ extension ManagedFiles {
                     result.stages.insert(id)
                 } else if item.pathExtension == "view" {
                     result.markers.insert(id)
-                } else if item.pathExtension == "policy" {
+                } else if item.pathExtension == "policy" || item.pathExtension == "restriction" {
                     result.policies.insert(id)
                 } else {
                     result.bodies.insert(id)

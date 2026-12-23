@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import UnboundFixtures
@@ -137,4 +138,68 @@ func withdrawnCopiesArePurgedAfterLateLockAndFailedUnlinksAreRetried(lock: Bool,
     try await store.prepareForReading(permit: grant)
     #expect(!space.files.contains { $0.pathExtension == "body" })
     #expect(try await store.item(original.id, permit: grant).reuse == .onlineOnly)
+}
+
+private enum PolicyObstacle: CaseIterable, Sendable {
+    case sharedReader, readOnly, immutable, sharedAndFull
+}
+
+@Test(arguments: [Protection.ordinary, .protected], PolicyObstacle.allCases) @MainActor
+private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
+    scope: Protection, obstacle: PolicyObstacle
+) async throws {
+    for directive in ["no-cache", "no-store"] {
+        let p = try await HistoryLibrary(scope)
+        defer { p.close() }
+        let id = p.first.id
+        _ = try await p.store.pin(id, enabled: true, permit: p.permit)
+        let prepared = try await p.store.reopen(id, permit: p.permit)
+        let pending = try await p.store.prepareRefresh(id, permit: p.permit)
+        let files = ManagedFiles(root: p.space.root, scope: scope)
+        let path = files.policyPath(pending.id).path
+        let fd = Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        try #require(fd >= 0)
+        defer { Darwin.close(fd) }
+        switch obstacle {
+        case .sharedReader, .sharedAndFull: try #require(flock(fd, LOCK_SH | LOCK_NB) == 0)
+        case .readOnly: try #require(fchmod(fd, 0o400) == 0)
+        case .immutable: try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: path)
+        }
+        defer {
+            if obstacle == .immutable {
+                try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: path)
+            }
+        }
+        let server = try await LocalPublisher.start([
+            .init(302, headers: ["Location": "https://cdn.example.com/guide.pdf"]),
+            .init(304, headers: ["Cache-Control": directive]),
+        ])
+        defer { server.stop() }
+        let client = LinkedLibrary(store: p.store, route: server.route)
+        if obstacle == .sharedAndFull {
+            try await p.store.setCatalogPressure(true)
+            await #expect(throws: StorageFailure.outOfSpace) {
+                try await client.check(pending, automatic: false, progress: { _ in })
+            }
+        } else {
+            let result = try? await client.check(pending, automatic: false, progress: { _ in })
+            #expect(result == (directive == "no-store" ? .onlineOnly : .unchanged))
+        }
+        #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"v1\"")
+        #expect(try p.reader.perform(.read).revision == p.first.revision)
+        await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
+        let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+        let current = try await cold.item(id, permit: p.permit)
+        #expect(current.reuse == (directive == "no-store" ? .onlineOnly : .connectionRequired))
+        #expect(!current.isPinned && current.title == nil)
+        #expect(try files.inventory().bodies.count == (directive == "no-store" ? 0 : 1))
+        if obstacle == .sharedAndFull { try await p.store.setCatalogPressure(false) }
+        if obstacle == .immutable {
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: path)
+        }
+        _ = try await cold.recover(permit: p.permit)
+        let record = try await cold.storedLink(id, permit: p.permit)
+        #expect(record.history?.focused[p.first.revision]?.passage.quote == nil)
+        #expect(try files.inventory().policies.isEmpty)
+    }
 }

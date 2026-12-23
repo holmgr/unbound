@@ -118,3 +118,36 @@ func damagedPolicyReservationBlocksPublicationAndUnrelatedOrphanCleanup(scope: P
     await #expect(throws: StorageFailure.corrupt) { try await p.store.recover(permit: p.permit) }
     #expect(try files.inventory().policies == [orphan])
 }
+
+@Test @MainActor
+func fallbackPolicyWriteRequiresACurrentAuthenticatedCheckingRecord() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let files = ManagedFiles(root: space.root, scope: .protected)
+    try files.prepare()
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let other = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer {
+        owner.close()
+        other.close()
+    }
+    try await owner.unlock()
+    try await other.unlock()
+    let journal = PolicyJournal(files: files, permit: try owner.permit())
+    let stranger = PolicyJournal(files: files, permit: try other.permit())
+    let id = UUID()
+    let withdrawal = PolicyJournal.Entry.withdrawn([UUID()], verified: TestDates().now)
+    try journal.reserve(id)
+    #expect(!stranger.restrict(withdrawal, for: id))
+    #expect(!FileManager.default.fileExists(atPath: files.restrictionPath(id).path))
+    #expect(try journal.read(id) == .checking)
+    #expect(journal.restrict(withdrawal, for: id))
+    #expect(!journal.restrict(.requiresValidation([UUID()]), for: id))
+    #expect(try journal.read(id) == withdrawal)
+    let pending = UUID()
+    try journal.reserve(pending)
+    let before = try Data(contentsOf: files.policyPath(pending))
+    owner.lock()
+    #expect(!journal.restrict(withdrawal, for: pending))
+    #expect(try Data(contentsOf: files.policyPath(pending)) == before)
+}

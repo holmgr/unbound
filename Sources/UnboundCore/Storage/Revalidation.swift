@@ -45,7 +45,7 @@ extension CatalogDatabase {
             guard record.policyReservation == attempt.id, record.refreshID == nil else {
                 throw ReadingError.stale
             }
-            try policies.record(.requiresValidation(limited), for: attempt.id)
+            _ = policies.restrict(.requiresValidation(limited), for: attempt.id)
         }
         try save(record)
     }
