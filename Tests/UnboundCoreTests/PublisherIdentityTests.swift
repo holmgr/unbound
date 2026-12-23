@@ -73,3 +73,28 @@ func overlappingFirstLinksKeepOneCommittedIdentityAndItsOriginalPreference() asy
     #expect(space.files.filter { $0.pathExtension == "body" }.count == 1)
     #expect(!space.files.contains { $0.pathExtension == "partial" })
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func stagedFirstResponseCannotRecreateARegistrationForgottenWhileItWasWaiting(scope: Protection) async throws
+{
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let peer = LibraryStore(root: space.root, scope: scope)
+    let owner = WindowSession(scope: scope, authenticator: StorageOwner())
+    defer { owner.close() }
+    if scope == .protected { try await owner.unlock() }
+    let grant = try owner.permit()
+    let source = try PublisherURL("https://manuals.example.com/current")
+    let response = try TestDates().response("public")
+    let earlier = try await peer.startLink(source, response: response, permit: grant)
+    try await peer.append(ReferenceManual.pdf(.inserted), to: earlier.ticket)
+    let chosen = try await store.startLink(source, response: response, permit: grant, updates: .manualOnly)
+    try await store.append(ReferenceManual.pdf(.original), to: chosen.ticket)
+    _ = try await store.finishLink(chosen)
+    let entry = try #require(try await store.linkedItems(permit: grant).first)
+    try await owner.confirmRemoval(owner.reviewRemoval(.link, of: entry, in: store))
+    await #expect(throws: StorageFailure.conflict) { try await peer.finishLink(earlier) }
+    #expect(try await peer.documentIDs(permit: grant).isEmpty)
+    #expect(!space.files.contains { ["body", "partial"].contains($0.pathExtension) })
+}

@@ -4,7 +4,7 @@ extension LibraryStore {
     /// Include the prospective publisher and default in the same budget
     /// decision as the new file. Another store cannot spend the same room.
     func admitDownload<T: Sendable>(
-        _ installed: BodyReceipt?, permit: SessionPermit,
+        _ installed: BodyReceipt?, permit: SessionPermit, registration: (FirstOpen, UUID)? = nil,
         record: (CatalogDatabase) throws -> T
     ) async throws -> T {
         var retired = RetiredDownloads()
@@ -13,6 +13,7 @@ extension LibraryStore {
         var complete = true
         let finish = { [files] in
             committed = true
+            if let (first, document) = registration { first.registered(document) }
             complete = retired.remove(in: files)
         }
         let result: T

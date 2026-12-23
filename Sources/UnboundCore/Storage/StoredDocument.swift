@@ -33,6 +33,7 @@ public struct LibraryItem: Identifiable, Sendable {
 }
 
 package struct LinkTransfer: Sendable {
+    let registration: FirstOpen
     package let document: UUID
     package let ticket: TransferTicket
     let response: Representation
@@ -146,14 +147,21 @@ extension LibraryStore {
     {
         try permit.require(scope)
         guard response.policy.allowsStorage else { throw ReadingError.restricted }
+        let registration = try FirstOpen(files: files, source: source, permit: permit)
         try CatalogDatabase.transaction(files, .read, permit: permit) { _ in }
         return LinkTransfer(
+            registration: registration,
             document: UUID(), ticket: try begin(permit: permit), response: response, source: source,
             updates: updates)
     }
 
     package func finishLink(_ transfer: LinkTransfer) async throws -> InstalledLink {
         let ticket = transfer.ticket
+        defer {
+            transfer.registration.finish()
+            cancel(ticket)
+        }
+        guard try await transfer.registration.enter() == nil else { throw StorageFailure.conflict }
         let receipt = try seal(ticket)
         let verified = try await verify(ticket)
         let response = transfer.response
@@ -168,7 +176,8 @@ extension LibraryStore {
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)
-        try await admitDownload(receipt, permit: ticket.permit) { db in
+        try await admitDownload(receipt, permit: ticket.permit, registration: (transfer.registration, id)) {
+            db in
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
             // Two windows may have looked up the same new link before either
             // finished downloading it. The first commit owns that source.
