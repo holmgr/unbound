@@ -39,6 +39,7 @@ actor PublisherChecks {
         let id = UUID()
         let client: LinkedLibrary
         let document: UUID
+        let generation: UUID
         let automatic: Bool
         let trigger: RefreshTrigger?
         let owner: SessionPermit
@@ -47,7 +48,8 @@ actor PublisherChecks {
         var worker: Task<Void, Never>?
 
         func accepts(_ other: Work) -> Bool {
-            guard document == other.document, automatic == other.automatic, trigger == other.trigger,
+            guard document == other.document, generation == other.generation,
+                automatic == other.automatic, trigger == other.trigger,
                 client.transportID == other.client.transportID, worker?.isCancelled != true,
                 (try? owner.check()) != nil
             else { return false }
@@ -153,6 +155,9 @@ actor PublisherChecks {
     ) async throws -> RefreshResult? {
         try permit.require(client.store.scope)
         guard !removing.contains(document) else { throw StorageFailure.conflict }
+        // A later explicit reconnect must not join an earlier queued check.
+        let generation = try await client.store.downloadGeneration(document, permit: permit)
+        guard !removing.contains(document) else { throw StorageFailure.conflict }
         let subscriber = UUID()
         let result: RefreshResult? = try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -160,7 +165,8 @@ actor PublisherChecks {
             return try await withCheckedThrowingContinuation { continuation in
                 let ordinary = client.store.scope == .ordinary ? OrdinarySubscribers() : nil
                 let request = Work(
-                    client: client, document: document, automatic: automatic, trigger: trigger,
+                    client: client, document: document, generation: generation, automatic: automatic,
+                    trigger: trigger,
                     owner: ordinary?.permit ?? permit, ordinary: ordinary)
                 let index =
                     jobs.firstIndex {
@@ -229,7 +235,8 @@ actor PublisherChecks {
                 do {
                     try Task.checkCancellation()
                     let attempt = try await job.client.store.prepareRefresh(
-                        job.document, permit: job.owner, automatic: job.automatic, trigger: job.trigger)
+                        job.document, permit: job.owner, automatic: job.automatic, trigger: job.trigger,
+                        downloadGeneration: job.generation)
                     let result = try await job.client.check(attempt, automatic: job.automatic) {
                         [id = job.id] event in
                         await self.report(event, for: id)

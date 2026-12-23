@@ -670,3 +670,37 @@ func removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore(
     #expect(restored.revision == original.revision && server.requests.count == 2)
     #expect(try await peer.item(id, permit: b.permit()).updates == .manualOnly)
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func removingADownloadInvalidatesChecksQueuedInAnotherStore(scope: Protection, automatic: Bool) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    p.reader.close()
+    let server = try await LocalPublisher.start([
+        .init(302, headers: ["Location": "https://cdn.example.com/guide.pdf"]),
+        .manual(.original, etag: "\"restored\""), .manual(.inserted),
+    ])
+    defer { server.stop() }
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let client = LinkedLibrary(store: peer, route: server.route)
+    let held = PublisherChecks.ViewSlot(checks: peer.checks)
+    try await held.wait(for: id, permit: p.permit)
+    defer { held.finish() }
+    let pending = Task { try await client.check(id, permit: p.permit, automatic: automatic) }
+    defer { pending.cancel() }
+    try await observeCheck { await peer.checks.subscribers(for: id) == 1 }
+    let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
+    try await p.manager.confirmRemoval(p.manager.reviewRemoval(.download, of: entry, in: p.store))
+    if automatic {
+        try await p.store.setUpdates(.automatic, for: id, permit: p.permit)
+    }
+    let renewed = Task { try await client.check(id, permit: p.permit, automatic: automatic) }
+    defer { renewed.cancel() }
+    try await observeCheck { await peer.checks.subscribers(for: id) == 2 }
+    held.finish()
+    await #expect(throws: ReadingError.stale) { try await pending.value }
+    #expect(try await renewed.value == .unchanged)
+    #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == nil)
+    #expect(try await peer.item(id, permit: p.permit).reuse == .offline)
+}
