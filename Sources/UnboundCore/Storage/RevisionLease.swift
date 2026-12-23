@@ -8,13 +8,15 @@ final class RevisionLease: Sendable {
     private let descriptor: Int32
     private let marker: String?
 
-    init(_ files: ManagedFiles, revision: UUID, exclusive: Bool) throws {
+    init(_ files: ManagedFiles, revision: UUID, exclusive: Bool, createMarker: Bool = true) throws {
         let parent = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard parent >= 0 else { throw StorageFailure.unavailable }
         defer { Darwin.close(parent) }
         let name = revision.uuidString + ".view"
-        let fd = openat(parent, name, O_RDWR | O_CLOEXEC | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        let flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (createMarker ? O_CREAT : 0)
+        let fd = openat(parent, name, flags, 0o600)
         guard fd >= 0 else {
+            if !createMarker && errno == ENOENT { throw StorageFailure.notFound }
             if errno == ENOSPC || errno == EDQUOT { throw StorageFailure.outOfSpace }
             throw StorageFailure.unavailable
         }
@@ -60,11 +62,13 @@ final class RevisionLease: Sendable {
 }
 
 extension LibraryStore {
-    func reserveRevision(_ revision: UUID, forReclaiming: Bool, permit: SessionPermit) throws -> RevisionLease
-    {
+    func reserveRevision(
+        _ revision: UUID, forReclaiming: Bool, permit: SessionPermit, createMarker: Bool = true
+    ) throws -> RevisionLease {
         try permit.require(scope)
         try Task.checkCancellation()
-        let lease = try RevisionLease(files, revision: revision, exclusive: forReclaiming)
+        let lease = try RevisionLease(
+            files, revision: revision, exclusive: forReclaiming, createMarker: createMarker)
         try permit.check()
         return lease
     }

@@ -112,10 +112,16 @@ extension LibraryStore {
             guard try db.linkVersion(id) == removal.version else { throw ReadingError.stale }
             var record = try db.document(id)
             bodies = try db.validateOwnership(of: record, scope: scope)
-            for revision in record.revisions.keys {
+            for revision in record.revisions.values {
+                // A bodyless revision cannot start a new view in this transaction.
+                // A window still reading after policy withdrawal owns an existing marker.
                 do {
-                    try Task.checkCancellation()
-                    holds.append(try reserveRevision(revision, forReclaiming: true, permit: permit))
+                    holds.append(
+                        try reserveRevision(
+                            revision.id, forReclaiming: true, permit: permit,
+                            createMarker: revision.body != nil))
+                } catch StorageFailure.notFound where revision.body == nil {
+                    continue
                 } catch StorageFailure.conflict { throw LinkRemovalFailure.inUse }
             }
             switch removal.action {

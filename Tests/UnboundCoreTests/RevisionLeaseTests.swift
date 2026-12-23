@@ -89,6 +89,14 @@ func revisionLeaseRejectsOpeningDuringReclamationAndNeverGrantsPublisherAccess()
     #expect(try reader.perform(.read).document == a.id)
     #expect(!space.files.contains { $0.pathExtension == "body" })
     await #expect(throws: ReadingError.restricted) { try await reader.openSaved(a.id, from: store) }
+    // A withdrawn revision has no managed body but its current display is still held.
+    let manager = WindowSession(scope: .ordinary)
+    defer { manager.close() }
+    let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
+    let forget = try await manager.reviewRemoval(.link, of: entry, in: store)
+    await #expect(throws: LinkRemovalFailure.inUse) { try await manager.confirmRemoval(forget) }
+    reader.close()
+    try await manager.confirmRemoval(forget)
 }
 
 @Test @MainActor

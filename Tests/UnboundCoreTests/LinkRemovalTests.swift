@@ -200,3 +200,30 @@ func linkRemovalReportsIncompleteCleanupWithoutRestoringReusePermission() async 
     #expect(try await store.item(item.id, permit: permit).reuse == .connectionRequired)
     #expect(try await store.recover(permit: permit).orphans == 1)
 }
+
+@Test @MainActor
+func linkRemovalDoesNotRecreateAndHoldAFileDescriptorForEachRetiredRevision() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let files = await p.store.files
+    let retired = files.directory.appending(component: p.first.revision.uuidString + ".view")
+    try await p.publish(.inserted)
+    try await p.publish(.duplicated)
+    try await p.publish(.deleted)
+    p.reader.close()
+    let record = try await p.store.storedLink(p.first.id, permit: p.permit)
+    try #require(record.revisions[p.first.revision]?.detached != nil)
+    try #require(!FileManager.default.fileExists(atPath: retired.path))
+    let peer = LibraryStore(
+        root: p.space.root, scope: .ordinary, now: { Date() },
+        checkpoint: { point in
+            if point == .willCommitRemoval {
+                #expect(!FileManager.default.fileExists(atPath: retired.path))
+            }
+        })
+    let link = try #require(try await peer.linkedItems(permit: p.permit).first)
+    let removal = try await p.manager.reviewRemoval(.link, of: link, in: peer)
+    try await p.manager.confirmRemoval(removal)
+    #expect(try await p.store.linkedItems(permit: p.permit).isEmpty)
+    #expect(!p.space.files.contains { $0.pathExtension == "view" || $0.pathExtension == "body" })
+}
