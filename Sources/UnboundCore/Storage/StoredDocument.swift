@@ -111,6 +111,8 @@ extension CatalogDatabase {
             guard document.refreshID == attempt else { throw StorageFailure.corrupt }
             switch try policies.read(attempt) {
             case .checking: break
+            case .requiresValidation(let ids):
+                try document.suspendReuse(of: ids)
             case .withdrawn(let ids, let verified):
                 guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
                 _ = try document.withdraw(

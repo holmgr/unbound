@@ -17,6 +17,7 @@ extension ManagedFiles {
 struct PolicyJournal: Sendable {
     enum Entry: Codable, Equatable, Sendable {
         case checking
+        case requiresValidation([UUID])
         case withdrawn([UUID], verified: Date)
     }
 

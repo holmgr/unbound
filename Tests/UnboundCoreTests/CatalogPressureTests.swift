@@ -130,3 +130,48 @@ func fullCatalogCannotReviveAWithdrawnResponseOrItsSavedText(scope: Protection, 
     let snapshots = try p.space.files.map { try Data(contentsOf: $0) }
     #expect(snapshots.allSatisfy { $0.range(of: Data("Compare the two readings".utf8)) == nil })
 }
+
+@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func fullCatalogCannotRestoreOfflineRightsAfterRevalidationBecomesMandatory(
+    scope: Protection, matching304: Bool
+) async throws {
+    for directive in ["no-cache", "max-age=0, must-revalidate"] {
+        let p = try await HistoryLibrary(scope)
+        defer { p.close() }
+        let id = p.first.id
+        let a = p.first.revision
+        _ = try await p.store.pin(id, enabled: true, permit: p.permit)
+        let prepared = try await p.store.reopen(id, permit: p.permit)
+        let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+        p.dates.advance(60)
+        try await p.store.setCatalogPressure(true)
+        await #expect(throws: StorageFailure.outOfSpace) {
+            if matching304 {
+                return try await p.store.validateFixture(
+                    attempt, dates: p.dates, headers: ["Cache-Control": directive])
+            }
+            let transfer = try await p.store.startResponse(attempt, response: p.dates.response(directive))
+            try await p.store.append(ReferenceManual.pdf(.original), to: transfer.ticket)
+            return try await p.store.finishResponse(transfer)
+        }
+        #expect(try p.reader.perform(.read).revision == a)
+        await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
+        let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+        let limited = try await cold.item(id, permit: p.permit)
+        #expect(limited.reuse == .connectionRequired && !limited.isPinned && limited.title == nil)
+        #expect(limited.pinRequested && limited.byteCount > 0 && limited.verifiedAt == p.first.verifiedAt)
+        await #expect(throws: ReadingError.restricted) { try await p.manager.openSaved(id, from: cold) }
+        try await p.store.setCatalogPressure(false)
+        _ = try await cold.recover(permit: p.permit)
+        let after = try await cold.storedLink(id, permit: p.permit)
+        #expect(after.revisions[a]?.body != nil && after.revisions[a]?.detached == nil)
+        #expect(
+            after.history?.focused[a]?.passage.quote == nil
+                && after.history?.windows[p.reader.id]?.passage.quote == nil)
+        #expect(after.history?.focused[a]?.passage.position == SourcePosition(page: 1, offset: 334))
+        let retry = try await cold.prepareRefresh(id, permit: p.permit)
+        #expect(retry.conditions(for: retry.response.effective).isEmpty)
+        try await cold.failed(retry, problem: .offline)
+        #expect(try await cold.item(id, permit: p.permit).reuse == .connectionRequired)
+    }
+}

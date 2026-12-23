@@ -1,6 +1,24 @@
 import Foundation
 
 extension StoredDocument {
+    /// A failed catalog write cannot grant a new freshness interval. Keep
+    /// the last verified time and the permitted bytes, but insist on a full
+    /// response because neither the new target nor its validators committed.
+    mutating func suspendReuse(of ids: [UUID]) throws {
+        guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
+        for id in ids {
+            let previous = try revision(id).response.policy
+            guard previous.allowsStorage else { throw StorageFailure.corrupt }
+            let fallback = Representation(
+                effective: source, headers: ["Cache-Control": "no-cache"],
+                requested: previous.verifiedAt, received: previous.verifiedAt)
+            revisions[id]?.response = fallback
+            limitMetadata(for: id)
+        }
+        refreshID = nil
+        validatedBy = nil
+    }
+
     /// A 304 has no new bytes. Require the exact target and the same
     /// conditional request before applying its policy to a duplicate.
     func copiesValidated(with current: StoredRevision) throws -> [StoredRevision] {
@@ -10,6 +28,26 @@ extension StoredDocument {
         guard !sent.isEmpty else { throw ReadingError.stale }
         return try matchingBodies(at: url, digest: body.digest, byteCount: body.byteCount)
             .filter { $0.response.conditions(for: url) == sent }
+    }
+}
+
+extension CatalogDatabase {
+    /// Protect only matching old responses. A newly downloaded revision
+    /// cannot remove offline rights from a different prior representation.
+    func saveRevalidation(
+        _ record: StoredDocument, matching copies: [StoredRevision], for attempt: RefreshAttempt
+    ) throws {
+        let limited = try copies.compactMap { copy -> UUID? in
+            let policy = try record.revision(copy.id).response.policy
+            return policy.allowsQuotedAnchors ? nil : copy.id
+        }
+        if !limited.isEmpty {
+            guard record.policyReservation == attempt.id, record.refreshID == nil else {
+                throw ReadingError.stale
+            }
+            try policies.record(.requiresValidation(limited), for: attempt.id)
+        }
+        try save(record)
     }
 }
 
@@ -28,7 +66,12 @@ extension LibraryStore {
         guard updated.policy.allowsStorage else {
             return try finishRestricted(attempt, verified: updated.policy.verifiedAt, match: .validator)
         }
-        return try CatalogDatabase.transaction(files, .write, permit: attempt.permit) { db in
+        var committed = false
+        let acknowledge = { committed = true }
+        defer { if !committed { needsCleanup() } }
+        return try CatalogDatabase.transaction(
+            files, .write, permit: attempt.permit, didCommit: acknowledge
+        ) { db in
             var record = try db.current(attempt)
             let revision = try record.revision(attempt.publisher)
             guard revision.response == attempt.response else { throw ReadingError.stale }
@@ -54,7 +97,7 @@ extension LibraryStore {
             record.refreshID = nil
             record.validatedBy = attempt.id
             record.lastFailure = nil
-            try db.save(record)
+            try db.saveRevalidation(record, matching: copies, for: attempt)
             return .unchanged
         }
     }

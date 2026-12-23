@@ -40,7 +40,8 @@ extension LibraryStore {
             if refused, let installed {
                 do { try files.remove(installed.id, staged: false) } catch { complete = false }
             }
-            if !complete || (!refused && !committed) { needsCleanup() }
+            // Even a definite refusal may leave a stricter publisher policy to apply.
+            if !complete || !committed { needsCleanup() }
             if committed { await notifyRetirement(retired) }
             throw error
         }

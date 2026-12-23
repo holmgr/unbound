@@ -159,7 +159,7 @@ extension LibraryStore {
             record.onlineChange = nil
             record.onlineGeneration = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
-            try db.save(record)
+            try db.saveRevalidation(record, matching: matches, for: attempt)
             return unchanged ? .unchanged : .candidate(revision.id)
         }
     }
