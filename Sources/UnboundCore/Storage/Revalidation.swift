@@ -21,6 +21,27 @@ extension StoredDocument {
         validatedBy = nil
     }
 
+    func applying(_ decision: PolicyJournal.Entry, from attempt: UUID, scope: Protection) throws -> Self {
+        var document = self
+        switch decision {
+        case .checking: break
+        case .requiresValidation(let ids): try document.suspendReuse(of: ids)
+        case .withdrawn(let ids, let verified):
+            guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
+            _ = try document.withdraw(ids, verified: verified, generation: attempt, scope: scope)
+        }
+        return document
+    }
+
+    /// An unreadable decision could have named any copy, so none can be reused
+    /// until the publisher confirms it. Other documents are unaffected.
+    mutating func suspendAllReuse() throws {
+        let stored = revisions.filter { $1.response.policy.allowsStorage }.map(\.key)
+        if !stored.isEmpty { try suspendReuse(of: stored) }
+        refreshID = nil
+        validatedBy = nil
+    }
+
     /// A 304 has no new bytes. Require the exact target and the same
     /// conditional request before applying its policy to a duplicate.
     func copiesValidated(with current: StoredRevision) throws -> [StoredRevision] {

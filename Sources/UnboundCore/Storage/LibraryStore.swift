@@ -12,7 +12,7 @@ package enum StorageCheckpoint: Sendable {
     case willCommitUpgrade
     case willCommitActivation, committedActivation
     case willCommitRemoval, committedRemoval
-    case authorizedRestriction, willWriteRestrictionFallback
+    case authorizedRestriction
     case journaledWithdrawal, recordedOnlinePolicy, removedRevokedBody
 }
 

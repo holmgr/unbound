@@ -34,9 +34,16 @@ struct PolicyJournal: Sendable {
     private static let maximum = 4 * 1024 * 1024
 
     func reserve(_ attempt: UUID) throws {
-        let handle = try openRecord(attempt, creating: true, writing: true)
+        let bytes = try seal(.checking, for: attempt)
+        try Task.checkCancellation()
+        try create(files.policyPath(attempt), with: bytes)
+    }
+
+    private func create(_ url: URL, with bytes: Data) throws {
+        let handle = try openFile(url, creating: true)
         defer { try? handle.close() }
-        try write(seal(.checking, for: attempt), to: handle)
+        try files.write(bytes, handle: handle)
+        try files.finish(handle)
         try syncDirectory()
     }
 
@@ -48,20 +55,12 @@ struct PolicyJournal: Sendable {
     }
 
     func record(_ entry: Entry, for attempt: UUID) throws {
-        guard entry != .checking else { throw StorageFailure.conflict }
-        try replaceChecking(with: seal(entry, for: attempt), attempt: attempt)
+        guard entry != .checking, try read(attempt) == .checking else { throw StorageFailure.conflict }
+        try create(files.restrictionPath(attempt), with: seal(entry, for: attempt))
     }
 
-    private func replaceChecking(with bytes: Data, attempt: UUID) throws {
-        let handle = try openRecord(attempt, creating: false, writing: true)
-        defer { try? handle.close() }
-        guard try decode(handle, attempt: attempt) == .checking else { throw StorageFailure.conflict }
-        try write(bytes, to: handle)
-    }
-
-    /// Called only in the writer transaction after authenticating the current
-    /// checking record. A concurrent reader or immutable inode can prevent an
-    /// in-place update. Publish an independent terminal entry in that case.
+    /// Called only in the writer transaction. The terminal entry is a separate
+    /// file, so an interrupted write cannot damage the checking record.
     /// Always allow SQLite to commit the restriction, even on a full volume.
     func restrict(_ entry: Entry, for attempt: UUID, checkpoint: (StorageCheckpoint) -> Void = { _ in })
         -> Bool
@@ -74,23 +73,13 @@ struct PolicyJournal: Sendable {
         else { return false }
         checkpoint(.authorizedRestriction)
         do {
-            try replaceChecking(with: bytes, attempt: attempt)
+            // This create-only write needs no live key or PDF access.
+            try create(files.restrictionPath(attempt), with: bytes)
             return true
         } catch {
-            checkpoint(.willWriteRestrictionFallback)
-            do {
-                // This one create-only write needs no live key or PDF access.
-                let handle = try openFile(files.restrictionPath(attempt), creating: true, writing: true)
-                defer { try? handle.close() }
-                try write(bytes, to: handle)
-                try syncDirectory()
-                return true
-            } catch {
-                // Invalidate the old checking record if storage cannot accept
-                // either write. A missing or torn record blocks future reads.
-                _ = unlink(files.policyPath(attempt).path)
-                return false
-            }
+            // A missing or torn record suspends reuse of this document.
+            _ = unlink(files.policyPath(attempt).path)
+            return false
         }
     }
 
@@ -98,34 +87,20 @@ struct PolicyJournal: Sendable {
         try permit.require(files.scope)
         var shape = stat()
         if lstat(files.restrictionPath(attempt).path, &shape) == 0 {
-            let handle = try openRecord(attempt, creating: false, writing: false, restriction: true)
-            defer { try? handle.close() }
-            let decision = try decode(handle, attempt: attempt)
+            let decision = try decode(files.restrictionPath(attempt), attempt: attempt)
             guard decision != .checking else { throw StorageFailure.corrupt }
             return decision
         }
         guard errno == ENOENT else { throw StorageFailure.unavailable }
-        let handle = try openRecord(attempt, creating: false, writing: false)
-        defer { try? handle.close() }
-        return try decode(handle, attempt: attempt)
+        return try decode(files.policyPath(attempt), attempt: attempt)
     }
 
-    private func openRecord(_ attempt: UUID, creating: Bool, writing: Bool, restriction: Bool = false) throws
-        -> FileHandle
-    {
-        try permit.require(files.scope)
-        try Task.checkCancellation()
-        let url = restriction ? files.restrictionPath(attempt) : files.policyPath(attempt)
-        return try openFile(url, creating: creating, writing: writing)
-    }
-
-    private func openFile(_ url: URL, creating: Bool, writing: Bool) throws -> FileHandle {
-        var flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (writing ? O_RDWR : O_RDONLY)
-        if creating { flags |= O_CREAT | O_EXCL }
+    private func openFile(_ url: URL, creating: Bool) throws -> FileHandle {
+        let flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (creating ? O_RDWR | O_CREAT | O_EXCL : O_RDONLY)
         let fd = Darwin.open(url.path, flags, 0o600)
         guard fd >= 0 else {
             switch errno {
-            case ENOENT, ELOOP: throw StorageFailure.corrupt
+            case ENOENT, ELOOP, EACCES, EPERM, EIO: throw StorageFailure.corrupt
             case EEXIST: throw StorageFailure.conflict
             case ENOSPC, EDQUOT: throw StorageFailure.outOfSpace
             default: throw StorageFailure.unavailable
@@ -136,12 +111,15 @@ struct PolicyJournal: Sendable {
         guard fstat(fd, &shape) == 0, shape.st_mode & S_IFMT == S_IFREG, shape.st_nlink == 1,
             shape.st_size <= Self.maximum
         else { throw StorageFailure.corrupt }
-        guard flock(fd, (writing ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else { throw StorageFailure.conflict }
+        guard flock(fd, (creating ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else { throw StorageFailure.conflict }
         return handle
     }
 
-    private func decode(_ handle: FileHandle, attempt: UUID) throws -> Entry {
-        guard let data = try handle.read(upToCount: Self.maximum + 1), !data.isEmpty,
+    private func decode(_ url: URL, attempt: UUID) throws -> Entry {
+        try Task.checkCancellation()
+        let handle = try openFile(url, creating: false)
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: Self.maximum + 1), !data.isEmpty,
             data.count <= Self.maximum
         else { throw StorageFailure.corrupt }
         let clear = try permit.decode(data, for: .policy(attempt), in: files.scope)
@@ -155,13 +133,5 @@ struct PolicyJournal: Sendable {
         let bytes = try permit.encode(JSONEncoder().encode(entry), for: .policy(attempt), in: files.scope)
         guard bytes.count <= Self.maximum else { throw StorageFailure.tooLarge }
         return bytes
-    }
-
-    private func write(_ bytes: Data, to handle: FileHandle) throws {
-        // A torn replacement must never decode as the old checking entry.
-        try handle.seek(toOffset: 0)
-        try handle.truncate(atOffset: 0)
-        try files.write(bytes, handle: handle)
-        try files.finish(handle)
     }
 }
