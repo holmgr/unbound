@@ -5,7 +5,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [true, false])
+@Test(.libraryFixture, arguments: [true, false])
 @MainActor
 func noStoreRevokesPreparedViewsAndQuotesEvenWhenBodyRemovalFails(matching304: Bool) async throws {
     let space = try ScratchSpace()
@@ -53,7 +53,7 @@ func noStoreRevokesPreparedViewsAndQuotesEvenWhenBodyRemovalFails(matching304: B
     await #expect(throws: ReadingError.restricted) { try await reader.openSaved(id, from: cold) }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func onlineWithdrawalOfAnOlderRevisionKeepsTheNewDefaultAndItsPin(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -79,7 +79,7 @@ func onlineWithdrawalOfAnOlderRevisionKeepsTheNewDefaultAndItsPin(scope: Protect
     #expect(try await p.manager.openSaved(id, from: p.store).revision == newer)
 }
 
-@Test(arguments: [true, false], [true, false]) @MainActor
+@Test(.libraryFixture, arguments: [true, false], [true, false]) @MainActor
 func withdrawnCopiesArePurgedAfterLateLockAndFailedUnlinksAreRetried(lock: Bool, obstruct: Bool) async throws
 {
     let owner = StorageOwner()
@@ -144,7 +144,7 @@ private enum PolicyObstacle: CaseIterable, Sendable {
     case sharedReader, readOnly, immutable, sharedAndFull
 }
 
-@Test(arguments: [Protection.ordinary, .protected], PolicyObstacle.allCases) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], PolicyObstacle.allCases) @MainActor
 private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
     scope: Protection, obstacle: PolicyObstacle
 ) async throws {

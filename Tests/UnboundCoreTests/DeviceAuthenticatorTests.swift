@@ -42,7 +42,7 @@ private actor KeyAttempt: OwnerChallenge {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func enrollmentIsExplicitRereadsTheStoredKeyAndRequiresANewPromptEveryTime() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -80,7 +80,7 @@ func enrollmentIsExplicitRereadsTheStoredKeyAndRequiresANewPromptEveryTime() asy
     await #expect(throws: ReadingError.closed) { try await owner.setUpPrivateLibrary() }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func cancellationKeychainFailureAndWrongCredentialsLeaveTheLibraryLocked() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -112,7 +112,7 @@ func cancellationKeychainFailureAndWrongCredentialsLeaveTheLibraryLocked() async
     #expect(throws: ReadingError.locked) { try owner.permit() }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func aHiddenOrRelockedWindowCannotFetchAKeyAfterTheSystemPrompt() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -139,7 +139,7 @@ func aHiddenOrRelockedWindowCannotFetchAKeyAfterTheSystemPrompt() async throws {
     #expect(space.files.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func cancelledSetupCannotLeavePermissionToEnrollOnTheNextUnlock() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -159,7 +159,7 @@ func cancelledSetupCannotLeavePermissionToEnrollOnTheNextUnlock() async throws {
     #expect(space.files.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func lockingADelayedPromptAllowsAnIndependentRetryBeforeTheOldCallback() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

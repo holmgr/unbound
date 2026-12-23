@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedLinksSortByIntentionalReadingIndependentOfChecksAndPins() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -53,7 +53,7 @@ func rememberedLinksSortByIntentionalReadingIndependentOfChecksAndPins() async t
     #expect(accepted.lastRead == dates.now && accepted.revision == choice.id && !accepted.hasUpdate)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedLinkMetadataSurvivesMissingBytesAndDoesNotAdvertiseOfflineAccess() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -72,7 +72,7 @@ func rememberedLinkMetadataSurvivesMissingBytesAndDoesNotAdvertiseOfflineAccess(
     #expect(checked.reuse == .connectionRequired && !checked.canPin && checked.byteCount == 0)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedLinkNamesDisappearWithTheirPrivateGrant() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

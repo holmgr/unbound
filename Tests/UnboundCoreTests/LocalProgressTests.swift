@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localProgressOrdersTwoWindowsAndKeepsPassiveRestorationSeparate() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -43,7 +43,7 @@ func localProgressOrdersTwoWindowsAndKeepsPassiveRestorationSeparate() async thr
     #expect(try Data(contentsOf: file) == bytes)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localProgressRejectsLateProtectedWritesAndExposesInterruptedSavesOnlyAfterUnlock() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkSettingsPersistOnlyAcknowledgedChangesAndRejectReplayedControls() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -61,7 +61,7 @@ func windowLinkSettingsPersistOnlyAcknowledgedChangesAndRejectReplayedControls()
     #expect(server.requests.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

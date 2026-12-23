@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: ["public", "no-cache", "no-store"]) @MainActor
+@Test(.libraryFixture, arguments: ["public", "no-cache", "no-store"]) @MainActor
 func firstLinkViewCannotPublishAcrossReadersOrReplaceANewerOpen(policy: String) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -38,7 +38,7 @@ func firstLinkViewCannotPublishAcrossReadersOrReplaceANewerOpen(policy: String) 
     #expect(server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func firstLinkViewRejectsWithdrawalBetweenInstallationAndFirstPaint() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -64,7 +64,7 @@ func firstLinkViewRejectsWithdrawalBetweenInstallationAndFirstPaint() async thro
     #expect(server.requests.count == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func firstNoCacheViewSurvivesOnlyEquivalentRevalidationOfItsExactResponse(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

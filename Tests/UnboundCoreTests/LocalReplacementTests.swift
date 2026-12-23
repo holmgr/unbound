@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localReplacementRequiresConsentAndIsBoundToOneOpening() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -42,7 +42,7 @@ func localReplacementRequiresConsentAndIsBoundToOneOpening() async throws {
     second.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func changedAgainCorruptAmbiguousAndLockedReplacementsPreserveTheReader() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func automaticChecksRespectPublisherFreshnessOnOpenAndWhenCatchingUp() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -48,7 +48,7 @@ func automaticChecksRespectPublisherFreshnessOnOpenAndWhenCatchingUp() async thr
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func failedChecksBackOffAcrossRestartAndResetAfterAValidatedResponse() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -99,7 +99,7 @@ func failedChecksBackOffAcrossRestartAndResetAfterAValidatedResponse() async thr
     #expect(server.requests.count == 6)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func scheduledChecksRecheckConsentAndAuthorizationAfterEnumerating() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -137,7 +137,7 @@ func scheduledChecksRecheckConsentAndAuthorizationAfterEnumerating() async throw
     #expect(server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func interruptedAttemptsHaveABoundedDelayAndManualRetryStillWorks() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

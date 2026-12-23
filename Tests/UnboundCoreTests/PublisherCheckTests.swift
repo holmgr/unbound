@@ -28,7 +28,7 @@ private func observeCheck(_ ready: @Sendable () async -> Bool) async throws {
     }
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func overlappingOrdinaryChecksShareOneResponseAndOneRevision(scheduled: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -89,7 +89,7 @@ func overlappingOrdinaryChecksShareOneResponseAndOneRevision(scheduled: Bool) as
     #expect(await store.checks.subscribers(for: id) == 0)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -123,7 +123,7 @@ func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Boo
     #expect(try await store.item(id, permit: grant).lastFailure == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func checkingWindowsKeepTheirPrivateGrantsIndependentAndCancelTheLastWaiter() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -168,7 +168,7 @@ func checkingWindowsKeepTheirPrivateGrantsIndependentAndCancelTheLastWaiter() as
     #expect(try await store.item(id, permit: b).lastFailure == .interrupted)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -222,7 +222,7 @@ func checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch() async throws {
     }
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func switchingToManualDuringAJobStopsOnlyAutomaticWork(automatic: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -261,7 +261,7 @@ func switchingToManualDuringAJobStopsOnlyAutomaticWork(automatic: Bool) async th
     #expect(try reader.perform(.read).revision == first.revision)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func closingTheFirstOrdinaryReaderLeavesOnlyAuthorizedSubscribers(closeBoth: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -301,7 +301,7 @@ func closingTheFirstOrdinaryReaderLeavesOnlyAuthorizedSubscribers(closeBoth: Boo
     #expect(await store.checks.subscribers(for: id) == 0)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func scheduledRefreshCannotInvalidateAForegroundValidationBetweenRequestAndPublication() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -343,7 +343,7 @@ func scheduledRefreshCannotInvalidateAForegroundValidationBetweenRequestAndPubli
     #expect(try await store.item(document, permit: permit).reuse == .connectionRequired)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -397,7 +397,7 @@ func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) as
     #expect(server.requests.count == (lock ? 3 : 4))
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func removingLinkStopsThisPublishersActiveAndQueuedChecksAndRejectsLateTransfers() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -506,7 +506,7 @@ private final class ConsentRoute: PublisherRoute {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected], StopPoint.allCases) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], StopPoint.allCases) @MainActor
 private func crossStoreOptOutStopsAnAutomaticCheckAtEveryDispatchBoundary(scope: Protection, point: StopPoint)
     async throws
 {
@@ -566,7 +566,7 @@ private func crossStoreOptOutStopsAnAutomaticCheckAtEveryDispatchBoundary(scope:
     #expect(try reader.perform(.read).revision == first.revision)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -588,6 +588,7 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     }
     defer { download.cancel() }
     let arrived: Void? = try? await observeCheck { received.withLock { $0 } }
+    #expect(server.requests.count == 1)
     try #require(arrived != nil, "The fixture must deliver the PDF before stalling")
     try await peer.setUpdates(.manualOnly, for: id, permit: p.reader.permit())
     let stopped: Void? = try? await observeCheck { await store.checks.subscribers(for: id) == 0 }
@@ -601,7 +602,7 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     #expect(explicit == .candidate(offer.id) && server.requests.count == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore(
     scope: Protection, joining: Bool
 ) async throws {

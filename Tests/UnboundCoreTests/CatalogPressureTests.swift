@@ -31,7 +31,7 @@ extension LibraryStore {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func fullCatalogRejectsAPublisherCommitAndKeepsTheLastGoodPinnedVersion(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -68,7 +68,7 @@ func fullCatalogRejectsAPublisherCommitAndKeepsTheLastGoodPinnedVersion(scope: P
     #expect(try p.reader.perform(.inspect).revision == current.revision)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func fullCatalogKeepsAnInterruptedProgressWarningUntilTheSameEditCanBeRetried(scope: Protection) async throws
 {
     let p = try await HistoryLibrary(scope)
@@ -88,7 +88,7 @@ func fullCatalogKeepsAnInterruptedProgressWarningUntilTheSameEditCanBeRetried(sc
     #expect(updated.anchor == SourcePosition(page: 2, offset: 0))
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func fullCatalogCannotReviveAWithdrawnResponseOrItsSavedText(scope: Protection, matching304: Bool)
     async throws
 {
@@ -131,7 +131,7 @@ func fullCatalogCannotReviveAWithdrawnResponseOrItsSavedText(scope: Protection, 
     #expect(snapshots.allSatisfy { $0.range(of: Data("Compare the two readings".utf8)) == nil })
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func fullCatalogCannotRestoreOfflineRightsAfterRevalidationBecomesMandatory(
     scope: Protection, matching304: Bool
 ) async throws {
@@ -176,7 +176,7 @@ func fullCatalogCannotRestoreOfflineRightsAfterRevalidationBecomesMandatory(
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func rejectedRefreshReservationIsCollectedOnTheNextAuthorizedRead(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -196,7 +196,7 @@ func rejectedRefreshReservationIsCollectedOnTheNextAuthorizedRead(scope: Protect
     #expect(try await p.store.item(id, permit: p.permit).reuse == .offline)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func revalidationRecoveryKeepsTheEffectiveURLForLaterWithdrawal(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }

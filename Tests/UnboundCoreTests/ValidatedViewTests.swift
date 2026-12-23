@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func backgroundValidationNeverAuthorizesOpeningOrAcceptingARestrictedView() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -34,7 +34,7 @@ func backgroundValidationNeverAuthorizesOpeningOrAcceptingARestrictedView() asyn
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"a\"", "\"b\""])
 }
 
-@Test(arguments: [true, false])
+@Test(.libraryFixture, arguments: [true, false])
 @MainActor
 func onlineReopenValidatesOneRestrictedViewAndNeverEnablesOfflineReuse(conditional: Bool) async throws {
     let space = try ScratchSpace()
@@ -76,7 +76,7 @@ func onlineReopenValidatesOneRestrictedViewAndNeverEnablesOfflineReuse(condition
     #expect(try reader.perform(.read).anchor == position)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func acknowledgmentIsBoundToOneOpenTicketWindowAndExactCheckEvenAtTheSameTime() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -121,7 +121,7 @@ func acknowledgmentIsBoundToOneOpenTicketWindowAndExactCheckEvenAtTheSameTime() 
     #expect(server.requests.dropFirst().allSatisfy { $0.fields["if-none-match"] == "\"a\"" })
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func onlineReopenNeverSubstitutesAnotherEditionOrAPolicyWithdrawal() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -30,7 +30,7 @@ extension LibraryStore {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func pinAndReopenTheProtectedManualAfterACompleteStoreRestart() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -74,7 +74,7 @@ func pinAndReopenTheProtectedManualAfterACompleteStoreRestart() async throws {
     #expect(hidden)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func independentLibraryFixturesHaveDistinctSourcesEvenWithIdenticalBodiesAndResponses() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -92,7 +92,7 @@ func independentLibraryFixturesHaveDistinctSourcesEvenWithIdenticalBodiesAndResp
     #expect(first.source.host == second.source.host)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func noStoreCannotStartAStageAndRevalidationBlocksReopenAndPinAtExpiry() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -137,7 +137,7 @@ func noStoreCannotStartAStageAndRevalidationBlocksReopenAndPinAtExpiry() async t
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func damagedOrMissingStorageCannotReportOfflineReadyOrBecomePinned() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -161,7 +161,7 @@ func damagedOrMissingStorageCannotReportOfflineReadyOrBecomePinned() async throw
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func cachedMaterialCannotCrossWindowsOrOutliveItsReuseDeadline() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -181,7 +181,7 @@ func cachedMaterialCannotCrossWindowsOrOutliveItsReuseDeadline() async throws {
     other.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func discoveryListsOnlyCommittedRecordsInsideTheAuthorizedScope() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -208,7 +208,7 @@ func discoveryListsOnlyCommittedRecordsInsideTheAuthorizedScope() async throws {
     normal.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func unrelatedKeyCannotStartAStageOrAddAnUnreadableDocumentToTheVault() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -244,7 +244,7 @@ func unrelatedKeyCannotStartAStageOrAddAnUnreadableDocumentToTheVault() async th
     same.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func evenAnEmptyProtectedCatalogStaysBoundToItsOriginalKey() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

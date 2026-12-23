@@ -13,7 +13,7 @@ import UnboundFixtures
     #expect(await queue.flush() == .saved)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func firstLinkAndPassiveReopenRestoreEachSceneBeforeTheFirstPageTurn(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -76,7 +76,7 @@ func firstLinkAndPassiveReopenRestoreEachSceneBeforeTheFirstPageTurn(scope: Prot
     #expect(server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func connectionRequiredRecordsADestinationWithoutGrantingTheNextView() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -23,7 +23,7 @@ extension LibraryStore {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func removedDownloadRecognizesAnIdenticalResponseAndRestoresTheSavedPassage(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -66,7 +66,7 @@ func removedDownloadRecognizesAnIdenticalResponseAndRestoresTheSavedPassage(scop
     #expect(record.revisions[item.revision]?.detached == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func removedDownloadDistinguishesARealChangeAndForgetsMatchingRestrictedContent() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryNoticeIsBoundToOneUnlockAndAcknowledgesOnlyReviewedMarkers() async throws {
     let directory = try ScratchSpace()
     defer { try? directory.remove() }
@@ -47,7 +47,7 @@ func recoveryNoticeIsBoundToOneUnlockAndAcknowledgesOnlyReviewedMarkers() async 
     #expect(reopened.anchor.page == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryNoticeRejectsAnAlteredMarkerAndRollsBackTheWholeAcknowledgement() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -73,7 +73,7 @@ func recoveryNoticeRejectsAnAlteredMarkerAndRollsBackTheWholeAcknowledgement() a
     #expect(try await owner.interruptions(in: store) == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryNoticeRemembersAQueuedPrivateMoveEvenBeforeAnyWriteStarts() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -112,7 +112,7 @@ func recoveryNoticeRemembersAQueuedPrivateMoveEvenBeforeAnyWriteStarts() async t
     #expect(restored.anchor.page == 0)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func cleanQuitKeepsAnEncryptedWarningForAPrivateEditLockedBeforeItsWorkerStarts() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -152,7 +152,7 @@ func cleanQuitKeepsAnEncryptedWarningForAPrivateEditLockedBeforeItsWorkerStarts(
     #expect(try await session.interruptions(in: fresh) == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func sealedRecoveryCanOnlyAppendOnceToTheAuthenticatedCatalogAndCanRetryUnavailableStorage() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

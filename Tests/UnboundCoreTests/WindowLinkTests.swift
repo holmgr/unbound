@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkRechecksTheDeadlineWithoutAnyNetworkOrReaderActivity() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -38,7 +38,7 @@ func windowLinkRechecksTheDeadlineWithoutAnyNetworkOrReaderActivity() async thro
     #expect(monitor.choices.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkReconcilesAChangedPolicyAtWakeAndClearsAllMetadataAtLock() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -77,7 +77,7 @@ func windowLinkReconcilesAChangedPolicyAtWakeAndClearsAllMetadataAtLock() async 
     #expect(monitor.status == .inactive && monitor.item == nil && monitor.host == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkShowsACandidateWithoutChangingTheViewportAndDetachesOnReplacement() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -108,7 +108,7 @@ func windowLinkShowsACandidateWithoutChangingTheViewportAndDetachesOnReplacement
     #expect(monitor.status == .inactive && monitor.attach() == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkChecksOnDemandAfterAFailureWithoutSwitchingTheDocument() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -162,7 +162,7 @@ func windowLinkChecksOnDemandAfterAFailureWithoutSwitchingTheDocument() async th
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"a\"", "\"b\"", "\"b\""])
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func windowLinkRejectsLateChecksAfterCancellationOrLock(lock: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

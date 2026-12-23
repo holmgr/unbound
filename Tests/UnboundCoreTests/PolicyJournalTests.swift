@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func policyJournalReservesOneAttemptAndNeverReturnsToChecking(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -45,7 +45,7 @@ func policyJournalReservesOneAttemptAndNeverReturnsToChecking(scope: Protection)
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func policyJournalRejectsIncompleteFilesLinksAndARevokedWriter() throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -76,7 +76,7 @@ func policyJournalRejectsIncompleteFilesLinksAndARevokedWriter() throws {
     #expect(try Data(contentsOf: target) == original)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func inFlightPolicyReservationsSurviveRecoveryAndRetireWithTheirOwnAttempt(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -98,7 +98,7 @@ func inFlightPolicyReservationsSurviveRecoveryAndRetireWithTheirOwnAttempt(scope
     #expect(try await p.store.item(id, permit: p.permit).lastFailure == .offline)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func damagedPolicyReservationBlocksPublicationAndUnrelatedOrphanCleanup(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -119,7 +119,7 @@ func damagedPolicyReservationBlocksPublicationAndUnrelatedOrphanCleanup(scope: P
     #expect(try files.inventory().policies == [orphan])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func fallbackPolicyWriteRequiresACurrentAuthenticatedCheckingRecord() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -13,7 +13,7 @@ extension LibraryStore {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func revisionLeaseFollowsFirstViewEachWindowAndTheActualDisplayedRevision(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -58,7 +58,7 @@ func revisionLeaseFollowsFirstViewEachWindowAndTheActualDisplayedRevision(scope:
     #expect(try await another.canReclaim(b.id, permit: permit))
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func revisionLeaseRejectsOpeningDuringReclamationAndNeverGrantsPublisherAccess() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -99,7 +99,7 @@ func revisionLeaseRejectsOpeningDuringReclamationAndNeverGrantsPublisherAccess()
     try await manager.confirmRemoval(forget)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func revisionLeaseRejectsWrongScopeRevocationAndAnUntrustedMarker() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

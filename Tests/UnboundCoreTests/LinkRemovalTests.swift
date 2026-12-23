@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
 @MainActor
 func linkRemovalPersistsOnlyTheRequestedStateAndNeverTouchesAnotherDocument(
     scope: Protection, action: LinkRemoval.Action
@@ -91,7 +91,7 @@ func linkRemovalPersistsOnlyTheRequestedStateAndNeverTouchesAnotherDocument(
     #expect(try await cold.documentIDs(permit: grant) == [other.id])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func linkRemovalRejectsStaleConsentWrongWindowsAndReauthorization() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -125,7 +125,7 @@ func linkRemovalRejectsStaleConsentWrongWindowsAndReauthorization() async throws
     #expect(try await store.item(item.id, permit: first.permit()).isPinned)
 }
 
-@Test(arguments: [StorageCheckpoint.willCommitRemoval, .committedRemoval]) @MainActor
+@Test(.libraryFixture, arguments: [StorageCheckpoint.willCommitRemoval, .committedRemoval]) @MainActor
 func linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock(stop: StorageCheckpoint) async throws
 {
     let space = try ScratchSpace()
@@ -155,7 +155,7 @@ func linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock(stop: St
     if !committed { try await peer.openSaved(item.id, from: store) }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func linkRemovalInvalidatesAnInflightRefreshFromAnotherStore() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -177,7 +177,7 @@ func linkRemovalInvalidatesAnInflightRefreshFromAnotherStore() async throws {
     #expect(try await second.item(item.id, permit: permit).reuse == .connectionRequired)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func linkRemovalReportsIncompleteCleanupWithoutRestoringReusePermission() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -201,7 +201,7 @@ func linkRemovalReportsIncompleteCleanupWithoutRestoringReusePermission() async 
     #expect(try await store.recover(permit: permit).orphans == 1)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func linkRemovalDoesNotRecreateAndHoldAFileDescriptorForEachRetiredRevision() async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func downloadUsageCountsEachInstalledObjectWithFramingAndTracksRemoval(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func downloadUsageCountsEachInstalledObjectWithFramingAndTracksRemoval(scope: Pr
     await #expect(throws: ReadingError.stale) { try await store.downloadUsage(permit: permit) }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func downloadUsageIgnoresMissingAndUnreferencedFilesAndNeverFollowsLinks() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

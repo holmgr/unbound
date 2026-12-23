@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func firstLinkAndRefreshRejectOverflowWithoutPublishingOrLeavingTheNewBytes(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
@@ -44,7 +44,7 @@ func firstLinkAndRefreshRejectOverflowWithoutPublishingOrLeavingTheNewBytes(scop
     #expect(fresh.anchor == SourcePosition(page: 1, offset: 334))
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func downloadingAnotherLinkUsesEligibleHistoryWithoutRemovingThePinnedDefault() async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }
@@ -65,7 +65,7 @@ func downloadingAnotherLinkUsesEligibleHistoryWithoutRemovingThePinnedDefault() 
     #expect(try await p.reader.revisionChoices(in: p.store).isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func publisherAdmissionRetiresOlderSurplusAndNeverDropsADeferredOfferOnFailure() async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }

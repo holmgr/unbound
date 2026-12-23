@@ -64,7 +64,7 @@ import UnboundFixtures
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func reducingDownloadLimitKeepsTheDefaultDeferredPublisherAndAnOpenPriorRevision(scope: Protection)
     async throws
 {
@@ -108,7 +108,7 @@ func reducingDownloadLimitKeepsTheDefaultDeferredPublisherAndAnOpenPriorRevision
     #expect(try await independent.downloadUsage(permit: p.permit).count == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func interruptedUserWorkProtectsItsDocumentUntilTheNoticeIsResolved() async throws {
     let p = try await HistoryLibrary(.protected)
     defer { p.close() }
@@ -124,7 +124,7 @@ func interruptedUserWorkProtectsItsDocumentUntilTheNoticeIsResolved() async thro
     #expect(try await p.store.recover(permit: p.permit) == RecoveryReport())
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func downloadRetentionPrefersTheTwoMostRecentAcceptedRevisionsThenReclaimsTheOldest() async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }
@@ -144,7 +144,7 @@ func downloadRetentionPrefersTheTwoMostRecentAcceptedRevisionsThenReclaimsTheOld
     #expect(p.space.files.filter { $0.pathExtension == "body" }.count == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func downloadLimitReviewRejectsChangedFilesChangedLimitsAndStaleOrForeignSessions() async throws {
     let p = try await HistoryLibrary(.protected)
     defer { p.close() }
@@ -171,7 +171,7 @@ func downloadLimitReviewRejectsChangedFilesChangedLimitsAndStaleOrForeignSession
     #expect(try await p.store.downloadUsage(permit: p.reader.permit()).limit == desired)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func acceptedRevisionsRetireSurplusAfterCommitAndRetryHeldHistoryOnRestart(openElsewhere: Bool) async throws {
     let p = try await HistoryLibrary(.protected)
     defer { p.close() }
@@ -205,7 +205,7 @@ func acceptedRevisionsRetireSurplusAfterCommitAndRetryHeldHistoryOnRestart(openE
     #expect(try await p.manager.revisionChoices(in: cold).map(\.id) == [c, b])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func cancellingAnAcceptanceBeforeCommitPreservesTheOldestCopyToo() async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }
@@ -229,7 +229,7 @@ func cancellingAnAcceptanceBeforeCommitPreservesTheOldestCopyToo() async throws 
     #expect(try await p.store.downloadUsage(permit: p.permit).count == 4)
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func failedDownloadDeletionIsRetriedOnTheNextAuthorizedOpenInTheSameProcess(
     scope: Protection, reduceLimit: Bool
 ) async throws {

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rollbackChangesOnlyTheConsentingReaderAndFutureOpensLeavingPublisherValidatorsOnB() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -42,7 +42,7 @@ func rollbackChangesOnlyTheConsentingReaderAndFutureOpensLeavingPublisherValidat
     fresh.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func explicitReturnToPriorCoordinatesWorksAfterThePassageWasDeleted() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -72,7 +72,7 @@ func explicitReturnToPriorCoordinatesWorksAfterThePassageWasDeleted() async thro
     restored.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func retentionOfAnOlderBodyCannotGrantPermissionToRollBackAfterExpiry() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

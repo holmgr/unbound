@@ -13,7 +13,7 @@ extension LibraryStore {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func verifiedInstallSurvivesFreshStoreAndRejectsDamageAndMissingBodies() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func verifiedInstallSurvivesFreshStoreAndRejectsDamageAndMissingBodies() async t
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func onlyValidPDFsCanBeInstalledAndExistingObjectsAreNeverOverwritten() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -73,7 +73,7 @@ func onlyValidPDFsCanBeInstalledAndExistingObjectsAreNeverOverwritten() async th
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func lateInstallCannotRunAfterLockOrCancellation() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -92,7 +92,7 @@ func lateInstallCannotRunAfterLockOrCancellation() async throws {
     #expect(space.files.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func aStagedBodyChangedDuringPDFValidationMustNotBePublished() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -110,7 +110,7 @@ func aStagedBodyChangedDuringPDFValidationMustNotBePublished() async throws {
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func stagedValidationChecksPageGeometryAtBothEdgesBeforePromotion() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

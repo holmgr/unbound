@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedReplacementChangesOnlyTheConsentingReaderAndFutureOpens() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -56,7 +56,7 @@ func rememberedReplacementChangesOnlyTheConsentingReaderAndFutureOpens() async t
     #expect(space.files.allSatisfy { !["body", "partial"].contains($0.pathExtension) })
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedReplacementRequiresMappingAndRejectsAnUnwritableLibrary() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -93,7 +93,7 @@ func rememberedReplacementRequiresMappingAndRejectsAnUnwritableLibrary() async t
     #expect(cold.anchor == target && cold.revision == offer.id)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedReplacementProtectsTheNewBookmarkAndRejectsLateAcceptance() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -122,7 +122,7 @@ func rememberedReplacementProtectsTheNewBookmarkAndRejectsLateAcceptance() async
     #expect(hidden)
 }
 
-@Test(arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
+@Test(.libraryFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
 @MainActor
 func rememberedReplacementHonorsCancellationAtTheTransactionBoundary(_ stop: StorageCheckpoint) async throws {
     let source = try ScratchSpace()

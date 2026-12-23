@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func acceptingARestrictedUpdateRevalidatesExactlyOnceAndDoesNotAdvanceThePeer() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -51,7 +51,7 @@ func acceptingARestrictedUpdateRevalidatesExactlyOnceAndDoesNotAdvanceThePeer() 
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func publisherChangingTheOfferDuringAcceptanceRequiresAnotherDecision() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

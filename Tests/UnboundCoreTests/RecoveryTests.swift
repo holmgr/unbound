@@ -5,7 +5,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryLeavesCommittedAndUnrelatedFilesAndDeclinesWhileAWriterIsActive() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -40,7 +40,7 @@ func recoveryLeavesCommittedAndUnrelatedFilesAndDeclinesWhileAWriterIsActive() a
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func unreadableOrMissingCatalogNeverCausesCleanup() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -67,7 +67,7 @@ func unreadableOrMissingCatalogNeverCausesCleanup() async throws {
     other.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryReportsMissingBodiesWithoutForgettingTheLink() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -84,7 +84,7 @@ func recoveryReportsMissingBodiesWithoutForgettingTheLink() async throws {
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryRefusesCleanupUntilEveryInterruptedSaveIsWellFormed() async throws {
     for scope in [Protection.ordinary, .protected] {
         let space = try ScratchSpace()
@@ -109,7 +109,7 @@ func recoveryRefusesCleanupUntilEveryInterruptedSaveIsWellFormed() async throws 
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryRefusesCleanupWhenAnUnknownRowMayOwnAPinnedBody() async throws {
     for scope in [Protection.ordinary, .protected] {
         let space = try ScratchSpace()
@@ -152,7 +152,7 @@ func recoveryRefusesCleanupWhenAnUnknownRowMayOwnAPinnedBody() async throws {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func recoveryDiscardsOnlyAbandonedViewMarkersAfterAuthenticatingTheCatalog() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -194,7 +194,7 @@ func recoveryDiscardsOnlyAbandonedViewMarkersAfterAuthenticatingTheCatalog() asy
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: symbolic.path) == bad.path)
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [CatalogKind.window, .local]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [CatalogKind.window, .local]) @MainActor
 func reclamationDoesNotLoseASaveWarningReclassifiedAsAnotherValidCatalogKind(
     scope: Protection, hiddenAs: CatalogKind
 ) async throws {

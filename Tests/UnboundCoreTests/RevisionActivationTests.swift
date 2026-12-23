@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func acceptBInOneReaderCloseALastValidateBAndRestoreEachWindowOffline() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -63,7 +63,7 @@ func acceptBInOneReaderCloseALastValidateBAndRestoreEachWindowOffline() async th
     fresh.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func duplicatedAndDeletedPassagesRequireConsentBeforeChangingTheDefault() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -98,7 +98,7 @@ func duplicatedAndDeletedPassagesRequireConsentBeforeChangingTheDefault() async 
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func expiredCandidateAndLockCannotChangeTheDisplayedOrDefaultRevision() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -122,7 +122,7 @@ func expiredCandidateAndLockCannotChangeTheDisplayedOrDefaultRevision() async th
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func readerMayChooseOneOfTheVerifiedPassagesButCannotInventADestination() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

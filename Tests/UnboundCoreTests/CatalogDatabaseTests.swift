@@ -5,7 +5,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func catalogEncryptsMetadataBeforeItReachesSQLiteAndReopensWithoutWindowState() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -69,7 +69,7 @@ func catalogEncryptsMetadataBeforeItReachesSQLiteAndReopensWithoutWindowState() 
     other.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func interruptedTransactionsRetainTheLastCommitAndItsRecoveryMarker() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -107,7 +107,7 @@ func interruptedTransactionsRetainTheLastCommitAndItsRecoveryMarker() async thro
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func futureCatalogIsNeverReinitializedOrSilentlyReplaced() throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -125,7 +125,7 @@ func futureCatalogIsNeverReinitializedOrSilentlyReplaced() throws {
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func catalogRefusesALinkAtTheActualDatabasePath() throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -144,7 +144,7 @@ func catalogRefusesALinkAtTheActualDatabasePath() throws {
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func missingOrCorruptLibraryProofNeverReenrollsAnExistingCatalog() async throws {
     let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
     try await owner.unlock()

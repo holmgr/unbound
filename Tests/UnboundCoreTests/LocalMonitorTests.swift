@@ -41,7 +41,7 @@ private func removeCoordinatedFile(_ file: URL) throws {
     try #require(result).get()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localMonitorReportsReplacementWhileKeepingTheOldRevisionAndBalancingTheScope() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -67,7 +67,7 @@ func localMonitorReportsReplacementWhileKeepingTheOldRevisionAndBalancingTheScop
     #expect(space.files.count == 1)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localMonitorReceivesMovesAndCoordinatedDeletionWithoutEditingTheFile() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -93,7 +93,7 @@ func localMonitorReceivesMovesAndCoordinatedDeletionWithoutEditingTheFile() asyn
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localMonitorSuppressesQueuedPrivateEventsAndStopsWhenItsOpeningIsReplaced() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -123,7 +123,7 @@ func localMonitorSuppressesQueuedPrivateEventsAndStopsWhenItsOpeningIsReplaced()
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localMonitorDisposalEndsAnAcquiredGrantWithoutClosingTheReader() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -145,7 +145,7 @@ func localMonitorDisposalEndsAnAcquiredGrantWithoutClosingTheReader() async thro
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localMonitorDetectsAReplacementBetweenReadingAndPresenterRegistration() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

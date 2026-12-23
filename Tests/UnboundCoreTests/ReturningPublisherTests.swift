@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: ["max-age=300", "no-store", "no-cache"]) @MainActor
+@Test(.libraryFixture, arguments: ["max-age=300", "no-store", "no-cache"]) @MainActor
 func returningPublisherReusesTheRetainedRevisionAndAppliesItsNewPolicy(policy: String) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -77,7 +77,7 @@ func returningPublisherReusesTheRetainedRevisionAndAppliesItsNewPolicy(policy: S
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func returningPublisherDoesNotRollBackTheAcceptedDefaultOrOtherWindows() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -129,7 +129,7 @@ func returningPublisherDoesNotRollBackTheAcceptedDefaultOrOtherWindows() async t
     #expect(try fresh.perform(.read).revision == b.id)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func returningPublisherKeepsARestrictedRedirectSeparateFromTheEarlierEffectiveURL() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -156,7 +156,7 @@ func returningPublisherKeepsARestrictedRedirectSeparateFromTheEarlierEffectiveUR
     #expect(try !MarkerCheck(marker).detectsFiles(in: space.root))
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func returningPublisherCanValidateTheDefaultAfterAnUnacceptedNoCacheCandidate() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -184,7 +184,7 @@ func returningPublisherCanValidateTheDefaultAfterAnUnacceptedNoCacheCandidate() 
     await #expect(throws: ReadingError.restricted) { try await fresh.openSaved(first.document, from: store) }
 }
 
-@Test(arguments: [false, true], ["no-store", "no-cache"]) @MainActor
+@Test(.libraryFixture, arguments: [false, true], ["no-store", "no-cache"]) @MainActor
 func returningPublisherRevocationPurgesMatchingCopiesInAnEarlierCatalog(use304: Bool, policy: String)
     async throws
 {
@@ -239,7 +239,7 @@ func returningPublisherRevocationPurgesMatchingCopiesInAnEarlierCatalog(use304: 
     await #expect(throws: ReadingError.restricted) { try await reader.openSaved(first.id, from: cold) }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func returningPublisherKeepsAnyCacheDirectivesOmittedFromThe304OnEachCopy() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

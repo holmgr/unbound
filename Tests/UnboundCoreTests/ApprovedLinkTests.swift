@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func approvedAddressResumesTheExactSourceOfflineWithItsExistingConsentAndPosition() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -38,7 +38,7 @@ func approvedAddressResumesTheExactSourceOfflineWithItsExistingConsentAndPositio
     #expect(try window.perform(.inspect).anchor == page.anchor)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func approvedNoCacheEntryValidatesEachReuseAndNoStoreNeverRegisters() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -71,7 +71,7 @@ func approvedNoCacheEntryValidatesEachReuseAndNoStoreNeverRegisters() async thro
     #expect(try await store.documentIDs(permit: reader.permit()) == [initial.document])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func approvedURLIsRejectedBeforeLookupOrTransportAcrossGrants() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -114,7 +114,7 @@ private enum ConcurrentDecision: CaseIterable, Sendable {
     case noStore, noCache, forget, removeDownload
 }
 
-@Test(arguments: [Protection.ordinary, .protected], ConcurrentDecision.allCases) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], ConcurrentDecision.allCases) @MainActor
 private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
     scope: Protection, decision: ConcurrentDecision
 ) async throws {
@@ -186,7 +186,8 @@ private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
     if scope == .protected { #expect(try !MarkerCheck(marker).detectsFiles(in: space.root)) }
 }
 
-@Test(arguments: [Protection.ordinary, .protected], ["public", "no-cache", "no-store"]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], ["public", "no-cache", "no-store"])
+@MainActor
 private func overlappingApprovedViewsReuseOnlyWhatTheWinnerAllows(scope: Protection, policy: String)
     async throws
 {

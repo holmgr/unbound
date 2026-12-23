@@ -28,7 +28,7 @@ func replaceFile(_ url: URL, contents: Data) throws {
     try #require(result).get()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localSnapshotSurvivesCoordinatedReplacementAndRemovalWithoutImport() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -56,7 +56,7 @@ func localSnapshotSurvivesCoordinatedReplacementAndRemovalWithoutImport() async 
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localFilesRejectUnsafeInputsAndBalanceOnlyAcquiredScopes() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

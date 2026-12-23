@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func laterBelongsToOneWindowAndOnlyToTheCandidateTheReaderSaw() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -48,7 +48,7 @@ func laterBelongsToOneWindowAndOnlyToTheCandidateTheReaderSaw() async throws {
     restored.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func lockedReadersAndAnOnlineOnlyChangeCannotExposeAPreviousUpdateOffer() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

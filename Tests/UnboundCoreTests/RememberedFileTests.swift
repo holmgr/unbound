@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedFileRestoresTheExactPassageWithoutKeepingAPDF() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -62,7 +62,7 @@ func rememberedFileRestoresTheExactPassageWithoutKeepingAPDF() async throws {
     #expect(try next.originalBytes(for: restored.revision) == bytes)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedFileRemainsProtectedAndCannotBeOpenedWithAnUnrelatedGrant() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -102,7 +102,7 @@ func rememberedFileRemainsProtectedAndCannotBeOpenedWithAnUnrelatedGrant() async
     #expect(hidden)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func rememberedFileAuthenticatesLocalRecordsBeforeCleaningUpOrphans() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

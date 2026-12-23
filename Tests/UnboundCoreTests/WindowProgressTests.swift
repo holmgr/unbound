@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowProgressCoalescesRapidChangesWithoutPromotingPassiveReads() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -43,7 +43,7 @@ func windowProgressCoalescesRapidChangesWithoutPromotingPassiveReads() async thr
     #expect(progress.status == .inactive)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowProgressDoesNotAcknowledgeARejectedWriteAndRetriesTheLatestInput() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -77,7 +77,7 @@ func windowProgressDoesNotAcknowledgeARejectedWriteAndRetriesTheLatestInput() as
     #expect(try await store.recover(permit: next.permit()).interrupted == 0)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowProgressDropsUnsealedPrivateWorkOnRevocation() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -105,7 +105,7 @@ func windowProgressDropsUnsealedPrivateWorkOnRevocation() async throws {
     #expect(current.anchor.page == 1)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowProgressTracksNavigationAndSearchButNeverPromotesBackgroundViewportChanges() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -150,7 +150,7 @@ func windowProgressTracksNavigationAndSearchButNeverPromotesBackgroundViewportCh
     #expect(display.progress.status == .inactive)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func focusedPreferencesPreserveThePreferredPassageAndNavigationOrderAcrossWindows() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -208,7 +208,7 @@ func focusedPreferencesPreserveThePreferredPassageAndNavigationOrderAcrossWindow
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func lateAppearanceSavesNeverOverwriteNewerPreferencesOrChangeTheNavigationSequence() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -240,7 +240,7 @@ func lateAppearanceSavesNeverOverwriteNewerPreferencesOrChangeTheNavigationSeque
     #expect(result.history.windows[owner.id]?.style == style)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowProgressStopsOnANoStoreDowngradeWithoutBlockingTheNextOpen() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

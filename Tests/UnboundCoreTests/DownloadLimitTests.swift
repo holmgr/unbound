@@ -16,7 +16,7 @@ extension LibraryStore {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func downloadLimitDefaultsInOldLibrariesAndStaysInsideItsOwnAuthorizationScope() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -65,7 +65,7 @@ func downloadLimitDefaultsInOldLibrariesAndStaysInsideItsOwnAuthorizationScope()
     #expect(try await cold.downloadUsage(permit: owner.permit()).limit == custom)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func invalidBudgetOrExtraPreferenceRowBlocksDestructiveRecovery(extraRow: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

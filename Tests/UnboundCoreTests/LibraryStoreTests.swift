@@ -6,7 +6,10 @@ import UnboundFixtures
 
 struct ScratchSpace {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
-    init() throws {
+    init(at location: SourceLocation = #_sourceLocation) throws {
+        #expect(
+            LibraryFixture.isActive, "Use @Test(.libraryFixture) for disk-backed cases",
+            sourceLocation: location)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     }
     var files: [URL] {
@@ -18,7 +21,7 @@ struct ScratchSpace {
     func remove() throws { try FileManager.default.removeItem(at: root) }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func privateStagingNeverWritesCleartextAndRechecksEachWindow() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -58,7 +61,7 @@ func privateStagingNeverWritesCleartextAndRechecksEachWindow() async throws {
     #expect(space.files.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func stagingRejectsExcessBytesAndCleansUpAfterLockAndCancellation() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -82,7 +85,7 @@ func stagingRejectsExcessBytesAndCleansUpAfterLockAndCancellation() async throws
     #expect(space.files.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func storesAreSeparatedByScopeAndIgnoreForeignTickets() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

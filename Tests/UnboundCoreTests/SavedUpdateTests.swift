@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: ["no-cache", "max-age=5, must-revalidate"]) @MainActor
+@Test(.libraryFixture, arguments: ["no-cache", "max-age=5, must-revalidate"]) @MainActor
 func savedUpdateReviewAfterRestartNeverNeedsToDisplayTheExpiredPDF(policy: String) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -60,7 +60,7 @@ func savedUpdateReviewAfterRestartNeverNeedsToDisplayTheExpiredPDF(policy: Strin
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedUpdateReviewIsBoundToOneOpenGrantAndReadingOrder() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

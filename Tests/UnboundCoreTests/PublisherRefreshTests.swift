@@ -15,7 +15,7 @@ extension LibraryStore {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func changedBodyBecomesPublisherWithoutMovingEitherReaderOrFreshOpens() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func changedBodyBecomesPublisherWithoutMovingEitherReaderOrFreshOpens() async th
     third.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func identicalBytesUpdateMetadataWithoutAllocatingRevisionOrTrustingAChangedValidator() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -88,7 +88,7 @@ func identicalBytesUpdateMetadataWithoutAllocatingRevisionOrTrustingAChangedVali
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func supersededAttemptCannotOverwriteNewerResultsEvenAcrossStoreInstances() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -116,7 +116,7 @@ func supersededAttemptCannotOverwriteNewerResultsEvenAcrossStoreInstances() asyn
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func preparedViewsLoseReusePermissionWhenAnIdenticalResponseNowRequiresValidation() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

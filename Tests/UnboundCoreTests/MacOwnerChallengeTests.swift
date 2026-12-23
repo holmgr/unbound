@@ -65,7 +65,7 @@ func unauthenticatedOrInvalidatedMacChallengesCannotAttemptKeyAccess() async thr
     await #expect(throws: ReadingError.authenticationFailed) { try await challenge.addKey() }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func aHiddenPrivateFactoryWindowFailsBeforeCreatingAPrompt() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

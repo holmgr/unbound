@@ -14,6 +14,8 @@ xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
 
 Use `scripts/test-swift` for focused checks too. It runs SwiftPM’s test command with the supplied arguments and filters both output streams before the terminal or CI sees them. A failed assertion can expand an entire document in Swift Testing. Retain only anonymous counts, known source locations and fixed diagnostic categories. No completed tests is a failure. Run `python3 Tests/Checks/test_output.py` for injected pass, failure, compiler, sanitizer and private marker controls. Diagnose a failure at the reported line with a narrow fixture and noncapturing assertions. Keep protected scenes out of XCTest recording even with the filter in place.
 
+Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, including helpers that create a `ScratchSpace`. Up to twelve independent cases share the storage executor at once. Each case still runs all its windows, stores and transfers concurrently. Launching hundreds of separate SQLite profiles together can delay processing an already delivered loopback response past the three-second fixture deadline. Keep the deadline and the check that the server received the request.
+
 ### CI lanes
 
 The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs the three standard lanes. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.

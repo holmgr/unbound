@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func aRepeatedPublisherIdentifiesTheSavedDocumentWithoutAnotherRequest(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -49,7 +49,7 @@ func aRepeatedPublisherIdentifiesTheSavedDocumentWithoutAnotherRequest(scope: Pr
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func overlappingFirstLinksKeepOneCommittedIdentityAndItsOriginalPreference() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -74,7 +74,7 @@ func overlappingFirstLinksKeepOneCommittedIdentityAndItsOriginalPreference() asy
     #expect(!space.files.contains { $0.pathExtension == "partial" })
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func stagedFirstResponseCannotRecreateARegistrationForgottenWhileItWasWaiting(scope: Protection) async throws
 {
     let space = try ScratchSpace()

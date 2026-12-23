@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localBookmarkReopensOnlyAnExplicitlyRememberedFile() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -36,7 +36,7 @@ func localBookmarkReopensOnlyAnExplicitlyRememberedFile() async throws {
     #expect(missing.events == [true])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func localBookmarkBalancesCreationAndResolutionAndRejectsStaleData() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

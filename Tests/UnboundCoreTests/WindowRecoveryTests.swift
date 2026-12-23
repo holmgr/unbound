@@ -3,7 +3,7 @@ import Testing
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowRecoveryRechecksAfterAcknowledgementAndInvalidatesTheActionOnLock() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func windowRecoveryRechecksAfterAcknowledgementAndInvalidatesTheActionOnLock() a
     #expect(try await store.recover(permit: session.permit()).interrupted == 0)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowRecoveryDefersCleanupForActiveWritersAndRetriesAnUnavailableStore() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -82,7 +82,7 @@ func windowRecoveryDefersCleanupForActiveWritersAndRetriesAnUnavailableStore() a
     owner.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowRecoveryKeepsItsMarkerOnDiskWhenTheAcknowledgementFails() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

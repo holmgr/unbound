@@ -4,7 +4,7 @@ import Testing
 
 @testable import UnboundCore
 
-@Test
+@Test(.libraryFixture)
 func aLostKeyCannotBeReplacedWhenTheDirectoryContainsAnyState() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -34,7 +34,7 @@ func aLostKeyCannotBeReplacedWhenTheDirectoryContainsAnyState() async throws {
     try await relaunched.validateKey(key)
 }
 
-@Test
+@Test(.libraryFixture)
 func keySetupRequiresAnExclusiveEmptyProtectedDirectoryAndAFullKey() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

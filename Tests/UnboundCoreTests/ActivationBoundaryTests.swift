@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
+@Test(.libraryFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
 @MainActor
 func cancellationOnEitherSideOfTheCommitKeepsAllThreePointersConsistent(stop: StorageCheckpoint) async throws
 {
@@ -55,7 +55,7 @@ func cancellationOnEitherSideOfTheCommitKeepsAllThreePointersConsistent(stop: St
     restored.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func lateRevocationStillPreventsPublicationAfterADurableWrite() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

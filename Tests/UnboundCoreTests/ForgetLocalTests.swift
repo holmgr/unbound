@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func forgetLocalRemovesOnlyMatchingStateAndDeclinesLateProgressAfterRestart() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -45,7 +45,7 @@ func forgetLocalRemovesOnlyMatchingStateAndDeclinesLateProgressAfterRestart() as
     await #expect(throws: StorageFailure.notFound) { try await cold.eraseLocal(document, permit: grant) }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func forgetLocalRejectsRevocationAndTheOtherLibraryWithoutDisclosingAName() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -79,7 +79,7 @@ func forgetLocalRejectsRevocationAndTheOtherLibraryWithoutDisclosingAName() asyn
     #expect(hidden)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func forgetLocalRollsBackWhenADestinationOrRecoveryRecordIsCorrupt() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

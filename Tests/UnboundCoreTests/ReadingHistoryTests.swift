@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func focusedNavigationWinsEvenWhenOlderWindowsSaveAndCloseLast() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -49,7 +49,7 @@ func focusedNavigationWinsEvenWhenOlderWindowsSaveAndCloseLast() async throws {
     restored.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func interruptedProtectedProgressLeavesOnlyTheLastCommittedAnchorAndAnEncryptedNotice() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -80,7 +80,7 @@ func interruptedProtectedProgressLeavesOnlyTheLastCommittedAnchorAndAnEncryptedN
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func revalidationStoresCoordinatesWithoutReproducingTheManualInMetadata() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

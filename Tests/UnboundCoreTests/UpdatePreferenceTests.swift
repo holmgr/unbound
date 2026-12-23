@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func manualOnlyLinksPersistConsentAndRefuseAnAutomaticAttemptBeforeConnecting(scope: Protection) async throws
 {
     let space = try ScratchSpace()
@@ -61,7 +61,7 @@ func manualOnlyLinksPersistConsentAndRefuseAnAutomaticAttemptBeforeConnecting(sc
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"a\"", "\"b\""])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func updateConsentBelongsToOneLinkAndUnknownConsentIsManualOnly() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -92,7 +92,7 @@ func updateConsentBelongsToOneLinkAndUnknownConsentIsManualOnly() async throws {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func optingOutInAnotherStoreInvalidatesOnlyAutomaticPublication(scope: Protection, automatic: Bool)
     async throws
 {

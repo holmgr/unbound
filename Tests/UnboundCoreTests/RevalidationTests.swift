@@ -16,7 +16,7 @@ extension LibraryStore {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func revalidationOfPublisherBLeavesDefaultAAndTheOriginalBodyAlone() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -49,7 +49,7 @@ func revalidationOfPublisherBLeavesDefaultAAndTheOriginalBodyAlone() async throw
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func validationCannotRefreshADeletedOrCorruptBody() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -70,7 +70,7 @@ func validationCannotRefreshADeletedOrCorruptBody() async throws {
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func restrictive304ImmediatelyPurgesPinnedBytesAndQuotesWhilePreservingCurrentView() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func onlineChangesNeverReuseTheCheckBodyOrItsHeadersEvenOnAnExplicitRecheck(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func onlineChangesNeverReuseTheCheckBodyOrItsHeadersEvenOnAnExplicitRecheck(scop
     #expect(try !MarkerCheck(marker).detectsFiles(in: space.root))
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func onlineOpeningFetchesNewBytesForOnlyOneWindowAndLeavesNoDurableRepresentation(scope: Protection)
     async throws
 {
@@ -115,7 +115,7 @@ func onlineOpeningFetchesNewBytesForOnlyOneWindowAndLeavesNoDurableRepresentatio
     #expect(previous.isPinned && previous.hasOnlineUpdate && previous.updates == .manualOnly)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func onlineOpeningHandlesAnIdenticalPolicyWithdrawalAndRequiresReviewWhenStorageReturns() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -156,7 +156,7 @@ func onlineOpeningHandlesAnIdenticalPolicyWithdrawalAndRequiresReviewWhenStorage
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", nil, nil, nil])
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func onlineOpeningCancelsAHeldRequestOnLockOrNewInput(lock: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

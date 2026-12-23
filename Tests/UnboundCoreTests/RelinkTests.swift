@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func relinkReplacesOnlyTheReadGrantAndRestoresAWindowAfterRestart() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -45,7 +45,7 @@ func relinkReplacesOnlyTheReadGrantAndRestoresAWindowAfterRestart() async throws
     #expect(!FileManager.default.fileExists(atPath: initial.path))
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func relinkRefusesDifferentBytesAndAnotherRecordsPathWithoutSwitching() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -75,7 +75,7 @@ func relinkRefusesDifferentBytesAndAnotherRecordsPathWithoutSwitching() async th
     #expect(try await store.localItems(permit: reader.permit()).count == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func relinkRequiresSameScopeAndALiveWindow() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

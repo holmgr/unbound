@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowDestinationOrdersUnsynchronizedCommitsAcrossDifferentDocuments() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -48,7 +48,7 @@ func windowDestinationOrdersUnsynchronizedCommitsAcrossDifferentDocuments() asyn
     #expect(preferred.anchor.page == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowDestinationRequiresItsProtectedSessionAndSurvivesOnlyCommittedEdits() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -85,7 +85,7 @@ func windowDestinationRequiresItsProtectedSessionAndSurvivesOnlyCommittedEdits()
     #expect(hidden)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowDestinationRejectsDamagedRecordsBeforeOrphanCleanup() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

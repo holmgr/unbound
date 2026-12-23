@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkStatusDescribesTheDisplayedRevisionThroughAcceptanceExpiryAndFailure() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -52,7 +52,7 @@ func windowLinkStatusDescribesTheDisplayedRevisionThroughAcceptanceExpiryAndFail
     #expect(try await first.linkedItem(in: store).isPinned)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func windowLinkStatusRequiresTheActiveLibraryAndAnAuthorizedLink() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

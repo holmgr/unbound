@@ -5,7 +5,7 @@ import os
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func forgetWindowClosesEverySavedCopyEvenIfTheSourceIsGoneButKeepsIndependentReaders() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -41,7 +41,7 @@ func forgetWindowClosesEverySavedCopyEvenIfTheSourceIsGoneButKeepsIndependentRea
     #expect(!FileManager.default.fileExists(atPath: file.path))
 }
 
-@Test(arguments: [StorageCheckpoint.willCommitRemoval, .committedRemoval])
+@Test(.libraryFixture, arguments: [StorageCheckpoint.willCommitRemoval, .committedRemoval])
 @MainActor
 func forgetWindowRevocationNotifiesPeersOnlyIfTheTransactionCommitted(_ stop: StorageCheckpoint) async throws
 {
@@ -75,7 +75,7 @@ func forgetWindowRevocationNotifiesPeersOnlyIfTheTransactionCommitted(_ stop: St
     other.lock()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func forgetWindowRegistrationNeverRetainsThePrivatePDFWhileStorageIsBlocked() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

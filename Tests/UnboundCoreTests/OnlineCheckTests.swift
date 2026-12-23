@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func onlineChangeOffersAFreshRequestWithoutStagingTheBodyOrDisablingAnOlderPermittedCopy() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -46,7 +46,7 @@ func onlineChangeOffersAFreshRequestWithoutStagingTheBodyOrDisablingAnOlderPermi
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func invalidOnlineBodyDoesNotTouchStorageAndAnIdenticalNoStoreRevokesReuse() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

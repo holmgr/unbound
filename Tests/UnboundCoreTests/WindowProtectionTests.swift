@@ -152,7 +152,7 @@ private actor FirstUsePrompt: OwnerChallenge {
     func invalidate() {}
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func privateLifecycleRequiresAnExplicitSetupDecisionAndDiscardsItOnInterruption() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

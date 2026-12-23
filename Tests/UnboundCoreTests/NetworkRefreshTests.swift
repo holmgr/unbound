@@ -12,7 +12,7 @@ extension LocalPublisher.Reply {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func conditionalRequestsTrackThePublisherThroughIdenticalChangesDeferralAndConfirmation() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -59,7 +59,7 @@ func conditionalRequestsTrackThePublisherThroughIdenticalChangesDeferralAndConfi
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func missingBodyTriggersOneUnconditionalRetryAndPolicyChangesApplyWithoutAnotherBody() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -93,7 +93,7 @@ func missingBodyTriggersOneUnconditionalRetryAndPolicyChangesApplyWithoutAnother
     reader.close()
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func failuresRecordAnAttemptWithoutAnyChangeToTheSavedCopyOrVerificationDate() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

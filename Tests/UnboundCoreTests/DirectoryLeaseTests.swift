@@ -4,7 +4,7 @@ import Testing
 
 @testable import UnboundCore
 
-@Test(arguments: [true, false])
+@Test(.libraryFixture, arguments: [true, false])
 func directoryLeaseEndsEvenIfTheDescriptorWasDuplicatedBeforeExec(exclusive: Bool) throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

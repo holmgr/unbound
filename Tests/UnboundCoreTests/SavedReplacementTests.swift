@@ -37,7 +37,7 @@ import UnboundFixtures
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedReplacementNeedsConsentAfterRestartAndKeepsTheOldReadingRecord() async throws {
     let f = try await SavedFixture()
     defer { f.finish() }
@@ -71,7 +71,7 @@ func savedReplacementNeedsConsentAfterRestartAndKeepsTheOldReadingRecord() async
     #expect(f.catalog.files.allSatisfy { !["body", "partial"].contains($0.pathExtension) })
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedReplacementReviewsOnlyTheKnownPathAndRevalidatesBytesAndWindow() async throws {
     let f = try await SavedFixture()
     defer { f.finish() }
@@ -118,7 +118,7 @@ func savedReplacementReviewsOnlyTheKnownPathAndRevalidatesBytesAndWindow() async
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedReplacementRejectsAChangedDefaultPositionOrAReaderThatMovedOn() async throws {
     let f = try await SavedFixture()
     defer { f.finish() }
@@ -136,7 +136,7 @@ func savedReplacementRejectsAChangedDefaultPositionOrAReaderThatMovedOn() async 
     #expect(try await f.store.localFile(f.document, permit: reader.permit()).current == f.revision)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedReplacementDiesWithPrivateAuthorizationAndStaysInsideItsScope() async throws {
     let f = try await SavedFixture(.protected)
     defer { f.finish() }

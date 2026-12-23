@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func scheduledPassDoesNotCreateAnUnusedProfileOrReadAnotherScope() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -27,7 +27,7 @@ func scheduledPassDoesNotCreateAnUnusedProfileOrReadAnotherScope() async throws 
     #expect(server.requests.isEmpty)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -74,7 +74,7 @@ func scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404() async throws {
     #expect(server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func scheduledPassStopsBetweenDocumentsOnEnergyDeferralAndCanResume() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -104,7 +104,7 @@ func scheduledPassStopsBetweenDocumentsOnEnergyDeferralAndCanResume() async thro
     #expect(try await store.dueDocuments(permit: grant).isEmpty)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func scheduledPassWithdrawsAHeldRequestOnCancellationOrLock(scope: Protection) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -3,7 +3,7 @@ import Testing
 
 @testable import UnboundCore
 
-@Test(arguments: [PropertyListSerialization.PropertyListFormat.xml, .binary]) @MainActor
+@Test(.libraryFixture, arguments: [PropertyListSerialization.PropertyListFormat.xml, .binary]) @MainActor
 func webLocationsReadOnlyTheSelectedFileUnderABalancedGrant(
     format: PropertyListSerialization.PropertyListFormat
 ) async throws {
@@ -28,7 +28,7 @@ func webLocationsReadOnlyTheSelectedFileUnderABalancedGrant(
     #expect(scopes.events == [true, false])
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func webLocationsRejectLocalTargetsSymlinksAndOversizeBeforeParsing() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }

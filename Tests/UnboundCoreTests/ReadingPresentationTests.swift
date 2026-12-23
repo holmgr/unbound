@@ -3,7 +3,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func displayedLocalFileStaysBoundUntilReplacedOrClosed() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -34,7 +34,7 @@ func displayedLocalFileStaysBoundUntilReplacedOrClosed() async throws {
     #expect(window.reading == nil && window.focus == nil)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func visiblePrivateStateClearsSynchronouslyOnLockAndCannotBeRebound() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

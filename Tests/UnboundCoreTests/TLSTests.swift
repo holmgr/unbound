@@ -71,7 +71,7 @@ private struct TLSProcess: Sendable {
     }
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func platformTLSRejectsAnUntrustedLoopbackPeerBeforeAnyHTTPBytes() async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }

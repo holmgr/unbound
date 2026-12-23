@@ -4,7 +4,7 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(arguments: ["no-cache", "max-age=5, must-revalidate"]) @MainActor
+@Test(.libraryFixture, arguments: ["no-cache", "max-age=5, must-revalidate"]) @MainActor
 func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: String) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -72,7 +72,7 @@ func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: Str
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func savedActivationMapsAStoredPassageAfterTheOldBodyGoesMissing(restoring: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -118,7 +118,7 @@ func savedActivationMapsAStoredPassageAfterTheOldBodyGoesMissing(restoring: Bool
     #expect(try await store.item(first.id, permit: peer.permit()).revision == review.id)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedActivationRejectsSupersessionLockAndAnotherWindowBeforeUsingTheNetwork() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -168,7 +168,7 @@ func savedActivationRejectsSupersessionLockAndAnotherWindowBeforeUsingTheNetwork
     #expect(server.requests.count == 4)
 }
 
-@Test @MainActor
+@Test(.libraryFixture) @MainActor
 func savedActivationHonorsFreshProgressAndAnExplicitAmbiguousChoice() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -204,7 +204,7 @@ func savedActivationHonorsFreshProgressAndAnExplicitAmbiguousChoice() async thro
     #expect(try original.perform(.read).anchor == point)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func savedActivationDoesNotInventProgressOrClampASavedPage(hasPrior: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
