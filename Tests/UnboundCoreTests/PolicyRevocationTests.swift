@@ -51,3 +51,29 @@ func noStoreRevokesPreparedViewsAndQuotesEvenWhenBodyRemovalFails(matching304: B
     #expect(snapshots.allSatisfy { $0.range(of: Data("Compare the two readings".utf8)) == nil })
     await #expect(throws: ReadingError.restricted) { try await reader.openSaved(id, from: cold) }
 }
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func onlineWithdrawalOfAnOlderRevisionKeepsTheNewDefaultAndItsPin(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let original = p.first.revision
+    let newer = try await p.publish(.inserted)
+    _ = try await p.store.pin(id, enabled: true, permit: p.permit)
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+    p.dates.advance(30)
+    let response = try p.dates.response("no-store")
+    #expect(
+        try await p.store.finishOnlineCheck(
+            attempt, response: response, bytes: ReferenceManual.pdf(.original)) == .onlineOnly)
+    let record = try await p.store.storedLink(id, permit: p.permit)
+    #expect(record.defaultRevision == newer && record.publisher == original && record.pinned)
+    #expect(record.onlineChange == response.policy.verifiedAt && record.onlineGeneration == attempt.id)
+    #expect(record.refreshID == nil && record.lastFailure == nil && record.deferred == nil)
+    #expect(record.history?.focused[original]?.passage.quote == nil)
+    #expect(record.revisions[original]?.body == nil && record.revisions[original]?.detached == nil)
+    #expect(record.revisions[newer]?.body != nil)
+    let pinned = try await p.store.item(id, permit: p.permit)
+    #expect(pinned.isPinned && pinned.reuse == .offline && pinned.hasOnlineUpdate)
+    #expect(try await p.manager.openSaved(id, from: p.store).revision == newer)
+}
