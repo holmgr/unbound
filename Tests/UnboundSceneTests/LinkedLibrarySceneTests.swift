@@ -13,7 +13,10 @@ extension OrdinaryScene {
     func libraryRow(_ identifier: String) -> AnyObject? {
         guard element("library.done") != nil else { return nil }
         if let item = element(identifier) { return item }
-        guard let list = child(NSScrollView.self) else { return nil }
+        // When opened above a mounted PDF, the first scroll view may
+        // belong to the reading surface. Select the list's own table.
+        guard let list = child(NSTableView.self)?.enclosingScrollView, !list.isHiddenOrHasHiddenAncestor
+        else { return nil }
         var queue: [AnyObject] = [list]
         var seen = Set<ObjectIdentifier>()
         while let node = queue.popLast(), seen.count < 1024 {
@@ -175,4 +178,27 @@ func ordinarySceneContinuesLinkedPDFsBesideLocalFilesAndNeverDisplaysTheQuery() 
         #expect(await scene.reader.finishWrites())
         #expect(fixture.server.requests.count == 3)
     }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLinkedLibraryFindsTheActiveListAboveTheReadersOwnScrollView() async throws {
+    let fixture = try await PublisherScene(
+        dark: false,
+        replies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.original))
+        ])
+    defer { fixture.close() }
+    try await fixture.open()
+    let scene = fixture.scene
+    await scene.reader.loadRecentFiles()
+    scene.reader.showLibrary()
+    try await scene.settle {
+        scene.element("library.done") != nil && scene.child(NSTableView.self) != nil
+    }
+    #expect(scene.child(NSScrollView.self) !== scene.child(NSTableView.self)?.enclosingScrollView)
+    #expect(scene.element("link.status") == nil)
+    try await scene.settle { scene.libraryRow("library.link.0") != nil }
+    let link = try #require(scene.libraryRow("library.link.0"))
+    #expect(link.accessibilityLabel?() == "A Field Guide to Tides" && link.accessibilityRole?() == .button)
+    #expect(fixture.server.requests.count == 1)
 }
