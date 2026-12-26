@@ -28,6 +28,8 @@ case "${1:-}" in
         xcodebuild -list -project Unbound.xcodeproj
         "${xcode[@]}" "${derived[@]}" -configuration Debug build
         "${xcode[@]}" "${derived[@]}" build-for-testing -testPlan Ordinary
+        python3 Tests/Checks/launch.py
+        python3 scripts/check-launch.py
         "${xcode[@]}" -derivedDataPath .build/Raster -configuration Debug \
             EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon build
         raster=.build/Raster/Build/Products/Debug/Unbound.app/Contents
