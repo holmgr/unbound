@@ -181,6 +181,7 @@ swift run unbound-driver run private-lock --json
 swift run unbound-driver run bookmarks --json
 swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
+swift run unbound-driver run private-removal --json
 swift run unbound-driver run lease-restart --json
 swift run unbound-driver run policy-restart --json
 swift run unbound-driver run offline-version --json
@@ -209,6 +210,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PersonalBookmarkT
 The [local-restart scenario](Sources/UnboundDriver/Scenarios/local-restart.json) runs `recoverLocal` in an isolated ordinary profile. A child generates the manual, explicitly remembers its security bookmark, sets page two, size and mode as focused input, passively records page three for this window, and exits by SIGKILL. A fresh process and the parent independently look up an opaque window ID and require the third page. Each also resolves the bookmark in a new window, checks the original passage on page two and verifies the source bytes. Switch to Reader and require the same passage in the first prepared region. The command accepts no path. A file on disk does not count as a pinned offline copy. A real sandboxed launch remains a separate check.
 
 The [cold-restart scenario](Sources/UnboundDriver/Scenarios/cold-restart.json) runs recoverCommit, recoverStage and recoverRename. Each operation starts a writer in the disposable ordinary profile. It dies by SIGKILL after the pinned pointer and position have committed, after sealing another body, or after exclusive rename. A separate child with no transport checks the expected recovery counts, exact PDF bytes, offline eligibility, pin, revision, Original mode and exact passage. The scenario then opens the recovered reading in the parent and checks state. Each child has an eight-second wall limit separate from virtual time. A child failure reports restartFailed. Protected authentication is never involved. Signed installed app restart remains a separate check.
+
+The [private-removal scenario](Sources/UnboundDriver/Scenarios/private-removal.json) runs `recoverPrivateRename`, `recoverPrivateKeyDeletion` and `recoverPrivateCleanup`. An ordinary driver session starts a protected fixture in a disposable child. It must die by SIGKILL after the rename, after key deletion or after the first file deletion respectively. Each fresh process verifies the pending state, completes removal without the old key, enrolls again and reopens an empty library. The injected credential leaves only an existence marker across launches. No command accepts a destination or uses the Mac Keychain.
 
 The [lease-restart scenario](Sources/UnboundDriver/Scenarios/lease-restart.json) runs `recoverLease`. Keep a pinned manual open during a second process’s recovery. Both Remove Download and Forget Link must report an active view. The child opens the same bytes at the saved passage and dies by SIGKILL. Close the parent reader normally. A third process must be able to remove the download, verify the detached manual-only link, then forget it. The original process verifies an empty inventory. No transport, custom paths or protected profiles are accepted.
 

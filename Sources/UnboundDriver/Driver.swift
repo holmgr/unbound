@@ -10,7 +10,7 @@ enum Driver {
         "linked-storage",
         "local-restart", "offline-version",
         "policy-restart",
-        "private-lock", "reader-smoke",
+        "private-lock", "private-removal", "reader-smoke",
     ]
 
     static func main() async {

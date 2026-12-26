@@ -145,6 +145,8 @@ func privateLifecycleRejectsHiddenDelayedDuplicateAndCancelledUnlocks() async th
 }
 
 private actor FirstUsePrompt: OwnerChallenge {
+    func confirmRemoval() async throws { throw ReadingError.restricted }
+    func deleteKey() throws { throw ReadingError.restricted }
     var key: SymmetricKey?
     func confirmOwner() async throws {}
     func readKey() throws -> SymmetricKey? { key }

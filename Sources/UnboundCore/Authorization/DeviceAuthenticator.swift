@@ -2,7 +2,9 @@ import CryptoKit
 import Foundation
 
 /// One short-lived OS credential context per attempt, even in the same window.
-protocol OwnerChallenge: Actor {
+package protocol OwnerChallenge: Actor {
+    func confirmRemoval() async throws
+    func deleteKey() throws
     func confirmOwner() async throws
     func readKey() throws -> SymmetricKey?
     func addKey() throws
@@ -11,11 +13,14 @@ protocol OwnerChallenge: Actor {
 
 @MainActor
 final class DeviceAuthenticator: SessionAuthenticating {
-    private let store: LibraryStore
-    private let visible: @MainActor () -> Bool
-    private let make: @MainActor () -> any OwnerChallenge
+    weak var window: WindowSession?
+    let store: LibraryStore
+    let visible: @MainActor () -> Bool
+    let make: @MainActor () -> any OwnerChallenge
+    private var sessionLease: PrivateLibraryLease?
     private var setupApproved = false
-    private var active: (id: UUID, work: Task<SymmetricKey, Error>, challenge: any OwnerChallenge)?
+    private var active:
+        (id: UUID, work: Task<(SymmetricKey, PrivateLibraryLease), Error>, challenge: any OwnerChallenge)?
 
     init(
         store: LibraryStore, visible: @escaping @MainActor () -> Bool,
@@ -32,12 +37,18 @@ final class DeviceAuthenticator: SessionAuthenticating {
     func authenticate() async throws -> SymmetricKey {
         let mayEnroll = setupApproved
         setupApproved = false
-        guard store.scope == .protected, active == nil else { throw ReadingError.restricted }
+        guard store.scope == .protected, active == nil, !PrivateRemoval.isRemoving(store) else {
+            throw ReadingError.restricted
+        }
         guard visible() else { throw CancellationError() }
         try Task.checkCancellation()
         let id = UUID()
         let challenge = make()
         let work = Task { [store, visible] in
+            try Task.checkCancellation()
+            guard visible() else { throw CancellationError() }
+            try await store.resumePrivateRemoval(using: challenge)
+            let lease = try await store.credentialLease()
             try Task.checkCancellation()
             guard visible() else { throw CancellationError() }
             try await challenge.confirmOwner()
@@ -64,7 +75,7 @@ final class DeviceAuthenticator: SessionAuthenticating {
             try Task.checkCancellation()
             guard visible() else { throw CancellationError() }
             try await store.validateKey(key)
-            return key
+            return (key, lease)
         }
         active = (id, work, challenge)
         defer { if active?.id == id { active = nil } }
@@ -77,10 +88,13 @@ final class DeviceAuthenticator: SessionAuthenticating {
         await challenge.invalidate()
         try Task.checkCancellation()
         guard active?.id == id, visible() else { throw CancellationError() }
-        return try result.get()
+        let (key, lease) = try result.get()
+        sessionLease = lease
+        return key
     }
 
     func cancel() {
+        sessionLease = nil
         setupApproved = false
         guard let attempt = active else { return }
         active = nil

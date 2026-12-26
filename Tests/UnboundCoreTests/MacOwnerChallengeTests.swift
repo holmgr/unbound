@@ -78,3 +78,29 @@ func aHiddenPrivateFactoryWindowFailsBeforeCreatingAPrompt() async throws {
     #expect(owner.isLocked)
     #expect(space.files.isEmpty)
 }
+
+@Test
+func keychainRemovalTargetsOnlyTheLocalLibraryKeyAndToleratesAnAbsentItem() throws {
+    let identity = try #require(
+        KeychainIdentity(bundle: "com.example.Test", application: "TEST.com.example.Test"))
+    let context = LAContext()
+    defer { context.invalidate() }
+    let deletion = identity.deletion(context)
+    #expect(deletion[kSecClass as String] as? String == kSecClassGenericPassword as String)
+    #expect(deletion[kSecAttrAccessGroup as String] as? String == "TEST.com.example.Test")
+    #expect(deletion[kSecAttrService as String] as? String == "com.example.Test.PrivateLibrary")
+    #expect(deletion[kSecAttrAccount as String] as? String == "library-key-v1")
+    #expect(deletion[kSecAttrSynchronizable as String] as? Bool == false)
+    #expect(deletion[kSecUseDataProtectionKeychain as String] as? Bool == true)
+    #expect(deletion[kSecUseAuthenticationContext as String] as? LAContext === context)
+    #expect(context.interactionNotAllowed)
+    #expect(deletion[kSecReturnData as String] == nil)
+    #expect(deletion[kSecMatchLimit as String] == nil)
+    #expect(deletion[kSecValueData as String] == nil)
+    try KeychainIdentity.requireDeletion(errSecSuccess)
+    try KeychainIdentity.requireDeletion(errSecItemNotFound)
+    for code in [errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed, errSecMissingEntitlement]
+    {
+        #expect(throws: StorageFailure.unavailable) { try KeychainIdentity.requireDeletion(code) }
+    }
+}

@@ -7,6 +7,11 @@ import Foundation
     private var worker: Task<Bool, Never>?
     var hasPending: Bool { !pending.isEmpty }
 
+    func discard() {
+        pending.removeAll()
+        worker?.cancel()
+    }
+
     func enqueue(_ warning: CatalogDatabase.SealedWarning, in store: LibraryStore) {
         pending[warning.id] = warning
         if worker == nil { start(in: store) }

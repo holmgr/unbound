@@ -8,7 +8,10 @@ final class RevisionLease: Sendable {
     private let descriptor: Int32
     private let marker: String?
 
+    private let access: PrivateLibraryLease?
+
     init(_ files: ManagedFiles, revision: UUID, exclusive: Bool, createMarker: Bool = true) throws {
+        access = try PrivateLibraryLease.access(files)
         let parent = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard parent >= 0 else { throw StorageFailure.unavailable }
         defer { Darwin.close(parent) }

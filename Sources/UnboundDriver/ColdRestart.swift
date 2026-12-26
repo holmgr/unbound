@@ -3,14 +3,15 @@ import Foundation
 import UnboundCore
 import UnboundFixtures
 
-/// Always an ordinary, ephemeral fixture. No destination, user filename or network adapter
+/// Always an ephemeral fixture. No destination, user filename or network adapter
 /// can be supplied in the scenario. The child never attaches to a running GUI process.
 enum ColdRestart {
-    static let operations: [Operation] = [
-        .recoverCommit, .recoverStage, .recoverRename, .recoverJournal, .recoverWithdrawal, .recoverPurge,
-        .recoverLocal, .recoverBookmarks, .recoverOfflineVersion,
-        .recoverLease,
-    ]
+    static let operations: [Operation] =
+        [
+            .recoverCommit, .recoverStage, .recoverRename, .recoverJournal, .recoverWithdrawal, .recoverPurge,
+            .recoverLocal, .recoverBookmarks, .recoverOfflineVersion,
+            .recoverLease,
+        ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
     private static let target = SourcePosition(page: 1, offset: 322)
@@ -41,7 +42,9 @@ enum ColdRestart {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
-        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation) {
+        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation)
+            || PrivateRemovalRestart.operations.contains(operation)
+        {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
@@ -104,6 +107,9 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if PrivateRemovalRestart.operations.contains(operation) {
+            return try await PrivateRemovalRestart.worker(operation, phase, profile: profile)
+        }
         if operation == .recoverLease {
             return try await LeaseRestart.worker(phase, profile: profile)
         }

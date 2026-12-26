@@ -5,6 +5,8 @@ import Testing
 @testable import UnboundCore
 
 private actor KeyAttempt: OwnerChallenge {
+    func confirmRemoval() async throws { throw ReadingError.restricted }
+    func deleteKey() throws { throw ReadingError.restricted }
     enum Event: Sendable { case confirm, read, add, invalidate }
     private(set) var events: [Event] = []
     private(set) var key: SymmetricKey?
@@ -197,4 +199,137 @@ func lockingADelayedPromptAllowsAnIndependentRetryBeforeTheOldCallback() async t
     try owner.validate(current)
     #expect(await old.events == [.confirm, .invalidate])
     #expect(await retry.events == [.confirm, .read, .invalidate])
+}
+
+@Test(.libraryFixture) @MainActor
+func privateRemovalNeedsConfirmationAndAFreshOwnerEvenWhenAlreadyUnlocked() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let secret = SymmetricKey(size: .bits256)
+    let unlock = RemovalKey(key: secret)
+    let denied = RemovalKey(key: secret) { throw ReadingError.authenticationFailed }
+    let cancelled = RemovalKey(key: secret) { throw CancellationError() }
+    weak var owner: WindowSession?
+    let late = RemovalKey(key: secret) { owner?.lock() }
+    var challenges = [unlock, denied, cancelled, late]
+    let session = WindowSession.privateWindow(store: store, visible: { true }) { challenges.removeFirst() }
+    owner = session
+    defer { session.close() }
+    try await session.unlock()
+    let catalog = space.root.appending(path: "Protected.noindex/catalog.sqlite")
+    let before = try Data(contentsOf: catalog)
+    await #expect(throws: ReadingError.cancelled) { try await session.removePrivateLibrary(confirmed: false) }
+    #expect(challenges.count == 3 && !session.isLocked)
+    await #expect(throws: ReadingError.authenticationFailed) {
+        try await session.removePrivateLibrary(confirmed: true)
+    }
+    await #expect(throws: ReadingError.cancelled) { try await session.removePrivateLibrary(confirmed: true) }
+    #expect(!session.isLocked)
+    await #expect(throws: ReadingError.cancelled) { try await session.removePrivateLibrary(confirmed: true) }
+    #expect(session.isLocked && challenges.isEmpty)
+    for challenge in [denied, cancelled, late] {
+        #expect(await challenge.events == [.confirm])
+        #expect(await challenge.key == secret)
+    }
+    #expect(try Data(contentsOf: catalog) == before)
+    #expect(
+        !FileManager.default.fileExists(
+            atPath: space.root.appending(component: "RemovingProtected.noindex").path))
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateRemovalLocksTwoWindowsAndDrainsActiveTransfersEvenWithALostKey(lost: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let second = LibraryStore(root: space.root, scope: .protected)
+    let secret = SymmetricKey(size: .bits256)
+    let owner = RemovalKey(key: secret)
+    let key = RemovalKey(key: lost ? nil : secret)
+    let one = WindowSession.privateWindow(store: store, visible: { true }, make: { owner })
+    let two = WindowSession.privateWindow(store: second, visible: { true }, make: { owner })
+    let recovery = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer {
+        one.close()
+        two.close()
+        recovery.close()
+    }
+    try await one.unlock()
+    try await two.unlock()
+    let grant = try two.permit()
+    let ticket = try await second.begin(permit: grant)
+    try await second.append(Data([1, 2, 3]), to: ticket)
+    try await recovery.removePrivateLibrary(confirmed: true)
+    #expect(one.isLocked && two.isLocked && recovery.isLocked)
+    #expect(await key.key == nil)
+    #expect(await key.events == [.confirm, .delete])
+    await #expect(throws: ReadingError.stale) { try await second.append(Data([4]), to: ticket) }
+    await #expect(throws: ReadingError.stale) { try await second.begin(permit: grant) }
+    for name in ["Protected.noindex", "RemovingProtected.noindex"] {
+        #expect(!FileManager.default.fileExists(atPath: space.root.appending(component: name).path))
+    }
+    try await recovery.setUpPrivateLibrary()
+    #expect(await key.key != secret)
+    #expect(!recovery.isLocked)
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateRemovalNeverCommitsAfterLockOrDrainTimeout(lock: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let key = RemovalKey(key: SymmetricKey(size: .bits256))
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    let other = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer {
+        owner.close()
+        other.close()
+    }
+    try await owner.unlock()
+    let files = ManagedFiles(root: space.root, scope: .protected)
+    var lease: PrivateLibraryLease? = try PrivateLibraryLease(files, exclusive: false)
+    #expect(lease != nil)
+    let work = Task {
+        try await owner.removePrivateLibrary(confirmed: true, drainTimeout: .milliseconds(400))
+    }
+    let bound = ContinuousClock.now.advanced(by: .seconds(2))
+    while !owner.isLocked {
+        guard ContinuousClock.now < bound else { throw StorageFailure.conflict }
+        await Task.yield()
+    }
+    await #expect(throws: ReadingError.authenticationFailed) { try await other.unlock() }
+    await #expect(throws: ReadingError.authenticationFailed) { try await other.setUpPrivateLibrary() }
+    if lock {
+        owner.lock()
+        lease = nil
+        await #expect(throws: ReadingError.cancelled) { try await work.value }
+    } else {
+        await #expect(throws: PrivateRemovalFailure.busy) { try await work.value }
+        lease = nil
+    }
+    #expect(await key.events == [.unlock, .read, .confirm])
+    #expect(FileManager.default.fileExists(atPath: files.directory.path))
+    try await owner.unlock()
+}
+
+@Test(.libraryFixture) @MainActor
+func privateRemovalNeverFollowsALinkAtTheLibraryPath() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let key = RemovalKey()
+    let reader = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { reader.close() }
+    let other = space.root.appending(component: "Ordinary.noindex")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    let original = other.appending(component: "catalog.sqlite")
+    try Data([114]).write(to: original)
+    try FileManager.default.createSymbolicLink(
+        at: space.root.appending(component: "Protected.noindex"), withDestinationURL: other)
+    await #expect(throws: PrivateRemovalFailure.busy) {
+        try await reader.removePrivateLibrary(confirmed: true)
+    }
+    #expect(try Data(contentsOf: original) == Data([114]))
+    #expect(await key.events == [.confirm])
 }
