@@ -197,3 +197,72 @@ func readerClosingWaitsForSealedWarningsOnlyWhenQuitting(blocked: Bool) async th
     try await session.unlock()
     #expect(try await session.interruptions(in: fresh) != nil)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func readerClosingKeepsTheFailedBookmarkUntilCloseOrQuitRetries(closing: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    var prompts = 0
+    let windows = ReaderWindows {
+        prompts += 1
+        guard closing && prompts == 1 else { return false }
+        do { try fixture.restoreStorage() } catch {
+            Issue.record("Could not resume storage")
+            return false
+        }
+        return true
+    }
+    windows.attach(reader)
+    await reader.remember()?.value
+    let original = try #require(reader.display.reading)
+    try fixture.blockStorage()
+    let saving = try #require(reader.addBookmark())
+    #expect(windows.hasPendingWrites)
+    if closing {
+        windows.close(reader)
+        #expect(!reader.session.isClosed)
+    } else {
+        #expect(await !windows.finishWrites())
+        #expect(reader.bookmarks.state == .failed(.save) && !reader.session.isClosed)
+        try fixture.restoreStorage()
+        try await reader.display.go(to: 1)
+        reader.retryWrite()
+    }
+    #expect(await windows.finishWrites())
+    await saving.value
+    #expect(prompts == (closing ? 1 : 0))
+    #expect(reader.session.isClosed == closing && !windows.hasPendingWrites)
+    let fresh = WindowSession(scope: .ordinary)
+    defer { fresh.close() }
+    try await fresh.reopenLocal(original.document, from: fixture.store, using: LocalFiles())
+    let rows = try await fresh.bookmarks(in: fixture.store)
+    #expect(rows.count == 1 && rows.first?.position == original.anchor)
+}
+
+@Test @MainActor
+func readerClosingRevokesAnUnsealedBookmarkBeforeItsWorkerStarts() async throws {
+    let fixture = try await ClosingFixture(scope: .protected)
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = ReaderWindows {
+        Issue.record("Private close must be immediate")
+        return false
+    }
+    windows.attach(reader)
+    await reader.remember()?.value
+    let document = try #require(reader.rememberedDocument)
+    let save = try #require(reader.addBookmark())
+    #expect(windows.hasPendingWrites)
+    windows.close(reader)
+    #expect(reader.session.isClosed && reader.session.isLocked)
+    #expect(!reader.bookmarks.hasPendingWrites && !windows.hasPendingWrites)
+    await save.value
+    #expect(await windows.finishForTermination(including: fixture.store))
+    let fresh = WindowSession(scope: .protected, authenticator: fixture.credentials)
+    defer { fresh.close() }
+    try await fresh.unlock()
+    #expect(try await fresh.interruptions(in: fixture.store) != nil)
+    try await fresh.reopenLocal(document, from: fixture.store, using: LocalFiles())
+    #expect(try await fresh.bookmarks(in: fixture.store).isEmpty)
+}
