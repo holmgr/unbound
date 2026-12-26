@@ -6,7 +6,9 @@ import XCTest
 final class LocalReadingTests: XCTestCase {
     private let guide = "Guide-" + UUID().uuidString
 
-    func launch(_ appearance: String, data: Data = ReferenceManual.pdf(.original)) throws -> XCUIApplication {
+    private func launch(
+        _ appearance: String, data: Data = ReferenceManual.pdf(.original), openGuide: Bool = false
+    ) throws -> XCUIApplication {
         let directory = try ordinaryFolder([guide + ".pdf": data])
         let app = XCUIApplication()
         app.launchArguments = [
@@ -14,11 +16,15 @@ final class LocalReadingTests: XCTestCase {
             "-dimOriginal", "NO",
         ]
         app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
-        app.launch()
         addTeardownBlock { @MainActor in
             if app.state != .notRunning { app.terminate() }
         }
-        XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
+        if openGuide {
+            app.open(directory.appending(component: guide + ".pdf"))
+        } else {
+            app.launch()
+            XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
+        }
         return app
     }
 
@@ -62,6 +68,18 @@ final class LocalReadingTests: XCTestCase {
             capture.name = "Reader-\(name)"
             capture.lifetime = .keepAlways
             add(capture)
+            // Confirm keyboard delivery immediately after dismissing the real Open panel.
+            app.typeKey(.downArrow, modifierFlags: [.command, .option])
+            let second = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+            ).firstMatch
+            XCTAssertTrue(second.waitForExistence(timeout: 5))
+            // Command-Up needs focus in the native passage.
+            app.typeKey(.upArrow, modifierFlags: .command)
+            let first = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "1 of 4")
+            ).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
             app.terminate()
         }
     }
@@ -129,8 +147,7 @@ final class LocalReadingTests: XCTestCase {
 
 extension LocalReadingTests {
     func testKeyboardFindAndWrap() throws {
-        let app = try launch("dark")
-        try chooseManual(in: app)
+        let app = try launch("dark", openGuide: true)
         guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
             return XCTFail("Missing Reader")
         }
