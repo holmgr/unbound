@@ -8,10 +8,14 @@ import UnboundRendering
 @testable import UnboundViews
 
 extension OrdinaryScene {
+    func libraryRow(_ identifier: String) -> AnyObject? {
+        listRow(identifier, whenOpen: "library.done")
+    }
+
     /// An offscreen List can mount each row in a separate hosting view.
     /// Use the normal navigation tree for all modal visibility checks.
-    func libraryRow(_ identifier: String) -> AnyObject? {
-        guard element("library.done") != nil else { return nil }
+    func listRow(_ identifier: String, whenOpen control: String) -> AnyObject? {
+        guard element(control) != nil else { return nil }
         if let item = element(identifier) { return item }
         // When opened above a mounted PDF, the first scroll view may
         // belong to the reading surface. Select the list's own table.
