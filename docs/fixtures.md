@@ -71,3 +71,17 @@ All page, order, structure and geometry checks passed. Both Original destination
 Every subsequent automated evaluation is a regression run. Preserve its own emitted counts separately from the first evaluation. Do not tune against failures in these five families.
 
 The first regression (`scripts/verify core`, same extraction and labels) matched all five sets of counts. The complete set passed with 24 documents, 137 pages, 448 ordered passages and 13 marked gaps. No manual gate is implied by these counts.
+
+## Local survey inputs
+
+The [survey command](../TESTING.md#local-pdf-survey) is a separate development experiment. Use only nonconfidential, owner-selected public PDFs. Keep a private local mapping from names to inputs. Before measuring, set aside at least 20% by document family and freeze the review criteria. Name development copies `R01.pdf` through `R99.pdf` and reserved copies `X01.pdf` through `X99.pdf`. The default run selects only R. The explicit `--reserved` run selects only X. Other names are ignored. Use regular files and a real directory outside the checkout. A selected symlink or nonregular entry rejects the batch.
+
+The supervisor prints one line per selected file in numeric order. Keep the raw lines local because exact counts can identify a document. Each eligible file goes by pipe into a fresh sandboxed process that has no network entitlement and receives no input path. The limit is 192 MiB. A failed file yields `password`, `invalid`, `tooLarge`, `timeout` after 120 seconds or `crash` for a failed process or rejected output. Processing continues. Setup errors exit unsuccessfully.
+
+An `ok` line gives page counts by warning, block counts by kind and these measurements.
+
+- `source` counts PDFKit characters in the original. `mapped` sums UTF-16 source ranges in Reader fragments. Line separators and suppressed running heads can make them differ. Inspect the pages before attributing a difference to lost text.
+- `hyphens` counts source lines ending in an ASCII hyphen, U+2010 or soft hyphen on pages up to 80,000 characters. Link counts cover local destinations and external URL or remote document actions in link annotations. The survey never follows them. `outline` is 1 for a nonempty embedded outline. Copy-restricted documents report restricted pages and zero content counts.
+- Times are microseconds. `openUS` covers inspection, `firstUS` the first page extraction, `p95US` the nearest-rank 95th percentile of all page extractions and `totalUS` the full analysis including a separate PDFKit source count. These exclude process launch, input transfer and visible rendering.
+
+Review Reader against Original by hand. Keep the synthetic H01–H05 labels and release thresholds unchanged.

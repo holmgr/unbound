@@ -39,3 +39,18 @@ func passwordProtectedSourceLeavesTheCurrentReadingIntact() async throws {
     await #expect(throws: PDFReadError.passwordRequired) { try await owner.open(OpenPDF(data: locked)) }
     #expect(try owner.perform(.read).revision == current.revision)
 }
+
+@Test @MainActor
+func surveyHonorsPasswordAndCopyRestrictions() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let locked = try limitedPDF(locked: true)
+    await #expect(throws: PDFReadError.passwordRequired) {
+        try await SurveyMetrics.measure(locked, permit: permit)
+    }
+    let report = try await SurveyMetrics.measure(limitedPDF(locked: false), permit: permit)
+    #expect(report.pages == 4 && report.warnings == [.restricted: 4])
+    #expect(report.source == 0 && report.mapped == 0 && report.blocks.isEmpty)
+    #expect(report.hyphens == 0)
+}

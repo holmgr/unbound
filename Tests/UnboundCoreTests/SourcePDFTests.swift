@@ -1,8 +1,9 @@
 import Foundation
+import PDFKit
 import Testing
-import UnboundFixtures
 
 @testable import UnboundCore
+@testable import UnboundFixtures
 
 @Test @MainActor
 func extractVisiblePageFirstWithGenuineSourceCoordinates() async throws {
@@ -87,4 +88,67 @@ func synchronousFontLookupsRunOnTheBoundedPDFQueue() async throws {
     let doc = try SourcePDF(data: ReferenceManual.pdf(.original), permit: owner.permit())
     #expect(await doc.isOnBoundedWorker())
     owner.close()
+}
+
+@Test @MainActor
+func surveyCountsWarningsAndBlockKindsAcrossTheManual() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let report = try await SurveyMetrics.measure(ReferenceManual.pdf(.original), permit: owner.permit())
+    #expect(report.pages == 4)
+    #expect(report.warnings == [.graphics: 1])
+    #expect(report.blocks[.title] == 4)
+    #expect(report.blocks[.listItem] == 3)
+    #expect(report.blocks[.heading] == 2)
+    #expect(report.blocks[.code] == 1)
+    #expect((report.blocks[.body] ?? 0) > 0)
+    #expect(report.source > report.mapped && report.mapped > 0)
+    #expect(report.hyphens == 0)
+    #expect(!report.outline)
+    #expect(report.totalUS >= report.openUS + report.firstUS)
+    #expect(report.p95US >= report.firstUS)
+
+    var columns = ProofPage()
+    columns.line("Left", y: 680)
+    columns.line("Right", y: 680, x: 310)
+    let mixed = try await SurveyMetrics.measure(
+        SyntheticPDF.render([ProofPage(), columns]), permit: owner.permit())
+    #expect(mixed.warnings == [.noText: 1, .complexLayout: 1])
+    var counts = SurveyMetrics()
+    let dense = PositionedPage(index: 0, bounds: .zero, lines: [], warning: .tooDense)
+    counts.add(dense.assemble(neighborFirstLine: nil))
+    #expect(counts.warnings == [.tooDense: 1])
+}
+
+@Test @MainActor
+func surveyCountsSourceCoverageAndLinksWithoutFollowingThem() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    var page = ProofPage()
+    page.paragraph(["Sea-", "side"], y: 680)
+    let pdf = try #require(PDFDocument(data: SyntheticPDF.render([page])))
+    let first = try #require(pdf.page(at: 0))
+    let destination = PDFDestination(page: first, at: .zero)
+    let bounds = CGRect(x: 70, y: 670, width: 40, height: 12)
+    let local = PDFAnnotation(bounds: bounds, forType: .link, withProperties: nil)
+    local.destination = destination
+    first.addAnnotation(local)
+    let external = PDFAnnotation(bounds: bounds.offsetBy(dx: 0, dy: -21), forType: .link, withProperties: nil)
+    external.url = URL(string: "https://example.invalid/marker")
+    first.addAnnotation(external)
+    let bytes = try #require(pdf.dataRepresentation())
+    let report = try await SurveyMetrics.measure(bytes, permit: owner.permit())
+    #expect(report.source == 9)
+    #expect(report.mapped == 8)
+    #expect(report.hyphens == 1)
+    #expect(report.internalLinks == 1 && report.externalLinks == 1)
+    // PDFKit discards added outlines on serialization. Write the outline directly.
+    let withOutline = SyntheticPDF.render(
+        [page],
+        outline: [
+            "<< /Type /Outlines /First 11 0 R /Last 11 0 R /Count 1 >>",
+            "<< /Parent 10 0 R /Title (Section) /Dest [8 0 R /Fit] >>",
+        ])
+    let navigation = try await SurveyMetrics.measure(withOutline, permit: owner.permit())
+    #expect(navigation.outline)
 }
