@@ -13,9 +13,10 @@ package protocol OwnerChallenge: Actor {
 
 @MainActor
 final class DeviceAuthenticator: SessionAuthenticating {
-    private let store: LibraryStore
-    private let visible: @MainActor () -> Bool
-    private let make: @MainActor () -> any OwnerChallenge
+    weak var window: WindowSession?
+    let store: LibraryStore
+    let visible: @MainActor () -> Bool
+    let make: @MainActor () -> any OwnerChallenge
     private var sessionLease: PrivateLibraryLease?
     private var setupApproved = false
     private var active:
@@ -36,7 +37,9 @@ final class DeviceAuthenticator: SessionAuthenticating {
     func authenticate() async throws -> SymmetricKey {
         let mayEnroll = setupApproved
         setupApproved = false
-        guard store.scope == .protected, active == nil else { throw ReadingError.restricted }
+        guard store.scope == .protected, active == nil, !PrivateRemoval.isRemoving(store) else {
+            throw ReadingError.restricted
+        }
         guard visible() else { throw CancellationError() }
         try Task.checkCancellation()
         let id = UUID()

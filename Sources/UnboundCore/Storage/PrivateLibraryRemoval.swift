@@ -108,3 +108,63 @@ extension LibraryStore {
         }
     }
 }
+
+extension LibraryStore {
+    func commitPrivateRemoval(
+        _ request: PrivateRemovalRequest, before deadline: ContinuousClock.Instant, stores: [LibraryStore]
+    ) async throws {
+        guard scope == .protected else { throw ReadingError.restricted }
+        while true {
+            try request.check()
+            guard ContinuousClock.now < deadline else { throw PrivateRemovalFailure.busy }
+            do {
+                let lease = try PrivateLibraryLease(files, exclusive: true)
+                let active = files.directory.lastPathComponent
+                let reserved = PrivateLibraryLease.reserved
+                if try lease.contains(reserved) {
+                    // A retry never moves a second library under an old marker.
+                    try request.check()
+                    do {
+                        let retired = try lease.openDirectory(reserved)
+                        defer { Darwin.close(retired) }
+                        try await finishPrivateRemoval(lease, retired: retired, using: request.challenge)
+                        return
+                    } catch { throw PrivateRemovalFailure.incomplete }
+                }
+                let existing = try lease.contains(active)
+                let held = existing ? try lease.openDirectory(active) : nil
+                defer { if let held { Darwin.close(held) } }
+                guard ContinuousClock.now < deadline else { throw PrivateRemovalFailure.busy }
+                try request.beginCommit()
+                if existing {
+                    guard
+                        renameatx_np(
+                            lease.descriptor, active, lease.descriptor, reserved, UInt32(RENAME_EXCL)) == 0
+                    else {
+                        throw PrivateRemovalFailure.busy
+                    }
+                } else {
+                    // Even a key with no catalog needs a durable restart marker.
+                    guard mkdirat(lease.descriptor, reserved, 0o700) == 0 else {
+                        throw PrivateRemovalFailure.busy
+                    }
+                }
+                checkpoint(.renamedPrivateLibrary)
+                do {
+                    for peer in stores {
+                        await peer.needsCleanup()
+                        await peer.changes.warnings.discard()
+                    }
+                    let retired = try held ?? lease.openDirectory(reserved)
+                    defer { if held == nil { Darwin.close(retired) } }
+                    try await finishPrivateRemoval(lease, retired: retired, using: request.challenge)
+                    return
+                } catch { throw PrivateRemovalFailure.incomplete }
+            } catch StorageFailure.conflict {
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { throw ReadingError.cancelled }
+            } catch is StorageFailure {
+                throw PrivateRemovalFailure.busy
+            }
+        }
+    }
+}
