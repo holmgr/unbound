@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+
+selection=$1
+shift
+if [[ $selection == probe ]]; then
+    "$@" 2>&1 | python3 scripts/audit-output.py
+    exit
+fi
+# Ordinary fixtures only. XCTest can retain snapshots and recordings even on failure.
+ui=("$@" test -testPlan Ordinary -parallel-testing-enabled NO)
+if [[ -n "$selection" ]]; then
+    "${ui[@]}" "-only-testing:UnboundUITests/$selection"
+    exit
+fi
+# On hosted Macs a failed audit can hang every later app launch, so audits run last.
+audits=(
+    UnboundUITests/LinkEntryTests/testAddressPanelAccessibility
+    UnboundUITests/WelcomeTests/testWelcomeAccessibility
+    UnboundUITests/WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen
+)
+status=0
+"${ui[@]}" "${audits[@]/#/-skip-testing:}" || status=$?
+"${ui[@]}" "${audits[@]/#/-only-testing:}" || status=$?
+exit "$status"

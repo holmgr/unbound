@@ -15,6 +15,7 @@ derived=(-derivedDataPath .build/DerivedData)
 
 case "${1:-}" in
     core)
+        python3 Tests/Checks/desktop.py
         python3 Tests/Checks/ui.py
         python3 Tests/Checks/audit_probe.py
         python3 Tests/Checks/markdown.py
@@ -31,7 +32,7 @@ case "${1:-}" in
         "${xcode[@]}" "${derived[@]}" -configuration Debug build
         "${xcode[@]}" "${derived[@]}" build-for-testing -testPlan Ordinary
         python3 Tests/Checks/launch.py
-        python3 scripts/check-launch.py
+        python3 scripts/desktop.py launch python3 scripts/check-launch.py
         "${xcode[@]}" -derivedDataPath .build/Raster -configuration Debug \
             EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon build
         raster=.build/Raster/Build/Products/Debug/Unbound.app/Contents
@@ -44,18 +45,13 @@ case "${1:-}" in
         python3 Tests/Checks/archive.py "$release" .build/DerivedData/Build/Products/UITest/Unbound.app
         ;;
     ui)
-        # Ordinary fixtures only. XCTest can retain snapshots and recordings even on failure.
-        ui=("${xcode[@]}" "${derived[@]}" test -testPlan Ordinary -parallel-testing-enabled NO)
-        # On hosted Macs a failed audit can hang every later app launch, so audits run last.
-        audits=(
-            UnboundUITests/LinkEntryTests/testAddressPanelAccessibility
-            UnboundUITests/WelcomeTests/testWelcomeAccessibility
-            UnboundUITests/WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen
-        )
-        status=0
-        "${ui[@]}" "${audits[@]/#/-skip-testing:}" || status=$?
-        "${ui[@]}" "${audits[@]/#/-only-testing:}" || status=$?
-        exit "$status"
+        [[ $# -le 2 ]] || exit 2
+        if [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9_]+Tests(/test[A-Za-z0-9_]+)?$ ]]; then
+            echo "Expected TestClassTests or TestClassTests/testMethod" >&2
+            exit 2
+        fi
+        exec python3 scripts/desktop.py ui /bin/bash scripts/window-tests "${2:-}" \
+            "${xcode[@]}" -derivedDataPath .build/WindowTests
         ;;
     audit-probe)
         # One diagnostic type, compiled only in this separate ordinary test build.
@@ -65,9 +61,10 @@ case "${1:-}" in
         esac
         [[ $# == 2 ]] || exit 2
         echo "Ordinary welcome diagnostic only ($2). Full audits still required."
-        "${xcode[@]}" -derivedDataPath .build/AuditProbe test -testPlan Ordinary \
+        exec python3 scripts/desktop.py ui /bin/bash scripts/window-tests probe \
+            "${xcode[@]}" -derivedDataPath .build/AuditProbe test -testPlan Ordinary \
             -parallel-testing-enabled NO 'OTHER_SWIFT_FLAGS=$(inherited) -DUNBOUND_AUDIT_PROBE' \
-            "-only-testing:UnboundUITests/AuditProbeTests/test_$2" 2>&1 | python3 scripts/audit-output.py
+            "-only-testing:UnboundUITests/AuditProbeTests/test_$2"
         ;;
     tls)
         if [[ ! -r "${UNBOUND_TEST_CERTIFICATE:-}" || ! -r "${UNBOUND_TEST_KEY:-}" ]]; then

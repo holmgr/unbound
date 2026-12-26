@@ -7,7 +7,7 @@ Run commands from the repository root after [bootstrap](../../TESTING.md#bootstr
 ```sh
 xcodebuild -list -project Unbound.xcodeproj
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Debug build
-xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData test -testPlan Ordinary -parallel-testing-enabled NO
+scripts/verify ui
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Release -archivePath .build/Unbound.xcarchive archive
 ```
 

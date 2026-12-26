@@ -9,8 +9,12 @@ VERIFY = Path(__file__).resolve().parents[2] / "scripts" / "verify"
 
 
 class AuditProbeTests(unittest.TestCase):
-    def probe(self, *args, lines="", status=0):
+    def probe(self, *args, lines="", status=0, locked=False):
         with tempfile.TemporaryDirectory() as work:
+            for name, body in [("getconf", 'echo "$LOCK_DIR"'), ("swift", "exit 1" if locked else "exit 0")]:
+                stub = Path(work) / name
+                stub.write_text("#!/bin/sh\n" + body)
+                stub.chmod(0o700)
             runner = Path(work) / "xcodebuild"
             runner.write_text("""#!/bin/bash
 if [[ $1 == -version ]]; then printf 'Xcode 27.3\\nBuild version 27C47\\n'; exit; fi
@@ -19,11 +23,16 @@ echo "$LINES"
 exit "$RESULT"
 """)
             runner.chmod(0o700)
-            env = dict(os.environ, PATH=work + ":" + os.environ["PATH"], LINES=lines, RESULT=str(status))
+            env = dict(os.environ, LOCK_DIR=work, PATH=work + ":" + os.environ["PATH"], LINES=lines, RESULT=str(status))
             result = subprocess.run([VERIFY, "audit-probe", *args], env=env, timeout=5,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertNotIn(b"PRIVATE-MARKER", result.stdout)
         return result
+
+    def test_reports_blocked_session_before_audit_pipeline(self):
+        result = self.probe("action", locked=True)
+        self.assertEqual(result.returncode, 75)
+        self.assertIn(b"UI blocked", result.stdout)
 
     def test_requires_an_explicit_single_type(self):
         for args in [(), ("action", "contrast"), ("-skip-testing:UnboundUITests",), ("unknown",)]:
