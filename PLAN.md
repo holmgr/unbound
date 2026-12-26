@@ -2,7 +2,7 @@
 
 **PDFs, made for reading.** Open a local PDF or paste a link, start reading, and return to the same passage tomorrow, even on a train without Wi-Fi. Let the reader decide when to switch revisions. EPUB export is a secondary convenience.
 
-Read [AGENTS.md](AGENTS.md) for the development and review rules. This plan supersedes the converter roadmap.
+Follow [AGENTS.md](AGENTS.md) for development and review. For a scoped issue, start with the affected milestone and its exit criteria. Check the relevant [reader journeys](#what-the-first-release-must-demonstrate), [appearance contract](#appearance-contract) and [definition of done](#definition-of-done). Read the full plan for planning, milestone review and release work. This plan supersedes the converter roadmap.
 
 ## What the first release must demonstrate
 

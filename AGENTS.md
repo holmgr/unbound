@@ -1,22 +1,29 @@
 # Unbound agent instructions
 
-These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change.
-
 Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
+
+## Start with the task
+
+These rules apply throughout the repository. Use headings to read just the sections you need. Use the issue and the changed behavior to select sections, then expand the selection whenever scope or dependencies change.
+
+1. Before editing, read the relevant journeys, milestone and exit criteria in [PLAN.md](PLAN.md), the current status and affected gates in [PROGRESS.md](PROGRESS.md) and the [architecture map](ARCHITECTURE.md). Read the applicable decisions. Decisions 001–004 govern over general defaults.
+2. Follow [Select checks](TESTING.md#select-checks), including its mandatory sections. Use the linked procedures for commands and required evidence. Issue checklists supplement these requirements.
+3. For code or test changes, follow the [driver](docs/engineering.md#design-for-agent-driven-verification-from-the-first-commit) and [macOS](docs/engineering.md#build-for-macos) requirements and read [decision 004](docs/decisions/004-headless-testing.md). For any user-facing change, also follow the [Dark Mode](docs/engineering.md#make-dark-mode-a-release-requirement) and [polish](docs/engineering.md#treat-polish-as-part-of-every-feature) requirements and [appearance contract](PLAN.md#appearance-contract).
+4. For planning, milestone reviews and release work, read the full plan, tracker and verification index. Check all applicable guides and evidence before closing a gate.
+
+Use the current issue or PR record for history. Open other evidence when a dependency, failure or review calls for it. Keep the plan and instructions consistent as decisions change.
 
 ## Autonomous execution
 
-Read [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md) alongside the plan. Use [GitHub issues](https://github.com/holmgr/unbound-pages/issues) as the work queue. Start with the issue assigned to you. When selecting work, check dependencies, existing assignments and open branches or pull requests to avoid duplicating work. Respect the owner’s priorities and coordinate overlapping changes. Default scope is M0 through the M4 release candidate. Continue across milestones without routine approvals. Make reversible engineering decisions locally. Respect any narrower user task. Stop short of distribution, external communication or destructive work without authorization.
+Use [GitHub issues](https://github.com/holmgr/unbound-pages/issues) as the work queue. Start with the assigned issue. Check dependencies, assignments, branches and open PRs before selecting work. Respect owner priorities and coordinate overlaps. Follow narrower user requests. Otherwise continue through M0–M4 without routine approvals. Make reversible engineering decisions locally. Obtain authorization before distribution, external communication or destructive work.
 
-On a new repository, establish the baseline in a dedicated commit if needed. At checkpoints and before handoff, append evidence to your own `docs/progress/issue-N.md` or `docs/progress/pr-N.md` per the [evidence rules](PROGRESS.md#append-only-evidence-log). Change the shared tracker only when milestone status or a release gate changes. Record decisions with rationale, alternatives and evidence. If a dependency is unavailable, work on independent items and mark affected checks pending. Surface unresolved safety, scope or irreversible choices with a recommendation. Never weaken a gate to clear a blocker.
+On a new repository, establish a baseline in a dedicated commit if needed. At checkpoints and handoff, append to your own `docs/progress/issue-N.md` or `docs/progress/pr-N.md` using the [evidence rules](PROGRESS.md#append-only-evidence-log). Change the tracker only for milestone status or release gates. Record decisions, rationale, alternatives and evidence. Surface unresolved safety, scope or irreversible choices with a recommendation. Never weaken a gate to clear a blocker.
 
 Self-review the cumulative diff after each milestone. At M0, before freezing the production persistence or authorization implementation, and before the release candidate, request an independent review from a separate agent when available. Give it the relevant documents, diff and tests without your conclusions. Record findings, responses and retest evidence. If unavailable, record the outstanding independent review and continue unaffected work. Do not count self-review as independent review.
 
-## Design for agent-driven verification from the first commit
+## Test isolation
 
-- Read the [driver contract](docs/decisions/004-headless-testing.md). Build the shared Swift application layer and development-only unbound-driver in M0. Route SwiftUI and driver actions through the same typed commands, state queries and authorization checks. Keep window and system services behind adapters.
-- For each behavior, add a deterministic scenario or extend one. Prefer command and observable-state assertions for logic. Reserve XCUITest for actual macOS interactions and rendering. Provide stable accessibility identifiers without embedding document data.
-- Support discovery, versioned JSON input and output, stable error codes, bounded waits, failure exit status and exact replay commands. Document implemented commands in TESTING.md as they land. The command examples in decision 004 are targets until verified on a clean checkout.
+- Never attach private screenshots, even on failure. Never ship a test-only trust exception or unlock mechanism.
 - Use isolated temporary profiles, synthetic fixtures, virtual time and controlled local transport. Test cold restart, concurrency and cancellation. Never run against personal data, the live app profile or public servers. Keep diagnostic traces and CI artifacts redacted.
 - Script authentication outcomes only through test dependency injection. Never ship a bypass, hidden unlock flag, driver listener or test credentials. Confirm the release archive excludes the driver and fixture adapters.
 
@@ -25,7 +32,7 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 1. Inspect `git status --short`, relevant diffs, recent history and nearby tests. Preserve unrelated work. Identify the current milestone and one observable outcome. Define how you will verify it before editing.
 2. For a defect, write a regression test and observe it fail for the expected reason. For new behavior, specify representative success and failure cases. Keep failing intermediate work local.
 3. When preparation is needed, commit passing characterization tests first. Make the behavior-preserving refactor in its own commit. Run the same tests before and after it.
-4. Implement one behavior with its tests. Include relevant loading, empty, error, cancellation and accessibility states in the design. Run the narrowest useful tests while iterating, then the checks required below.
+4. Implement one behavior with its tests. Include the regression test in the fix commit. Include relevant loading, empty, error, cancellation and accessibility states. Run narrow tests while iterating and all affected scenarios before each behavior commit.
 5. Inspect the working diff. Stage only intended files or hunks. Review `git diff --cached` and run `git diff --cached --check`. **Commit each verified logical step immediately**, before beginning the next one. Check the working tree afterwards.
 6. Repeat. Keep every commit independently buildable, reviewable and reversible. Separate functional changes, refactoring and unrelated formatting. Never bundle a milestone into a single end-of-task commit.
 
@@ -35,43 +42,7 @@ Do not rewrite shared history, discard someone else's work, push or publish with
 
 Follow [Sumner Evans on scoped commits](https://sumnerevans.com/posts/software-engineering/stop-using-conventional-commits/). Use `area: imperative description`. Choose the actual subsystem or package affected. Prefer a specific, searchable subject. Explain the reason, tradeoffs or compatibility implications in the body when useful. Avoid Conventional Commit type prefixes such as `feat:`, `fix:`, `test:` and `refactor:`.
 
-Example sequence for refresh coordination
-
-```
-refresh: capture current behavior for overlapping requests
-refresh: extract request identity comparison
-refresh: coalesce simultaneous checks for the same revision
-```
-
-The middle commit must preserve behavior. The final commit includes regression coverage. Keep release notes separate. Select CI checks from paths and dependencies, never from commit subjects.
-
-## Verification and boundaries
-
-Use [TESTING.md](TESTING.md) for all commands and required evidence. Run affected scenarios before each behavior commit. Follow decisions 001–004 for window state, protected storage, refresh and test isolation. They govern over general defaults. Never attach private screenshots, even on failure. Never ship a test-only trust exception or unlock mechanism.
-
-## Build for macOS
-
-- Use Swift 6 with strict concurrency, SwiftUI and Observation where available. Prefer native controls, menus, settings, file panels and system behaviors. Use AppKit for specific platform gaps. Respect deployment availability. Justify new dependencies and review their licenses.
-- Keep presentation on the main actor. Isolate refresh and reading state, bound concurrent work and keep extraction, OCR, archive writing and directory scans off the main actor. Confine PDFKit objects to their processing context. Pass immutable Sendable values between boundaries. Avoid unchecked concurrency escape hatches.
-- Keep the reading engine independent of UI. Separate source access, revision storage, extraction, layout and optional export where their responsibilities differ. Use structured concurrency and cooperative cancellation between stages and pages. Measure performance with Instruments before optimizing.
-- Enable App Sandbox early. Request the least access needed. Balance security-scoped access on every exit path. Persist bookmarks only when requested and handle stale grants. A file grant may exclude its parent. Request a writable destination only for explicit export.
-- Use PDFKit for Original. Preserve source ranges in semantic blocks. Evaluate TextKit 2 and WKWebView with real reading and accessibility tests. If using WebKit, isolate generated content from scripts and remote resources.
-- Never edit source PDFs or overwrite existing exports. Make unsupported pages easy to inspect in Original. Keep optional export and OCR independent of opening a document.
-
-## Make Dark Mode a release requirement
-
-- Follow macOS by default. Support System, Light and Dark across the entire app, with explicit Reader palette overrides. Resolve appearance before first paint. Use adaptive semantic colors for content, metadata, comments, selection and controls.
-- Preserve figure and Original PDF colors. Keep dimming display-only. Inspect bright transitions during launch, loading, unlocking and theme changes. Preserve focus and reading position. Meet the contrast targets in PLAN.md and verify Increase Contrast.
-- Treat missing dark states and unreadable text as incomplete work. Headless checks cover theme resolution. Actual pixels, flash-free transitions and VoiceOver require UI verification.
-
-## Treat polish as part of every feature
-
-Follow the [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/). Review each changed interaction before moving on.
-
-- Make drag and drop, File → Open (⌘O), Open URL (⇧⌘O), paste and keyboard navigation equally usable. Show immediate drop feedback, accurate offline status and honest progress. Keep selection and focus stable. Make cancellation responsive and recovery available inline.
-- Use system typography, semantic colors, SF Symbols and standard spacing. Inspect light and dark appearances, minimum and expanded windows, long filenames, localization and right-to-left layouts. Respect Reduce Motion and Increase Contrast.
-- Give controls accessible names, values and actions. Convey status beyond color. Verify Full Keyboard Access and VoiceOver, including focus after failure and progress announcements that avoid chatter.
-- Exercise real Finder and Safari drops, cold offline relaunch, update deferral, Reader/Original switching, permission prompts, closing and reopening the window, and quitting during work. Pair automation with human review for interactions that need judgment. Track outstanding manual checks explicitly.
+Keep release notes separate. Select CI checks from paths and dependencies, never from commit subjects.
 
 ## Finish the handoff
 
