@@ -19,12 +19,15 @@ package struct UnsavedBookmark: Error {
     public private(set) var entries: [PersonalBookmark] = []
     public private(set) var target: PersonalBookmark?
     public private(set) var feedback: UUID?
-    public var hasPendingWrites: Bool { pending != nil || state == .remembering }
+    public var hasPendingWrites: Bool {
+        pending != nil || consent != nil || state == .remembering || state == .failed(.remember)
+    }
 
     private let display: ReadingPresentation
     private let store: LibraryStore?
     private var session: WindowSession { display.session }
     private var pending: BookmarkEdit?
+    private var consent: (passage: Passage, warning: CatalogDatabase.SealedWarning?)?
     private var excerpts: [UUID: String] = [:]
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -55,6 +58,21 @@ package struct UnsavedBookmark: Error {
     package func remember(from token: UUID, _ action: () -> Task<Void, Never>?) -> Task<Void, Never>? {
         guard isCurrent(token), state == .permission || state == .failed(.remember)
         else { return nil }
+        // File registration can suspend or fail. Capture the passage once
+        // while authorized, before allowing a page turn or lock to intervene.
+        if consent == nil {
+            do {
+                guard let store else { throw StorageFailure.unavailable }
+                let reading = try session.perform(.read)
+                let warning =
+                    session.scope == .protected
+                    ? try store.identity.warning(for: reading.document, permit: session.permit()) : nil
+                consent = (try reading.page.passage(at: reading.anchor), warning)
+            } catch {
+                state = .failed(.remember)
+                return nil
+            }
+        }
         state = .remembering
         guard let registration = action() else {
             state = .failed(.remember)
@@ -173,6 +191,10 @@ package struct UnsavedBookmark: Error {
     }
 
     public func clearReading() {
+        if let warning = consent?.warning, let store, session.isLocked {
+            store.changes.warnings.enqueue(warning, in: store)
+        }
+        consent = nil
         request = nil
         worker?.cancel()
         worker = nil
@@ -241,7 +263,8 @@ package struct UnsavedBookmark: Error {
     private func capture() -> Bool {
         guard let store else { return false }
         do {
-            pending = try session.prepareBookmark(in: store, removing: target)
+            pending = try session.prepareBookmark(in: store, removing: target, registered: consent?.passage)
+            consent = nil
             state = target == nil ? .saving : .removing
             return true
         } catch {

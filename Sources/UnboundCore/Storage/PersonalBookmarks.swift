@@ -76,9 +76,9 @@ extension WindowSession {
         return rows
     }
 
-    func prepareBookmark(in store: LibraryStore, removing target: PersonalBookmark? = nil) throws
-        -> BookmarkEdit
-    {
+    func prepareBookmark(
+        in store: LibraryStore, removing target: PersonalBookmark? = nil, registered passage: Passage? = nil
+    ) throws -> BookmarkEdit {
         try Task.checkCancellation()
         let access = try bookmarkAccess(in: store)
         guard canEditBookmarks else { throw ReadingError.stale }
@@ -86,6 +86,9 @@ extension WindowSession {
         if let target {
             try access.require(target)
             action = .remove(target.id)
+        } else if let passage {
+            guard access.digest != nil else { throw ReadingError.stale }
+            action = .add(passage)
         } else {
             let reading = try perform(.read)
             action = .add(try reading.page.passage(at: reading.anchor))

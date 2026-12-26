@@ -327,7 +327,7 @@ public final class ReaderWindow: ReadingSurface {
             let grant = try? session.permit()
         else { return nil }
         let before = (anchor: reading.anchor, mode: reading.mode, style: reading.style)
-        dismissProblem()
+        if problem != .bookmark { dismissProblem() }
         isRemembering = true
         let work = Task { [weak self] in
             guard let self, (try? self.session.validate(grant)) != nil else { return }
@@ -351,7 +351,9 @@ public final class ReaderWindow: ReadingSurface {
                 try await self.refreshFiles()
                 if self.changes.offer != nil { self.changes.check() }
             } catch {
-                if (try? self.session.validate(grant)) != nil { self.problem = .retention }
+                if (try? self.session.validate(grant)) != nil, self.problem != .bookmark {
+                    self.problem = .retention
+                }
             }
         }
         registration = work
@@ -472,6 +474,11 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult public func rememberAndBookmark(from token: UUID) -> Task<Void, Never>? {
         bookmarks.remember(from: token) { remember() }
+    }
+
+    private func retryBookmark(_ token: UUID) -> Task<Void, Never>? {
+        if bookmarks.state == .failed(.remember) { return rememberAndBookmark(from: token) }
+        return bookmarks.retry(from: token)
     }
 
     public var canShowPreviousVersions: Bool {
@@ -900,7 +907,7 @@ public final class ReaderWindow: ReadingSurface {
     public func retry() -> Task<Void, Never>? {
         guard savedOnline == nil, let retrySource else { return nil }
         if problem == .bookmark, let token = bookmarks.id {
-            guard let saving = bookmarks.retry(from: token) else { return nil }
+            guard let saving = retryBookmark(token) else { return nil }
             return Task { [weak self] in
                 await saving.value
                 guard let self, !Task.isCancelled, self.problem == .bookmark,
@@ -1010,7 +1017,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public func retryWrite() {
         if bookmarks.hasPendingWrites, let token = bookmarks.id {
-            bookmarks.retry(from: token)
+            _ = retryBookmark(token)
         } else if savedLaterFailed, let savedUpdate {
             postponeSavedUpdate(savedUpdate)
         } else if link.hasPendingWrites {
