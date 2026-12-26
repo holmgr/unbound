@@ -5,6 +5,8 @@ import Testing
 @testable import UnboundCore
 
 private actor KeyAttempt: OwnerChallenge {
+    func confirmRemoval() async throws { throw ReadingError.restricted }
+    func deleteKey() throws { throw ReadingError.restricted }
     enum Event: Sendable { case confirm, read, add, invalidate }
     private(set) var events: [Event] = []
     private(set) var key: SymmetricKey?

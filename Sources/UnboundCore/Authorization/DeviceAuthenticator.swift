@@ -2,7 +2,9 @@ import CryptoKit
 import Foundation
 
 /// One short-lived OS credential context per attempt, even in the same window.
-protocol OwnerChallenge: Actor {
+package protocol OwnerChallenge: Actor {
+    func confirmRemoval() async throws
+    func deleteKey() throws
     func confirmOwner() async throws
     func readKey() throws -> SymmetricKey?
     func addKey() throws
