@@ -8,6 +8,7 @@ public struct TransferTicket: Sendable {
 /// Synchronous, payload-free observations of durability boundaries. The production
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
+    case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
     case willCommitUpgrade
     case willCommitActivation, committedActivation
@@ -21,6 +22,7 @@ public actor LibraryStore {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
+    nonisolated let root: URL
     nonisolated let checks = PublisherChecks()
     package nonisolated let changes = LibraryChanges()
     nonisolated let identity: CatalogDatabase.Identity
@@ -46,6 +48,17 @@ public actor LibraryStore {
     }
 
     private var drafts: [UUID: Draft] = [:]
+    private var draining = false
+
+    func drainPrivateTransfers() {
+        guard scope == .protected else { return }
+        draining = true
+        for (id, draft) in drafts {
+            cancel(TransferTicket(id: id, permit: draft.permit))
+        }
+    }
+
+    func endPrivateDrain() { draining = false }
 
     private struct Draft {
         let permit: SessionPermit
@@ -68,6 +81,7 @@ public actor LibraryStore {
         self.checkpoint = checkpoint
         self.now = now
         self.scope = scope
+        self.root = root.standardizedFileURL
         files = ManagedFiles(root: root, scope: scope, checkpoint: checkpoint)
         identity = files.identity
     }
@@ -76,7 +90,7 @@ public actor LibraryStore {
         try permit.require(scope)
         try Task.checkCancellation()
         guard limit > 0 else { throw StorageFailure.tooLarge }
-        guard drafts.count < 4 else { throw StorageFailure.conflict }
+        guard !draining, drafts.count < 4 else { throw StorageFailure.conflict }
         let stream = BodyStream(scope: scope, limit: limit)
         let lease = try DirectoryLease(files, exclusive: false)
         if scope == .protected,

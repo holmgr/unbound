@@ -38,6 +38,17 @@ struct KeychainIdentity: Sendable {
         ]
     }
 
+    func deletion(_ context: LAContext) -> [String: Any] {
+        context.interactionNotAllowed = true
+        return attributes(context)
+    }
+
+    static func requireDeletion(_ status: OSStatus) throws {
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw StorageFailure.unavailable
+        }
+    }
+
     func query(_ context: LAContext) -> [String: Any] {
         var query = attributes(context)
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -63,11 +74,29 @@ actor MacOwnerChallenge: OwnerChallenge {
         label: "com.holmgr.Unbound.authentication", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
+    private let usesAppProfile: Bool
+
+    init(store: LibraryStore? = nil) {
+        usesAppProfile =
+            store?.scope == .protected
+            && store?.root
+                == URL.applicationSupportDirectory.appending(component: "Unbound").standardizedFileURL
+    }
+
     private var context: LAContext?
     private var identity: KeychainIdentity?
     private var invalidated = false
 
     func confirmOwner() async throws {
+        try await confirm(reason: String(localized: "Unlock this private window and its saved documents."))
+    }
+
+    func confirmRemoval() async throws {
+        try await confirm(
+            reason: String(localized: "Remove all private library data and its key from this Mac."))
+    }
+
+    private func confirm(reason: String) async throws {
         try Task.checkCancellation()
         guard !invalidated, context == nil, let application = KeychainIdentity.current else {
             throw ReadingError.authenticationFailed
@@ -75,7 +104,6 @@ actor MacOwnerChallenge: OwnerChallenge {
         let fresh = LAContext()
         context = fresh
         fresh.touchIDAuthenticationAllowableReuseDuration = 0
-        let reason = String(localized: "Unlock this private window and its saved documents.")
         guard fresh.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
             throw ReadingError.authenticationFailed
         }
@@ -127,6 +155,16 @@ actor MacOwnerChallenge: OwnerChallenge {
         }
     }
 
+    /// Only the committed removal path calls this. Cold recovery has no
+    /// previous authentication context and must not ask for the lost key.
+    func deleteKey() throws {
+        guard usesAppProfile, !invalidated, let application = KeychainIdentity.current else {
+            throw StorageFailure.unavailable
+        }
+        let deletion = application.deletion(context ?? LAContext())
+        try KeychainIdentity.requireDeletion(SecItemDelete(deletion as CFDictionary))
+    }
+
     func invalidate() {
         invalidated = true
         identity = nil
@@ -141,7 +179,14 @@ extension WindowSession {
     public static func privateWindow(
         id: UUID = UUID(), store: LibraryStore, visible: @escaping @MainActor () -> Bool
     ) -> WindowSession {
-        let device = DeviceAuthenticator(store: store, visible: visible, make: { MacOwnerChallenge() })
+        privateWindow(id: id, store: store, visible: visible, make: { MacOwnerChallenge(store: store) })
+    }
+
+    package static func privateWindow(
+        id: UUID = UUID(), store: LibraryStore, visible: @escaping @MainActor () -> Bool,
+        make: @escaping @MainActor () -> any OwnerChallenge
+    ) -> WindowSession {
+        let device = DeviceAuthenticator(store: store, visible: visible, make: make)
         return WindowSession(scope: .protected, id: id, authenticator: device)
     }
 }

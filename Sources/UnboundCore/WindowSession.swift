@@ -47,6 +47,9 @@ public final class WindowSession {
         self.id = id
         self.authenticator = authenticator
         current = scope == .ordinary ? SessionPermit() : nil
+        if scope == .protected, let device = authenticator as? DeviceAuthenticator {
+            PrivateRemoval.register(device, window: self)
+        }
     }
 
     deinit {
@@ -121,7 +124,29 @@ public final class WindowSession {
         revoke()
     }
 
-    private func revoke() {
+    public func removePrivateLibrary(confirmed: Bool) async throws {
+        try await removePrivateLibrary(confirmed: confirmed, drainTimeout: .seconds(3))
+    }
+
+    func removePrivateLibrary(confirmed: Bool, drainTimeout: Duration) async throws {
+        guard confirmed else { throw ReadingError.cancelled }
+        guard !isClosed else { throw ReadingError.closed }
+        guard scope == .protected, let device = authenticator as? DeviceAuthenticator else {
+            throw ReadingError.restricted
+        }
+        guard attempt == nil else { throw PrivateRemovalFailure.busy }
+        try await PrivateRemoval.remove(using: device, drainTimeout: drainTimeout)
+    }
+
+    func lockForPrivateRemoval() {
+        guard scope == .protected else { return }
+        revoke(removing: true)
+    }
+
+    private func revoke(removing: Bool = false) {
+        if !removing, let device = authenticator as? DeviceAuthenticator {
+            PrivateRemoval.interrupt(device)
+        }
         current?.revoke()
         current = nil
         protection?.willRevoke()
@@ -133,7 +158,7 @@ public final class WindowSession {
         cancelOpen()
         let pending = attempt != nil
         attempt = nil
-        if pending { authenticator?.cancel() }
+        if pending || authenticator is DeviceAuthenticator { authenticator?.cancel() }
     }
 
     func activeSource() throws(ReadingError) -> (opening: UUID, pdf: SourcePDF) {
