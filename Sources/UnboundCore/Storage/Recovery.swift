@@ -6,7 +6,10 @@ import Foundation
 final class DirectoryLease {
     let descriptor: Int32
 
+    private let access: PrivateLibraryLease?
+
     init(_ files: ManagedFiles, exclusive: Bool) throws {
+        access = try PrivateLibraryLease.access(files)
         try files.prepare()
         let fd = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_DIRECTORY)
         guard fd >= 0 else { throw StorageFailure.unavailable }

@@ -56,3 +56,49 @@ func keySetupRequiresAnExclusiveEmptyProtectedDirectoryAndAFullKey() async throw
     }
     #expect(space.files.isEmpty)
 }
+
+@Test(.libraryFixture)
+func pendingPrivateRemovalRefusesSetupAndCatalogRecreation() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let marker = space.root.appending(component: "RemovingProtected.noindex")
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+    let protected = ManagedFiles(root: space.root, scope: .protected)
+    let grant = SessionPermit(key: SymmetricKey(size: .bits256))
+    await #expect(throws: StorageFailure.conflict) {
+        try await store.enrollIfEmpty { Issue.record("Enrollment entered a pending removal") }
+    }
+    await #expect(throws: StorageFailure.conflict) { try await store.begin(permit: grant) }
+    #expect(throws: StorageFailure.conflict) {
+        try CatalogDatabase.transaction(protected, .read, permit: grant) { _ in }
+    }
+    #expect(throws: StorageFailure.conflict) {
+        try RevisionLease(protected, revision: UUID(), exclusive: false)
+    }
+    #expect(!FileManager.default.fileExists(atPath: protected.directory.path))
+}
+
+@Test(.libraryFixture)
+func privateRemovalGateExcludesEveryProtectedWorkerButLeavesOrdinaryUsable() throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let protected = ManagedFiles(root: space.root, scope: .protected)
+    let ordinary = ManagedFiles(root: space.root, scope: .ordinary)
+    let grant = SessionPermit(key: SymmetricKey(size: .bits256))
+    try CatalogDatabase.transaction(protected, .read, permit: grant) { _ -> Void in
+        #expect(throws: StorageFailure.conflict) { try PrivateLibraryLease(protected, exclusive: true) }
+    }
+    do {
+        let view = try RevisionLease(protected, revision: UUID(), exclusive: false)
+        defer { withExtendedLifetime(view) {} }
+        #expect(throws: StorageFailure.conflict) { try PrivateLibraryLease(protected, exclusive: true) }
+    }
+    let gate = try PrivateLibraryLease(protected, exclusive: true)
+    defer { withExtendedLifetime(gate) {} }
+    #expect(throws: StorageFailure.conflict) { try DirectoryLease(protected, exclusive: false) }
+    #expect(throws: StorageFailure.conflict) {
+        try CatalogDatabase.transaction(protected, .read, permit: grant) { _ in }
+    }
+    try CatalogDatabase.transaction(ordinary, .read, permit: SessionPermit()) { _ in }
+}

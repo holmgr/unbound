@@ -56,6 +56,8 @@ final class CatalogDatabase {
     ) throws -> T {
         try permit.require(files.scope)
         try Task.checkCancellation()
+        let lease = try PrivateLibraryLease.access(files)
+        defer { withExtendedLifetime(lease) {} }
         try files.prepare()
         var connection: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_NOFOLLOW
@@ -362,6 +364,8 @@ extension CatalogDatabase {
 
         func append(to files: ManagedFiles) throws {
             guard files.scope == .protected else { throw ReadingError.restricted }
+            let lease = try PrivateLibraryLease.access(files)
+            defer { withExtendedLifetime(lease) {} }
             let directory = Darwin.open(files.directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
             guard directory >= 0 else { throw StorageFailure.unavailable }
             defer { Darwin.close(directory) }
