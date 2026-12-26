@@ -8,6 +8,7 @@ final class PrivateRemovalPanel {
     enum Step: Equatable { case confirm, working, failed, incomplete }
     private var owner: WindowProtection?
     private var step: Step?
+    private var grant: SessionPermit?
     private(set) var completion = UUID()
 
     func step(for window: WindowProtection) -> Step? {
@@ -24,6 +25,10 @@ final class PrivateRemovalPanel {
 
     func ask(_ window: WindowProtection) {
         guard canAsk(window) else { return }
+        if window.state == .unlocked {
+            guard let permit = try? window.session.permit() else { return }
+            grant = permit
+        }
         owner = window
         step = .confirm
     }
@@ -31,12 +36,14 @@ final class PrivateRemovalPanel {
     func dismiss(_ window: WindowProtection) {
         guard owner === window, step != .working else { return }
         owner = nil
+        grant = nil
         step = nil
     }
 
     func retry(_ window: WindowProtection) {
         guard owner === window, step == .failed || step == .incomplete else { return }
-        step = .confirm
+        dismiss(window)
+        ask(window)
     }
 
     func confirm(_ window: WindowProtection) {
@@ -44,6 +51,10 @@ final class PrivateRemovalPanel {
         step = .working
         Task {
             do {
+                if let grant {
+                    self.grant = nil
+                    guard (try? window.session.validate(grant)) != nil else { throw ReadingError.cancelled }
+                }
                 try await window.session.removePrivateLibrary(confirmed: true)
                 completion = UUID()
                 step = nil
@@ -115,7 +126,7 @@ struct PrivateRemovalView: View {
             focus = step != .working
             announcement = true
         }
-        .onExitCommand { panel.dismiss(protection) }
+
     }
 
     private func title(_ text: LocalizedStringKey) -> some View {
@@ -129,7 +140,34 @@ struct PrivateRemovalView: View {
     private var cancel: some View {
         Button("Cancel", role: .cancel) { panel.dismiss(protection) }
             .keyboardShortcut(.defaultAction)
+            .background(RemovalEscape { panel.dismiss(protection) })
             .focused($focus)
             .accessibilityIdentifier("private.remove.cancel")
     }
+}
+
+/// SwiftUI gives a button only one key equivalent. Keep Return on the
+/// native default button and route Escape within this window only.
+private struct RemovalEscape: NSViewRepresentable {
+    let dismiss: @MainActor () -> Void
+
+    final class Target: NSView {
+        var dismiss: (@MainActor () -> Void)?
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard event.charactersIgnoringModifiers == "\u{1B}",
+                event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            else { return false }
+            dismiss?()
+            return true
+        }
+    }
+
+    func makeNSView(context: Context) -> Target {
+        let target = Target()
+        target.setAccessibilityElement(false)
+        return target
+    }
+
+    func updateNSView(_ view: Target, context: Context) { view.dismiss = dismiss }
 }

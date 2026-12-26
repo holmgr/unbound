@@ -91,9 +91,21 @@ func privateGateCanCancelRemovalWithoutUnlockingOrAuthenticating(increased: Bool
             #expect(host.fits("private.remove." + item))
         }
         #expect(host.element("private.unlock") == nil && host.element("private.setup") == nil)
-        try #require(host.press("private.remove.cancel"))
-        try await host.settle { host.element("private.unlock") != nil }
-        #expect(owner.prompts == 0 && session.isLocked)
+        for (code, characters) in [(53, "\u{1B}"), (36, "\r")] {
+            if code == 36 {
+                try #require(host.press("private.remove"))
+                try await host.settle { host.element("private.remove.confirm") != nil }
+            }
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: host.window.windowNumber, context: nil,
+                    characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: UInt16(code)))
+            host.window.sendEvent(event)
+            try await host.settle { host.element("private.unlock") != nil }
+            #expect(owner.prompts == 0 && session.isLocked)
+        }
         #expect(host.element("private.remove.confirm") == nil)
     }
 }
