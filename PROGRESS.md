@@ -2,11 +2,11 @@
 
 **Status** M4 underway on validated paths. M0 through M3 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-[GitHub issues](https://github.com/holmgr/unbound-pages/issues) are the work queue. The 26 December local build includes [launch verification](docs/progress/issue-4.md), [bookmark durability](docs/progress/issue-7.md), [PDF survey tooling](docs/progress/issue-11.md), [separate progress records](docs/progress/issue-15.md) and [offline recovery](docs/progress/issue-24.md).
+[GitHub issues](https://github.com/holmgr/unbound-pages/issues) are the work queue. The 26 December local build includes [launch verification](docs/progress/issue-4.md), [bookmark durability](docs/progress/issue-7.md), [PDF survey tooling](docs/progress/issue-11.md), [separate progress records](docs/progress/issue-15.md), [offline recovery](docs/progress/issue-24.md), [audit diagnostics](docs/progress/issue-5.md) and [bookmark controls](docs/progress/issue-8.md).
 
-**Verification status** Local [integrated checks](docs/progress/issue-24.md#integrated-verification) passed `core` and `app`, including the new launch check. XCTest timed out enabling automation before the window tests started. Hosted checks for this work are pending. The [earlier hosted run](https://github.com/holmgr/unbound-pages/actions/runs/51317436900) passed both PR lanes. The [window tests](TESTING.md#ci-lanes) run on request or an opted-in nightly schedule. [Accessibility audit timeouts](https://github.com/holmgr/unbound-pages/issues/5) remain open. See the [CI corrections](docs/progress/issue-15.md#ci-corrections) to the historical M4 results.
+**Verification status** Local [integrated checks](docs/progress/issue-8.md#integrated-verification) passed `core`, `app` and `ui`, including all three [complete accessibility audits](docs/progress/issue-5.md#integrated-window-tests). The earlier timeouts remain unexplained. Hosted verification of these changes is pending. The [window tests](TESTING.md#ci-lanes) run on request or an opted-in nightly schedule. See the [CI corrections](docs/progress/issue-15.md#ci-corrections) to the historical M4 results.
 
-**Release gates** Bookmark controls, confirmed private data removal, the six release journeys, self-review and independent review remain open. Real device, signing and manual checks remain required.
+**Release gates** Manual bookmark accessibility checks, confirmed private data removal, the six release journeys, self-review and independent review remain open. Real device, signing and manual checks remain required.
 
 ## M0 · Evidence before adoption
 
