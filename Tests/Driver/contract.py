@@ -231,6 +231,20 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(failed["error"], "assertion")
         self.assertEqual(failed["step"], 1)
 
+    def test_offline_version_restart_preserves_a_pending_online_update(self):
+        listing = invoke("list")
+        self.assertIn("offline-version", listing["scenarios"])
+        self.assertIn("recoverOfflineVersion", listing["commands"])
+        journey = invoke("run", "offline-version")
+        self.assertEqual(journey, invoke("run", "offline-version"))
+        self.assertEqual(journey["trace"][0], {
+            "command": "recoverOfflineVersion", "state": "ready", "offlineReady": True})
+        custom([{"command": "recoverOfflineVersion", "expect": {"error": "locked"}}], scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverOfflineVersion", "expect": {"error": "restricted"}}],
+               scope="protected")
+        custom([{"command": "recoverOfflineVersion", "path": "DO-NOT-LOG"}], status=2)
+
     def test_lease_restart_reserves_a_live_download_until_exit(self):
         listing = invoke("list")
         self.assertIn("lease-restart", listing["scenarios"])

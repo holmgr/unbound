@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverOfflineVersion", "expect": {"offlineReady": true}},
+    {"wait": "ready", "timeoutMS": 1}
+  ]
+}

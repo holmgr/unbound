@@ -8,7 +8,7 @@ import UnboundFixtures
 enum ColdRestart {
     static let operations: [Operation] = [
         .recoverCommit, .recoverStage, .recoverRename, .recoverJournal, .recoverWithdrawal, .recoverPurge,
-        .recoverLocal, .recoverBookmarks,
+        .recoverLocal, .recoverBookmarks, .recoverOfflineVersion,
         .recoverLease,
     ]
     enum Phase: String, Sendable { case write, inspect }
@@ -25,6 +25,12 @@ enum ColdRestart {
         for phase in [Phase.write, .inspect] {
             try await launch(operation, phase, profile)
             try session.validate(permit)
+        }
+        if operation == .recoverOfflineVersion {
+            let root = profile.appending(component: operation.rawValue)
+            try await OfflineVersionRestart.verifyDefault(root, session: session)
+            try FileManager.default.removeItem(at: root)
+            return
         }
         if operation == .recoverLocal || operation == .recoverBookmarks {
             if operation == .recoverLocal {
@@ -100,6 +106,9 @@ enum ColdRestart {
         else { throw InputError.profileFailure }
         if operation == .recoverLease {
             return try await LeaseRestart.worker(phase, profile: profile)
+        }
+        if operation == .recoverOfflineVersion {
+            return try await OfflineVersionRestart.worker(phase, profile: profile)
         }
         if operation == .recoverBookmarks {
             return try await BookmarkRestart.worker(phase, profile: profile)

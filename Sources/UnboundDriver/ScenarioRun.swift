@@ -124,7 +124,7 @@ struct ScenarioRun {
         case .recoverLocal, .recoverBookmarks:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = false
-        case .recoverCommit, .recoverStage, .recoverRename:
+        case .recoverCommit, .recoverStage, .recoverRename, .recoverOfflineVersion:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = true
         case .openManual, .openInvalid:

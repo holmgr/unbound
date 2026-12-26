@@ -149,6 +149,10 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowBookmarksTe
 
 ### Returning to a previous version
 
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests'`. With an expired default, look for Open Previous Version beside Reconnect or Open Online. Check cancellation, expiry after presentation, a failed connection, lock during review and explicit passage selection. Choosing the older version must send no request, change the default for future opens and preserve the publisher update. With no eligible copy the original recovery message must remain.
+
+Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneOfflineRecovery` and inspect the four `previous-*` recovery previews under `.build/OrdinaryScene` at 480 × 420. Check the same choices with Full Keyboard Access and VoiceOver on the installed build.
+
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'openedFileIsMonitored|openedLinkIsInspected'`. Turn a page, switch to Original or fail another open while the first page's neighbors are still being prepared. File monitoring and link status must attach every time.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'turningAPageKeeps|cancellingAnOpenDuring'`. Turning a page or visiting a Find result while a new PDF is inspected must move the current document without cancelling the open. Cancelling must keep the current document.
@@ -169,6 +173,7 @@ swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
 swift run unbound-driver run lease-restart --json
 swift run unbound-driver run policy-restart --json
+swift run unbound-driver run offline-version --json
 swift run unbound-driver run linked-refresh --json
 swift run unbound-driver run linked-online --json
 swift run unbound-driver run linked-storage --json
@@ -196,6 +201,8 @@ The [local-restart scenario](Sources/UnboundDriver/Scenarios/local-restart.json)
 The [cold-restart scenario](Sources/UnboundDriver/Scenarios/cold-restart.json) runs recoverCommit, recoverStage and recoverRename. Each operation starts a writer in the disposable ordinary profile. It dies by SIGKILL after the pinned pointer and position have committed, after sealing another body, or after exclusive rename. A separate child with no transport checks the expected recovery counts, exact PDF bytes, offline eligibility, pin, revision, Original mode and exact passage. The scenario then opens the recovered reading in the parent and checks state. Each child has an eight-second wall limit separate from virtual time. A child failure reports restartFailed. Protected authentication is never involved. Signed installed app restart remains a separate check.
 
 The [lease-restart scenario](Sources/UnboundDriver/Scenarios/lease-restart.json) runs `recoverLease`. Keep a pinned manual open during a second process’s recovery. Both Remove Download and Forget Link must report an active view. The child opens the same bytes at the saved passage and dies by SIGKILL. Close the parent reader normally. A third process must be able to remove the download, verify the detached manual-only link, then forget it. The original process verifies an empty inventory. No transport, custom paths or protected profiles are accepted.
+
+The [offline-version scenario](Sources/UnboundDriver/Scenarios/offline-version.json) runs `recoverOfflineVersion`. An ordinary writer accepts two versions, sees a third online-only update and dies by SIGKILL. A second process advances past the default's expiry and explicitly chooses the older version. The parent opens the new default, checks the original bytes and confirms that the online update is still pending. Only the writer has a fixture publisher.
 
 The [policy-restart scenario](Sources/UnboundDriver/Scenarios/policy-restart.json) starts ordinary writers with a pinned manual, a saved passage and a positive check for its quote in the catalog. A local fixture withdraws storage permission. The recoverJournal command kills the writer after the withdrawal reaches the separate policy record and before SQLite commits. The recoverWithdrawal command kills the writer at SQLite commit on a 304. Both must block a new view even before cleanup. The inspector counts the policy files and bodies before opening SQLite. Child writers cannot advance past a self-sent signal while waiting for the kernel to deliver it. The recoverPurge command kills it after unlink on an identical 200 response. Separate offline children check the expected orphan counts, confirm the absence of the quote and PDF in regular files and verify that an attempted open is denied. These commands exercise independent profiles and leave the parent window unchanged.
 

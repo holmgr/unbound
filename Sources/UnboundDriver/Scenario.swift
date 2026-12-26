@@ -9,7 +9,7 @@ enum Operation: String, CaseIterable, Codable {
     case read, copy, inspect, close, lock, unlock, cancelUnlock, openManual, openInvalid
     case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverJournal, recoverWithdrawal, recoverPurge,
-        recoverLocal, recoverBookmarks,
+        recoverLocal, recoverBookmarks, recoverOfflineVersion,
         recoverLease
     case addBookmark, visitBookmark, removeBookmark
     case limitToUsage, standardLimit, checkOverLimit

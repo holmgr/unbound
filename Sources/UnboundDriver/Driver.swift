@@ -8,7 +8,7 @@ enum Driver {
     static let scenarios = [
         "bookmarks", "cold-restart", "lease-restart", "linked-online", "linked-refresh", "linked-schedule",
         "linked-storage",
-        "local-restart",
+        "local-restart", "offline-version",
         "policy-restart",
         "private-lock", "reader-smoke",
     ]
