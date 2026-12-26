@@ -210,3 +210,26 @@ func browserDropChecksTheOriginalTextOfAnInferredWebAddress() async throws {
     #expect(reader.problem == nil && reader.linkDraft?.host == "manuals.example.com")
     #expect(!FileManager.default.fileExists(atPath: root.path))
 }
+
+@Test @MainActor
+func fileDropTimesOutAfterFifteenSecondsAndCancelsTheProvider() async throws {
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    defer { reader.close() }
+    let item = NSItemProvider()
+    let progress = Progress(totalUnitCount: 1)
+    item.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { reply in
+        progress.cancellationHandler = { reply(nil, CancellationError()) }
+        return progress
+    }
+    let start = ContinuousClock.now
+    try #require(reader.acceptFileDrop([item]))
+    // Exercise the real deadline. A provider can stop replying altogether.
+    while reader.isOpening && start.duration(to: .now) < .seconds(20) {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(start.duration(to: .now) >= .seconds(15))
+    #expect(!reader.isOpening && reader.problem == .drop && !reader.canRetry)
+    #expect(progress.isCancelled)
+    reader.dismissProblem()
+    #expect(reader.canReceiveDrop && reader.display.reading == nil)
+}
