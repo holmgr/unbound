@@ -7,8 +7,8 @@ import UnboundRendering
 extension OrdinaryScene {
     // SwiftUI publishes accessibility elements through Objective-C selectors.
     // They are not NSView subclasses or formal NSAccessibilityProtocol instances.
-    func element(_ identifier: String) -> AnyObject? {
-        var queue: [AnyObject] = [view]
+    func element(_ identifier: String, windowRoot: Bool = false) -> AnyObject? {
+        var queue: [AnyObject] = windowRoot ? [window] : [view]
         var seen = Set<ObjectIdentifier>()
         while let node = queue.popLast(), seen.count < 1024 {
             guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
