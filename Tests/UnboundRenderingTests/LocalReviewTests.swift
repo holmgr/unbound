@@ -148,29 +148,55 @@ func localReviewClearsPrivateOffersAndIgnoresDelayedChecksAfterLock() async thro
 }
 
 @Test @MainActor
+func localReviewOnReturnDoesNotReplaceAnActiveCheck() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let review = fixture.reader.changes
+    let active = try #require(review.check())
+    #expect(review.isChecking)
+    #expect(review.checkOnReturn() == nil)
+    await active.value
+    #expect(!review.isChecking && review.notice == .none)
+}
+
+@Test @MainActor
 func localReviewOnReturnChecksAnUncoordinatedEditAndPreservesDeferral() async throws {
     let fixture = try await ReviewFixture()
     defer { fixture.remove() }
     let reader = fixture.reader
     let before = try #require(reader.display.reading?.revision)
     let review = reader.changes
+    // A write can also notify NSFilePresenter. Its debounced check may
+    // already be reading the file when the explicit check completes.
+    func finishPresenterCheck() async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while review.isChecking {
+            guard ContinuousClock.now < deadline else { throw CocoaError(.fileReadUnknown) }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
     #expect(await review.checkOnReturn()?.value == false)
     try ReferenceManual.pdf(.inserted).write(to: fixture.file, options: .atomic)
     #expect(await review.checkOnReturn()?.value == true)
+    try await finishPresenterCheck()
     #expect(review.notice == .available)
     review.later()
     #expect(await review.checkOnReturn()?.value == false)
     #expect(review.notice == .later)
     try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
+    try await finishPresenterCheck()
     #expect(review.notice == .available)
     #expect(reader.display.reading?.revision == before)
     try FileManager.default.removeItem(at: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
+    try await finishPresenterCheck()
     #expect(review.notice == .removed)
     #expect(await review.checkOnReturn()?.value == false)
     try ReferenceManual.pdf(.original).write(to: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
+    try await finishPresenterCheck()
     #expect(review.notice == .none)
     reader.close()
     #expect(review.checkOnReturn() == nil)

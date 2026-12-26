@@ -3,12 +3,6 @@ import Observation
 import UnboundCore
 import UniformTypeIdentifiers
 
-public enum ReaderProblem: Equatable, Sendable {
-    case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, bookmark, linkSettings, differentFile, webLocation, paste, previousVersion
-    case publisher(PublisherProblem)
-}
-
 @MainActor @Observable
 public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
@@ -27,11 +21,11 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var isOpening = false
     public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
-    public private(set) var dimOriginal: Bool
+    public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
     public var canRetry: Bool { retrySource != nil && savedOnline == nil }
 
-    @ObservationIgnored private let defaults: UserDefaults?
+    private let preferences: ReaderPreferences
 
     public let library: WindowLibrary
     public let management: LibraryManagement
@@ -133,29 +127,17 @@ public final class ReaderWindow: ReadingSurface {
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
         bookmarks = WindowBookmarks(display: display, store: store)
-        // Never consult or mutate ordinary preferences for protected reading.
-        self.defaults = session.scope == .ordinary ? defaults : nil
-        dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
+        preferences = ReaderPreferences(display: display, defaults: defaults)
         session.bindWindow(self)
         store?.changes.observe(self)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
-        try display.setStyle(style)
-        if let defaults { defaults.set(try JSONEncoder().encode(style), forKey: "readerStyle") }
+        try preferences.setStyle(style)
     }
 
     public func setDimming(_ value: Bool) throws {
-        try session.perform(.inspect)
-        dimOriginal = value
-        defaults?.set(value, forKey: "dimOriginal")
-    }
-
-    private func applyDefaults() throws {
-        guard let data = defaults?.data(forKey: "readerStyle"), data.count <= 1024,
-            let style = try? JSONDecoder().decode(ReaderStyle.self, from: data), style.isValid
-        else { return }
-        try session.perform(.style(style))
+        try preferences.setDimming(value)
     }
 
     @ObservationIgnored private let files = LocalFiles()
@@ -186,18 +168,7 @@ public final class ReaderWindow: ReadingSurface {
         // browser's public.url representation into a request to read a file.
         let expectsFile = item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         return receive(grant: grant, failure: .drop) { reply in
-            // A text-first source can offer a derived URL even for multiple
-            // lines. A browser link can instead lead with its URL and supply
-            // a human-readable title as the lower-fidelity text.
-            if !expectsFile, let primary = item.registeredTypeIdentifiers.first,
-                UTType(primary)?.conforms(to: .plainText) == true
-            {
-                return Self.readAddress(from: item, reply: reply)
-            }
-            return item.loadObject(ofClass: URL.self) { url, _ in
-                guard let url, url.isFileURL == expectsFile else { return reply(nil) }
-                reply(expectsFile ? .file(url) : .address(url.absoluteString))
-            }
+            OfferedSource.readDrop(from: item, expectsFile: expectsFile, reply: reply)
         }
     }
 
@@ -216,35 +187,8 @@ public final class ReaderWindow: ReadingSurface {
             return false
         }
         return receive(grant: grant, failure: .paste) { reply in
-            // AppKit can infer public.url from plain text, even when the
-            // original contains multiple lines. Validate the literal input.
-            if !item.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                return item.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url, !url.isFileURL else { return reply(nil) }
-                    reply(.address(url.absoluteString))
-                }
-            }
-            return Self.readAddress(from: item, reply: reply)
+            OfferedSource.readPaste(from: item, reply: reply)
         }
-    }
-
-    private static func readAddress(
-        from item: NSItemProvider, reply: @escaping @Sendable (OfferedSource?) -> Void
-    ) -> Progress {
-        return item.loadObject(ofClass: String.self) { value, _ in
-            guard let value, value.utf8.prefix(16_385).count <= 16_384 else { return reply(nil) }
-            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            let prefix = text.prefix(8).lowercased()
-            guard prefix == "https://" || prefix.hasPrefix("http://"),
-                text.rangeOfCharacter(from: .newlines) == nil
-            else { return reply(nil) }
-            reply(.address(text))
-        }
-    }
-
-    private enum OfferedSource: Sendable {
-        case file(URL)
-        case address(String)
     }
 
     private func receive(
@@ -796,7 +740,7 @@ public final class ReaderWindow: ReadingSurface {
                 let monitoring = self.monitorOpened(source)
                 do {
                     if case .file = source, self.display.progress.status == .inactive {
-                        try self.applyDefaults()
+                        try self.preferences.applyDefaults()
                     }
                     try await self.display.presentCurrent()
                 } catch {
@@ -1089,23 +1033,9 @@ public final class ReaderWindow: ReadingSurface {
         isRemembering = false
         registration?.cancel()
         registration = nil
-        if session.scope == .protected { dimOriginal = false }
+        preferences.clearPrivateDimming()
         cancelOpen()
         dismissProblem()
-    }
-}
-
-extension ReaderProblem {
-    init(opening error: any Error) {
-        switch error {
-        case LocalFailure.missing: self = .missing
-        case LocalFailure.permission, LocalFailure.staleGrant: self = .permission
-        case LocalFailure.tooLarge, PDFReadError.tooLarge: self = .tooLarge
-        case LocalFailure.changed: self = .changed
-        case PDFReadError.passwordRequired: self = .password
-        case PDFReadError.invalid, LocalFailure.notRegular: self = .invalid
-        default: self = .unavailable
-        }
     }
 }
 
@@ -1165,30 +1095,6 @@ extension ReaderWindow: LibraryObserver {
         if relinkTarget == document {
             if display.reading == nil { removedDestination = true }
             dismissProblem()
-        }
-    }
-}
-
-extension ReaderWindow {
-    /// File menu items outlive their presenting views. Only ordinary rows
-    /// belong here. Private readers use their own covered library instead.
-    public var menuRecents: [RecentDocument] {
-        guard session.scope == .ordinary, !session.isClosed else { return [] }
-        return library.recentDocuments(limit: 10)
-    }
-
-    @discardableResult
-    public func openRecent(_ item: RecentDocument) -> Task<Void, Never>? {
-        guard session.scope == .ordinary, canEnterLink else { return nil }
-        switch item {
-        case .file(let saved):
-            guard localItems.contains(where: { $0.id == saved.id && $0.name == saved.name }) else {
-                return nil
-            }
-            return reopenLocal(saved.id)
-        case .link(let entry):
-            guard library.contains(entry) else { return nil }
-            return reopenLinked(entry.id)
         }
     }
 }

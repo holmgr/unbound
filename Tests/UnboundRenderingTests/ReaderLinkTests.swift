@@ -232,3 +232,49 @@ func welcomePasteIsLimitedToOnePrivateGrant() async throws {
     #expect(reader.linkDraft == nil && draft.text.isEmpty && draft.host == nil)
     #expect(!FileManager.default.fileExists(atPath: root.path))
 }
+
+@MainActor private final class TransferUpdates {
+    var counts: [Int] = []
+
+    func observe(_ reader: ReaderWindow) {
+        withObservationTracking {
+            _ = reader.transfer
+        } onChange: { [weak self, weak reader] in
+            MainActor.assumeIsolated {
+                guard let self, let reader else { return }
+                // Observation calls us before the next value replaces this one.
+                if case .receiving(let count, _) = reader.transfer { self.counts.append(count) }
+                self.observe(reader)
+            }
+        }
+    }
+}
+
+@Test @MainActor
+func readerThrottlesTransferUpdatesButIncludesTheFirstBytesAndCompletion() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    // One percent of this response exceeds the 64 KiB maximum socket read.
+    // The body need not parse as a PDF to reach the verification step.
+    let server = try await LocalPublisher.start([
+        .init(200, headers: ["Cache-Control": "no-store"], body: Data(count: 10_000_000))
+    ])
+    defer { server.stop() }
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let updates = TransferUpdates()
+    updates.observe(reader)
+    let draft = try #require(reader.enterLink(manualAddress))
+    let work = try #require(reader.submitLink(draft))
+    await work.value
+    let counts = updates.counts
+    #expect(counts.first == 0 && counts.last == 10_000_000)
+    try #require(counts.count > 3)
+    #expect((1...65_536).contains(counts[1]))
+    for (prior, next) in zip(counts.dropFirst(), counts.dropFirst(2).dropLast()) {
+        #expect((100_000..<165_536).contains(next - prior))
+    }
+    #expect(reader.transfer == nil && !reader.isOpening)
+}

@@ -309,3 +309,33 @@ func readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination() 
     await reader.reopenLocal(document).value
     #expect(reader.display.reading?.anchor.page == 2)
 }
+
+@Test @MainActor
+func readerRetentionCanRetryRememberingAfterStorageRecovers() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let root = directory.appending(component: "library")
+    try Data([0]).write(to: root)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), store: LibraryStore(root: root, scope: .ordinary))
+    defer { reader.close() }
+    await reader.openFile(file).value
+    try await reader.display.go(to: 2)
+    let before = try #require(reader.display.reading)
+    let first = try #require(reader.remember())
+    #expect(reader.isRemembering && reader.hasPendingWrites)
+    await first.value
+    #expect(reader.problem == .retention && reader.canRemember)
+    #expect(!reader.isRemembering && !reader.hasPendingWrites)
+    #expect(reader.rememberedDocument == nil && reader.localItems.isEmpty)
+    #expect(reader.display.reading?.anchor == before.anchor)
+    try FileManager.default.removeItem(at: root)
+    reader.retryWrite()
+    #expect(await reader.finishWrites())
+    #expect(reader.problem == nil && !reader.canRemember && !reader.hasPendingWrites)
+    #expect(reader.localItems.map(\.id) == [before.document])
+    #expect(reader.rememberedDocument == before.document && reader.display.reading?.anchor == before.anchor)
+}
