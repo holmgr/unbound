@@ -1,9 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
+import os
 
+@testable import UnboundCore
 @testable import UnboundRendering
 
 @MainActor private final class BookmarkOwner: SessionAuthenticating {
@@ -21,14 +22,17 @@ import UnboundFixtures
     let first: ReaderWindow
     let second: ReaderWindow
 
-    init(_ scope: Protection = .ordinary) async throws {
+    init(
+        _ scope: Protection = .ordinary,
+        checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
+    ) async throws {
         file = directory.appending(component: "Gauge.pdf")
         other = directory.appending(component: "North.pdf")
         root = directory.appending(component: "library")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         try ReferenceManual.pdf(.original).write(to: file)
         try ReferenceManual.pdf(.inserted).write(to: other)
-        store = LibraryStore(root: root, scope: scope)
+        store = LibraryStore(root: root, scope: scope, now: { Date() }, checkpoint: checkpoint)
         let owner = BookmarkOwner()
         first = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
         second = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
@@ -236,4 +240,35 @@ func readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard() async 
     #expect(reader.display.fileName == "North.pdf" && !reader.hasPendingWrites)
     await reader.reopenLocal(id).value
     #expect(try await reader.session.bookmarks(in: pair.store).isEmpty)
+}
+
+@Test @MainActor
+func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks() async throws {
+    let permit = OSAllocatedUnfairLock<SessionPermit?>(initialState: nil)
+    let pair = try await BookmarkReaders(.protected) { checkpoint in
+        if checkpoint == .committedBookmarks { permit.withLock { $0?.revoke() } }
+    }
+    defer { pair.close() }
+    let writer = pair.first
+    let observer = pair.second
+    await writer.openFile(pair.file).value
+    await writer.remember()?.value
+    await writer.addBookmark()?.value
+    let document = try #require(writer.rememberedDocument)
+    await observer.reopenLocal(document).value
+    await observer.showBookmarks()?.value
+    let focus = try #require(observer.display.focus)
+    let token = try #require(observer.bookmarks.id)
+    let entry = try #require(observer.bookmarks.entries.first)
+    let mark = try #require(try await writer.session.bookmarks(in: pair.store).first)
+    let grant = try writer.session.permit()
+    permit.withLock { $0 = grant }
+    await #expect(throws: ReadingError.stale) {
+        try await writer.session.removeBookmark(mark, in: pair.store)
+    }
+    writer.session.lock()
+    #expect(try await observer.session.bookmarks(in: pair.store).isEmpty)
+    try await pair.waitForList(0)
+    #expect(observer.display.focus?.id == focus.id && observer.bookmarks.id == token)
+    #expect(observer.bookmarks.visit(entry, from: token) == nil)
 }
