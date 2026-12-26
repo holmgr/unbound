@@ -3,9 +3,10 @@ import XCTest
 
 /// Sample a single, uniform text run. Its foreground and background are the luminance extrema.
 @MainActor
+@discardableResult
 func assertTextContrast(
     _ run: XCUIElement, minimum: Double = 4.5, file: StaticString = #filePath, line: UInt = #line
-) throws {
+) throws -> (ratio: Double, scale: Double) {
     let image = try XCTUnwrap(NSBitmapImageRep(data: run.screenshot().pngRepresentation))
     func linear(_ s: CGFloat) -> Double {
         s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
@@ -22,7 +23,9 @@ func assertTextContrast(
             high = max(high, luma)
         }
     }
-    XCTAssertGreaterThanOrEqual((high + 0.05) / (low + 0.05), minimum, file: file, line: line)
+    let ratio = (high + 0.05) / (low + 0.05)
+    XCTAssertGreaterThanOrEqual(ratio, minimum, file: file, line: line)
+    return (ratio, Double(image.pixelsWide) / run.frame.width)
 }
 
 extension NSBitmapImageRep {

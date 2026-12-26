@@ -76,6 +76,13 @@ final class LinkEntryTests: XCTestCase {
         guard field.waitForExistence(timeout: 5) else { return XCTFail("Missing link field") }
         XCTAssertEqual(field.label, "PDF address")
         XCTAssertFalse(panel.buttons["link.submit"].isEnabled)
+        // The empty state exposes both hints before validation replaces the publisher text.
+        for id in ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"] {
+            let run = panel.staticTexts[id]
+            XCTAssertTrue(run.exists)
+            let sample = try assertTextContrast(run)
+            print("Link contrast \(name) \(id) \(sample.scale)x \(sample.ratio)")
+        }
         app.typeText("http://manuals.example.com/book")
         app.typeKey(.return, modifierFlags: [])
         let error = panel.staticTexts["link.error"]
