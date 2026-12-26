@@ -21,13 +21,13 @@ Each milestone comprises several small commits. Demonstrate its exit criteria on
 
 ### 0 · Validate the architecture before building the library
 
-Start from [PROGRESS.md](PROGRESS.md). Build disposable experiments using synthetic data. Follow the decisions indexed in [ARCHITECTURE.md](ARCHITECTURE.md) and measure against [TESTING.md](TESTING.md). Do not freeze a production schema or renderer until the relevant experiment passes.
+Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](https://github.com/holmgr/unbound-pages/issues). Build disposable experiments using synthetic data. Follow the decisions indexed in [ARCHITECTURE.md](ARCHITECTURE.md) and measure against [TESTING.md](TESTING.md). Do not freeze a production schema or renderer until the relevant experiment passes.
 
 1. Bootstrap the shared application layer and driver. Pin stable Xcode, use macOS 14 as the initial deployment floor, configure sandboxed app and package targets, shared schemes, test plans and macOS CI. Verify runner support for the floor or use a dedicated Mac. Record reproducible commands.
 2. Build a paired reference manual fixture. Demonstrate one passage surviving typography changes, live dark appearance and a Reader → Original → Reader round trip. Run the same command sequence without a window where applicable.
 3. Prototype TextKit 2 and WKWebView against the same hard cases. Compare typography, large-document scrolling, selection, VoiceOver, memory, search and restoration. Record the choice and tradeoffs. If using WebKit, render sanitized local content with scripts and external resource loads disabled. Test both candidates with protected input before choosing. Eliminate any that fail privacy, accessibility or fidelity. Among passing candidates prefer TextKit 2 unless measured reading quality or performance favors WebKit. Record the evidence in a new decision 005. If neither passes, fix the failing path before committing to one.
 4. In a sandboxed prototype, stream a private manual, lock mid-transfer, force termination and inspect storage and restoration. Exercise real device authentication and two private sessions. Prove the large-document case before committing to the persistence path.
-5. Exercise two-window acceptance, offline expiry, interrupted installation, true cold restart and network policy using temporary stores. Measure representative performance. Record findings, remaining risks and independent review in the tracker.
+5. Exercise two-window acceptance, offline expiry, interrupted installation, true cold restart and network policy using temporary stores. Measure representative performance. Record findings, remaining risks and independent review in the [issue or pull request evidence file](docs/progress/).
 
 **Exit** All M0 rows in the tracker have evidence. Production work can proceed on independently validated paths while unrelated checks are pending. A mock unlock cannot clear the hardware gate.
 
@@ -92,4 +92,4 @@ Follow the [Apple Human Interface Guidelines](https://developer.apple.com/design
 
 ## Definition of done
 
-Meet the milestone exit and the [verification gates](TESTING.md), including UI polish, maintainability, privacy and documented exceptions. Record evidence and the next action in [PROGRESS.md](PROGRESS.md).
+Meet the milestone exit and the [verification gates](TESTING.md), including UI polish, maintainability, privacy and documented exceptions. Append evidence and the next action to the [issue or pull request file](docs/progress/) using the [tracker rules](PROGRESS.md#append-only-evidence-log). Update the tracker when milestone status or a release gate changes.

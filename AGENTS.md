@@ -6,9 +6,9 @@ Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Op
 
 ## Autonomous execution
 
-Read [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md) alongside the plan. Start at the earliest unfinished dependency. Default scope is M0 through the M4 release candidate. Continue across milestones without routine approvals. Make reversible engineering decisions locally. Respect any narrower user task. Stop short of distribution, external communication or destructive work without authorization.
+Read [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md) alongside the plan. Use [GitHub issues](https://github.com/holmgr/unbound-pages/issues) as the work queue. Start with the issue assigned to you. When selecting work, check dependencies, existing assignments and open branches or pull requests to avoid duplicating work. Respect the owner’s priorities and coordinate overlapping changes. Default scope is M0 through the M4 release candidate. Continue across milestones without routine approvals. Make reversible engineering decisions locally. Respect any narrower user task. Stop short of distribution, external communication or destructive work without authorization.
 
-On a new repository, establish the baseline in a dedicated commit if needed. Keep the tracker current at checkpoints and before handoff. Record decisions with rationale, alternatives and evidence. If a dependency is unavailable, work on independent items and mark affected checks pending. Surface unresolved safety, scope or irreversible choices with a recommendation. Never weaken a gate to clear a blocker.
+On a new repository, establish the baseline in a dedicated commit if needed. At checkpoints and before handoff, append evidence to your own `docs/progress/issue-N.md` or `docs/progress/pr-N.md` per the [evidence rules](PROGRESS.md#append-only-evidence-log). Change the shared tracker only when milestone status or a release gate changes. Record decisions with rationale, alternatives and evidence. If a dependency is unavailable, work on independent items and mark affected checks pending. Surface unresolved safety, scope or irreversible choices with a recommendation. Never weaken a gate to clear a blocker.
 
 Self-review the cumulative diff after each milestone. At M0, before freezing the production persistence or authorization implementation, and before the release candidate, request an independent review from a separate agent when available. Give it the relevant documents, diff and tests without your conclusions. Record findings, responses and retest evidence. If unavailable, record the outstanding independent review and continue unaffected work. Do not count self-review as independent review.
 
@@ -29,7 +29,7 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 5. Inspect the working diff. Stage only intended files or hunks. Review `git diff --cached` and run `git diff --cached --check`. **Commit each verified logical step immediately**, before beginning the next one. Check the working tree afterwards.
 6. Repeat. Keep every commit independently buildable, reviewable and reversible. Separate functional changes, refactoring and unrelated formatting. Never bundle a milestone into a single end-of-task commit.
 
-Do not rewrite shared history, discard someone else's work, push or publish without authorization. If a necessary check is unavailable, run the remaining checks, record the gap and leave the affected step explicitly unverified. Never claim a passing build based on inspection alone.
+Do not rewrite shared history, discard someone else's work, push or publish without authorization. Issue assignment alone does not authorize pushing a branch or opening a pull request. If a necessary check is unavailable, run the remaining checks, record the gap and leave the affected step explicitly unverified. Never claim a passing build based on inspection alone.
 
 ## Write scoped commits
 

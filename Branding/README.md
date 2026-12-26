@@ -12,7 +12,7 @@ Each transparent 1024 × 1024 PNG has a matching editable SVG under VectorSource
 
 1. Validate in Composer. Check the center alignment, all five visible layers and the three short strokes over the page. Inspect default, dark, clear and tinted variants where supported. Adjust native shadow strength if necessary. Save and reopen.
 2. Add Unbound.icon directly to the macOS app target outside any asset catalog. Set ASSETCATALOG_COMPILER_APPICON_NAME to Unbound in Debug and Release. Keep the SVGs, previews, README and standalone ICNS out of target resources.
-3. Build and archive with Xcode 26 or newer. Check for asset warnings, the generated legacy icon on macOS 14 and the current system appearance. Check Finder, Dock, Spotlight and app switcher at standard and Retina densities. Record results in PROGRESS.md. This handoff was checked structurally on Linux and still needs these Mac checks.
+3. Build and archive with Xcode 26 or newer. Check for asset warnings, the generated legacy icon on macOS 14 and the current system appearance. Check Finder, Dock, Spotlight and app switcher at standard and Retina densities. Record results in the [issue or pull request evidence file](../docs/progress/) following the [tracker rules](../PROGRESS.md#append-only-evidence-log). This handoff was checked structurally on Linux and still needs these Mac checks.
 
 ## Raster fallback
 
