@@ -14,6 +14,7 @@ public struct SavedUpdate: Identifiable, Sendable {
     public let savedPage: Int?
     public let hasTextContext: Bool
 
+    public var isPreviousVersion: Bool { choice.action == .rollback }
     public var id: UUID { choice.id }
     public var document: UUID { choice.context.document }
     public var verifiedAt: Date { choice.verifiedAt }
@@ -51,8 +52,25 @@ extension StoredDocument {
 }
 
 extension LibraryStore {
+    private func offlineAlternative(in record: StoredDocument, for context: RevisionContext) throws
+        -> StoredRevision?
+    {
+        let current = try record.revision(context.displayed)
+        if current.response.policy.mayPin(at: now()), try hasBody(current, permit: context.permit) {
+            return nil
+        }
+        for id in try record.rollbackOptions(for: context) {
+            let previous = try record.revision(id)
+            if previous.response.policy.mayPin(at: now()), try hasBody(previous, permit: context.permit) {
+                return previous
+            }
+        }
+        return nil
+    }
+
     fileprivate func savedUpdate(
-        _ document: UUID, window: UUID, restoring: Bool, permit: SessionPermit, ticket: OpenTicket
+        _ document: UUID, window: UUID, restoring: Bool, permit: SessionPermit, ticket: OpenTicket,
+        includingPrevious: Bool
     ) throws -> SavedUpdate? {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
@@ -61,14 +79,30 @@ extension LibraryStore {
         let context = RevisionContext(
             permit: permit, window: window, document: document,
             displayed: previous?.revision ?? record.defaultRevision)
-        guard try record.canOfferUpdate(to: context) else { return nil }
-        let target = try record.revision(record.publisher)
-        let policy = target.response.policy
-        let present = try hasBody(target, permit: permit)
+        let target: StoredRevision
+        let action: RevisionChoice.Action
+        let reuse: Reuse
+        if try record.canOfferUpdate(to: context) {
+            action = .viewUpdate
+            target = try record.revision(record.publisher)
+            reuse =
+                try hasBody(target, permit: permit)
+                ? target.response.policy.reuse(at: now()) : .connectionRequired
+        } else {
+            // A rollback is a separate recovery decision, never a publisher update.
+            guard includingPrevious, let prior = try offlineAlternative(in: record, for: context) else {
+                return nil
+            }
+            action = .rollback
+            target = prior
+            reuse = target.response.policy.reuse(at: now())
+            guard reuse != .connectionRequired && reuse != .onlineOnly else { return nil }
+        }
         let choice = RevisionChoice(
-            id: target.id, action: .viewUpdate, isDeferred: record.deferred?[window] == target.id,
+            id: target.id, action: action,
+            isDeferred: action == .viewUpdate && record.deferred?[window] == target.id,
             hasPreviousPosition: record.history?.departures?[window]?[target.id] != nil,
-            verifiedAt: policy.verifiedAt, reuse: present ? policy.reuse(at: now()) : .connectionRequired,
+            verifiedAt: target.response.policy.verifiedAt, reuse: reuse,
             context: context, downloadGeneration: record.downloadGeneration)
         return SavedUpdate(
             store: self, choice: choice, ticket: ticket, restoring: restoring,
@@ -82,7 +116,8 @@ extension WindowSession {
     /// Review only the saved metadata and the candidate. Never open the
     /// unvalidated previous body to recover its text or construct a snapshot.
     public func reviewSavedUpdate(
-        _ document: UUID, in store: LibraryStore, restoring: Bool = false
+        _ document: UUID, in store: LibraryStore, restoring: Bool = false,
+        includingPrevious: Bool = false
     ) async throws -> SavedUpdate? {
         let grant = try permit()
         try grant.require(store.scope)
@@ -90,7 +125,8 @@ extension WindowSession {
         let window = id
         let offer = try await duringOpen(ticket) {
             try await store.savedUpdate(
-                document, window: window, restoring: restoring, permit: grant, ticket: ticket)
+                document, window: window, restoring: restoring, permit: grant, ticket: ticket,
+                includingPrevious: includingPrevious)
         }
         try validate(grant)
         try requirePending(ticket)

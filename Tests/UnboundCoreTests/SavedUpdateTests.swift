@@ -109,3 +109,79 @@ func savedUpdateReviewIsBoundToOneOpenGrantAndReadingOrder() async throws {
     #expect(replacement.id != current.id && !replacement.isDeferred)
     #expect(try two.perform(.read).revision == item.revision)
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func offlineReviewKeepsThePublisherAndWaitsForConsentWhenTheDefaultExpires(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    _ = try await p.store.refreshManual(
+        id, .inserted, response: p.dates.response("max-age=20, must-revalidate"), permit: p.permit)
+    let change = try #require(try await p.reader.revisionChoices(in: p.store).first)
+    try await p.reader.activate(change, in: p.store, resolution: .beginning)
+    let server = try await LocalPublisher.start([.manual(.deleted, policy: "no-store")])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    #expect(try await client.check(id, permit: p.permit) == .onlineOnly)
+    p.reader.close()
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let reader = WindowSession(scope: scope, id: p.reader.id, authenticator: p.owner)
+    defer { reader.close() }
+    if scope == .protected { try await reader.unlock() }
+    #expect(try await reader.reviewSavedUpdate(id, in: cold, restoring: true, includingPrevious: true) == nil)
+    p.dates.advance(30)
+    await #expect(throws: ReadingError.restricted) {
+        try await reader.openSaved(id, from: cold, restoring: true)
+    }
+    let offer = try #require(
+        try await reader.reviewSavedUpdate(id, in: cold, restoring: true, includingPrevious: true))
+    #expect(offer.id == p.first.revision && offer.choice.action == .rollback && offer.reuse == .offline)
+    #expect(try await cold.item(id, permit: reader.permit()).revision == change.id)
+    #expect(throws: ReadingError.empty) { try reader.perform(.read) }
+    let route = LinkedLibrary(store: cold, route: server.route)
+    let result = try await reader.acceptSavedUpdate(offer, using: route, resolution: .beginning)
+    #expect(result == .displayed(p.first.revision))
+    let selected = try await cold.item(id, permit: reader.permit())
+    #expect(
+        selected.revision == p.first.revision && selected.hasOnlineUpdate && selected.publisher == change.id)
+    #expect(server.requests.count == 1)
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func offlineReviewRejectsAnExpiredOrMissingBodyBeforeAskingForAPassage(remove: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let first = try await store.saveTestManual(
+        .original, response: dates.response("max-age=60, must-revalidate"), permit: permit
+    ).item
+    try await reader.openSaved(first.id, from: store)
+    _ = try await store.refreshManual(
+        first.id, .inserted, response: dates.response("max-age=10, must-revalidate"), permit: permit)
+    let change = try #require(try await reader.revisionChoices(in: store).first)
+    try await reader.activate(change, in: store, resolution: .beginning)
+    dates.advance(20)
+    let other = WindowSession(scope: .ordinary, id: reader.id)
+    defer { other.close() }
+    reader.close()
+    let offer = try #require(
+        try await other.reviewSavedUpdate(first.id, in: store, restoring: true, includingPrevious: true))
+    #expect(offer.id == first.revision && !offer.hasTextContext)
+    if remove {
+        let record = try await store.storedLink(first.id, permit: other.permit())
+        let body = try #require(record.revisions[first.revision]?.body)
+        let files = await store.files
+        try files.remove(body.id, staged: false)
+    } else {
+        dates.advance(40)
+    }
+    await #expect(throws: ReadingError.restricted) { try await other.acceptSavedUpdate(offer) }
+    #expect(
+        try await other.reviewSavedUpdate(first.id, in: store, restoring: true, includingPrevious: true)
+            == nil)
+    #expect(try await store.item(first.id, permit: other.permit()).revision == change.id)
+}

@@ -21,7 +21,7 @@ extension WindowSession {
         defer { slot.finish() }
         let permit = review.choice.context.permit
         let (bytes, activation) = try await duringOpen(ticket) {
-            let validation = try await client?.validateView(
+            let validation = try await (review.isPreviousVersion ? nil : client)?.validateView(
                 review.document, permit: permit, ticket: ticket, slot: slot,
                 generation: review.choice.downloadGeneration, progress: progress)
             return try await store.prepare(.saved(review), validation: validation)
@@ -63,10 +63,16 @@ extension LibraryStore {
     /// Discard a superseded offer before contacting the publisher or asking
     /// the reader to choose. Preparation and the commit check again.
     fileprivate func validateSavedDecision(_ review: SavedUpdate) throws {
-        try CatalogDatabase.transaction(files, .read, permit: review.choice.context.permit) { db in
+        let permit = review.choice.context.permit
+        let target = try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             let document = try db.document(review.document)
-            _ = try document.target(of: review.choice)
             _ = try document.previousReading(for: review)
+            return try document.target(of: review.choice)
+        }
+        if review.isPreviousVersion {
+            guard target.response.policy.mayPin(at: now()), try hasBody(target, permit: permit),
+                target.response.policy.mayPin(at: now())
+            else { throw ReadingError.restricted }
         }
     }
 }
