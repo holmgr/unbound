@@ -331,5 +331,30 @@ func privateRemovalNeverFollowsALinkAtTheLibraryPath() async throws {
         try await reader.removePrivateLibrary(confirmed: true)
     }
     #expect(try Data(contentsOf: original) == Data([114]))
+    #expect(await key.events.isEmpty)
+}
+
+@Test(.libraryFixture, arguments: ["Protected.noindex", "RemovingProtected.noindex", "absent"]) @MainActor
+func privateRemovalRejectsAReplacementLibraryCreatedDuringTheOwnerPrompt(initial: String) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let folder = space.root.appending(component: initial)
+    let active = space.root.appending(component: "Protected.noindex")
+    if initial != "absent" {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    let catalog = active.appending(component: "catalog.sqlite")
+    let replacement = Data([12, 34, 56])
+    let key = RemovalKey(key: SymmetricKey(size: .bits256)) {
+        // Model another process completing its removal and setup mid-prompt.
+        if initial != "absent" { try FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: active, withIntermediateDirectories: false)
+        try replacement.write(to: catalog)
+    }
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { owner.close() }
+    await #expect(throws: ReadingError.stale) { try await owner.removePrivateLibrary(confirmed: true) }
     #expect(await key.events == [.confirm])
+    #expect(try Data(contentsOf: catalog) == replacement)
 }

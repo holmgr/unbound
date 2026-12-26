@@ -111,7 +111,8 @@ extension LibraryStore {
 
 extension LibraryStore {
     func commitPrivateRemoval(
-        _ request: PrivateRemovalRequest, before deadline: ContinuousClock.Instant, stores: [LibraryStore]
+        _ request: PrivateRemovalRequest, target: PrivateRemovalTarget,
+        before deadline: ContinuousClock.Instant, stores: [LibraryStore]
     ) async throws {
         guard scope == .protected else { throw ReadingError.restricted }
         while true {
@@ -119,6 +120,7 @@ extension LibraryStore {
             guard ContinuousClock.now < deadline else { throw PrivateRemovalFailure.busy }
             do {
                 let lease = try PrivateLibraryLease(files, exclusive: true)
+                try target.requireCurrent(in: lease)
                 let active = files.directory.lastPathComponent
                 let reserved = PrivateLibraryLease.reserved
                 if try lease.contains(reserved) {

@@ -57,6 +57,9 @@ enum PrivateRemoval {
         defer { pending[store.root.path] = nil }
         do {
             try await withTaskCancellationHandler {
+                let target = try await PrivateRemovalTarget.capture(in: store.root)
+                try request.check()
+                guard device.visible() else { throw ReadingError.cancelled }
                 do {
                     try await request.challenge.confirmRemoval()
                 } catch {
@@ -75,7 +78,7 @@ enum PrivateRemoval {
                 for peer in stores.values { await peer.drainPrivateTransfers() }
                 do {
                     try await store.commitPrivateRemoval(
-                        request, before: deadline, stores: Array(stores.values))
+                        request, target: target, before: deadline, stores: Array(stores.values))
                 } catch {
                     for peer in stores.values { await peer.endPrivateDrain() }
                     throw error
