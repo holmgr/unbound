@@ -460,3 +460,33 @@ func privateWindowsAcknowledgeARecoveredFinalParentSyncWithoutAnotherDeletion() 
     #expect(await profile.owner.prompts == 1)
     #expect(try await profile.store.privateRemovalStatus() == .ready)
 }
+
+@Test(.hostedScene) @MainActor
+func privateWindowsNeverReportRemovalAfterATransientStatusErrorWithOnlyAKey() async throws {
+    let profile = RemovalProfile()
+    try FileManager.default.createDirectory(at: profile.root, withIntermediateDirectories: true)
+    try await profile.owner.addKey()
+    let key = await profile.owner.key
+    let original = profile.windows.removal.completion
+    let blocked = OSAllocatedUnfairLock(initialState: true)
+    profile.store = LibraryStore(
+        root: profile.root, scope: .protected, now: { Date() },
+        beforePrivateSync: {
+            if blocked.withLock({ $0 }) { throw StorageFailure.unavailable }
+        }, checkpoint: { _ in })
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.remove.retry") != nil }
+    blocked.withLock { $0 = false }
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.removed") != nil || host.element("private.unlock") != nil }
+    #expect(host.element("private.removed") == nil && host.element("private.unlock") != nil)
+    #expect(profile.windows.removal.completion == original)
+    #expect(await profile.owner.key == key && key != nil)
+    #expect(await profile.owner.prompts == 0)
+    #expect(await profile.owner.deletions == 0)
+}

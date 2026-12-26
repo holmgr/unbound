@@ -5,7 +5,7 @@ import UnboundCore
 /// commit always returns to confirmation and a new device-owner challenge.
 @MainActor @Observable
 final class PrivateRemovalPanel {
-    enum Step: Equatable { case confirm, working, failed, incomplete }
+    enum Step: Equatable { case confirm, working, failed, incomplete, checking, unavailable }
     private var owner: WindowProtection?
     private var step: Step?
     private var grant: SessionPermit?
@@ -41,12 +41,21 @@ final class PrivateRemovalPanel {
         step = nil
     }
 
+    private func probe(_ store: LibraryStore) async -> Step? {
+        do {
+            return try await store.hasRetiredPrivateLibrary() ? .incomplete : nil
+        } catch {
+            return .unavailable
+        }
+    }
+
     func checkRecovery(_ reading: PrivateReading) async {
+        guard step == nil else { return }
         let start = completion
-        guard step == nil, (try? await reading.store.privateRemovalStatus()) == .incomplete,
-            !Task.isCancelled, step == nil, start == completion, case .locked = reading.protection.state
+        let result = await probe(reading.store)
+        guard !Task.isCancelled, step == nil, start == completion, case .locked = reading.protection.state
         else { return }
-        step = .incomplete
+        step = result
     }
 
     func retry(_ reading: PrivateReading) {
@@ -57,9 +66,15 @@ final class PrivateRemovalPanel {
             ask(window)
             return
         }
+        guard owner == nil, case .locked = window.state else { return }
+        if step == .unavailable {
+            step = .checking
+            Task { step = await probe(reading.store) }
+            return
+        }
         // After the durable rename only the retired library may be touched.
         // Another process may already have finished and set up a new one.
-        guard owner == nil, step == .incomplete, case .locked = window.state else { return }
+        guard step == .incomplete else { return }
         step = .working
         Task {
             do {
@@ -109,8 +124,8 @@ struct PrivateRemovalView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             switch step {
-            case .working:
-                ProgressView("Removing private library…")
+            case .working, .checking:
+                ProgressView(step == .working ? "Removing private library…" : "Checking private library…")
                     .accessibilityFocused($announcement)
                     .accessibilityIdentifier("private.remove.progress")
             case .confirm:
@@ -130,9 +145,11 @@ struct PrivateRemovalView: View {
                     Button("Remove Private Library", role: .destructive) { panel.confirm(protection) }
                         .accessibilityIdentifier("private.remove.confirm")
                 }
-            case .failed, .incomplete:
-                title("Removal Incomplete")
-                if step == .incomplete {
+            case .failed, .incomplete, .unavailable:
+                title(step == .unavailable ? "Couldn’t Check Private Library" : "Removal Incomplete")
+                if step == .unavailable {
+                    Text("Check that storage is available on this Mac, then try again.")
+                } else if step == .incomplete {
                     Text(
                         "Removal started but couldn’t finish. Try again before setting up a private library.")
                 } else {
@@ -144,7 +161,7 @@ struct PrivateRemovalView: View {
                     Spacer()
                     if step == .failed { cancel }
                     Button("Try Again") { panel.retry(reading) }
-                        .keyboardShortcut(step == .incomplete ? .defaultAction : nil)
+                        .keyboardShortcut(step == .failed ? nil : .defaultAction)
                         .accessibilityIdentifier("private.remove.retry")
                 }
             }

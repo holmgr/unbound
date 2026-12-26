@@ -59,9 +59,15 @@ extension LibraryStore {
     public func privateRemovalStatus() throws -> PrivateRemovalStatus {
         guard scope == .protected else { throw ReadingError.restricted }
         do {
-            return try PrivateLibraryLease.pending(files, beforeSync: beforePrivateSync)
-                ? .incomplete : .ready
+            return try hasRetiredPrivateLibrary() ? .incomplete : .ready
         } catch { return .incomplete }
+    }
+
+    /// The gate must distinguish evidence of a prior removal from an
+    /// unreadable profile. An unavailable check alone proves no deletion.
+    public func hasRetiredPrivateLibrary() throws -> Bool {
+        guard scope == .protected else { throw ReadingError.restricted }
+        return try PrivateLibraryLease.pending(files, beforeSync: beforePrivateSync)
     }
 
     /// After retrying a committed removal, a ready store may already
