@@ -37,6 +37,14 @@ struct SavedLinkPanel: View {
                 .padding(.top, 4)
                 .accessibilityIdentifier("saved.verified")
             }
+            if update.isPreviousVersion, case .publisher(let failure) = reader.problem,
+                failure != .restricted && failure != .changed
+            {
+                Text(failure.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                    .accessibilityIdentifier("saved.publisherFailure")
+            }
             Text(explanation)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)

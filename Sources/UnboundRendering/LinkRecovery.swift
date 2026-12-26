@@ -36,7 +36,7 @@ extension ReaderRequest {
                 problem: .publisher(PublisherProblem(failure)), retry: original, host: openingHost)
         case .linked(let document, let restoring, let explicit):
             guard let store else { return nil }
-            if explicit {
+            if explicit != .restore {
                 return LinkRecovery(
                     problem: .publisher(PublisherProblem(failure)), retry: self, host: openingHost)
             }
@@ -46,7 +46,7 @@ extension ReaderRequest {
             if let item, item.reuse == .connectionRequired {
                 return LinkRecovery(
                     problem: .publisher(.restricted),
-                    retry: .linked(document, restoring: restoring, reconnect: true), host: item.host)
+                    retry: .linked(document, restoring: restoring, access: .reconnect), host: item.host)
             }
             return LinkRecovery(problem: .publisher(.storage), retry: self)
         case .publisher(let link):
@@ -61,7 +61,7 @@ extension ReaderRequest {
             // link must also withdraw this window's old permission to retry.
             if let store, let id = try? await link.savedDocument(in: store, for: session) {
                 return LinkRecovery(
-                    problem: problem, retry: .linked(id, restoring: false, reconnect: true),
+                    problem: problem, retry: .linked(id, restoring: false, access: .reconnect),
                     host: openingHost)
             }
             return LinkRecovery(problem: problem, retry: self)
@@ -79,10 +79,16 @@ extension ReaderRequest {
         let document: UUID
         let restoring: Bool
         let notice: SavedChangeNotice
+        let connectionFailure: PublisherProblem?
         switch failure {
         case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition,
             StorageFailure.notFound, StorageFailure.corrupt:
-            break
+            connectionFailure = nil
+        case is TransportFailure, is LinkFailure:
+            switch self {
+            case .linked, .online(_, .some): connectionFailure = PublisherProblem(failure)
+            default: return nil
+            }
         default: return nil
         }
         switch self {
@@ -111,6 +117,11 @@ extension ReaderRequest {
         try session.validate(permit)
         let review = try await session.reviewSavedUpdate(
             document, in: store, restoring: restoring, includingPrevious: true)
+        // Preserve the publisher error when there is no offline alternative.
+        if connectionFailure != nil, review?.isPreviousVersion != true {
+            if review != nil { session.cancelOpen() }
+            return nil
+        }
         guard let offer = review else {
             guard let online = try await session.reviewOnlineUpdate(document, in: store) else { return nil }
             return LinkRecovery(
@@ -121,8 +132,8 @@ extension ReaderRequest {
         if offer.isPreviousVersion {
             let online = try await session.reviewOnlineUpdate(document, in: store)
             return LinkRecovery(
-                problem: .publisher(.restricted),
-                retry: .linked(document, restoring: restoring, reconnect: true),
+                problem: .publisher(connectionFailure ?? .restricted),
+                retry: .linked(document, restoring: restoring, access: .reconnect),
                 host: host, offer: offer, online: online, notice: .available)
         }
         return LinkRecovery(

@@ -3,7 +3,7 @@ import Foundation
 extension WindowSession {
     @discardableResult
     public func openLinked(
-        _ document: UUID, using client: LinkedLibrary, restoring: Bool = false,
+        _ document: UUID, using client: LinkedLibrary, restoring: Bool = false, reconnecting: Bool = false,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> ReadingSnapshot {
         let grant = try permit()
@@ -12,9 +12,11 @@ extension WindowSession {
         let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
         defer { slot.finish() }
         let window = restoring ? id : nil
+        let reviewWindow = reconnecting ? nil : id
         let request = try await duringOpen(ticket) {
             try await client.explicitOpen(
-                document, permit: grant, ticket: ticket, slot: slot, restoring: window, progress: progress)
+                document, permit: grant, ticket: ticket, slot: slot, restoring: window,
+                reviewIn: reviewWindow, progress: progress)
         }
         try Task.checkCancellation()
         try validate(grant)
@@ -32,9 +34,11 @@ extension WindowSession {
         let ticket = try beginOpen()
         let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
         defer { slot.finish() }
+        let window = id
         let request = try await duringOpen(ticket) {
             try await client.download(
                 input.source, permit: grant, ticket: ticket, updates: input.updates, slot: slot,
+                reviewIn: window,
                 progress: progress
             ).0
         }
@@ -49,7 +53,7 @@ extension LinkedLibrary {
     /// and never infer network permission from a stored window identifier.
     func explicitOpen(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket, slot: PublisherChecks.ViewSlot,
-        restoring window: UUID? = nil, generation: UUID? = nil,
+        restoring window: UUID? = nil, generation: UUID? = nil, reviewIn reviewWindow: UUID? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> OpenPDF {
         let expected: UUID
@@ -71,6 +75,14 @@ extension LinkedLibrary {
                 // authorize the older default. Review the saved offer first.
                 guard !saved.hasOnlineUpdate, saved.publisher == saved.revision else {
                     throw ReadingError.stale
+                }
+                // Let the reader decide before spending a network request on
+                // validation. Only an explicit Reconnect bypasses this offer.
+                if let reviewWindow,
+                    try await store.hasOfflineAlternative(
+                        for: saved, window: reviewWindow, permit: permit)
+                {
+                    throw ReadingError.restricted
                 }
             default: throw error
             }

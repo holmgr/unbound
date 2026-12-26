@@ -9,12 +9,14 @@ public enum SavedChangeNotice: Equatable {
 /// The request owns its source and calls the same session commands as the
 /// driver. Only the window decides when to publish a page or offer a retry.
 enum ReaderRequest {
+    enum LinkAccess { case restore, selected, reconnect }
+
     case file(URL)
     case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
     case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
-    case linked(UUID, restoring: Bool, reconnect: Bool = false)
+    case linked(UUID, restoring: Bool, access: LinkAccess = .restore)
     case savedRevision(SavedUpdate, RevisionResolution)
     case online(OnlineUpdate, restoring: Bool?)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
@@ -76,10 +78,12 @@ enum ReaderRequest {
             case .needsChoice(let match): return .choose(match)
             case .displayed: return .displayed(.remembered)
             }
-        case .linked(let id, let restoring, let reconnect):
+        case .linked(let id, let restoring, let access):
             guard let client else { throw StorageFailure.unavailable }
-            if reconnect {
-                try await session.openLinked(id, using: client, restoring: restoring, progress: progress)
+            if access != .restore {
+                try await session.openLinked(
+                    id, using: client, restoring: restoring, reconnecting: access == .reconnect,
+                    progress: progress)
             } else {
                 try await session.openSaved(id, from: client.store, restoring: restoring)
             }
@@ -99,7 +103,7 @@ enum ReaderRequest {
 extension ReaderRequest {
     var linkToShow: UUID? {
         switch self {
-        case .linked(let document, _, true): document
+        case .linked(let document, _, let access) where access != .restore: document
         case .savedRevision(let offer, _): offer.document
         default: nil
         }

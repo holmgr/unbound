@@ -400,7 +400,7 @@ public final class ReaderWindow: ReadingSurface {
         guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,
             removal.prompt == nil, (try? session.permit()) != nil
         else { return nil }
-        return open(.linked(id, restoring: false, reconnect: true))
+        return open(.linked(id, restoring: false, access: .selected))
     }
 
     public private(set) var savedLaterFailed = false

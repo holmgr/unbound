@@ -52,6 +52,15 @@ extension StoredDocument {
 }
 
 extension LibraryStore {
+    func hasOfflineAlternative(for saved: LibraryItem, window: UUID, permit: SessionPermit) throws -> Bool {
+        let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
+            try $0.document(saved.id)
+        }
+        let context = RevisionContext(
+            permit: permit, window: window, document: saved.id, displayed: saved.revision)
+        return try offlineAlternative(in: record, for: context) != nil
+    }
+
     private func offlineAlternative(in record: StoredDocument, for context: RevisionContext) throws
         -> StoredRevision?
     {

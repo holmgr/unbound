@@ -34,7 +34,7 @@ public struct LinkedLibrary: Sendable {
 extension LinkedLibrary {
     func download(
         _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
-        slot: PublisherChecks.ViewSlot? = nil,
+        slot: PublisherChecks.ViewSlot? = nil, reviewIn window: UUID? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
@@ -46,6 +46,7 @@ extension LinkedLibrary {
                 return (
                     try await explicitOpen(
                         id, permit: permit, ticket: ticket, slot: slot, generation: generation,
+                        reviewIn: window,
                         progress: progress),
                     nil
                 )
@@ -66,7 +67,8 @@ extension LinkedLibrary {
             guard let slot else { throw StorageFailure.conflict }
             return (
                 try await explicitOpen(
-                    winner, permit: permit, ticket: ticket, slot: slot, generation: winner, progress: progress
+                    winner, permit: permit, ticket: ticket, slot: slot, generation: winner, reviewIn: window,
+                    progress: progress
                 ), nil
             )
         }

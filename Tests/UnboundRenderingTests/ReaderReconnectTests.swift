@@ -683,3 +683,41 @@ func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool)
     #expect(opened.revision != first.revision && opened.origin == (online ? .onlineOnly : .linked))
     #expect(fixture.server.requests.count == (online ? 4 : 3))
 }
+
+@Test(arguments: [true, false]) @MainActor
+func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bool) async throws {
+    var replies: [LocalPublisher.Reply] = [
+        .init(
+            200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+            body: ReferenceManual.pdf(.inserted))
+    ]
+    if online {
+        replies.append(
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)))
+    }
+    replies.append(.init(404))
+    let fixture = try await SavedReader(replies, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: online)
+    let fresh = try await fixture.cold(UUID())
+    defer { fresh.close() }
+    await fresh.reopenLinked(first.document)?.value
+    let before = try #require(fresh.savedUpdate)
+    #expect(before.id == first.revision && fixture.server.requests.count == replies.count)
+    if online {
+        let request = try #require(fresh.savedOnline)
+        await fresh.acceptOnline(request)?.value
+    } else {
+        await fresh.reconnectInstead(of: before)?.value
+    }
+    #expect(fresh.display.reading == nil && fresh.problem == .publisher(.missing))
+    #expect(fresh.acceptSavedUpdate(before) == nil)
+    let alternative = try #require(fresh.savedUpdate)
+    #expect(alternative.id == first.revision && alternative.isPreviousVersion)
+    await fresh.acceptSavedUpdate(alternative)?.value
+    if case .choose = fresh.savedChange {
+        await fresh.acceptSavedUpdate(alternative, resolution: .beginning)?.value
+    }
+    #expect(fresh.display.reading?.revision == first.revision)
+    #expect(fixture.server.requests.count == replies.count + 1)
+}
