@@ -242,8 +242,8 @@ func readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard() async 
     #expect(try await reader.session.bookmarks(in: pair.store).isEmpty)
 }
 
-@Test @MainActor
-func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks() async throws {
+@Test(arguments: [false, true]) @MainActor
+func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks(confirming: Bool) async throws {
     let permit = OSAllocatedUnfairLock<SessionPermit?>(initialState: nil)
     let pair = try await BookmarkReaders(.protected) { checkpoint in
         if checkpoint == .committedBookmarks { permit.withLock { $0?.revoke() } }
@@ -260,6 +260,7 @@ func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks() async th
     let focus = try #require(observer.display.focus)
     let token = try #require(observer.bookmarks.id)
     let entry = try #require(observer.bookmarks.entries.first)
+    if confirming { try #require(observer.bookmarks.requestRemoval(entry, from: token)) }
     let mark = try #require(try await writer.session.bookmarks(in: pair.store).first)
     let grant = try writer.session.permit()
     permit.withLock { $0 = grant }
@@ -268,6 +269,7 @@ func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks() async th
     }
     writer.session.lock()
     #expect(try await observer.session.bookmarks(in: pair.store).isEmpty)
+    if confirming { try #require(observer.bookmarks.back(from: token)) }
     try await pair.waitForList(0)
     #expect(observer.display.focus?.id == focus.id && observer.bookmarks.id == token)
     #expect(observer.bookmarks.visit(entry, from: token) == nil)

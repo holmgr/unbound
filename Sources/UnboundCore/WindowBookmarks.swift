@@ -29,6 +29,7 @@ package struct UnsavedBookmark: Error {
     private var pending: BookmarkEdit?
     private var consent: (passage: Passage, warning: CatalogDatabase.SealedWarning?)?
     private var excerpts: [UUID: String] = [:]
+    @ObservationIgnored private var reloadOnBack = false
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
@@ -137,7 +138,11 @@ package struct UnsavedBookmark: Error {
         switch state {
         case .confirmRemoval, .choose:
             target = nil
-            state = .ready
+            if reloadOnBack {
+                _ = load()
+            } else {
+                state = .ready
+            }
             return true
         default: return false
         }
@@ -178,7 +183,12 @@ package struct UnsavedBookmark: Error {
         // A newly restricted response can revoke the quote while the window
         // is showing a removal confirmation or an unresolved match.
         excerpts = [:]
-        guard state == .ready || state == .loading else { return }
+        // Preserve the question the reader is answering, but don't restore
+        // a stale snapshot when they return from a confirmation or a match.
+        guard state == .ready || state == .loading else {
+            reloadOnBack = true
+            return
+        }
         // A second reader may have committed between our list read and its
         // delivery. The earlier request can no longer publish its snapshot.
         worker?.cancel()
@@ -195,6 +205,7 @@ package struct UnsavedBookmark: Error {
             store.changes.warnings.enqueue(warning, in: store)
         }
         consent = nil
+        reloadOnBack = false
         request = nil
         worker?.cancel()
         worker = nil
@@ -240,6 +251,7 @@ package struct UnsavedBookmark: Error {
 
     private func reload(_ ticket: UUID) async {
         guard let store else { return }
+        reloadOnBack = false
         target = nil
         do {
             let access = try session.bookmarkAccess(in: store)
