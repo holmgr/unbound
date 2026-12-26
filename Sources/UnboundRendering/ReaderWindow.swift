@@ -21,11 +21,11 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var isOpening = false
     public var showsDropTarget = false
     public private(set) var problem: ReaderProblem?
-    public private(set) var dimOriginal: Bool
+    public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
     public var canRetry: Bool { retrySource != nil && savedOnline == nil }
 
-    @ObservationIgnored private let defaults: UserDefaults?
+    private let preferences: ReaderPreferences
 
     public let library: WindowLibrary
     public let management: LibraryManagement
@@ -127,29 +127,17 @@ public final class ReaderWindow: ReadingSurface {
         finder = WindowFind(display: display)
         pages = WindowContents(display: display)
         bookmarks = WindowBookmarks(display: display, store: store)
-        // Never consult or mutate ordinary preferences for protected reading.
-        self.defaults = session.scope == .ordinary ? defaults : nil
-        dimOriginal = self.defaults?.bool(forKey: "dimOriginal") ?? false
+        preferences = ReaderPreferences(display: display, defaults: defaults)
         session.bindWindow(self)
         store?.changes.observe(self)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
-        try display.setStyle(style)
-        if let defaults { defaults.set(try JSONEncoder().encode(style), forKey: "readerStyle") }
+        try preferences.setStyle(style)
     }
 
     public func setDimming(_ value: Bool) throws {
-        try session.perform(.inspect)
-        dimOriginal = value
-        defaults?.set(value, forKey: "dimOriginal")
-    }
-
-    private func applyDefaults() throws {
-        guard let data = defaults?.data(forKey: "readerStyle"), data.count <= 1024,
-            let style = try? JSONDecoder().decode(ReaderStyle.self, from: data), style.isValid
-        else { return }
-        try session.perform(.style(style))
+        try preferences.setDimming(value)
     }
 
     @ObservationIgnored private let files = LocalFiles()
@@ -752,7 +740,7 @@ public final class ReaderWindow: ReadingSurface {
                 let monitoring = self.monitorOpened(source)
                 do {
                     if case .file = source, self.display.progress.status == .inactive {
-                        try self.applyDefaults()
+                        try self.preferences.applyDefaults()
                     }
                     try await self.display.presentCurrent()
                 } catch {
@@ -1045,7 +1033,7 @@ public final class ReaderWindow: ReadingSurface {
         isRemembering = false
         registration?.cancel()
         registration = nil
-        if session.scope == .protected { dimOriginal = false }
+        preferences.clearPrivateDimming()
         cancelOpen()
         dismissProblem()
     }
