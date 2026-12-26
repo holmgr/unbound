@@ -60,15 +60,37 @@ func revealingAReferenceUsesTextKitTwoAndReportsAVisibleSourceLineWithoutSelecti
 @Test @MainActor
 func reflowPreservesTheCurrentLineAcrossNeighborExtractionStyleAndResize() async throws {
     _ = NSApplication.shared
+    try await checkReflow(in: NSWindow.self)
+    try await checkReflow(in: SingleScaleWindow.self, simulatedScale: 1)
+    try await checkReflow(in: DoubleScaleWindow.self, simulatedScale: 2)
+}
+
+// Keep the original, unmodified resize sequence on the actual display. Run
+// independent controls at both pixel grids with an extra TextKit viewport pass.
+private final class SingleScaleWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 1 }
+}
+
+private final class DoubleScaleWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
+@MainActor
+private func checkReflow(in window: NSWindow.Type, simulatedScale: CGFloat? = nil) async throws {
     let owner = WindowSession(scope: .ordinary)
     let reading = try await owner.open(OpenPDF(data: ScaleManual.text()))
     let reader = NativeReader(frame: NSRect(x: 0, y: 0, width: 900, height: 640), owner: owner)
-    let host = NSWindow(contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    let host = window.init(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     host.isReleasedWhenClosed = false
     host.contentView = reader
     defer {
         owner.close()
         host.close()
+    }
+    if let simulatedScale {
+        let pixelGrid = reader.text.convertToBacking(CGRect(x: 0, y: 0, width: 1, height: 1))
+        try #require(pixelGrid.width == simulatedScale)
     }
     let middle = try await owner.slice(pages: 4..<8, for: reading.revision)
     try reader.display(middle, scheme: .light, increasedContrast: false)
@@ -101,6 +123,16 @@ func reflowPreservesTheCurrentLineAcrossNeighborExtractionStyleAndResize() async
         let points = String(format: "%.3f", Double(distance))
         print("Reflow \(Int(host.backingScaleFactor))x width \(Int(width)) delta \(points) pt")
         #expect(distance < 4)
+        if let simulatedScale {
+            let layout = try #require(reader.text.textLayoutManager)
+            layout.textViewportLayoutController.layoutViewport()
+            reader.layoutSubtreeIfNeeded()
+            let refined = try visibleLine(reader, position: initial, flow: completed)
+            let after = abs(refined - baseline)
+            let value = String(format: "%.3f", Double(after))
+            print("Reflow \(Int(simulatedScale))x width \(Int(width)) refined \(value) pt")
+            #expect(after < 4)
+        }
     }
     #expect(reader.isUsingTextKit2)
     #expect(reader.text.selectedRange().length == 0)

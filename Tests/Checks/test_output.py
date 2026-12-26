@@ -54,12 +54,14 @@ class DiagnosticChecks(unittest.TestCase):
 
     def test_reflow_keeps_only_the_two_fixture_widths_and_bounded_numeric_distances(self):
         accepted = ("Reflow 1x width 500 delta 0.000 pt\n"
+                    "Reflow 1x width 500 refined 0.000 pt\n"
                     "Reflow 2x width 1010 delta 12.750 pt\n")
         failed = "✘ Test run with 1 test in 0 suites failed after 0.11 seconds with 1 issue.\n"
         rejected = ("Reflow 1x width 500 delta 12.750 pt PRIVATE-SENTINEL\n"
                     "Reflow PRIVATE-SENTINEL width 1010 delta 1.500 pt\n"
                     "Reflow 2x width 1010 delta PRIVATE-SENTINEL pt\n"
                     "Reflow 2x width 123 delta 1.500 pt\n"
+                    "Reflow 2x width 500 PRIVATE-SENTINEL 1.500 pt\n"
                     "Reflow 3x width 500 delta 1.500 pt\n"
                     "Reflow 1x width 500 delta 123456789012.000 pt\n"
                     "Reflow 2x width 500 delta 1e4 pt\n")

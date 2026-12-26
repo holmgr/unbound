@@ -17,7 +17,7 @@ SUMMARY = re.compile(
 CORPUS = re.compile(
     rb"Corpus [HD][0-9]{2} pages [1-9][0-9]{0,3} passages [0-9]{1,5} warnings [0-9]{1,4} "
     rb"errors (?:manual|[0-9]{1,6}/[0-9]{1,6})")
-REFLOW = re.compile(rb"Reflow [12]x width (?:500|1010) delta (?:0|[1-9][0-9]{0,5})\.[0-9]{3} pt")
+REFLOW = re.compile(rb"Reflow [12]x width (?:500|1010) (?:delta|refined) (?:0|[1-9][0-9]{0,5})\.[0-9]{3} pt")
 LOCATION = re.compile(rb"([A-Za-z0-9_+]+\.swift):([0-9]{1,7}:[0-9]{1,7}):")
 SANITIZER = re.compile(rb"(?:WARNING|ERROR|SUMMARY): (AddressSanitizer|ThreadSanitizer|LeakSanitizer):")
 
