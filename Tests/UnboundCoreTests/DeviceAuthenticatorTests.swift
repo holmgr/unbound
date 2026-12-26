@@ -214,7 +214,8 @@ func privateRemovalNeedsConfirmationAndAFreshOwnerEvenWhenAlreadyUnlocked() asyn
     weak var owner: WindowSession?
     let late = RemovalKey(key: secret) { owner?.lock() }
     var challenges = [unlock, denied, cancelled, late]
-    let session = WindowSession.privateWindow(store: store, visible: { true }) { challenges.removeFirst() }
+    let session = WindowSession.privateWindow(
+        store: store, visible: { true }, make: { challenges.removeFirst() })
     owner = session
     defer { session.close() }
     try await session.unlock()
