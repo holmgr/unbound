@@ -27,6 +27,7 @@ public actor LibraryStore {
     package nonisolated let changes = LibraryChanges()
     nonisolated let identity: CatalogDatabase.Identity
     let now: @Sendable () -> Date
+    let beforePrivateSync: @Sendable () throws -> Void
     let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles
     private var checkedStartup = false
@@ -76,8 +77,10 @@ public actor LibraryStore {
 
     package init(
         root: URL, scope: Protection, now: @escaping @Sendable () -> Date,
+        beforePrivateSync: @escaping @Sendable () throws -> Void = {},
         checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void
     ) {
+        self.beforePrivateSync = beforePrivateSync
         self.checkpoint = checkpoint
         self.now = now
         self.scope = scope

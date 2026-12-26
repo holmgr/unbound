@@ -7,8 +7,12 @@ public enum PrivateRemovalFailure: Error, Sendable {
     case busy, incomplete
 }
 
+public enum PrivateRemovalStatus: Sendable {
+    case ready, incomplete
+}
+
 extension PrivateLibraryLease {
-    static func pending(_ files: ManagedFiles) throws -> Bool {
+    static func pending(_ files: ManagedFiles, beforeSync: () throws -> Void) throws -> Bool {
         guard files.scope == .protected else { throw ReadingError.restricted }
         let root = files.directory.deletingLastPathComponent()
         let fd = Darwin.open(root.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
@@ -18,6 +22,10 @@ extension PrivateLibraryLease {
         var shape = stat()
         if fstatat(fd, reserved, &shape, AT_SYMLINK_NOFOLLOW) == 0 { return true }
         guard errno == ENOENT else { throw StorageFailure.unavailable }
+        // The last cleanup may have unlinked the marker but failed to sync.
+        // Re-establish durability before reporting success, even on relaunch.
+        try beforeSync()
+        guard fsync(fd) == 0 else { throw StorageFailure.unavailable }
         return false
     }
 
@@ -46,6 +54,16 @@ extension PrivateLibraryLease {
 }
 
 extension LibraryStore {
+    /// A locked window can distinguish incomplete cleanup from a bad credential.
+    /// No prompt, catalog access or mutation of the profile is needed.
+    public func privateRemovalStatus() throws -> PrivateRemovalStatus {
+        guard scope == .protected else { throw ReadingError.restricted }
+        do {
+            return try PrivateLibraryLease.pending(files, beforeSync: beforePrivateSync)
+                ? .incomplete : .ready
+        } catch { return .incomplete }
+    }
+
     /// Startup and every device authentication share this path. Never use
     /// the authenticated-window permit to finish a committed removal.
     public func resumePrivateRemoval() async throws {
@@ -55,13 +73,18 @@ extension LibraryStore {
     package func resumePrivateRemoval(using challenge: any OwnerChallenge) async throws {
         guard scope == .protected else { throw ReadingError.restricted }
         do {
-            guard try PrivateLibraryLease.pending(files) else { return }
+            guard try PrivateLibraryLease.pending(files, beforeSync: beforePrivateSync) else { return }
             let lease = try PrivateLibraryLease(files, exclusive: true, create: false)
             guard try lease.contains(PrivateLibraryLease.reserved) else { return }
             let retired = try lease.openDirectory(PrivateLibraryLease.reserved)
             defer { Darwin.close(retired) }
             try await finishPrivateRemoval(lease, retired: retired, using: challenge)
         } catch { throw PrivateRemovalFailure.incomplete }
+    }
+
+    func synchronizePrivateRoot(_ lease: PrivateLibraryLease) throws {
+        try beforePrivateSync()
+        try lease.synchronize()
     }
 
     func finishPrivateRemoval(
@@ -72,14 +95,14 @@ extension LibraryStore {
         else { throw PrivateRemovalFailure.incomplete }
         needsCleanup()
         await changes.warnings.discard()
-        try lease.synchronize()
+        try synchronizePrivateRoot(lease)
         try await challenge.deleteKey()
         checkpoint(.deletedPrivateKey)
         try removeContents(of: retired)
         guard lease.owns(retired, named: name), unlinkat(lease.descriptor, name, AT_REMOVEDIR) == 0 else {
             throw PrivateRemovalFailure.incomplete
         }
-        try lease.synchronize()
+        try synchronizePrivateRoot(lease)
     }
 
     /// The catalog, journals and managed objects are all flat files. Unlink

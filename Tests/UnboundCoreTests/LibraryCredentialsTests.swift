@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import os
 
 @testable import UnboundCore
 
@@ -173,8 +174,10 @@ func committedPrivateRemovalFinishesBeforeAnyAccessToANewKey() async throws {
     #expect(await key.events == [.delete, .delete])
     #expect(!FileManager.default.fileExists(atPath: protected.path))
     #expect(FileManager.default.fileExists(atPath: marker.path))
+    #expect(try await store.privateRemovalStatus() == .incomplete)
     await key.permitDeletion()
     try await reader.setUpPrivateLibrary()
+    #expect(try await store.privateRemovalStatus() == .ready)
     #expect(await key.events == [.delete, .delete, .delete, .unlock, .read, .enroll, .read])
     #expect(!FileManager.default.fileExists(atPath: marker.path))
     let fresh = await key.key
@@ -223,4 +226,51 @@ func aMalformedRemovalMarkerNeverAuthorizesDeletingTheKey() async throws {
     }
     #expect(await key.events.isEmpty)
     #expect(try Data(contentsOf: marker) == Data([1]))
+}
+
+@Test(.libraryFixture) @MainActor
+func privateRemovalRequiresADurableParentBeforeSetupIncludingRelaunch() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let fail = OSAllocatedUnfairLock(initialState: false)
+    func profile() -> LibraryStore {
+        LibraryStore(
+            root: space.root, scope: .protected, now: { Date() },
+            beforePrivateSync: {
+                if fail.withLock({ $0 }) { throw StorageFailure.unavailable }
+            },
+            checkpoint: { checkpoint in
+                if case .deletedPrivateKey = checkpoint { fail.withLock { $0 = true } }
+            })
+    }
+    let key = RemovalKey(key: SymmetricKey(size: .bits256))
+    let store = profile()
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { owner.close() }
+    try await owner.unlock()
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await owner.removePrivateLibrary(confirmed: true)
+    }
+    #expect(await key.key == nil)
+    #expect(
+        !FileManager.default.fileExists(
+            atPath: space.root.appending(component: "RemovingProtected.noindex").path))
+    let fresh = profile()
+    let other = WindowSession.privateWindow(store: fresh, visible: { true }, make: { key })
+    defer { other.close() }
+    #expect(try await store.privateRemovalStatus() == .incomplete)
+    #expect(try await fresh.privateRemovalStatus() == .incomplete)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await fresh.resumePrivateRemoval(using: key)
+    }
+    for reader in [owner, other] {
+        await #expect(throws: ReadingError.authenticationFailed) { try await reader.setUpPrivateLibrary() }
+    }
+    #expect(await key.key == nil)
+    let ordinary = LibraryStore(root: space.root, scope: .ordinary)
+    _ = try await ordinary.recover(permit: SessionPermit())
+    fail.withLock { $0 = false }
+    #expect(try await fresh.privateRemovalStatus() == .ready)
+    try await other.setUpPrivateLibrary()
+    #expect(await key.key != nil)
 }
