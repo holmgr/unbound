@@ -75,8 +75,12 @@ enum PrivateRemovalRestart {
         else { throw InputError.profileFailure }
 
         let store = LibraryStore(root: root, scope: .protected)
+        guard try await store.privateRemovalStatus() == .incomplete else {
+            throw InputError.profileFailure
+        }
         try await store.resumePrivateRemoval(using: challenge)
-        guard !files.fileExists(atPath: receipt.path), !files.fileExists(atPath: protected.path),
+        guard try await store.privateRemovalStatus() == .ready,
+            !files.fileExists(atPath: receipt.path), !files.fileExists(atPath: protected.path),
             !files.fileExists(atPath: pending.path)
         else { throw InputError.profileFailure }
         let session = WindowSession.privateWindow(store: store, visible: { true }, make: { challenge })
