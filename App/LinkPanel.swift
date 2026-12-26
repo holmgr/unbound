@@ -36,6 +36,7 @@ struct LinkPanel: View {
                     Text("Open URL").font(.system(size: 24, weight: .semibold, design: .serif))
                         .accessibilityAddTraits(.isHeader)
                     Text("Enter a public HTTPS link to a PDF.").foregroundStyle(detail)
+                        .accessibilityIdentifier("link.instructions")
                 }
             }
             VStack(alignment: .leading, spacing: 7) {
@@ -63,6 +64,7 @@ struct LinkPanel: View {
                 } else {
                     Text("You’ll see the publisher here before connecting.")
                         .foregroundStyle(detail)
+                        .accessibilityIdentifier("link.publisherHint")
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -85,6 +87,7 @@ struct LinkPanel: View {
                 )
                 .foregroundStyle(detail)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("link.storageHint")
             }
             HStack {
                 Spacer()
