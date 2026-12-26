@@ -139,3 +139,95 @@ func privateWindowsCountInputOnlyInsideTheOwningWindowAndItsSheet() async throws
     #expect(panel.contentView?.isHidden == true && !panel.isVisible)
     #expect(surface.window === a && other.window === b)
 }
+
+private actor RemovalOwner: OwnerChallenge {
+    var key: SymmetricKey?
+    private(set) var prompts = 0
+    private(set) var deletions = 0
+    private var failDeletion = false
+    private var deny = false
+    private var cancelled = false
+
+    func configure(failDeletion: Bool = false, deny: Bool = false, cancelled: Bool = false) {
+        self.failDeletion = failDeletion
+        self.deny = deny
+        self.cancelled = cancelled
+    }
+
+    func confirmOwner() async throws {}
+    func confirmRemoval() async throws {
+        prompts += 1
+        if deny { throw ReadingError.authenticationFailed }
+        if cancelled { throw CancellationError() }
+    }
+
+    func readKey() throws -> SymmetricKey? { key }
+    func addKey() throws { key = SymmetricKey(size: .bits256) }
+    func deleteKey() throws {
+        deletions += 1
+        if failDeletion { throw ReadingError.authenticationFailed }
+        key = nil
+    }
+    func invalidate() {}
+}
+
+@MainActor private final class RemovalProfile {
+    let owner = RemovalOwner()
+    let desktop = Desktop()
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    lazy var store = LibraryStore(root: root, scope: .protected)
+    var windows: PrivateWindows { desktop.windows }
+
+    func create(dark: Bool = false) throws -> (PrivateReading, ShieldedHost) {
+        let session = WindowSession.privateWindow(store: store, visible: { true }, make: { [owner] in owner })
+        let surface = PrivateWindowSurface()
+        let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
+        let policy = try #require(candidate)
+        let reading = PrivateReading(protection: policy, surface: surface, store: store)
+        let host = ShieldedHost(dark: dark) {
+            PrivateReader(reading: reading, windows: windows, restoration: .constant(nil))
+        }
+        return (reading, host)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsRequireConfirmationAndAFreshChallengeEvenWithAMissingKey() async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("private.issue") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    #expect(await profile.owner.prompts == 0)
+    await profile.owner.configure(cancelled: true)
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(await profile.owner.prompts == 1)
+    #expect(await profile.owner.deletions == 0)
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    await profile.owner.configure(deny: true)
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    #expect(await profile.owner.deletions == 0)
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    #expect(await profile.owner.prompts == 2)
+    await profile.owner.configure()
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.removed") != nil }
+    #expect(await profile.owner.prompts == 3)
+    #expect(await profile.owner.deletions == 1)
+    #expect(book.protection.state == .setup && book.reader.session.isLocked)
+    #expect(host.fits("private.approve") && host.fits("private.cancel"))
+    try #require(host.press("private.approve"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(book.protection.state == .unlocked)
+}

@@ -18,9 +18,11 @@ struct PrivateReader: View {
     let reading: PrivateReading
     let windows: PrivateWindows
     let restoration: Binding<String?>
+    @State private var removed = false
+
     var body: some View {
         ZStack {
-            if reading.protection.state == .unlocked {
+            if reading.protection.state == .unlocked, windows.removal.step(for: reading.protection) == nil {
                 ReaderScene(reader: reading.reader, restoration: restoration)
                     .task {
                         guard let grant = try? reading.reader.session.permit() else { return }
@@ -48,14 +50,24 @@ struct PrivateReader: View {
                         }
                     }
             } else {
-                PrivateGate(protection: reading.protection, surface: reading.surface)
+                PrivateGate(
+                    protection: reading.protection, surface: reading.surface, removal: windows.removal,
+                    removed: $removed)
             }
         }
         .background(WindowMount(reading: reading, windows: windows))
         .navigationTitle("Private Window")
         .focusedSceneValue(reading.protection)
         .animation(nil, value: reading.protection.state)
-        .onDisappear { reading.reader.close() }
+        .onChange(of: windows.removal.completion) {
+            windows.requests.discard(reading.protection.session.id)
+            restoration.wrappedValue = nil
+            removed = true
+        }
+        .onDisappear {
+            windows.removal.dismiss(reading.protection)
+            reading.reader.close()
+        }
     }
 }
 

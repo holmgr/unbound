@@ -1,0 +1,135 @@
+import SwiftUI
+import UnboundCore
+
+/// One question at a time for the shared private library. A retry before
+/// commit always returns to confirmation and a new device-owner challenge.
+@MainActor @Observable
+final class PrivateRemovalPanel {
+    enum Step: Equatable { case confirm, working, failed, incomplete }
+    private var owner: WindowProtection?
+    private var step: Step?
+    private(set) var completion = UUID()
+
+    func step(for window: WindowProtection) -> Step? {
+        owner === window ? step : nil
+    }
+
+    func canAsk(_ window: WindowProtection) -> Bool {
+        guard step == nil, !window.session.isClosed else { return false }
+        switch window.state {
+        case .unlocked, .locked: return true
+        case .authenticating, .setup: return false
+        }
+    }
+
+    func ask(_ window: WindowProtection) {
+        guard canAsk(window) else { return }
+        owner = window
+        step = .confirm
+    }
+
+    func dismiss(_ window: WindowProtection) {
+        guard owner === window, step != .working else { return }
+        owner = nil
+        step = nil
+    }
+
+    func retry(_ window: WindowProtection) {
+        guard owner === window, step == .failed || step == .incomplete else { return }
+        step = .confirm
+    }
+
+    func confirm(_ window: WindowProtection) {
+        guard owner === window, step == .confirm, !window.session.isClosed else { return }
+        step = .working
+        Task {
+            do {
+                try await window.session.removePrivateLibrary(confirmed: true)
+                completion = UUID()
+                step = nil
+            } catch ReadingError.cancelled {
+                step = nil
+            } catch PrivateRemovalFailure.incomplete {
+                step = .incomplete
+            } catch {
+                step = .failed
+            }
+            if window.session.isClosed { step = nil }
+            if step == nil { owner = nil }
+        }
+    }
+}
+
+struct PrivateRemovalView: View {
+    let panel: PrivateRemovalPanel
+    let protection: WindowProtection
+    let step: PrivateRemovalPanel.Step
+    @FocusState private var focus: Bool
+    @AccessibilityFocusState private var announcement: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch step {
+            case .working:
+                ProgressView("Removing private library…")
+                    .accessibilityFocused($announcement)
+                    .accessibilityIdentifier("private.remove.progress")
+            case .confirm:
+                title("Remove Private Library?")
+                Text(
+                    "This permanently removes all private downloads, links, bookmarks, reading positions and the encryption key from this Mac. All private windows will lock."
+                )
+                .accessibilityIdentifier("private.remove.scope")
+                Text(
+                    "Original PDFs in Finder, copies in your ordinary library, publishers’ records and backups are unaffected."
+                )
+                .accessibilityIdentifier("private.remove.limits")
+                Text("You’ll need Touch ID or your Mac login password. This can’t be undone.")
+                HStack {
+                    Spacer()
+                    cancel
+                    Button("Remove Private Library", role: .destructive) { panel.confirm(protection) }
+                        .accessibilityIdentifier("private.remove.confirm")
+                }
+            case .failed, .incomplete:
+                title("Removal Incomplete")
+                if step == .incomplete {
+                    Text(
+                        "Removal started but couldn’t finish. Try again before setting up a private library.")
+                } else {
+                    Text(
+                        "Check that you can authenticate on this Mac and close other copies of Unbound. Then try again."
+                    )
+                }
+                HStack {
+                    Spacer()
+                    cancel
+                    Button("Try Again") { panel.retry(protection) }
+                        .accessibilityIdentifier("private.remove.retry")
+                }
+            }
+        }
+        .lineSpacing(3)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: step, initial: true) { _, step in
+            focus = step != .working
+            announcement = true
+        }
+        .onExitCommand { panel.dismiss(protection) }
+    }
+
+    private func title(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.title2.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($announcement)
+            .accessibilityIdentifier("private.remove.title")
+    }
+
+    private var cancel: some View {
+        Button("Cancel", role: .cancel) { panel.dismiss(protection) }
+            .keyboardShortcut(.defaultAction)
+            .focused($focus)
+            .accessibilityIdentifier("private.remove.cancel")
+    }
+}
