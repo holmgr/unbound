@@ -4,6 +4,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @testable import UnboundViews
 
@@ -420,4 +421,42 @@ func privateWindowsCancelRemovalWithoutTriggeringAnotherPublisherCheck() async t
     try #require(host.press("private.unlock"))
     try await host.settle { host.element("welcome.open") != nil && unlocks >= 2 }
     #expect(unlocks == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsAcknowledgeARecoveredFinalParentSyncWithoutAnotherDeletion() async throws {
+    let profile = RemovalProfile()
+    let blocked = OSAllocatedUnfairLock(initialState: false)
+    profile.store = LibraryStore(
+        root: profile.root, scope: .protected, now: { Date() },
+        beforePrivateSync: {
+            if blocked.withLock({ $0 }) { throw StorageFailure.unavailable }
+        },
+        checkpoint: { checkpoint in
+            if case .deletedPrivateKey = checkpoint { blocked.withLock { $0 = true } }
+        })
+    let (book, host) = try profile.create()
+    let (peer, second) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        peer.reader.close()
+        host.window.close()
+        second.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.remove") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    try await second.settle { second.element("private.remove.retry") != nil }
+    #expect(await profile.owner.deletions == 1)
+    #expect(try await profile.store.privateRemovalStatus() == .incomplete)
+    blocked.withLock { $0 = false }
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.removed") != nil }
+    try await second.settle { second.element("private.removed") != nil }
+    #expect(await profile.owner.deletions == 1)
+    #expect(await profile.owner.prompts == 1)
+    #expect(try await profile.store.privateRemovalStatus() == .ready)
 }

@@ -175,6 +175,9 @@ func committedPrivateRemovalFinishesBeforeAnyAccessToANewKey() async throws {
     #expect(!FileManager.default.fileExists(atPath: protected.path))
     #expect(FileManager.default.fileExists(atPath: marker.path))
     #expect(try await store.privateRemovalStatus() == .incomplete)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        _ = try await store.privateRemovalFinished()
+    }
     await key.permitDeletion()
     try await reader.setUpPrivateLibrary()
     #expect(try await store.privateRemovalStatus() == .ready)
@@ -271,6 +274,9 @@ func privateRemovalRequiresADurableParentBeforeSetupIncludingRelaunch() async th
     _ = try await ordinary.recover(permit: SessionPermit())
     fail.withLock { $0 = false }
     #expect(try await fresh.privateRemovalStatus() == .ready)
+    #expect(try await fresh.privateRemovalFinished())
+    await #expect(throws: ReadingError.restricted) { _ = try await ordinary.privateRemovalFinished() }
     try await other.setUpPrivateLibrary()
     #expect(await key.key != nil)
+    #expect(try await !fresh.privateRemovalFinished())
 }

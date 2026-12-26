@@ -63,10 +63,8 @@ final class PrivateRemovalPanel {
         step = .working
         Task {
             do {
-                if try await reading.store.privateRemovalStatus() == .incomplete {
-                    try await reading.finishRemoval(reading.store)
-                    completion = UUID()
-                }
+                try await reading.finishRemoval(reading.store)
+                if try await reading.store.privateRemovalFinished() { completion = UUID() }
                 step = nil
             } catch {
                 step = .incomplete

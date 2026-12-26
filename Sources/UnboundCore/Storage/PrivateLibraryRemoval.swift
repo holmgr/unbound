@@ -64,6 +64,20 @@ extension LibraryStore {
         } catch { return .incomplete }
     }
 
+    /// After retrying a committed removal, a ready store may already
+    /// contain a replacement library. Check both names under the same
+    /// lease and require durable absence before returning to setup.
+    public func privateRemovalFinished() throws -> Bool {
+        guard scope == .protected else { throw ReadingError.restricted }
+        let lease = try PrivateLibraryLease(files, exclusive: true, create: false, gate: .enrollment)
+        guard try !lease.contains(PrivateLibraryLease.reserved) else {
+            throw PrivateRemovalFailure.incomplete
+        }
+        guard try !lease.contains(files.directory.lastPathComponent) else { return false }
+        try synchronizePrivateRoot(lease)
+        return true
+    }
+
     /// Startup and every device authentication share this path. Never use
     /// the authenticated-window permit to finish a committed removal.
     public func resumePrivateRemoval() async throws {
