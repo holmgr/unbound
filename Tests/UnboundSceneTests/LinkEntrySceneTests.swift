@@ -177,23 +177,7 @@ func ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize() async throws {
         let panel = try #require(scene.element("link.panel"))
         #expect(panel.accessibilityLabel?() == "Open URL")
         #expect(panel.accessibilityRole?() == .group)
-        // The system audit reported all four explanatory runs before any URL was entered.
-        let empty = try scene.snapshot("link-empty")
-        // A Retina preview alone can mask weak strokes on a standard-density display.
-        let size = scene.view.bounds.size
-        let standard = try #require(
-            NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        scene.view.cacheDisplay(in: scene.view.bounds, to: standard)
-        for id in ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"] {
-            let label = try #require(scene.element(id))
-            let frame = try #require(label.accessibilityFrame?())
-            #expect(available.contains(frame))
-            try scene.checkInk(in: frame, against: empty, excludingLeading: 0, trailing: 0)
-            try scene.checkInk(in: frame, against: standard, excludingLeading: 0, trailing: 0)
-        }
+        try scene.checkEmptyLinkPanel("link-empty")
         try draft.edit("https://manuals.example.com/book")
         try await scene.settle { scene.element("link.host") != nil }
         try scene.snapshot("link-panel")
@@ -201,5 +185,55 @@ func ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize() async throws {
         #expect(cancel.accessibilityPerformPress?() == true)
         try await scene.settle { scene.element("link.panel") == nil && scene.element("welcome.open") != nil }
         #expect(scene.reader.linkDraft == nil && draft.text.isEmpty)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func emptyLinkPanelKeepsLegibleHintsWithIncreasedContrast() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .ordinary)
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store, increased: true)
+        defer { scene.close() }
+        _ = try #require(scene.reader.enterLink())
+        try await scene.settle { scene.element("link.storageHint") != nil }
+        try scene.checkEmptyLinkPanel("link-increased")
+    }
+}
+
+extension OrdinaryScene {
+    fileprivate func checkEmptyLinkPanel(_ name: String) throws {
+        let native = try snapshot(name)
+        // Draw directly into a 1× bitmap. Scaling down an existing Retina image changes the ink.
+        let size = view.bounds.size
+        let standard = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB))
+        view.cacheDisplay(in: view.bounds, to: standard)
+        let available = window.convertToScreen(view.convert(view.bounds, to: nil))
+        var readings = [String]()
+        for id in ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"] {
+            let label = try #require(element(id))
+            let frame = try #require(label.accessibilityFrame?())
+            #expect(available.contains(frame))
+            var local = view.convert(window.convertFromScreen(frame), from: nil)
+            if !view.isFlipped { local.origin.y = size.height - local.maxY }
+            for bitmap in [standard, native] {
+                try checkInk(in: frame, against: bitmap, excludingLeading: 0, trailing: 0)
+                let scale = CGFloat(bitmap.pixelsWide) / size.width
+                let pixels = local.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                let crop = try #require(bitmap.cgImage?.cropping(to: pixels))
+                let ratio = try NSBitmapImageRep(cgImage: crop).textContrast()
+                #expect(ratio >= 4.5)
+                readings.append("\(id) \(scale)x \(ratio)")
+            }
+        }
+        if let directory = previewDirectory {
+            let file = directory.appending(component: name + (dark ? "-dark.txt" : "-light.txt"))
+            try readings.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
     }
 }
