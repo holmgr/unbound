@@ -11,3 +11,5 @@ The [survey](../../TESTING.md#local-pdf-survey) measures the same inspection and
 - `scripts/test-swift --skip-build --filter 'scheduledChecksOnlyUseAFreshPrivateGrant|ordinarySceneSavedLinkDoesNotOfferAMissingPageTwice|privateReaderSurvivesTenSimulatedDeactivations'` passed all three affected scenes in 5.493 seconds. The cause of the earlier failures remains unconfirmed. Keep the integrated core rerun and hosted verification pending.
 
 The change adds no app interaction. Hardware and visual checks are outside this tooling step. [Issue 12](https://github.com/holmgr/unbound-pages/issues/12) requires the owner to choose documents and assess reading fidelity.
+
+26 December 2026 · [Integrated verification](issue-24.md#integrated-verification) passed the full core suite on `a0cf533` and the app lane on `8c88ded`. All three affected scenes and the signed survey controls passed in that full run.
