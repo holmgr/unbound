@@ -151,6 +151,7 @@ func windowBookmarkRetryKeepsTheExactEditInsteadOfCapturingTheLatestPosition() a
     let prior = try #require(display.focus)
     try FileManager.default.moveItem(at: directory, to: backup)
     try Data([1]).write(to: directory)
+    let ticket = try p.reader.beginOpen()
     await model.begin(adding: true)?.value
     #expect(model.state == .failed(.save) && model.hasPendingWrites)
     #expect(await !model.finish() && model.feedback == nil)
@@ -159,6 +160,11 @@ func windowBookmarkRetryKeepsTheExactEditInsteadOfCapturingTheLatestPosition() a
     #expect(model.retry(from: UUID()) == nil)
     try FileManager.default.removeItem(at: directory)
     try FileManager.default.moveItem(at: backup, to: directory)
+    // A replacement may have started before this edit was captured.
+    let replacement = OpenPDF(data: ReferenceManual.pdf(.inserted))
+    await #expect(throws: UnsavedBookmark.self) { try await p.reader.open(replacement, ticket: ticket) }
+    #expect(model.hasPendingWrites && model.id == token)
+    #expect(try p.reader.perform(.inspect).revision == p.first.revision)
     await model.retry(from: token)?.value
     #expect(await model.finish() && !model.hasPendingWrites)
     #expect(model.entries.first?.position == prior.position && model.state == .ready)

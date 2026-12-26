@@ -81,6 +81,7 @@ extension WindowSession {
     {
         try Task.checkCancellation()
         let access = try bookmarkAccess(in: store)
+        guard canEditBookmarks else { throw ReadingError.stale }
         let action: BookmarkEdit.Action
         if let target {
             try access.require(target)

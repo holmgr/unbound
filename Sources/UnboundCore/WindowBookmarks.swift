@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 
+package struct UnsavedBookmark: Error {}
+
 @MainActor @Observable public final class WindowBookmarks: ReadingSurface {
     public enum State: Equatable, Sendable {
         case idle, permission, remembering, loading, ready, saving, removing, locating, confirmRemoval
