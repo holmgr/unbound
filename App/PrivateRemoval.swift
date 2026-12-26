@@ -12,7 +12,8 @@ final class PrivateRemovalPanel {
     private(set) var completion = UUID()
 
     func step(for window: WindowProtection) -> Step? {
-        owner === window ? step : nil
+        if owner == nil, case .locked = window.state { return step }
+        return owner === window ? step : nil
     }
 
     func canAsk(_ window: WindowProtection) -> Bool {
@@ -40,10 +41,37 @@ final class PrivateRemovalPanel {
         step = nil
     }
 
-    func retry(_ window: WindowProtection) {
-        guard owner === window, step == .failed || step == .incomplete else { return }
-        dismiss(window)
-        ask(window)
+    func checkRecovery(_ reading: PrivateReading) async {
+        let start = completion
+        guard step == nil, (try? await reading.store.privateRemovalStatus()) == .incomplete,
+            !Task.isCancelled, step == nil, start == completion, case .locked = reading.protection.state
+        else { return }
+        step = .incomplete
+    }
+
+    func retry(_ reading: PrivateReading) {
+        let window = reading.protection
+        guard !window.session.isClosed else { return }
+        if owner === window, step == .failed {
+            dismiss(window)
+            ask(window)
+            return
+        }
+        // After the durable rename only the retired library may be touched.
+        // Another process may already have finished and set up a new one.
+        guard owner == nil, step == .incomplete, case .locked = window.state else { return }
+        step = .working
+        Task {
+            do {
+                if try await reading.store.privateRemovalStatus() == .incomplete {
+                    try await reading.finishRemoval(reading.store)
+                    completion = UUID()
+                }
+                step = nil
+            } catch {
+                step = .incomplete
+            }
+        }
     }
 
     func confirm(_ window: WindowProtection) {
@@ -61,11 +89,12 @@ final class PrivateRemovalPanel {
             } catch ReadingError.cancelled {
                 step = nil
             } catch PrivateRemovalFailure.incomplete {
+                owner = nil
                 step = .incomplete
             } catch {
                 step = .failed
             }
-            if window.session.isClosed { step = nil }
+            if window.session.isClosed, step != .incomplete { step = nil }
             if step == nil { owner = nil }
         }
     }
@@ -73,7 +102,8 @@ final class PrivateRemovalPanel {
 
 struct PrivateRemovalView: View {
     let panel: PrivateRemovalPanel
-    let protection: WindowProtection
+    let reading: PrivateReading
+    private var protection: WindowProtection { reading.protection }
     let step: PrivateRemovalPanel.Step
     @FocusState private var focus: Bool
     @AccessibilityFocusState private var announcement: Bool
@@ -114,8 +144,9 @@ struct PrivateRemovalView: View {
                 }
                 HStack {
                     Spacer()
-                    cancel
-                    Button("Try Again") { panel.retry(protection) }
+                    if step == .failed { cancel }
+                    Button("Try Again") { panel.retry(reading) }
+                        .keyboardShortcut(step == .incomplete ? .defaultAction : nil)
                         .accessibilityIdentifier("private.remove.retry")
                 }
             }
@@ -123,10 +154,9 @@ struct PrivateRemovalView: View {
         .lineSpacing(3)
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: step, initial: true) { _, step in
-            focus = step != .working
+            focus = step == .confirm || step == .failed
             announcement = true
         }
-
     }
 
     private func title(_ text: LocalizedStringKey) -> some View {

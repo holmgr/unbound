@@ -2,8 +2,8 @@ import SwiftUI
 import UnboundCore
 
 struct PrivateGate: View {
-    let protection: WindowProtection
-    let surface: PrivateWindowSurface
+    let reading: PrivateReading
+    private var protection: WindowProtection { reading.protection }
     let removal: PrivateRemovalPanel
     @Binding var removed: Bool
     @Environment(\.colorSchemeContrast) private var contrast
@@ -15,8 +15,8 @@ struct PrivateGate: View {
         Group {
             if let step = removal.step(for: protection) {
                 ViewThatFits(in: .vertical) {
-                    PrivateRemovalView(panel: removal, protection: protection, step: step)
-                    ScrollView { PrivateRemovalView(panel: removal, protection: protection, step: step) }
+                    PrivateRemovalView(panel: removal, reading: reading, step: step)
+                    ScrollView { PrivateRemovalView(panel: removal, reading: reading, step: step) }
                 }
             } else {
                 switch protection.state {
@@ -39,12 +39,15 @@ struct PrivateGate: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
+        .task(id: protection.state) {
+            if case .locked = protection.state { await removal.checkRecovery(reading) }
+        }
         .onChange(
             of: GateState(state: protection.state, step: removal.step(for: protection), removed: removed),
             initial: true
         ) { previous, current in
             if case .locked = protection.state {
-                surface.showGate()
+                reading.surface.showGate()
                 if previous.state == .unlocked, current.step == .confirm { removal.dismiss(protection) }
                 if previous.state == .setup { removed = false }
             }

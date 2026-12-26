@@ -190,7 +190,9 @@ private actor RemovalOwner: OwnerChallenge {
         let candidate = WindowProtection(
             session: session, clock: desktop.clock, visible: { true }, cover: surface.cover)
         let policy = try #require(candidate)
-        let reading = PrivateReading(protection: policy, surface: surface, store: store)
+        let reading = PrivateReading(protection: policy, surface: surface, store: store) { [owner] store in
+            try await store.resumePrivateRemoval(using: owner)
+        }
         let host = ShieldedHost(dark: dark) {
             PrivateReader(reading: reading, windows: windows, restoration: .constant(nil))
         }
@@ -307,4 +309,83 @@ func privateWindowsCancelAnUnlockedQuestionOnLockAndReturnBothWindowsToSetupAfte
     try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
     try await second.settle { second.element("private.unlock") != nil && !second.view.isHidden }
     #expect(book.protection.state == .locked() && peer.protection.state == .locked())
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateWindowsResumeOnlyCommittedCleanupAndNeverDeleteAReplacement(replaced: Bool) async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    await profile.owner.configure(failDeletion: true)
+    try await host.settle { host.element("private.remove") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    try #require(try await profile.store.privateRemovalStatus() == .incomplete)
+    let (peer, second) = try profile.create(dark: true)
+    defer {
+        peer.reader.close()
+        second.window.close()
+    }
+    try await second.settle { second.element("private.remove.retry") != nil }
+    #expect(second.element("private.setup") == nil && second.element("private.unlock") == nil)
+    await profile.owner.configure()
+    if replaced {
+        try await profile.store.resumePrivateRemoval(using: profile.owner)
+        let fresh = WindowSession.privateWindow(
+            store: profile.store, visible: { true }, make: { profile.owner })
+        defer { fresh.close() }
+        try await fresh.setUpPrivateLibrary()
+    }
+    let before = await profile.owner.key
+    try #require(host.press("private.remove.retry"))
+    if replaced {
+        try await host.settle { host.element("private.unlock") != nil }
+        #expect(host.element("private.removed") == nil)
+        #expect(await profile.owner.key == before && before != nil)
+    } else {
+        try await host.settle { host.element("private.removed") != nil }
+        try await second.settle { second.element("private.removed") != nil }
+    }
+    #expect(try await profile.store.privateRemovalStatus() == .ready)
+    #expect(await profile.owner.prompts == 1)
+    #expect(await profile.owner.deletions == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsRecognizeCommittedCleanupOnColdOpenAndRetryWithoutASecondRemoval() async throws {
+    let profile = RemovalProfile()
+    let retired = profile.root.appending(component: "RemovingProtected.noindex")
+    try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    await profile.owner.configure(failDeletion: true)
+    try await host.settle { host.element("private.remove.retry") != nil }
+    #expect(host.element("private.setup") == nil && host.element("private.unlock") == nil)
+    try #require(host.press("private.remove.retry"))
+    let start = ContinuousClock.now
+    while await profile.owner.deletions == 0 && ContinuousClock.now - start < .seconds(3) {
+        try await Task.sleep(for: .milliseconds(16))
+    }
+    try #require(await profile.owner.deletions == 1)
+    try await host.settle { host.element("private.remove.retry") != nil }
+    await profile.owner.configure()
+    let event = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    host.window.sendEvent(event)
+    try await host.settle { host.element("private.removed") != nil }
+    #expect(await profile.owner.deletions == 2)
+    #expect(await profile.owner.prompts == 0)
 }

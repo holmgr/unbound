@@ -13,10 +13,11 @@ func privateGateRequiresExplicitSetupAndOffersSafeCancellationAndRetryInBothAppe
         let surface = PrivateWindowSurface()
         let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
         let policy = try #require(candidate)
+        let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        let store = LibraryStore(root: directory, scope: .protected)
+        let reading = PrivateReading(protection: policy, surface: surface, store: store)
         let host = ShieldedHost(dark: dark) {
-            PrivateGate(
-                protection: policy, surface: surface, removal: PrivateRemovalPanel(),
-                removed: .constant(false))
+            PrivateGate(reading: reading, removal: PrivateRemovalPanel(), removed: .constant(false))
         }
         defer {
             session.close()

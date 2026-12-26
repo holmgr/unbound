@@ -7,7 +7,17 @@ import UnboundRendering
     let surface: PrivateWindowSurface
     let reader: ReaderWindow
 
-    init(protection: WindowProtection, surface: PrivateWindowSurface, store: LibraryStore) {
+    let store: LibraryStore
+    let finishRemoval: @Sendable (LibraryStore) async throws -> Void
+
+    init(
+        protection: WindowProtection, surface: PrivateWindowSurface, store: LibraryStore,
+        finishRemoval: @escaping @Sendable (LibraryStore) async throws -> Void = {
+            try await $0.resumePrivateRemoval()
+        }
+    ) {
+        self.store = store
+        self.finishRemoval = finishRemoval
         self.protection = protection
         self.surface = surface
         reader = ReaderWindow(session: protection.session, store: store)
@@ -50,9 +60,7 @@ struct PrivateReader: View {
                         }
                     }
             } else {
-                PrivateGate(
-                    protection: reading.protection, surface: reading.surface, removal: windows.removal,
-                    removed: $removed)
+                PrivateGate(reading: reading, removal: windows.removal, removed: $removed)
             }
         }
         .background(WindowMount(reading: reading, windows: windows))
