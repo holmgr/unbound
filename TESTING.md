@@ -68,6 +68,8 @@ Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock
 
 Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui BookmarkTests` for one class. The unfiltered command remains mandatory before integration. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
 
+One method uses a single Xcode test action. A class or full run builds once for testing and enumerates that generated Ordinary `.xctestrun`. Both execution stages reuse it. Keep the checkout stable during the build. Results in `.build/WindowTests/Runs/` must contain the selected passes, including all three audits on a full run. Zero tests, skips and a failed first stage remain failures. Use `python3 Tests/Checks/window_tests.py` for the runner controls.
+
 Local window tests, audit probes and the app lane’s 15-second launch check share a nonblocking, per-user desktop lock across checkouts. A busy fixture or a locked, asleep or unavailable display exits with 75. Record pending evidence, continue offscreen checks and repeat on an unobstructed desktop. The launch monitor needs no input and can run while locked. Explicit screenshots and audits require a nonempty target fully on the active primary display. A placement failure means the capture is unverified. Move only the ordinary fixture, then repeat. Placement cannot prove the absence of occlusion. The lock only coordinates cooperating scripts. Never kill another agent’s process, change desktop settings or use retries to erase a failed assertion. Exercise contention and interruption with `python3 Tests/Checks/desktop.py`.
 
 ## Test procedures by area
