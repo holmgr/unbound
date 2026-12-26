@@ -14,7 +14,7 @@ final class WelcomeTests: XCTestCase {
             XCTAssertEqual(heading.label, "Unbound")
             let window = app.windows.firstMatch
             XCTAssertTrue(window.exists)
-            let screenshot = window.screenshot()
+            let screenshot = try window.ordinaryScreenshot()
             let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
             let surface = try image.measuredRGB(x: image.pixelsWide / 5, y: image.pixelsHigh / 2)
             if name == "dark" {
@@ -42,7 +42,7 @@ final class WelcomeTests: XCTestCase {
             app.typeKey(",", modifierFlags: .command)
             let settings = app.windows.containing(.any, identifier: "settings.appearance").firstMatch
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
-            let capture = XCTAttachment(screenshot: settings.screenshot())
+            let capture = try XCTAttachment(screenshot: settings.ordinaryScreenshot())
             capture.name = "Settings-\(name)"
             capture.lifetime = .keepAlways
             add(capture)
@@ -66,6 +66,7 @@ final class WelcomeTests: XCTestCase {
                 XCTAssertFalse(app.helpTags.firstMatch.label.isEmpty)
             }
             XCTAssertEqual(open.label, "Open PDF…")
+            try app.windows.firstMatch.requirePrimaryDisplay()
             try app.performAccessibilityAudit()
             app.terminate()
         }
@@ -100,6 +101,7 @@ final class WelcomeTests: XCTestCase {
             XCTAssertEqual(window.staticTexts.matching(identifier: "welcome.title").count, 1)
             XCTAssertTrue(window.buttons["welcome.open"].isEnabled)
             XCTAssertTrue(window.buttons["welcome.link"].isEnabled)
+            try app.windows.firstMatch.requirePrimaryDisplay()
             try app.performAccessibilityAudit()
             app.terminate()
         }

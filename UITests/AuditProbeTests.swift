@@ -21,6 +21,7 @@
                     return XCTFail("Missing ordinary welcome window")
                 }
                 print("UNBOUND-AUDIT \(appearance) start")
+                try app.windows.firstMatch.requirePrimaryDisplay()
                 try app.performAccessibilityAudit(for: audit)
                 print("UNBOUND-AUDIT \(appearance) finish")
             }

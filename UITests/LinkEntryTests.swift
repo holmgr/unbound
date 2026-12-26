@@ -45,6 +45,7 @@ final class LinkEntryTests: XCTestCase {
             XCTAssertEqual(panel.textFields.count, 1)
             XCTAssertTrue(panel.textFields["link.address"].isHittable)
             XCTAssertFalse(welcome.exists)
+            try app.windows.firstMatch.requirePrimaryDisplay()
             try app.performAccessibilityAudit()
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(panel.waitForNonExistence(timeout: 4))
@@ -108,7 +109,7 @@ final class LinkEntryTests: XCTestCase {
             "For new links, Unbound contacts the publisher on open and about once a day while the app is running."
         )
         try assertTextContrast(disclosure)
-        let capture = XCTAttachment(screenshot: panel.screenshot())
+        let capture = try XCTAttachment(screenshot: panel.ordinaryScreenshot())
         capture.name = "LinkEntry-\(name)"
         capture.lifetime = .keepAlways
         add(capture)

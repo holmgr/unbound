@@ -56,7 +56,7 @@ final class LocalReadingTests: XCTestCase {
             guard passage.waitForExistence(timeout: 8) else { return XCTFail("Missing Reader") }
             XCTAssertTrue((passage.value as? String)?.contains("A Field Guide to Tides") == true)
             XCTAssertFalse(app.staticTexts["welcome.title"].exists)
-            let screenshot = app.windows.firstMatch.screenshot()
+            let screenshot = try app.windows.firstMatch.ordinaryScreenshot()
             let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
             let canvas = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
             if name == "dark" {
@@ -119,14 +119,14 @@ final class LocalReadingTests: XCTestCase {
         let picker = app.popovers.firstMatch
         guard picker.waitForExistence(timeout: 4) else { return XCTFail("Missing reading controls") }
         app.buttons["palette.sepia"].click()
-        let capture = XCTAttachment(screenshot: picker.screenshot())
+        let capture = try XCTAttachment(screenshot: picker.ordinaryScreenshot())
         capture.name = "Appearance-\(scheme)"
         capture.lifetime = .keepAlways
         add(capture)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         let image = try XCTUnwrap(
-            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+            NSBitmapImageRep(data: app.windows.firstMatch.ordinaryScreenshot().pngRepresentation))
         let paper = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
         XCTAssertGreaterThan(paper.redComponent, 0.88)
         XCTAssertGreaterThan(paper.redComponent - paper.blueComponent, 0.11)
@@ -138,7 +138,7 @@ final class LocalReadingTests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         let reset = try XCTUnwrap(
-            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+            NSBitmapImageRep(data: app.windows.firstMatch.ordinaryScreenshot().pngRepresentation))
         let canvas = try reset.measuredRGB(x: reset.pixelsWide / 20, y: reset.pixelsHigh * 2 / 3)
         XCTAssertTrue(
             scheme == "dark" ? canvas.brightnessComponent < 0.26 : canvas.brightnessComponent > 0.92)
@@ -168,7 +168,7 @@ extension LocalReadingTests {
         checkStatus("Page 2")
         app.typeKey("g", modifierFlags: .command)
         checkStatus("Wrapped to page 2")
-        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.windows.firstMatch.ordinaryScreenshot())
         capture.name = "Find-dark"
         capture.lifetime = .keepAlways
         add(capture)
@@ -202,7 +202,7 @@ extension LocalReadingTests {
         let chapter = app.buttons["contents.chapter.3"]
         guard chapter.waitForExistence(timeout: 5) else { throw Missing.chapter }
         XCTAssertEqual(chapter.label, "A second observation")
-        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.sheets.firstMatch.ordinaryScreenshot())
         capture.name = "Contents-\(appearance)"
         capture.lifetime = .keepAlways
         add(capture)
@@ -237,7 +237,7 @@ extension LocalReadingTests {
         for _ in 0..<4 { app.typeKey(.downArrow, modifierFlags: []) }
         app.typeKey(.upArrow, modifierFlags: [])
         app.typeKey(.downArrow, modifierFlags: [])
-        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.sheets.firstMatch.ordinaryScreenshot())
         capture.name = "Keyboard-contents"
         capture.lifetime = .keepAlways
         add(capture)
@@ -269,7 +269,7 @@ extension LocalReadingTests {
         expectPage(3)
         let original = app.descendants(matching: .any)["original.pages"]
         XCTAssertTrue(original.waitForExistence(timeout: 4))
-        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.windows.firstMatch.ordinaryScreenshot())
         capture.name = "Keyboard-Original"
         capture.lifetime = .keepAlways
         add(capture)
