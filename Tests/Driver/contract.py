@@ -245,6 +245,20 @@ class DriverContract(unittest.TestCase):
                scope="protected")
         custom([{"command": "recoverOfflineVersion", "path": "DO-NOT-LOG"}], status=2)
 
+    def test_private_removal_resumes_after_each_committed_interruption(self):
+        listing = invoke("list")
+        self.assertIn("private-removal", listing["scenarios"])
+        commands = ["recoverPrivateRename", "recoverPrivateKeyDeletion", "recoverPrivateCleanup"]
+        for command in commands:
+            self.assertIn(command, listing["commands"])
+            custom([{"command": command, "expect": {"error": "locked"}}], scope="protected")
+            custom([{"command": "unlock"}, {"command": command, "expect": {"error": "restricted"}}],
+                   scope="protected")
+            custom([{"command": command, "path": "DO-NOT-LOG"}], status=2)
+        journey = invoke("run", "private-removal")
+        self.assertEqual(journey, invoke("run", "private-removal"))
+        self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
+
     def test_lease_restart_reserves_a_live_download_until_exit(self):
         listing = invoke("list")
         self.assertIn("lease-restart", listing["scenarios"])

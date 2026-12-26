@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverPrivateRename", "expect": {"offlineReady": false}},
+    {"command": "recoverPrivateKeyDeletion", "expect": {"offlineReady": false}},
+    {"command": "recoverPrivateCleanup", "expect": {"offlineReady": false}}
+  ]
+}
