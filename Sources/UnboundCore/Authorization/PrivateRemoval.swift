@@ -105,6 +105,8 @@ enum PrivateRemoval {
         defer { pending[store.root.path] = nil }
         do {
             try await withTaskCancellationHandler {
+                let intent = try await PrivateLibraryLease.removalIntent(in: store.root)
+                defer { withExtendedLifetime(intent) {} }
                 let target = try await PrivateRemovalTarget.capture(in: store.root)
                 try request.check()
                 guard device.visible() else { throw ReadingError.cancelled }

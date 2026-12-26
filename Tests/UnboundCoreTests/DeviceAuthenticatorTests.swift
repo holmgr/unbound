@@ -445,3 +445,30 @@ func privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion(retry: Bo
     try await work.value
     #expect(!FileManager.default.fileExists(atPath: retired.path))
 }
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateRemovalExcludesCompetingEnrollmentThroughoutThePrompt(existingDirectory: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let other = LibraryStore(root: space.root, scope: .protected)
+    let active = space.root.appending(component: "Protected.noindex")
+    if existingDirectory {
+        try FileManager.default.createDirectory(at: active, withIntermediateDirectories: false)
+    }
+    let enrolled = RemovalKey()
+    let owner = RemovalKey {
+        // Use the store boundary directly, bypassing process-local window registration.
+        await #expect(throws: StorageFailure.conflict) {
+            try await other.enrollIfEmpty { try await enrolled.addKey() }
+        }
+        throw CancellationError()
+    }
+    let session = WindowSession.privateWindow(store: store, visible: { true }, make: { owner })
+    defer { session.close() }
+    await #expect(throws: ReadingError.cancelled) { try await session.removePrivateLibrary(confirmed: true) }
+    #expect(await enrolled.key == nil)
+    #expect(FileManager.default.fileExists(atPath: active.path) == existingDirectory)
+    try await other.enrollIfEmpty { try await enrolled.addKey() }
+    #expect(await enrolled.events == [.enroll])
+}
