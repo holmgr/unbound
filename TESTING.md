@@ -16,6 +16,8 @@ Use `scripts/test-swift` for focused checks too. It runs SwiftPM’s test comman
 
 Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, including helpers that create a `ScratchSpace`. Up to twelve independent cases share the storage executor at once. Each case still runs all its windows, stores and transfers concurrently. Launching hundreds of separate SQLite profiles together can delay processing an already delivered loopback response past the three-second fixture deadline. Keep the deadline and the check that the server received the request.
 
+Run `python3 scripts/check-markdown.py` from the repository root to check local Markdown links and heading anchors without network access. The core lane also runs `python3 Tests/Checks/markdown.py` against temporary documents.
+
 ### CI lanes
 
 The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs `core` and `app`. Run `scripts/verify ui` locally before merging a change to the app, or start the workflow manually with `ui` selected. The nightly run includes it. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.
