@@ -33,3 +33,7 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 ## Combined verification
 
 26 December 2026 · M4 · Both scene checks passed in the full `scripts/verify core` run at `8be7bd6` and the complete sanitizer control at `3959aae`. The [initial integrated UI run](issue-9.md#integrated-verification) stalled before Open URL and the full audits. The focused system measurements above remain separate evidence.
+
+## Two-display recheck
+
+26 December 2026 · M4 · `0a2bc1a` · [Integrated UI verification](issue-9.md#window-verification-on-two-displays). The four Open URL labels passed both keyboard tests in the 31-test run on the primary 2× display. A separate full audit on that display reported all four as failing in Dark at a different window position. Repeated the two keyboard tests with the original 31-test window placement, then all three full audits against the same candidate build. Each label measured 14.94:1 in Light and 11.31:1 in Dark. The audits passed. The earlier failure remains unexplained. These results do not isolate position, timing or display profile as the cause. The full audit and 4.5:1 checks remain mandatory.
