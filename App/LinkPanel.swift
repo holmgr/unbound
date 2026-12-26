@@ -5,9 +5,6 @@ import UnboundRendering
 struct LinkPanel: View {
     let reader: ReaderWindow
     let draft: LinkDraft
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var detail: Color { Color.primary.opacity(contrast == .increased ? 1 : 0.8) }
 
     private var schedule: String {
         if draft.updates == .manualOnly {
@@ -35,7 +32,7 @@ struct LinkPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Open URL").font(.system(size: 24, weight: .semibold, design: .serif))
                         .accessibilityAddTraits(.isHeader)
-                    Text("Enter a public HTTPS link to a PDF.").foregroundStyle(detail)
+                    Text("Enter a public HTTPS link to a PDF.")
                         .accessibilityIdentifier("link.instructions")
                 }
             }
@@ -63,7 +60,6 @@ struct LinkPanel: View {
                         .accessibilityIdentifier("link.host")
                 } else {
                     Text("You’ll see the publisher here before connecting.")
-                        .foregroundStyle(detail)
                         .accessibilityIdentifier("link.publisherHint")
                 }
             }
@@ -77,7 +73,6 @@ struct LinkPanel: View {
                 )
                 .accessibilityIdentifier("link.automatic")
                 Text(verbatim: schedule)
-                    .foregroundStyle(detail)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Update schedule")
                     .accessibilityValue(Text(verbatim: schedule))
@@ -85,7 +80,6 @@ struct LinkPanel: View {
                 Text(
                     "Existing links keep their settings. Unbound saves a copy on this Mac when the publisher allows it."
                 )
-                .foregroundStyle(detail)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("link.storageHint")
             }
