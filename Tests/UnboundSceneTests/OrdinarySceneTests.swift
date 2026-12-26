@@ -16,7 +16,8 @@ final class OrdinaryScene {
 
     init(
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
-        restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil, increased: Bool = false
+        restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil, increased: Bool = false,
+        toolbar: Bool = false
     ) {
         #expect(HostedScene.isActive)
         _ = NSApplication.shared
@@ -40,6 +41,7 @@ final class OrdinaryScene {
                     #expect(values.colorSchemeContrast == .increased)
                 }
             }.frame(minWidth: 480, minHeight: 420))
+        if toolbar { host.sceneBridgingOptions = .toolbars }
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)

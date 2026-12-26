@@ -8,7 +8,7 @@ struct ReaderScene: View {
     @State private var showingAppearance = false
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
-    private enum Focus { case welcome, recovery }
+    enum Focus { case welcome, recovery }
 
     let restoration: Binding<String?>?
     let windows: ReaderWindows?
@@ -38,7 +38,7 @@ struct ReaderScene: View {
                 Divider()
             }
             if let problem = reader.problem, reader.savedChange == nil {
-                recovery(problem)
+                ReaderRecoveryBar(reader: reader, problem: problem, focus: $focus)
                 Divider()
             }
             if reader.display.reading != nil {
@@ -164,87 +164,8 @@ struct ReaderScene: View {
         }
         .toolbar {
             if let reading = reader.display.reading, !isCovered {
-                ToolbarItem(placement: .navigation) {
-                    Button(action: reader.choosePDF) { Label("Open PDF…", systemImage: "folder") }
-                        .accessibilityIdentifier("toolbar.open")
-                        .help("Open PDF (⌘O)")
-                }
-                ToolbarItem(placement: .navigation) {
-                    Button {
-                        _ = try? reader.pages.show()
-                    } label: {
-                        Label("Contents", systemImage: "list.bullet")
-                    }
-                    .accessibilityIdentifier("toolbar.contents")
-                    .help("Contents and Go to Page (⌘L)")
-                }
-                ToolbarItem(placement: .navigation) {
-                    Button {
-                        reader.showBookmarks()
-                    } label: {
-                        Label("Show Bookmarks", systemImage: "bookmark")
-                    }
-                    .disabled(!reader.canShowBookmarks || showingAppearance)
-                    .accessibilityIdentifier("toolbar.bookmarks")
-                    .help("Show Bookmarks (⇧⌘B)")
-                }
-                ToolbarItem(placement: .principal) {
-                    Picker(
-                        "Reading view",
-                        selection: Binding(
-                            get: { reading.mode },
-                            set: { mode in jump(.mode(mode)) }
-                        )
-                    ) {
-                        if reading.summary.allowsCopy { Text("Reader").tag(ReadingMode.reader) }
-                        Text("Original").tag(ReadingMode.original)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                    .accessibilityIdentifier("toolbar.mode")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    pageControls(reading)
-                }
-                if reading.origin == .local {
-                    if reader.changes.notice == .later {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                reader.acceptChange()
-                            } label: {
-                                Label("View Update", systemImage: "arrow.triangle.2.circlepath")
-                            }
-                            .disabled(reader.isOpening || reader.isRemembering)
-                            .help("View the updated PDF (⇧⌘R)")
-                            .accessibilityIdentifier("change.deferred")
-                        }
-                    }
-                    ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingAppearance.toggle()
-                    } label: {
-                        Label(
-                            "Reading Appearance",
-                            systemImage: reading.mode == .reader ? "textformat.size" : "sun.min")
-                    }
-                    .accessibilityIdentifier("toolbar.typography")
-                    .help("Reading appearance")
-                    .popover(isPresented: $showingAppearance) { ReadingAppearance(reader: reader) }
-                }
-                if reading.summary.allowsCopy {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            try? reader.finder.begin()
-                        } label: {
-                            Label("Find…", systemImage: "magnifyingglass")
-                        }
-                        .accessibilityIdentifier("toolbar.find")
-                        .help("Find (⌘F)")
-                    }
-                }
+                ReaderToolbar(
+                    reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
             }
         }
         .onChange(of: reader.display.reading?.revision) {
@@ -261,36 +182,6 @@ struct ReaderScene: View {
             guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
         }
-    }
-
-    private func pageControls(_ reading: ReadingSnapshot) -> some View {
-        let index = reading.anchor.page
-        let count = reading.summary.pageCount
-        return HStack(spacing: 8) {
-            Button {
-                jump(.page(index - 1))
-            } label: {
-                Label("Previous page", systemImage: "chevron.backward")
-            }
-            .disabled(index == 0)
-            .accessibilityIdentifier("page.previous")
-            .help("Previous page (⌥⌘↑)")
-            Text("\(index + 1) of \(count)")
-                .monospacedDigit()
-                .accessibilityLabel("Current page")
-                .accessibilityValue("\(index + 1) of \(count)")
-                .accessibilityIdentifier("page.current")
-                .fixedSize()
-            Button {
-                jump(.page(index + 1))
-            } label: {
-                Label("Next page", systemImage: "chevron.forward")
-            }
-            .disabled(index + 1 >= count)
-            .accessibilityIdentifier("page.next")
-            .help("Next page (⌥⌘↓)")
-        }
-        .accessibilityElement(children: .contain)
     }
 
     private func jump(_ destination: ReadingJump) {
@@ -321,118 +212,6 @@ struct ReaderScene: View {
             } catch {
                 reader.failedToRender()
             }
-        }
-    }
-
-    private func recovery(_ problem: ReaderProblem) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .imageScale(.large)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                if let host = reader.reconnectHost {
-                    Text(verbatim: host)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityLabel("Publisher")
-                        .accessibilityValue(Text(verbatim: host))
-                        .accessibilityIdentifier("open.publisher")
-                }
-                if reader.savedOnline != nil {
-                    Text("This PDF is now online only. Open it from the beginning without saving your place.")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("open.onlineOnly")
-                } else {
-                    Text(problem.message)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("open.problem")
-                }
-            }
-            Spacer(minLength: 4)
-            if let offer = reader.savedOnline {
-                Button("Open Online") { reader.acceptOnline(offer) }
-                    .focused($focus, equals: .recovery)
-                    .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
-                    .accessibilityIdentifier("open.online")
-            } else if let document = reader.relinkTarget {
-                Button("Locate PDF…") { reader.choosePDF(relinking: document) }
-                    .focused($focus, equals: .recovery)
-                    .accessibilityIdentifier("open.relink")
-                Button("Try Again") { reader.retry() }
-                    .accessibilityIdentifier("open.retry")
-            } else if reader.canRetry {
-                if let storage = reader.openingStorageAction {
-                    Button("Storage…", action: storage)
-                        .accessibilityLabel("Download Storage…")
-                        .accessibilityIdentifier("open.storage")
-                }
-                let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
-                Button(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
-                    .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
-                    .focused($focus, equals: .recovery)
-                    .accessibilityIdentifier("open.retry")
-            } else {
-                Button("Open PDF…", action: reader.choosePDF)
-                    .focused($focus, equals: .recovery)
-            }
-            Button {
-                reader.dismissProblem()
-            } label: {
-                Label("Dismiss", systemImage: "xmark")
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("open.dismiss")
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-    }
-}
-
-extension ReaderProblem {
-    var message: LocalizedStringKey {
-        switch self {
-        case .missing: "The file has moved or is missing. Choose it again to continue."
-        case .permission: "Access has expired. Choose the PDF again to allow reading."
-        case .invalid: "This file isn’t a readable PDF. Check that the download finished."
-        case .tooLarge: "This PDF exceeds the limit of 192 MiB or 20,000 pages."
-        case .password: "This PDF needs a password. Open an unlocked copy to read it here."
-        case .differentFile: "That file doesn’t match the saved PDF. Locate the original to keep your place."
-        case .changed: "The PDF changed while opening. Try again when it has finished saving."
-        case .webLocation:
-            "This web location can’t be opened. Check the file or enter a public HTTPS link with Open URL."
-        case .publisher(let failure): failure.message
-        case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
-        case .display: "This page couldn’t be displayed. Try another page or view."
-        case .paste: "Paste a single public HTTPS link to a PDF, or choose Open URL."
-        case .drop: "Drop one PDF or a link to a PDF. You can also use Open PDF or Open URL."
-        case .previousVersion: "That version couldn’t be opened. Your current PDF is unchanged."
-        case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
-        case .linkSettings: "The link change couldn’t be saved. Check available storage and try again."
-        case .bookmark: "Your bookmark change couldn’t be saved. Check available storage and try again."
-        case .progress: "Your position couldn’t be saved. Check available storage and try again."
-        }
-    }
-}
-
-extension PublisherProblem {
-    var message: LocalizedStringKey {
-        switch self {
-        case .offline: "Can’t reach the publisher. Check your connection and try again."
-        case .timeout: "The publisher took too long to respond. Try again in a moment."
-        case .missing: "The PDF is missing at this address. Check the link with the publisher."
-        case .authentication: "This link requires sign-in. Choose a public PDF link."
-        case .untrusted: "The publisher’s secure connection couldn’t be verified. Check the address."
-        case .destination: "The link leads to an unsupported address. Use a direct public HTTPS link."
-        case .incomplete: "The download was interrupted. Try again to get the complete PDF."
-        case .downloadLimit:
-            "This download would exceed the limit. Raise it or remove other downloads, then try again."
-        case .outOfSpace: "This Mac is low on space. Free up space and try again."
-        case .storage: "Unbound couldn’t access the saved PDF. Check your storage and try again."
-        case .changed: "The publisher has a newer version. Review the update before opening it."
-        case .restricted: "Connect to the publisher to verify this PDF before reopening it."
-        case .unavailable: "The publisher couldn’t provide the PDF. Check the link and try again."
         }
     }
 }
