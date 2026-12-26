@@ -15,6 +15,7 @@ derived=(-derivedDataPath .build/DerivedData)
 
 case "${1:-}" in
     core)
+        python3 Tests/Checks/audit_probe.py
         python3 Tests/Checks/markdown.py
         python3 scripts/check-markdown.py
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
@@ -55,6 +56,18 @@ case "${1:-}" in
         "${ui[@]}" "${audits[@]/#/-only-testing:}" || status=$?
         exit "$status"
         ;;
+    audit-probe)
+        # One diagnostic type, compiled only in this separate ordinary test build.
+        case "${2:-}" in
+            action|parentChild|contrast|elementDetection|hitRegion|sufficientElementDescription) ;;
+            *) echo "Choose one macOS audit type. See TESTING.md." >&2; exit 2 ;;
+        esac
+        [[ $# == 2 ]] || exit 2
+        echo "Ordinary welcome diagnostic only ($2). Full audits still required."
+        "${xcode[@]}" -derivedDataPath .build/AuditProbe test -testPlan Ordinary \
+            -parallel-testing-enabled NO 'OTHER_SWIFT_FLAGS=$(inherited) -DUNBOUND_AUDIT_PROBE' \
+            "-only-testing:UnboundUITests/AuditProbeTests/test_$2" 2>&1 | python3 scripts/audit-output.py
+        ;;
     tls)
         if [[ ! -r "${UNBOUND_TEST_CERTIFICATE:-}" || ! -r "${UNBOUND_TEST_KEY:-}" ]]; then
             echo "Trusted TLS requires an isolated runner provisioned with a test certificate and key." >&2
@@ -72,7 +85,7 @@ case "${1:-}" in
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)
-        echo 'usage: scripts/verify core|app|ui|tls|address|thread|release' >&2
+        echo 'usage: scripts/verify core|app|ui|audit-probe <type>|tls|address|thread|release' >&2
         exit 2
         ;;
 esac
