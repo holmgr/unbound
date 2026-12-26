@@ -177,6 +177,23 @@ func ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize() async throws {
         let panel = try #require(scene.element("link.panel"))
         #expect(panel.accessibilityLabel?() == "Open URL")
         #expect(panel.accessibilityRole?() == .group)
+        // The system audit reported all four explanatory runs before any URL was entered.
+        let empty = try scene.snapshot("link-empty")
+        // A Retina preview alone can mask weak strokes on a standard-density display.
+        let size = scene.view.bounds.size
+        let standard = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        scene.view.cacheDisplay(in: scene.view.bounds, to: standard)
+        for id in ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"] {
+            let label = try #require(scene.element(id))
+            let frame = try #require(label.accessibilityFrame?())
+            #expect(available.contains(frame))
+            try scene.checkInk(in: frame, against: empty, excludingLeading: 0, trailing: 0)
+            try scene.checkInk(in: frame, against: standard, excludingLeading: 0, trailing: 0)
+        }
         try draft.edit("https://manuals.example.com/book")
         try await scene.settle { scene.element("link.host") != nil }
         try scene.snapshot("link-panel")
