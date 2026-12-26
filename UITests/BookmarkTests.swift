@@ -17,7 +17,10 @@ final class BookmarkTests: XCTestCase {
         app.typeKey("s", modifierFlags: .command)
         let remember = app.buttons["Remember PDF"]
         guard remember.waitForExistence(timeout: 4) else { return XCTFail("Missing consent") }
-        remember.click()
+        app.typeKey(.return, modifierFlags: [])
+        guard remember.waitForNonExistence(timeout: 4) else {
+            return XCTFail("Remember PDF did not dismiss")
+        }
         guard app.buttons["file.saved"].waitForExistence(timeout: 6) else { return XCTFail("Not saved") }
         app.typeKey("d", modifierFlags: .command)
         let feedback = app.staticTexts["bookmarks.feedback"]
