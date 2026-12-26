@@ -3,12 +3,6 @@ import Observation
 import UnboundCore
 import UniformTypeIdentifiers
 
-public enum ReaderProblem: Equatable, Sendable {
-    case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, bookmark, linkSettings, differentFile, webLocation, paste, previousVersion
-    case publisher(PublisherProblem)
-}
-
 @MainActor @Observable
 public final class ReaderWindow: ReadingSurface {
     public let display: ReadingPresentation
@@ -1092,20 +1086,6 @@ public final class ReaderWindow: ReadingSurface {
         if session.scope == .protected { dimOriginal = false }
         cancelOpen()
         dismissProblem()
-    }
-}
-
-extension ReaderProblem {
-    init(opening error: any Error) {
-        switch error {
-        case LocalFailure.missing: self = .missing
-        case LocalFailure.permission, LocalFailure.staleGrant: self = .permission
-        case LocalFailure.tooLarge, PDFReadError.tooLarge: self = .tooLarge
-        case LocalFailure.changed: self = .changed
-        case PDFReadError.passwordRequired: self = .password
-        case PDFReadError.invalid, LocalFailure.notRegular: self = .invalid
-        default: self = .unavailable
-        }
     }
 }
 
