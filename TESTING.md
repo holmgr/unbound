@@ -2,6 +2,23 @@
 
 [Bootstrap](#bootstrap) · [CI lanes](#ci-lanes) · [Test procedures](#test-procedures-by-area) · [Required evidence](#required-evidence) · [Milestones](#evidence-by-milestone) · [Budgets](#initial-performance-budgets) · [Sensitive runs](#sensitive-test-runs-and-https) · [Completion](#completion-rule)
 
+## Select checks
+
+Read the [evidence table and shared rules](#required-evidence), [sensitive test rules](#sensitive-test-runs-and-https) and [completion rule](#completion-rule) for every task. Match **all** affected behaviors and checkpoints, including indirect changes. Follow the [bootstrap instructions](#bootstrap) before running tests and the [CI lanes](#ci-lanes) for integration. Every PR runs core and app, including documentation changes.
+
+| Change | Decisions and procedures to consult |
+| --- | --- |
+| Documentation only | [Link and command checks](#bootstrap). Check affected instructions against their owning scripts, decisions and guides. |
+| Application behavior | [004](docs/decisions/004-headless-testing.md) and [driver scenarios](docs/testing/driver.md), plus every affected row below. |
+| Opening, reading position, bookmarks or revisions | [001](docs/decisions/001-document-lifecycle.md), [app](docs/testing/app.md), [reading scenarios](docs/testing/driver.md#reading-and-bookmarks) and [restart checks](docs/testing/driver.md#restart-and-interruption-recovery). |
+| Private windows, storage or migration | [002](docs/decisions/002-private-storage.md), [storage](docs/testing/storage.md), [private sessions](docs/testing/driver.md#private-sessions) and [restart checks](docs/testing/driver.md#restart-and-interruption-recovery). |
+| Linked PDFs, refresh or offline reuse | [003](docs/decisions/003-offline-caching.md), [transport](docs/testing/transport.md) and [linked scenarios](docs/testing/driver.md#linked-documents-and-updates). |
+| Extraction, rendering or performance | [Reading quality and trials](docs/testing/renderer.md), [fixtures](docs/fixtures.md) and [performance budgets](#initial-performance-budgets). |
+| UI, appearance or accessibility | [Appearance contract](PLAN.md#appearance-contract), [app procedures](docs/testing/app.md) and [window verification](#ci-lanes). |
+| Milestone or release | [Milestone evidence](#evidence-by-milestone), [budgets](#initial-performance-budgets), [archive inspection](docs/testing/app.md#archive-inspection) and all relevant procedures. |
+
+Use the matching sections in each guide. For example, a private bookmark change spans application behavior, reading state and storage. Include UI checks if it changes a control or its observable state. Apply the relevant [milestone criteria](#evidence-by-milestone) as each capability lands.
+
 ## Bootstrap
 
 Use Xcode 27.3 (27C47), Swift 6 language mode and macOS 14 or newer as the deployment target. Use the full Xcode installation even if Command Line Tools is the system default.
