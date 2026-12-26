@@ -35,6 +35,10 @@ The [xcode-27 arm64 image](https://github.com/actions/runner-images/blob/main/im
 
 Run all applicable rows. Add coverage at the lowest level that can detect the failure and exercise critical workflows across boundaries.
 
+For an intermittent audit timeout, first run the [isolated full Welcome audit](docs/progress/issue-5.md#baseline) on an unobstructed logged-in Mac. Then run `scripts/verify audit-probe action` to check one type on the same ordinary Welcome window in Light and Dark. Other available types are `parentChild`, `contrast`, `elementDetection`, `hitRegion` and `sufficientElementDescription`. Each command requires exactly one type, a successful XCTest exit and both pairs of start and finish markers. Keep local results under `.build/AuditProbe/Logs/Test`. The diagnostic uses a separate build. Always run `scripts/verify ui` for the required complete audits.
+
+Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock, occlusion and the last marker. XCTest code 1000 while enabling automation precedes the first test. Audit code −56 indicates a timed-out audit. Inspect the local result if neither is clear. Run `python3 Tests/Checks/audit_probe.py` to exercise selector and reporting failures without starting UI automation.
+
 ### Native app
 
 ```sh
