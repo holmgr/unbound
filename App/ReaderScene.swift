@@ -28,7 +28,7 @@ struct ReaderScene: View {
 
     private var isCovered: Bool {
         reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil
-            || reader.versions.previousID != nil
+            || reader.versions.previousID != nil || reader.bookmarks.id != nil
     }
 
     var body: some View {
@@ -76,6 +76,8 @@ struct ReaderScene: View {
                 LinkPanel(reader: reader, draft: draft).id(draft.id)
             } else if let token = reader.libraryID {
                 LibraryPanel(reader: reader, token: token).id(token)
+            } else if let token = reader.bookmarks.id {
+                BookmarksPanel(reader: reader, token: token).id(token)
             } else if let review = reader.versions.previousID {
                 PreviousVersionsPanel(reader: reader, token: review).id(review)
             } else if let notice = reader.savedChange {

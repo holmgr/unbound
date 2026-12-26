@@ -1,0 +1,194 @@
+import AppKit
+import Testing
+import UnboundCore
+import UnboundFixtures
+import UnboundRendering
+
+@testable import UnboundViews
+
+@MainActor private final class BookmarkScene {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let root: URL
+    let store: LibraryStore
+    let scene: OrdinaryScene
+    var reader: ReaderWindow { scene.reader }
+
+    init(dark: Bool, increased: Bool = false) async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        root = directory.appending(component: "library")
+        store = LibraryStore(root: root, scope: .ordinary)
+        scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
+        if increased {
+            scene.window.appearance = NSAppearance(
+                named: dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
+        }
+        let file = directory.appending(component: "Gauge.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        try await scene.settle { self.scene.element("welcome.open") != nil }
+        await reader.openFile(file).value
+        try await scene.settle { self.scene.child(NativeReader.self)?.selectionStart != nil }
+        try await reader.display.go(to: 1)
+        try await scene.settle { self.scene.child(NativeReader.self)?.selectionStart?.page == 1 }
+    }
+
+    func close() {
+        scene.close()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@MainActor private func press(_ id: String, in scene: OrdinaryScene) throws {
+    let identifier = "bookmarks." + id
+    let action = try #require(
+        scene.element(identifier) ?? scene.listRow(identifier, whenOpen: "bookmarks.done"))
+    let frame = try #require(action.accessibilityFrame?())
+    let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+    #expect(!frame.isEmpty && bounds.contains(frame))
+    try #require(action.accessibilityPerformPress?() == true)
+}
+
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func ordinarySceneBookmarksRequireConsentAndSupportVisitAndRemoval(dark: Bool, increased: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: dark, increased: increased)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    let initial = try #require(reader.display.reading?.anchor)
+    let canvas = try #require(scene.child(NativeReader.self))
+    await reader.addBookmark()?.value
+    try await scene.settle { scene.element("bookmarks.remember") != nil }
+    #expect(canvas.isHiddenOrHasHiddenAncestor && !reader.canAddBookmark && !reader.canShowBookmarks)
+    if !increased { try scene.snapshot("bookmarks-consent") }
+    try press("done", in: scene)
+    try await scene.settle { reader.bookmarks.id == nil && !canvas.isHiddenOrHasHiddenAncestor }
+    #expect(reader.rememberedDocument == nil)
+    await reader.addBookmark()?.value
+    try await scene.settle { scene.element("bookmarks.remember") != nil }
+    try press("remember", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.first?.position == initial)
+    let row = try #require(scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done"))
+    #expect(row.accessibilityLabel?()?.contains("Page 2") == true)
+    #expect(row.accessibilityLabel?()?.contains("Compare the two readings") == false)
+    try scene.snapshot(increased ? "bookmarks-increased" : "bookmarks")
+    try press("done", in: scene)
+    try await scene.settle { reader.bookmarks.id == nil && !canvas.isHiddenOrHasHiddenAncestor }
+    try await reader.display.go(to: 0)
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    try press("visit.0", in: scene)
+    try await scene.settle { reader.bookmarks.id == nil && reader.display.reading?.anchor == initial }
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.remove.0", whenOpen: "bookmarks.done") != nil }
+    try press("remove.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    if !increased { try scene.snapshot("bookmarks-confirm") }
+    try press("cancel", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.remove.0", whenOpen: "bookmarks.done") != nil }
+    try press("remove.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    try press("confirm", in: scene)
+    try await scene.settle { scene.element("bookmarks.empty") != nil }
+    #expect(try await reader.session.bookmarks(in: fixture.store).isEmpty)
+    if !increased { try scene.snapshot("bookmarks-empty") }
+    try press("add", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.count == 1)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksShowFailedQuickAddsUntilRetryOrDiscard(discard: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: discard)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let aside = fixture.directory.appending(component: "aside")
+    try FileManager.default.moveItem(at: fixture.root, to: aside)
+    try Data([1]).write(to: fixture.root)
+    await reader.addBookmark()?.value
+    try await scene.settle { scene.element("bookmarks.retry") != nil }
+    #expect(reader.hasPendingWrites && !reader.canAddBookmark)
+    #expect(scene.element("bookmarks.done") == nil)
+    try scene.snapshot("bookmarks-failure")
+    try FileManager.default.removeItem(at: fixture.root)
+    try FileManager.default.moveItem(at: aside, to: fixture.root)
+    if discard {
+        try press("discard", in: scene)
+        try await scene.settle { reader.bookmarks.id == nil }
+        #expect(try await reader.session.bookmarks(in: fixture.store).isEmpty)
+    } else {
+        try press("retry", in: scene)
+        try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+        #expect(try await reader.session.bookmarks(in: fixture.store).count == 1)
+    }
+    #expect(!reader.hasPendingWrites)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage(duplicate: Bool) async throws {
+    let fixture = try await PublisherScene(
+        dark: duplicate,
+        replies: [
+            .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+            .init(
+                200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(duplicate ? .duplicated : .deleted)
+            ),
+        ])
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    try await fixture.open()
+    try await reader.display.go(to: 1)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 1 }
+    let focus = try #require(reader.display.focus)
+    let point = SourcePosition(page: 1, offset: 334)
+    try await reader.display.follow(point, from: focus)
+    await reader.addBookmark()?.value
+    try await reader.display.go(to: 0)
+    await reader.link.check()?.value
+    try await scene.settle { reader.canViewUpdate }
+    let update = try #require(reader.versions.update)
+    await reader.acceptUpdate(update)?.value
+    try await scene.settle { reader.display.reading?.revision == update.id }
+    let before = try #require(reader.display.reading?.anchor)
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.first?.isCurrentVersion == false)
+    try press("visit.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.choice") != nil }
+    #expect(reader.display.reading?.anchor == before)
+    try scene.snapshot("bookmarks-choice")
+    let target = try #require(scene.element(duplicate ? "change.match.1" : "change.beginning"))
+    try #require(target.accessibilityPerformPress?() == true)
+    try await scene.settle { reader.bookmarks.id == nil }
+    #expect(reader.display.reading?.anchor.page == (duplicate ? 2 : 0))
+    let entries = try await reader.session.bookmarks(in: fixture.store)
+    #expect(entries.first?.position == point && fixture.server.requests.count == 2)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksResumeABlockedOpenAfterResolvingTheFailedEdit(discard: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let original = try #require(reader.rememberedDocument)
+    let other = fixture.directory.appending(component: "North.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let aside = fixture.directory.appending(component: "aside")
+    try FileManager.default.moveItem(at: fixture.root, to: aside)
+    try Data([1]).write(to: fixture.root)
+    await reader.addBookmark()?.value
+    await reader.openFile(other).value
+    try await scene.settle { scene.element("bookmarks.retry") != nil }
+    #expect(reader.problem == .bookmark && reader.canRetry)
+    try FileManager.default.removeItem(at: fixture.root)
+    try FileManager.default.moveItem(at: aside, to: fixture.root)
+    try press(discard ? "discard" : "retry", in: scene)
+    try await scene.settle { reader.display.fileName == "North.pdf" && !reader.isOpening }
+    #expect(reader.problem == nil && !reader.canRetry && !reader.hasPendingWrites)
+    await reader.reopenLocal(original).value
+    #expect(try await reader.session.bookmarks(in: fixture.store).count == (discard ? 0 : 1))
+}

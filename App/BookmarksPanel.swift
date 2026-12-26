@@ -1,0 +1,227 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+struct BookmarksPanel: View {
+    let reader: ReaderWindow
+    let token: UUID
+    private var model: WindowBookmarks { reader.bookmarks }
+    @AccessibilityFocusState private var heading: Bool
+    @FocusState private var listFocus: Bool
+    @State private var selection: UUID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Bookmarks")
+                    .font(.system(size: 24, weight: .semibold, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($heading)
+                    .accessibilityIdentifier("bookmarks.title")
+                Spacer(minLength: 0)
+                if model.state == .ready && !model.entries.isEmpty { add }
+                dismissal
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 580)
+            Divider()
+            if model.state == .ready && !model.entries.isEmpty {
+                bookmarks
+            } else {
+                ViewThatFits(in: .vertical) {
+                    notice.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { notice }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .accessibilityElement(children: .contain)
+        .onChange(of: model.state, initial: true) {
+            if model.state == .ready && !model.entries.isEmpty {
+                if !model.entries.contains(where: { $0.id == selection }) {
+                    selection = model.entries.first?.id
+                }
+                listFocus = true
+            } else {
+                heading = true
+            }
+        }
+    }
+
+    @ViewBuilder private var dismissal: some View {
+        switch model.state {
+        case .confirmRemoval, .choose:
+            Button("Cancel") { model.back(from: token) }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("bookmarks.cancel")
+        default:
+            if !model.hasPendingWrites {
+                Button(model.state == .permission ? "Cancel" : "Done") { model.dismiss(token) }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("bookmarks.done")
+            }
+        }
+    }
+
+    private var add: some View {
+        Button("Add Bookmark") { model.add(from: token) }
+            .keyboardShortcut(model.entries.isEmpty ? .defaultAction : nil)
+            .accessibilityIdentifier("bookmarks.add")
+    }
+
+    private var notice: some View {
+        VStack(alignment: .leading, spacing: 16) { message }
+            .lineSpacing(3)
+            .padding(22)
+            .frame(maxWidth: 580, alignment: .leading)
+            .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var message: some View {
+        switch model.state {
+        case .permission:
+            Text("Remember this PDF?").font(.title3.bold())
+            Text(
+                "Unbound needs permission to reopen this file and save your place. Bookmarks stay on this Mac. The PDF stays unchanged."
+            )
+            Button("Remember and Add Bookmark") { reader.rememberAndBookmark(from: token) }
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("bookmarks.remember")
+        case .ready:
+            Text("No bookmarks yet").font(.title3.bold())
+                .accessibilityIdentifier("bookmarks.empty")
+            Text("Add a bookmark to return to this spot later.")
+            add
+        case .confirmRemoval:
+            if let point = model.target?.position {
+                Text("Remove the bookmark on page \(point.page + 1)?").font(.title3.bold())
+                Text("This removes the bookmark from all windows. Your reading position will stay the same.")
+                Button("Remove Bookmark", role: .destructive) { model.confirmRemoval(from: token) }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("bookmarks.confirm")
+            }
+        case .choose(let match):
+            if let entry = model.target {
+                Text("Choose where to read").font(.title3.bold())
+                    .accessibilityIdentifier("bookmarks.choice")
+                if case .missing(nil) = match {
+                    Text(
+                        "This passage is missing from this version. You can start at the beginning or cancel to keep your place."
+                    )
+                } else {
+                    Text(match.explanation)
+                }
+                Text("Your original bookmark will stay unchanged.")
+                PassageButtons(match: match) { model.visit(entry, from: token, resolution: $0) }
+            }
+        case .failed(let reason):
+            Text(problem(reason)).accessibilityIdentifier("bookmarks.problem")
+            if reader.problem == .bookmark && reader.canRetry {
+                Text("Retry or discard the change to continue opening the PDF.")
+            }
+            HStack {
+                if reason != .restricted {
+                    Button("Retry") {
+                        guard model.id == token else { return }
+                        if reader.problem == .bookmark && reader.canRetry {
+                            reader.retry()
+                        } else if reason == .remember {
+                            reader.rememberAndBookmark(from: token)
+                        } else {
+                            model.retry(from: token)
+                        }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("bookmarks.retry")
+                }
+                if model.hasPendingWrites {
+                    Button("Discard", role: .destructive) {
+                        guard model.dismiss(token, discardFailedEdit: true) else { return }
+                        // A file open or version change may still be waiting on this edit.
+                        if reader.problem == .bookmark && reader.canRetry {
+                            reader.retry()
+                        } else if reader.problem == .retention || reader.problem == .bookmark {
+                            reader.dismissProblem()
+                        }
+                    }
+                    .accessibilityIdentifier("bookmarks.discard")
+                }
+            }
+        case .loading, .idle: ProgressView("Loading bookmarks…")
+        case .remembering: ProgressView("Remembering PDF…")
+        case .saving: ProgressView("Saving bookmark…")
+        case .removing: ProgressView("Removing bookmark…")
+        case .locating: ProgressView("Finding passage…")
+        }
+    }
+
+    private func problem(_ reason: WindowBookmarks.Failure) -> LocalizedStringKey {
+        switch reason {
+        case .remember: "Unbound couldn’t remember this PDF. Check file access and available storage."
+        case .save: "The bookmark couldn’t be saved. Check available storage and try again."
+        case .remove: "The bookmark couldn’t be removed. Check available storage and try again."
+        case .load: "Unbound couldn’t load your bookmarks. Try opening the list again."
+        case .locate: "Unbound couldn’t open this passage. Reload the list and choose a bookmark."
+        case .restricted: "Bookmarks are unavailable for this version. Reopen the PDF to check access."
+        case .stale: "This list is out of date. Reload it to see the latest bookmarks."
+        }
+    }
+
+    private var bookmarks: some View {
+        List(selection: $selection) {
+            ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
+                if let point = entry.position, let date = entry.savedAt {
+                    let version =
+                        entry.isCurrentVersion
+                        ? String(localized: "Current version") : String(localized: "Other version")
+                    HStack(spacing: 12) {
+                        Button {
+                            selection = entry.id
+                            model.visit(entry, from: token)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Page \(point.page + 1) · Position \(point.offset + 1)").font(.headline)
+                                Text(
+                                    "\(version) · \(date.formatted(date: .abbreviated, time: .shortened))"
+                                )
+                                .font(.callout)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("bookmarks.visit.\(index)")
+                        Button {
+                            selection = entry.id
+                            model.requestRemoval(entry, from: token)
+                        } label: {
+                            Label("Remove bookmark on page \(point.page + 1)…", systemImage: "trash")
+                        }
+                        .labelStyle(.iconOnly)
+                        .help("Remove Bookmark…")
+                        .accessibilityIdentifier("bookmarks.remove.\(index)")
+                    }
+                    .padding(.vertical, 8)
+                    .tag(entry.id)
+                }
+            }
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 580)
+        .focused($listFocus)
+        .onKeyPress(.return) {
+            guard let entry = model.entries.first(where: { $0.id == selection }) else { return .ignored }
+            model.visit(entry, from: token)
+            return .handled
+        }
+        .onDeleteCommand {
+            if let entry = model.entries.first(where: { $0.id == selection }) {
+                model.requestRemoval(entry, from: token)
+            }
+        }
+    }
+}
