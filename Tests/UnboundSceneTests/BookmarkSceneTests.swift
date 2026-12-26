@@ -228,3 +228,28 @@ func ordinarySceneBookmarksDisableBothCommandsWhenOnlineOnly() async throws {
     #expect(reader.addBookmark() == nil && reader.showBookmarks() == nil)
     #expect(reader.bookmarks.id == nil && reader.bookmarks.feedback == nil)
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksKeepFindFromMovingThePageUnderConsent(adding: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    try await reader.display.go(to: 0)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 0 }
+    let before = try #require(reader.display.reading?.anchor)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    let search = try reader.finder.search()
+    let command = adding ? reader.addBookmark() : reader.showBookmarks()
+    await command?.value
+    await search.value
+    try await scene.settle { scene.element("bookmarks.remember") != nil }
+    #expect(reader.finder.focus == nil && reader.display.reading?.anchor == before)
+    try press("remember", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.first?.position == before)
+    try press("done", in: scene)
+    let text = try #require(scene.child(NSTextView.self))
+    try await scene.settle { scene.window.firstResponder === text }
+}

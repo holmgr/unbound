@@ -464,12 +464,17 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult public func showBookmarks() -> Task<Void, Never>? {
         guard canShowBookmarks else { return nil }
+        finder.dismiss()
         return bookmarks.begin(adding: false)
     }
 
     @discardableResult public func addBookmark() -> Task<Void, Never>? {
         guard canAddBookmark else { return nil }
-        return bookmarks.begin(adding: true)
+        // A pending Find must not move the page under the consent prompt.
+        // Quick adds on a remembered document capture synchronously.
+        let work = bookmarks.begin(adding: true)
+        if bookmarks.id != nil { finder.dismiss() }
+        return work
     }
 
     @discardableResult public func rememberAndBookmark(from token: UUID) -> Task<Void, Never>? {
