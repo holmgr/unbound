@@ -16,7 +16,7 @@ final class OrdinaryScene {
 
     init(
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
-        restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil
+        restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil, increased: Bool = false
     ) {
         #expect(HostedScene.isActive)
         _ = NSApplication.shared
@@ -32,8 +32,14 @@ final class OrdinaryScene {
         let host = NSHostingController(
             rootView: ReaderScene(reader: reader, restoration: restoration).environment(
                 \.accessibilityEnabled, true
-            ).frame(
-                minWidth: 480, minHeight: 420))
+            ).transformEnvironment(\.self) { values in
+                // NSAppearance's high-contrast names are for matching only. Keep the
+                // SDK's writable test override here and verify the public SwiftUI value.
+                if increased {
+                    values._colorSchemeContrast = .increased
+                    #expect(values.colorSchemeContrast == .increased)
+                }
+            }.frame(minWidth: 480, minHeight: 420))
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -78,6 +84,14 @@ final class OrdinaryScene {
         case snapshot
     }
 
+    var previewDirectory: URL? {
+        guard reader.session.scope == .ordinary,
+            ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1"
+        else { return nil }
+        return URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+    }
+
     @discardableResult
     func snapshot(_ name: String, of child: NSView? = nil) throws -> NSBitmapImageRep {
         let view = child ?? self.view
@@ -88,9 +102,7 @@ final class OrdinaryScene {
         guard bitmap.colorSpace.colorSpaceModel == .rgb, bitmap.bitsPerSample == 8,
             (3...4).contains(bitmap.samplesPerPixel), bitmap.pixelsWide >= 470, bitmap.pixelsHigh >= 350
         else { throw Failure.snapshot }
-        if ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1" {
-            let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+        if let directory = previewDirectory {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try #require(bitmap.representation(using: .png, properties: [:]))
             try data.write(to: directory.appending(component: name + (dark ? "-dark.png" : "-light.png")))

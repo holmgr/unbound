@@ -17,11 +17,7 @@ import UnboundRendering
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         root = directory.appending(component: "library")
         store = LibraryStore(root: root, scope: .ordinary)
-        scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store)
-        if increased {
-            scene.window.appearance = NSAppearance(
-                named: dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
-        }
+        scene = OrdinaryScene(dark: dark, width: 480, height: 420, store: store, increased: increased)
         let file = directory.appending(component: "Gauge.pdf")
         try ReferenceManual.pdf(.original).write(to: file)
         try await scene.settle { self.scene.element("welcome.open") != nil }
