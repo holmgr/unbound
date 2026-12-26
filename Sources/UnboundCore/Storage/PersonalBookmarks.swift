@@ -76,15 +76,19 @@ extension WindowSession {
         return rows
     }
 
-    func prepareBookmark(in store: LibraryStore, removing target: PersonalBookmark? = nil) throws
-        -> BookmarkEdit
-    {
+    func prepareBookmark(
+        in store: LibraryStore, removing target: PersonalBookmark? = nil, registered passage: Passage? = nil
+    ) throws -> BookmarkEdit {
         try Task.checkCancellation()
         let access = try bookmarkAccess(in: store)
+        guard canEditBookmarks else { throw ReadingError.stale }
         let action: BookmarkEdit.Action
         if let target {
             try access.require(target)
             action = .remove(target.id)
+        } else if let passage {
+            guard access.digest != nil else { throw ReadingError.stale }
+            action = .add(passage)
         } else {
             let reading = try perform(.read)
             action = .add(try reading.page.passage(at: reading.anchor))
@@ -103,8 +107,7 @@ extension WindowSession {
     func commitBookmark(_ edit: BookmarkEdit) async throws -> PersonalBookmark {
         if edit.marker != nil, await !edit.store.finishWarnings() { throw StorageFailure.unavailable }
         try requireOpening(edit.access.opening)
-        let saved = try await edit.store.commitBookmark(edit)
-        edit.store.changes.changedBookmarks(edit.access.document, in: edit.store, from: self)
+        let saved = try await edit.store.commitBookmark(edit, from: self)
         try requireOpening(edit.access.opening)
         return saved
     }
@@ -141,11 +144,26 @@ extension LibraryStore {
         }
     }
 
-    fileprivate func commitBookmark(_ edit: BookmarkEdit) throws -> PersonalBookmark {
+    fileprivate func commitBookmark(_ edit: BookmarkEdit, from writer: WindowSession) async throws
+        -> PersonalBookmark
+    {
+        // A lock after COMMIT can still deny the writer its result. Other
+        // authorized windows must reload their own lists in that case too.
+        var committed = false
+        let result = Result {
+            try writeBookmark(edit) {
+                committed = true
+                checkpoint(.committedBookmarks)
+            }
+        }
+        if committed { await changes.changedBookmarks(edit.access.document, in: self, from: writer) }
+        return try result.get()
+    }
+
+    private func writeBookmark(_ edit: BookmarkEdit, didCommit: () -> Void) throws -> PersonalBookmark {
         let access = edit.access
-        let finish = { [checkpoint] in checkpoint(.committedBookmarks) }
         let result: Result<PersonalBookmark, ReadingError> = try CatalogDatabase.transaction(
-            files, .write, permit: access.permit, didCommit: finish
+            files, .write, permit: access.permit, didCommit: didCommit
         ) { db in
             var saved = try access.read(db)
             // Confirmed refusals are not interrupted writes. Remove the notice

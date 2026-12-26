@@ -472,3 +472,55 @@ func readerPreviousVersionsKeepAnUnresolvedPassageUntilTheReaderChooses() async 
     #expect(reader.versions.previousID == nil && reader.versions.previousMatch == nil)
     #expect(pair.server.requests.count == 2)
 }
+
+@Test(arguments: [false, true]) @MainActor
+func readerRevisionWaitsForABookmarkBeforeUpdatingOrRollingBack(rollback: Bool) async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let update = try #require(reader.versions.update)
+    if rollback {
+        await reader.acceptUpdate(update)?.value
+        try await pair.settle { reader.canShowPreviousVersions }
+        try #require(await reader.finishWrites())
+    }
+    let before = try #require(reader.display.reading)
+    let files = FileManager.default
+    let aside = files.temporaryDirectory.appending(component: UUID().uuidString)
+    try files.moveItem(at: pair.root, to: aside)
+    defer { try? files.removeItem(at: aside) }
+    try Data([1]).write(to: pair.root)
+    if rollback {
+        let choice = try #require(reader.versions.previous.first)
+        let token = try #require(reader.showPreviousVersions())
+        let opening = try #require(reader.returnToVersion(choice, from: token))
+        let edit = try #require(reader.addBookmark())
+        await opening.value
+        await edit.value
+    } else {
+        await reader.addBookmark()?.value
+        await reader.acceptUpdate(update)?.value
+    }
+    #expect(reader.display.reading?.revision == before.revision)
+    #expect(reader.problem == .bookmark && reader.canRetry && reader.hasPendingWrites)
+    #expect(reader.bookmarks.state == .failed(.save))
+    try files.removeItem(at: pair.root)
+    try files.moveItem(at: aside, to: pair.root)
+    let retry = try #require(reader.retry())
+    await retry.value
+    if rollback {
+        // A rollback retry requests fresh consent on the original version.
+        #expect(reader.display.reading?.revision == before.revision)
+        let review = try #require(reader.versions.previousID)
+        let previous = try #require(reader.versions.previous.first)
+        await reader.returnToVersion(previous, from: review)?.value
+    }
+    #expect(reader.problem == nil && reader.display.reading?.revision != before.revision)
+    #expect(await reader.finishWrites())
+    let rows = try await reader.session.bookmarks(in: pair.store)
+    #expect(rows.count == 1 && rows.first?.position == before.anchor)
+    #expect(rows.first?.isCurrentVersion == false && pair.server.requests.count == 2)
+}

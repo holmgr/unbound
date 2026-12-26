@@ -191,6 +191,8 @@ public final class WindowSession {
         return (content.id, file, content.localLibrary)
     }
 
+    package var canEditBookmarks: Bool { !committingRevision && (try? permit()) != nil }
+
     func bookmarkAccess(in store: LibraryStore) throws -> BookmarkAccess {
         let grant = try permit()
         try grant.require(store.scope)
@@ -294,6 +296,10 @@ public final class WindowSession {
             try Task.checkCancellation()
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
+            if let bookmarks = surfaces.unfinishedBookmarks {
+                guard await bookmarks.finish() else { throw UnsavedBookmark() }
+                continue
+            }
             guard let queue = surfaces.unfinishedProgress else { break }
             guard queue.status != .failed else { throw UnsavedProgress() }
             _ = await queue.flush()
@@ -520,6 +526,13 @@ private final class ReadingSurfaces {
 
     func add(_ surface: any ReadingSurface) {
         views.add(surface)
+    }
+
+    var unfinishedBookmarks: WindowBookmarks? {
+        for case let bookmarks as WindowBookmarks in views.allObjects where bookmarks.hasPendingWrites {
+            return bookmarks
+        }
+        return nil
     }
 
     var unfinishedProgress: WindowProgress? {

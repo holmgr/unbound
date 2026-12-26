@@ -145,6 +145,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'CatalogMigrationT
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter WindowBookmarksTests` for file consent, quick bookmarking while scrolling, explicit removal, stale clicks, an unresolved choice, failed writes and lock before the worker starts. Retry the captured position after navigation. A private window that locks before dispatch must drop the pending passage and surface an encrypted interruption notice on the next unlock.
 
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowBookmarksTests|committedReplacementRemainsVisibleAfterLateInput|OpeningNavigationTests|ReaderBookmarkTests|ReaderClosingTests|ReaderRevisionTests|PersonalBookmarkTests|ReaderRetentionTests|SaveRecovery'`. Block the catalog during a file change, update, rollback and first registration. A failed bookmark keeps the old PDF until Retry or explicit Discard. Check the original location after moving before retry, fresh rollback consent, edits during inspection and refusal during commit. Cover close, quit, lock before registration and revocation immediately after a commit with another reader present. Use only noncapturing checks for private windows.
+
 ### Returning to a previous version
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'openedFileIsMonitored|openedLinkIsInspected'`. Turn a page, switch to Original or fail another open while the first page's neighbors are still being prepared. File monitoring and link status must attach every time.

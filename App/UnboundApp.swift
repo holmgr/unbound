@@ -88,7 +88,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Quit without saving?"
             alert.informativeText =
-                "Unbound couldn’t finish saving reading state. Cancel to check available storage and try quitting again."
+                "You may lose your latest position or bookmark changes. Cancel to check available storage and retry saving."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
             let quit = alert.runModal() == .alertSecondButtonReturn

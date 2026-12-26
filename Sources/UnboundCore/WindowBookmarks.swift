@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+package struct UnsavedBookmark: Error {
+    package init() {}
+}
+
 @MainActor @Observable public final class WindowBookmarks: ReadingSurface {
     public enum State: Equatable, Sendable {
         case idle, permission, remembering, loading, ready, saving, removing, locating, confirmRemoval
@@ -15,13 +19,17 @@ import Observation
     public private(set) var entries: [PersonalBookmark] = []
     public private(set) var target: PersonalBookmark?
     public private(set) var feedback: UUID?
-    public var hasPendingWrites: Bool { pending != nil || state == .remembering }
+    public var hasPendingWrites: Bool {
+        pending != nil || consent != nil || state == .remembering || state == .failed(.remember)
+    }
 
     private let display: ReadingPresentation
     private let store: LibraryStore?
     private var session: WindowSession { display.session }
     private var pending: BookmarkEdit?
+    private var consent: (passage: Passage, warning: CatalogDatabase.SealedWarning?)?
     private var excerpts: [UUID: String] = [:]
+    @ObservationIgnored private var reloadOnBack = false
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var worker: Task<Void, Never>?
 
@@ -51,6 +59,21 @@ import Observation
     package func remember(from token: UUID, _ action: () -> Task<Void, Never>?) -> Task<Void, Never>? {
         guard isCurrent(token), state == .permission || state == .failed(.remember)
         else { return nil }
+        // File registration can suspend or fail. Capture the passage once
+        // while authorized, before allowing a page turn or lock to intervene.
+        if consent == nil {
+            do {
+                guard let store else { throw StorageFailure.unavailable }
+                let reading = try session.perform(.read)
+                let warning =
+                    session.scope == .protected
+                    ? try store.identity.warning(for: reading.document, permit: session.permit()) : nil
+                consent = (try reading.page.passage(at: reading.anchor), warning)
+            } catch {
+                state = .failed(.remember)
+                return nil
+            }
+        }
         state = .remembering
         guard let registration = action() else {
             state = .failed(.remember)
@@ -115,7 +138,11 @@ import Observation
         switch state {
         case .confirmRemoval, .choose:
             target = nil
-            state = .ready
+            if reloadOnBack {
+                _ = load()
+            } else {
+                state = .ready
+            }
             return true
         default: return false
         }
@@ -156,7 +183,12 @@ import Observation
         // A newly restricted response can revoke the quote while the window
         // is showing a removal confirmation or an unresolved match.
         excerpts = [:]
-        guard state == .ready || state == .loading else { return }
+        // Preserve the question the reader is answering, but don't restore
+        // a stale snapshot when they return from a confirmation or a match.
+        guard state == .ready || state == .loading else {
+            reloadOnBack = true
+            return
+        }
         // A second reader may have committed between our list read and its
         // delivery. The earlier request can no longer publish its snapshot.
         worker?.cancel()
@@ -169,6 +201,11 @@ import Observation
     }
 
     public func clearReading() {
+        if let warning = consent?.warning, let store, session.isLocked {
+            store.changes.warnings.enqueue(warning, in: store)
+        }
+        consent = nil
+        reloadOnBack = false
         request = nil
         worker?.cancel()
         worker = nil
@@ -214,6 +251,7 @@ import Observation
 
     private func reload(_ ticket: UUID) async {
         guard let store else { return }
+        reloadOnBack = false
         target = nil
         do {
             let access = try session.bookmarkAccess(in: store)
@@ -237,7 +275,8 @@ import Observation
     private func capture() -> Bool {
         guard let store else { return false }
         do {
-            pending = try session.prepareBookmark(in: store, removing: target)
+            pending = try session.prepareBookmark(in: store, removing: target, registered: consent?.passage)
+            consent = nil
             state = target == nil ? .saving : .removing
             return true
         } catch {

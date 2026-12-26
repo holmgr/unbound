@@ -72,9 +72,9 @@ import UnboundRendering
 
     private static func offerRetry() -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Couldn’t save your reading position"
+        alert.messageText = "Couldn’t finish saving"
         alert.informativeText =
-            "Check that this Mac has available storage and try again. Closing without saving may lose your latest position."
+            "Check available storage and try again. Closing without saving may lose your latest position or bookmark changes."
         alert.addButton(withTitle: "Try Again")
         alert.addButton(withTitle: "Close Without Saving").hasDestructiveAction = true
         return alert.runModal() == .alertFirstButtonReturn

@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
 import os
 
+@testable import UnboundCore
 @testable import UnboundRendering
 
 @MainActor private final class ReviewOwner: SessionAuthenticating {
@@ -221,6 +221,9 @@ private func committedReplacementRemainsVisibleAfterLateInput(_ action: LateActi
     }
     let missing = fixture.directory.appending(component: "Missing.pdf")
     var pending: Task<Void, Never>?
+    #expect(throws: ReadingError.stale) {
+        _ = try reader.session.prepareBookmark(in: fixture.store)
+    }
     switch action {
     case .cancel: reader.cancelOpen()
     case .drop:

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UnboundFixtures
+import UnboundRendering
 
 @testable import UnboundCore
 
@@ -93,4 +94,59 @@ func reopeningTheCurrentDocumentKeepsAPageTurnedMeanwhile(turnsPage: Bool) async
     gate.release()
     #expect(try await turn.value.anchor.page == 1)
     await #expect(throws: ReadingError.stale) { try await opening.value }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func bookmarkDuringAnOpenMustSaveOrKeepTheDisplayedFile(blocked: Bool) async throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appending(component: UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    let file = folder.appending(component: "Gauge.pdf")
+    let next = folder.appending(component: "North.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: next)
+    let root = folder.appending(component: "store")
+    let aside = folder.appending(component: "aside")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    await reader.openFile(file).value
+    try await reader.display.go(to: 1)
+    await reader.remember()?.value
+    let original = try #require(reader.display.reading)
+
+    let gate = BlockedDocument(next)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let opening = reader.openFile(next)
+    try await gate.waitForRead()
+    try #require(reader.isOpening && !reader.canShowBookmarks)
+    if blocked {
+        try files.moveItem(at: root, to: aside)
+        try Data([1]).write(to: root)
+    }
+    let edit = try #require(reader.addBookmark())
+    #expect(reader.hasPendingWrites)
+    gate.releaseRead()
+    await opening.value
+    await edit.value
+    if blocked {
+        #expect(
+            reader.display.reading?.document == original.document && reader.canRetry
+                && reader.problem == .bookmark)
+        #expect(reader.bookmarks.state == .failed(.save) && reader.hasPendingWrites)
+        try files.removeItem(at: root)
+        try files.moveItem(at: aside, to: root)
+        try await reader.display.go(to: 2)
+        await reader.retry()?.value
+    }
+    #expect(reader.display.fileName == "North.pdf" && reader.problem == nil)
+    #expect(!reader.hasPendingWrites)
+    await reader.reopenLocal(original.document).value
+    let saved = try await reader.session.bookmarks(in: store)
+    #expect(saved.count == 1 && saved.first?.position == original.anchor)
 }
