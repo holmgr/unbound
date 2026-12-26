@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
-    case retention, progress, linkSettings, differentFile, webLocation, paste, previousVersion
+    case retention, progress, bookmark, linkSettings, differentFile, webLocation, paste, previousVersion
     case publisher(PublisherProblem)
 }
 
@@ -441,14 +441,23 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
     }
 
-    public var canShowBookmarks: Bool {
+    private var acceptsBookmarkCommand: Bool {
         guard store != nil, let reading = display.reading, reading.origin != .onlineOnly,
-            bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening, !isRemembering,
+            bookmarks.id == nil, !bookmarks.hasPendingWrites, !isRemembering,
             !needsLinkRetry, problem == nil, versions.previousID == nil, libraryID == nil,
             savedChange == nil, linkDraft == nil, !pages.isPresented, !confirmRemember,
-            removal.prompt == nil, (try? session.permit()) != nil
+            removal.prompt == nil, session.canEditBookmarks
         else { return false }
         return true
+    }
+
+    public var canShowBookmarks: Bool { !isOpening && acceptsBookmarkCommand }
+
+    // Only quick edits on the displayed, already remembered version can
+    // proceed during inspection. Never bring up a consent sheet over an open.
+    public var canAddBookmark: Bool {
+        acceptsBookmarkCommand
+            && (!isOpening || (display.progress.document != nil && session.installedOpening == priorOpening))
     }
 
     @discardableResult public func showBookmarks() -> Task<Void, Never>? {
@@ -457,7 +466,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     @discardableResult public func addBookmark() -> Task<Void, Never>? {
-        guard canShowBookmarks else { return nil }
+        guard canAddBookmark else { return nil }
         return bookmarks.begin(adding: true)
     }
 
@@ -539,7 +548,7 @@ public final class ReaderWindow: ReadingSurface {
     public var relinkTarget: UUID? {
         if let savedOffer { return savedOffer.document }
         if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress,
-            problem != .linkSettings
+            problem != .linkSettings, problem != .bookmark
         {
             return id
         }
@@ -633,7 +642,13 @@ public final class ReaderWindow: ReadingSurface {
     /// With no explicit selection, resolve the saved destination only after
     /// reserving the request. New input supersedes a slow lookup.
     private func open(_ selection: ReaderRequest?) -> Task<Void, Never> {
-        guard bookmarks.id == nil else { return Task {} }
+        if bookmarks.id != nil {
+            if bookmarks.hasPendingWrites, case .failed = bookmarks.state, let selection {
+                problem = .bookmark
+                retrySource = selection.original
+            }
+            return Task {}
+        }
         if management.isRemoving || storage.isSaving, let grant = try? session.permit() {
             return Task { [weak self, management, storage] in
                 await management.finish()
@@ -690,9 +705,9 @@ public final class ReaderWindow: ReadingSurface {
                 if source == nil { source = try await self.previousSource() }
                 guard let source, self.request == id else { return }
                 await self.registration?.value
-                guard self.request == id, await self.bookmarks.finish(), self.request == id,
-                    self.bookmarks.id == nil
-                else { return }
+                guard self.request == id else { return }
+                guard await self.bookmarks.finish() else { throw UnsavedBookmark() }
+                guard self.request == id, self.bookmarks.id == nil else { return }
                 if let file = source.webLocation {
                     // This grants access to the selected file. Contacting its
                     // publisher still requires confirmation in this window.
@@ -788,8 +803,8 @@ public final class ReaderWindow: ReadingSurface {
     private func recover(
         _ failure: Error, from source: ReaderRequest?, request id: UUID, grant: SessionPermit
     ) async {
-        if failure is UnsavedProgress {
-            problem = .progress
+        if failure is UnsavedProgress || failure is UnsavedBookmark {
+            problem = failure is UnsavedBookmark ? .bookmark : .progress
             retrySource = source?.original
             return
         }
@@ -884,6 +899,17 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func retry() -> Task<Void, Never>? {
         guard savedOnline == nil, let retrySource else { return nil }
+        if problem == .bookmark, let token = bookmarks.id {
+            guard let saving = bookmarks.retry(from: token) else { return nil }
+            return Task { [weak self] in
+                await saving.value
+                guard let self, !Task.isCancelled, self.problem == .bookmark,
+                    self.bookmarks.state == .ready, self.bookmarks.dismiss(token)
+                else { return }
+                // Validate the requested version and focus again after saving.
+                await self.retry()?.value
+            }
+        }
         if case .revision(let offer, let resolution, let position, let focus) = retrySource {
             if offer.action == .rollback {
                 if problem == .progress { display.progress.retry() }

@@ -233,7 +233,7 @@ func readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice() 
     #expect(try Data(contentsOf: next) == bytes)
 }
 
-private final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
+final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue = OperationQueue()
     private let holding = OSAllocatedUnfairLock(initialState: false)

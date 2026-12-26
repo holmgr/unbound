@@ -211,3 +211,29 @@ func readerBookmarkExcerptsLeaveThePanelOnDismissalLockOrRestrictiveRevalidation
     #expect(panel.entries.first?.position == SourcePosition(page: 1, offset: 334))
     #expect(server.requests.count == 2)
 }
+
+@Test @MainActor
+func readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard() async throws {
+    let pair = try await BookmarkReaders()
+    defer { pair.close() }
+    let reader = pair.first
+    await reader.openFile(pair.file).value
+    await reader.remember()?.value
+    let id = try #require(reader.rememberedDocument)
+    let aside = pair.directory.appending(component: "aside")
+    try FileManager.default.moveItem(at: pair.root, to: aside)
+    try Data([1]).write(to: pair.root)
+    await reader.addBookmark()?.value
+    await reader.openFile(pair.other).value
+    let token = try #require(reader.bookmarks.id)
+    #expect(reader.problem == .bookmark && reader.canRetry && !reader.bookmarks.dismiss(token))
+    await reader.retry()?.value
+    #expect(reader.canRetry && reader.display.reading?.document == id)
+    try FileManager.default.removeItem(at: pair.root)
+    try FileManager.default.moveItem(at: aside, to: pair.root)
+    #expect(reader.bookmarks.dismiss(token, discardFailedEdit: true))
+    await reader.retry()?.value
+    #expect(reader.display.fileName == "North.pdf" && !reader.hasPendingWrites)
+    await reader.reopenLocal(id).value
+    #expect(try await reader.session.bookmarks(in: pair.store).isEmpty)
+}
