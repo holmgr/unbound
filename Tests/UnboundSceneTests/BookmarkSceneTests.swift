@@ -228,3 +228,73 @@ func ordinarySceneBookmarksDisableBothCommandsWhenOnlineOnly() async throws {
     #expect(reader.addBookmark() == nil && reader.showBookmarks() == nil)
     #expect(reader.bookmarks.id == nil && reader.bookmarks.feedback == nil)
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksKeepFindFromMovingThePageUnderConsent(adding: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    try await reader.display.go(to: 0)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 0 }
+    let before = try #require(reader.display.reading?.anchor)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    let search = try reader.finder.search()
+    let command = adding ? reader.addBookmark() : reader.showBookmarks()
+    await command?.value
+    await search.value
+    try await scene.settle { scene.element("bookmarks.remember") != nil }
+    #expect(reader.finder.focus == nil && reader.display.reading?.anchor == before)
+    try press("remember", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.first?.position == before)
+    try press("done", in: scene)
+    let text = try #require(scene.child(NSTextView.self))
+    try await scene.settle { scene.window.firstResponder === text }
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksRecheckOnlyTheDisplayedVersionsStoragePermission(withdrawn: Bool) async throws {
+    let fixture = try await PublisherScene(
+        dark: false,
+        replies: [
+            .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+            withdrawn
+                ? .init(304, headers: ["Cache-Control": "no-store"])
+                : .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+        ])
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    try await fixture.open()
+    let reading = try #require(reader.display.reading)
+    #expect(reader.canShowBookmarks && reader.canAddBookmark)
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.element("bookmarks.add") != nil }
+    _ = try await fixture.client.check(reading.document, permit: reader.session.permit())
+    try await scene.settle {
+        reader.link.item?.revision == reading.revision
+            && (withdrawn
+                ? reader.link.item?.reuse == .onlineOnly : reader.link.item?.hasOnlineUpdate == true)
+            && reader.bookmarks.state == .ready
+    }
+    #expect(reader.display.reading?.origin == .linked)
+    if withdrawn {
+        try await scene.settle { scene.element("bookmarks.restricted") != nil }
+        #expect(scene.element("bookmarks.add") == nil)
+    } else {
+        try await scene.settle { scene.element("bookmarks.add") != nil }
+    }
+    try press("done", in: scene)
+    try await scene.settle { reader.bookmarks.id == nil }
+    #expect(reader.canShowBookmarks == !withdrawn && reader.canAddBookmark == !withdrawn)
+    if withdrawn {
+        #expect(reader.addBookmark() == nil && reader.showBookmarks() == nil)
+        #expect(reader.bookmarks.id == nil)
+    } else {
+        await reader.addBookmark()?.value
+        #expect(try await reader.session.bookmarks(in: fixture.store).count == 1)
+    }
+    #expect(fixture.server.requests.count == 2)
+}
