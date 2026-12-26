@@ -408,7 +408,7 @@ public final class ReaderWindow: ReadingSurface {
     private var postponement: Task<Void, Never>?
     @discardableResult
     public func postponeSavedUpdate(_ update: SavedUpdate) -> Task<Void, Never>? {
-        guard savedUpdate?.inspection == update.inspection, !update.isDeferred,
+        guard savedUpdate?.inspection == update.inspection, !update.isDeferred, !update.isPreviousVersion,
             !isPostponing, !isOpening, let grant = try? session.permit()
         else { return nil }
         savedLaterFailed = false
@@ -508,7 +508,8 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var savedOnline: OnlineUpdate?
     @discardableResult public func acceptOnline(_ offer: OnlineUpdate) -> Task<Void, Never>? {
         guard !isOpening, !isRemembering, !needsLinkRetry, linkDraft == nil, libraryID == nil,
-            savedChange == nil, versions.previousID == nil, offer.host != nil, (try? session.permit()) != nil
+            savedChange == nil || savedUpdate?.isPreviousVersion == true,
+            versions.previousID == nil, offer.host != nil, (try? session.permit()) != nil
         else { return nil }
         if savedOnline?.id == offer.id, case .linked(_, let restoring, _) = retrySource {
             return open(.online(offer, restoring: restoring))
@@ -520,6 +521,13 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var savedUpdate: SavedUpdate?
+    @discardableResult public func reconnectInstead(of update: SavedUpdate) -> Task<Void, Never>? {
+        guard savedUpdate?.inspection == update.inspection, update.isPreviousVersion, !isOpening,
+            case .available = savedChange, (try? session.permit()) != nil
+        else { return nil }
+        return retry()
+    }
+
     public private(set) var savedPageUnavailable = false
     @discardableResult
     public func acceptSavedUpdate(
@@ -832,6 +840,14 @@ public final class ReaderWindow: ReadingSurface {
             problem = .publisher(.changed)
             return
         }
+        if case .savedRevision(let offer, _) = source, offer.isPreviousVersion, isOpening {
+            // Recover from the saved identity. A failed offline choice never
+            // authorizes a request or substitution of a different version.
+            session.cancelOpen()
+            problem = .previousVersion
+            retrySource = source?.original
+            return
+        }
         if case .online(_, nil) = source, isOpening, (failure as? ReadingError) == .stale {
             // A newly reusable response follows the normal update workflow.
             // Keep the old view in place, even when the new copy is ready.
@@ -866,7 +882,8 @@ public final class ReaderWindow: ReadingSurface {
             savedOnline = recovery.online
             savedUpdate = recovery.offer
             savedChange = recovery.notice
-            retrySource = recovery.offer == nil ? recovery.retry : nil
+            retrySource =
+                recovery.offer == nil || recovery.offer?.isPreviousVersion == true ? recovery.retry : nil
             return
         }
         let stale = (failure as? ReadingError) == .stale

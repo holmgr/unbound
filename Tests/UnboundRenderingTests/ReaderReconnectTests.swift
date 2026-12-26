@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import UnboundCore
 import UnboundFixtures
+import os
 
 @testable import UnboundRendering
 
@@ -12,7 +13,8 @@ import UnboundFixtures
     func cancel() {}
 }
 
-@MainActor private final class SavedReader {
+@MainActor final class SavedReader {
+    let clock = OSAllocatedUnfairLock<Date?>(initialState: nil)
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     let server: LocalPublisher
     let scope: Protection
@@ -40,7 +42,8 @@ import UnboundFixtures
     func cold(_ id: UUID? = nil) async throws -> ReaderWindow {
         let session = WindowSession(scope: scope, id: id ?? window, authenticator: owner)
         if scope == .protected { try await session.unlock() }
-        let store = LibraryStore(root: root, scope: scope)
+        let store = LibraryStore(
+            root: root, scope: scope, now: { [clock] in clock.withLock { $0 ?? Date() } })
         return ReaderWindow(session: session, client: LinkedLibrary(store: store, route: server.route))
     }
 
@@ -565,4 +568,118 @@ func publisherOpeningReportsTheLibraryLimitSeparatelyFromDiskPressure() {
     #expect(PublisherProblem(StorageFailure.downloadLimit) != .outOfSpace)
     #expect(PublisherProblem(StorageFailure.outOfSpace) == .outOfSpace)
     #expect(PublisherProblem(StorageFailure.unavailable) == .storage)
+}
+
+extension SavedReader {
+    /// Accept B while it is fresh, then optionally receive online-only C.
+    /// At the first recovery attempt, A is still eligible offline.
+    func expireDefault(online: Bool) async throws -> ReadingSnapshot {
+        clock.withLock { $0 = Date() }
+        let first = try await save()
+        let writer = try await cold()
+        defer { writer.close() }
+        await writer.restoreWindow(window)?.value
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        let update = try #require(writer.versions.update)
+        await writer.acceptUpdate(update)?.value
+        try #require(writer.display.reading?.revision == update.id)
+        try #require(await writer.finishWrites())
+        if online {
+            await writer.link.inspect()?.value
+            await writer.link.check()?.value
+            try #require(writer.link.onlineUpdate != nil)
+        }
+        clock.withLock { $0?.addTimeInterval(60) }
+        return first
+    }
+}
+
+@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerReconnectOffersAnOfflineRollbackWithoutLosingAnOnlineUpdate(scope: Protection, online: Bool)
+    async throws
+{
+    var replies: [LocalPublisher.Reply] = [
+        .init(
+            200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+            body: ReferenceManual.pdf(.inserted))
+    ]
+    if online {
+        replies.append(
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)))
+    }
+    let fixture = try await SavedReader(replies, scope: scope, policy: "public")
+    defer { fixture.close() }
+    let original = try await fixture.expireDefault(online: online)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedUpdate)
+    #expect(offer.isPreviousVersion && offer.id == original.revision && reader.display.reading == nil)
+    #expect((reader.savedOnline != nil) == online && reader.canRetry == !online)
+    #expect(reader.postponeSavedUpdate(offer) == nil)
+    if scope == .protected {
+        reader.session.lock()
+        #expect(reader.savedUpdate == nil && reader.savedOnline == nil && reader.reconnectHost == nil)
+        try await reader.session.unlock()
+        await reader.restoreWindow(fixture.window)?.value
+        #expect(reader.acceptSavedUpdate(offer) == nil)
+    }
+    let current = try #require(reader.savedUpdate)
+    await reader.acceptSavedUpdate(current)?.value
+    guard case .choose = reader.savedChange else {
+        Issue.record("Missing passage choice for an expired copy without quoted text")
+        return
+    }
+    #expect(reader.display.reading == nil)
+    await reader.acceptSavedUpdate(current, resolution: .beginning)?.value
+    #expect(reader.display.reading?.revision == original.revision && reader.problem == nil)
+    await reader.link.inspect()?.value
+    #expect((reader.link.onlineUpdate != nil) == online)
+    #expect(fixture.server.requests.count == (online ? 3 : 2))
+    let fresh = try await fixture.cold(UUID())
+    defer { fresh.close() }
+    await fresh.reopenLinked(original.document)?.value
+    #expect(fresh.display.reading?.revision == original.revision)
+    #expect(fixture.server.requests.count == (online ? 3 : 2))
+}
+
+@Test(arguments: [true, false]) @MainActor
+func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool) async throws {
+    var replies: [LocalPublisher.Reply] = [
+        .init(
+            200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+            body: ReferenceManual.pdf(.inserted))
+    ]
+    if online {
+        let response = LocalPublisher.Reply(
+            200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted))
+        replies += [response, response]
+    } else {
+        replies.append(.init(304))
+    }
+    let fixture = try await SavedReader(replies, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: online)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let cancelled = try #require(reader.savedUpdate)
+    let oldOnline = reader.savedOnline
+    reader.cancelSavedUpdate(cancelled)
+    #expect(reader.savedUpdate == nil && reader.savedOnline == nil && reader.problem == nil)
+    await reader.restoreWindow(fixture.window)?.value
+    #expect(reader.reconnectInstead(of: cancelled) == nil)
+    if let oldOnline { #expect(reader.acceptOnline(oldOnline) == nil) }
+    #expect(fixture.server.requests.count == (online ? 3 : 2))
+    if online {
+        let offer = try #require(reader.savedOnline)
+        await reader.acceptOnline(offer)?.value
+    } else {
+        let offer = try #require(reader.savedUpdate)
+        await reader.reconnectInstead(of: offer)?.value
+    }
+    let opened = try #require(reader.display.reading)
+    #expect(opened.revision != first.revision && opened.origin == (online ? .onlineOnly : .linked))
+    #expect(fixture.server.requests.count == (online ? 4 : 3))
 }

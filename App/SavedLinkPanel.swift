@@ -29,6 +29,14 @@ struct SavedLinkPanel: View {
                     .accessibilityValue(Text(verbatim: host))
                     .accessibilityIdentifier("saved.publisher")
             }
+            if update.isPreviousVersion {
+                Text(
+                    "Offline copy · Verified \(update.verifiedAt.formatted(date: .abbreviated, time: .standard))"
+                )
+                .font(.callout)
+                .padding(.top, 4)
+                .accessibilityIdentifier("saved.verified")
+            }
             Text(explanation)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -48,7 +56,7 @@ struct SavedLinkPanel: View {
                     .keyboardShortcut(.cancelAction)
                     .help("Close without saving a decision")
                     .accessibilityIdentifier("saved.cancel")
-                if !update.isDeferred {
+                if !update.isDeferred && !update.isPreviousVersion {
                     Button(reader.savedLaterFailed ? "Try Again" : "Later") {
                         reader.postponeSavedUpdate(update)
                     }
@@ -76,6 +84,22 @@ struct SavedLinkPanel: View {
                 }
                 PassageButtons(match: match) { reader.acceptSavedUpdate(update, resolution: $0) }
             }
+        } else if update.isPreviousVersion {
+            HStack(spacing: 12) {
+                Button("Open Previous Version") { reader.acceptSavedUpdate(update) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityHint("Use this version offline and for future opens.")
+                    .accessibilityIdentifier("saved.previous")
+                if let online = reader.savedOnline {
+                    Button("Open Online") { reader.acceptOnline(online) }
+                        .accessibilityHint("Fetch a new copy without saving your place.")
+                        .accessibilityIdentifier("open.online")
+                } else {
+                    Button("Reconnect") { reader.reconnectInstead(of: update) }
+                        .accessibilityHint("Contact the publisher to check the current version.")
+                        .accessibilityIdentifier("open.retry")
+                }
+            }
         } else {
             Button(requiresConnection ? "Verify and View Update" : "View Update") {
                 reader.acceptSavedUpdate(update)
@@ -88,6 +112,7 @@ struct SavedLinkPanel: View {
 
     private var title: LocalizedStringKey {
         switch notice {
+        case .available where update.isPreviousVersion: "Read a previous version?"
         case .available where update.isDeferred: "Your deferred update"
         case .available: "An update is available"
         case .superseded: "Review the latest change"
@@ -97,6 +122,16 @@ struct SavedLinkPanel: View {
 
     private var explanation: LocalizedStringKey {
         switch notice {
+        case .available where update.isPreviousVersion:
+            if reader.savedOnline != nil {
+                return
+                    "The latest version is online only. Open the previous version to use it in new windows too, or read online without saving your place."
+            }
+            return
+                "Reconnect to check the current version. If you open the previous version, new windows will use it too."
+        case .choose where reader.savedPageUnavailable && update.isPreviousVersion:
+            return
+                "This version ends before your saved page. Start at the beginning or cancel to keep your place."
         case .choose where reader.savedPageUnavailable:
             return requiresConnection
                 ? "The update ends before your saved page. Reconnect to start at the beginning, or cancel to keep your place."

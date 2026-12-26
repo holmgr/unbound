@@ -258,3 +258,51 @@ func ordinarySceneOnlineWithdrawalExplainsTheLossOfOfflineStorageBeforeANewReque
         #expect(scene.reader.display.progress.status == .inactive)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() async throws {
+    for dark in [false, true] {
+        for online in [false, true] {
+            let fixture = try await PublisherScene(
+                dark: dark,
+                replies: [
+                    .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                    .init(
+                        200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                        body: ReferenceManual.pdf(.inserted)),
+                    .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)),
+                ])
+            defer { fixture.close() }
+            try await fixture.open()
+            let writer = fixture.reader
+            let first = try #require(writer.display.reading?.revision)
+            try await writer.display.go(to: 1)
+            try #require(await writer.finishWrites())
+            await writer.link.check()?.value
+            let update = try #require(writer.versions.update)
+            await writer.acceptUpdate(update)?.value
+            try #require(writer.display.reading?.revision == update.id)
+            try #require(await writer.finishWrites())
+            if online {
+                await writer.link.inspect()?.value
+                await writer.link.check()?.value
+                try #require(writer.link.onlineUpdate != nil)
+            }
+            fixture.clock.withLock { $0.addTimeInterval(60) }
+            let scene = fixture.restoredScene()
+            defer { scene.close() }
+            try await scene.settle { scene.reader.problem != nil && !scene.reader.isOpening }
+            let alternative = online ? "open.online" : "open.retry"
+            try #require(scene.element("saved.previous") != nil)
+            #expect(scene.element(alternative) != nil && scene.element("saved.later") == nil)
+            #expect(scene.element("saved.viewUpdate") == nil && scene.element("welcome.link") == nil)
+            try scene.snapshot(online ? "previous-online" : "previous-reconnect")
+            try choose("saved.previous", in: scene)
+            try await scene.settle { scene.element("change.beginning") != nil }
+            #expect(scene.reader.display.reading == nil && scene.element(alternative) == nil)
+            try choose("change.beginning", in: scene)
+            try await scene.settle { scene.reader.display.reading?.revision == first }
+            #expect(fixture.server.requests.count == (online ? 3 : 2))
+        }
+    }
+}

@@ -151,3 +151,28 @@ func turningAPageAfterAcceptingASavedChangeShowsNoError() async throws {
     #expect(reader.problem == nil && reader.changes.isMonitoring)
     #expect(reader.display.reading?.anchor.page == 0)
 }
+
+@Test @MainActor
+func savedReviewRejectsAnExpiredRollbackBeforeOpeningOrReconnecting() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted))
+        ],
+        policy: "max-age=120, must-revalidate")
+    defer { fixture.close() }
+    _ = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedUpdate)
+    fixture.clock.withLock { $0?.addTimeInterval(60) }
+    await reader.acceptSavedUpdate(offer)?.value
+    #expect(reader.display.reading == nil && reader.savedChange == nil && reader.savedUpdate == nil)
+    #expect(reader.problem == .previousVersion && reader.canRetry)
+    #expect(reader.acceptSavedUpdate(offer) == nil && fixture.server.requests.count == 2)
+    await reader.retry()?.value
+    #expect(reader.problem == .publisher(.restricted) && reader.savedUpdate == nil)
+    #expect(fixture.server.requests.count == 2)
+}

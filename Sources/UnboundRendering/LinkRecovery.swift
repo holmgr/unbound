@@ -109,14 +109,22 @@ extension ReaderRequest {
         }
         try Task.checkCancellation()
         try session.validate(permit)
-        guard let offer = try await session.reviewSavedUpdate(document, in: store, restoring: restoring)
-        else {
+        let review = try await session.reviewSavedUpdate(
+            document, in: store, restoring: restoring, includingPrevious: true)
+        guard let offer = review else {
             guard let online = try await session.reviewOnlineUpdate(document, in: store) else { return nil }
             return LinkRecovery(
                 problem: .publisher(.restricted), retry: .linked(document, restoring: restoring),
                 host: online.host, online: online)
         }
         let host = try await store.publisherHost(document, permit: permit)
+        if offer.isPreviousVersion {
+            let online = try await session.reviewOnlineUpdate(document, in: store)
+            return LinkRecovery(
+                problem: .publisher(.restricted),
+                retry: .linked(document, restoring: restoring, reconnect: true),
+                host: host, offer: offer, online: online, notice: .available)
+        }
         return LinkRecovery(
             problem: .publisher(.changed), retry: .linked(document, restoring: restoring),
             host: host, offer: offer, notice: notice)
