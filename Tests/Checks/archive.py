@@ -76,6 +76,7 @@ class ArchiveChecks(unittest.TestCase):
                      "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart",
                      "linked-refresh.json", "linked-schedule.json", "linked-online.json", "policy-restart.json", "LinkedScenario",
                      "linked-storage.json", "lease-restart.json", "LeaseRestart",
+                     "private-removal.json", "PrivateRemovalRestart", "RemovalFixtureOwner",
                      "PolicyRestart", "reader-smoke.json", "Review.webloc"):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
