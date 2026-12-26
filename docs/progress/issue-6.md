@@ -29,3 +29,7 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 - `1956151` passed both keyboard tests. After `b0614e1` both passed with identical ratios and the embedded color profile check passed. See the fixed `Link contrast` rows in `.build/issue6-native.log` and `.build/issue6-shared.log`. Strict formatting caught an extension access modifier, corrected in `db4e587`.
 - The first increased-contrast check failed in both appearances. A separate AppKit probe resolved the two accessibility names to regular Aqua and Dark Aqua. The SDK's NSAppearance.h designates these names for matching only. This also affected the earlier bookmark previews. In `f46abac` the test host sets SwiftUI's underscored writable contrast value and checks the public value. No app or macOS setting changed. All 13 tests passed. See `.build/issue6-injected.log` and the ordinary preview measurements in `.build/OrdinaryScene/link-{empty,increased}-{light,dark}.txt`. Inspected the Light and increased Dark previews.
 - Physical 1×, a manual system Increase Contrast toggle and the hosted Mac remain pending. The 1× bitmap and test override exercise local rendering without proving the system settings or a hosted result.
+
+## Combined verification
+
+26 December 2026 · M4 · Both scene checks passed in the full `scripts/verify core` run at `8be7bd6` and the complete sanitizer control at `3959aae`. The [initial integrated UI run](issue-9.md#integrated-verification) stalled before Open URL and the full audits. The focused system measurements above remain separate evidence.

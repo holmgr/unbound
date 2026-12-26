@@ -51,3 +51,7 @@ for count in (0, 4):
             worker.wait(timeout=5)
 PY
 ```
+
+## Combined core verification
+
+26 December 2026 · M4 · At `aed1dc9` the integrated `scripts/verify core` passed 651 Swift tests, 23 driver checks and 27 supporting checks. The output reproduced the ten expected line measurements. See `.build/batch3-reflow-core.log`. At `8be7bd6` the same measurements passed with the removal code present. The first sanitizer run on the combined changes failed a different local file review case, then passed in isolation and in a full control run. See the [combined results](issue-9.md#integrated-verification). Hosted PR checks remain pending.
