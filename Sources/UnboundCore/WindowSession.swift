@@ -133,7 +133,7 @@ public final class WindowSession {
         cancelOpen()
         let pending = attempt != nil
         attempt = nil
-        if pending { authenticator?.cancel() }
+        if pending || authenticator is DeviceAuthenticator { authenticator?.cancel() }
     }
 
     func activeSource() throws(ReadingError) -> (opening: UUID, pdf: SourcePDF) {

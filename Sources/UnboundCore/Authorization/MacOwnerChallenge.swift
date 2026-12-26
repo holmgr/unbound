@@ -74,6 +74,15 @@ actor MacOwnerChallenge: OwnerChallenge {
         label: "com.holmgr.Unbound.authentication", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
+    private let usesAppProfile: Bool
+
+    init(store: LibraryStore? = nil) {
+        usesAppProfile =
+            store?.scope == .protected
+            && store?.root
+                == URL.applicationSupportDirectory.appending(component: "Unbound").standardizedFileURL
+    }
+
     private var context: LAContext?
     private var identity: KeychainIdentity?
     private var invalidated = false
@@ -149,7 +158,7 @@ actor MacOwnerChallenge: OwnerChallenge {
     /// Only the committed removal path calls this. Cold recovery has no
     /// previous authentication context and must not ask for the lost key.
     func deleteKey() throws {
-        guard !invalidated, let application = KeychainIdentity.current else {
+        guard usesAppProfile, !invalidated, let application = KeychainIdentity.current else {
             throw StorageFailure.unavailable
         }
         let deletion = application.deletion(context ?? LAContext())
@@ -170,7 +179,7 @@ extension WindowSession {
     public static func privateWindow(
         id: UUID = UUID(), store: LibraryStore, visible: @escaping @MainActor () -> Bool
     ) -> WindowSession {
-        privateWindow(id: id, store: store, visible: visible, make: { MacOwnerChallenge() })
+        privateWindow(id: id, store: store, visible: visible, make: { MacOwnerChallenge(store: store) })
     }
 
     package static func privateWindow(

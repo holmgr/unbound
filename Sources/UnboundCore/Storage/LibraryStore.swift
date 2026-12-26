@@ -8,6 +8,7 @@ public struct TransferTicket: Sendable {
 /// Synchronous, payload-free observations of durability boundaries. The production
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
+    case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
     case willCommitUpgrade
     case willCommitActivation, committedActivation
@@ -21,6 +22,7 @@ public actor LibraryStore {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.queue.asUnownedSerialExecutor() }
 
     public nonisolated let scope: Protection
+    nonisolated let root: URL
     nonisolated let checks = PublisherChecks()
     package nonisolated let changes = LibraryChanges()
     nonisolated let identity: CatalogDatabase.Identity
@@ -68,6 +70,7 @@ public actor LibraryStore {
         self.checkpoint = checkpoint
         self.now = now
         self.scope = scope
+        self.root = root.standardizedFileURL
         files = ManagedFiles(root: root, scope: scope, checkpoint: checkpoint)
         identity = files.identity
     }

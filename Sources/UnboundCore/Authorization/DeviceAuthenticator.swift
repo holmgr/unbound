@@ -16,8 +16,10 @@ final class DeviceAuthenticator: SessionAuthenticating {
     private let store: LibraryStore
     private let visible: @MainActor () -> Bool
     private let make: @MainActor () -> any OwnerChallenge
+    private var sessionLease: PrivateLibraryLease?
     private var setupApproved = false
-    private var active: (id: UUID, work: Task<SymmetricKey, Error>, challenge: any OwnerChallenge)?
+    private var active:
+        (id: UUID, work: Task<(SymmetricKey, PrivateLibraryLease), Error>, challenge: any OwnerChallenge)?
 
     init(
         store: LibraryStore, visible: @escaping @MainActor () -> Bool,
@@ -40,6 +42,10 @@ final class DeviceAuthenticator: SessionAuthenticating {
         let id = UUID()
         let challenge = make()
         let work = Task { [store, visible] in
+            try Task.checkCancellation()
+            guard visible() else { throw CancellationError() }
+            try await store.resumePrivateRemoval(using: challenge)
+            let lease = try await store.credentialLease()
             try Task.checkCancellation()
             guard visible() else { throw CancellationError() }
             try await challenge.confirmOwner()
@@ -66,7 +72,7 @@ final class DeviceAuthenticator: SessionAuthenticating {
             try Task.checkCancellation()
             guard visible() else { throw CancellationError() }
             try await store.validateKey(key)
-            return key
+            return (key, lease)
         }
         active = (id, work, challenge)
         defer { if active?.id == id { active = nil } }
@@ -79,10 +85,13 @@ final class DeviceAuthenticator: SessionAuthenticating {
         await challenge.invalidate()
         try Task.checkCancellation()
         guard active?.id == id, visible() else { throw CancellationError() }
-        return try result.get()
+        let (key, lease) = try result.get()
+        sessionLease = lease
+        return key
     }
 
     func cancel() {
+        sessionLease = nil
         setupApproved = false
         guard let attempt = active else { return }
         active = nil

@@ -102,3 +102,125 @@ func privateRemovalGateExcludesEveryProtectedWorkerButLeavesOrdinaryUsable() thr
     }
     try CatalogDatabase.transaction(ordinary, .read, permit: SessionPermit()) { _ in }
 }
+
+actor RemovalKey: OwnerChallenge {
+    enum Event { case unlock, confirm, read, enroll, delete }
+    var key: SymmetricKey?
+    var events = [Event]()
+    private var failDeletion: Bool
+    var callback: @MainActor @Sendable () async throws -> Void
+
+    init(
+        key: SymmetricKey? = nil, failDeletion: Bool = false,
+        callback: @escaping @MainActor @Sendable () async throws -> Void = {}
+    ) {
+        self.key = key
+        self.failDeletion = failDeletion
+        self.callback = callback
+    }
+
+    func confirmOwner() async throws { events.append(.unlock) }
+    func confirmRemoval() async throws {
+        events.append(.confirm)
+        try await callback()
+    }
+    func readKey() throws -> SymmetricKey? {
+        events.append(.read)
+        return key
+    }
+    func addKey() throws {
+        events.append(.enroll)
+        key = SymmetricKey(size: .bits256)
+    }
+    func deleteKey() throws {
+        events.append(.delete)
+        guard !failDeletion else { throw StorageFailure.unavailable }
+        key = nil
+    }
+    func permitDeletion() { failDeletion = false }
+    func invalidate() {}
+}
+
+@Test(.libraryFixture) @MainActor
+func committedPrivateRemovalFinishesBeforeAnyAccessToANewKey() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let marker = space.root.appending(component: "RemovingProtected.noindex")
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+    let protected = space.root.appending(component: "Protected.noindex")
+    let ordinary = space.root.appending(component: "Ordinary.noindex")
+    try FileManager.default.createDirectory(at: ordinary, withIntermediateDirectories: false)
+    let original = space.root.appending(component: "Original.pdf")
+    let expected = Data([13, 51, 61])
+    try expected.write(to: original)
+    try expected.write(to: ordinary.appending(component: "catalog.sqlite"))
+    try FileManager.default.createSymbolicLink(
+        at: marker.appending(component: "external"), withDestinationURL: original)
+    for name in [
+        "catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", ".partial", ".view", ".body", ".policy",
+        ".restriction",
+    ] {
+        try expected.write(to: marker.appending(component: name))
+    }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let key = RemovalKey(key: SymmetricKey(size: .bits256), failDeletion: true)
+    let reader = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { reader.close() }
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await store.resumePrivateRemoval(using: key)
+    }
+    await #expect(throws: ReadingError.authenticationFailed) { try await reader.setUpPrivateLibrary() }
+    #expect(await key.events == [.delete, .delete])
+    #expect(!FileManager.default.fileExists(atPath: protected.path))
+    #expect(FileManager.default.fileExists(atPath: marker.path))
+    await key.permitDeletion()
+    try await reader.setUpPrivateLibrary()
+    #expect(await key.events == [.delete, .delete, .delete, .unlock, .read, .enroll, .read])
+    #expect(!FileManager.default.fileExists(atPath: marker.path))
+    let fresh = await key.key
+    try await store.resumePrivateRemoval(using: key)
+    #expect(await key.key == fresh && fresh != nil)
+    #expect(try Data(contentsOf: original) == expected)
+    #expect(try Data(contentsOf: ordinary.appending(component: "catalog.sqlite")) == expected)
+}
+
+@Test(.libraryFixture, arguments: [false, true])
+func privateRecoveryRequiresAnUnambiguousDirectoryBeforeDeletingTheKey(symbolic: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let marker = space.root.appending(component: "RemovingProtected.noindex")
+    let active = space.root.appending(component: "Protected.noindex")
+    let other = space.root.appending(component: "other")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    if symbolic {
+        try FileManager.default.createSymbolicLink(at: marker, withDestinationURL: other)
+    } else {
+        for directory in [active, marker] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        }
+    }
+    let secret = SymmetricKey(size: .bits256)
+    let key = RemovalKey(key: secret)
+    let store = LibraryStore(root: space.root, scope: .protected)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await store.resumePrivateRemoval(using: key)
+    }
+    #expect(await key.events.isEmpty)
+    #expect(await key.key == secret)
+    #expect(FileManager.default.fileExists(atPath: other.path))
+}
+
+@Test(.libraryFixture)
+func aMalformedRemovalMarkerNeverAuthorizesDeletingTheKey() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let marker = space.root.appending(component: "RemovingProtected.noindex")
+    try Data([1]).write(to: marker)
+    let key = RemovalKey(key: SymmetricKey(size: .bits256))
+    let store = LibraryStore(root: space.root, scope: .protected)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await store.resumePrivateRemoval(using: key)
+    }
+    #expect(await key.events.isEmpty)
+    #expect(try Data(contentsOf: marker) == Data([1]))
+}

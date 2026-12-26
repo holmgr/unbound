@@ -2,6 +2,10 @@ import CryptoKit
 import Foundation
 
 extension LibraryStore {
+    func credentialLease() throws -> PrivateLibraryLease {
+        try PrivateLibraryLease(files, exclusive: false)
+    }
+
     /// A missing credential never authorizes replacing a lost key. Even an unknown
     /// entry or an interrupted write is a reason to stop and offer recovery.
     func enrollIfEmpty(_ enroll: @Sendable () async throws -> Void) async throws {
