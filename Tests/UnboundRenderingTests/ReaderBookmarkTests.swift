@@ -121,7 +121,11 @@ func readerBookmarksRefreshAnOpenListWithoutMovingTheOtherWindow(scope: Protecti
     let approval = try #require(first.bookmarks.id)
     let item = try #require(first.bookmarks.entries.first)
     #expect(first.bookmarks.requestRemoval(item, from: approval))
-    await first.bookmarks.confirmRemoval(from: approval)?.value
+    guard case .confirmRemoval(let question) = first.bookmarks.state else {
+        Issue.record("Missing confirmation")
+        return
+    }
+    await first.bookmarks.confirmRemoval(question, from: approval)?.value
     try await pair.waitForList(0)
     #expect(second.bookmarks.visit(entry, from: token) == nil)
     #expect(second.display.focus?.id == before.id)

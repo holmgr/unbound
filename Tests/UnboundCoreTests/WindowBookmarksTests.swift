@@ -84,15 +84,31 @@ func windowBookmarkQuickAddStaysOutOfTheWayAndRemovalRequiresThisPanelsDecision(
     #expect(model.state == .ready && model.entries.count == 2 && model.feedback == nil)
     let first = try #require(model.entries.last)
     #expect(first.position == original.position)
-    #expect(model.confirmRemoval(from: token) == nil)
+    #expect(model.confirmRemoval(UUID(), from: token) == nil)
     #expect(model.requestRemoval(first, from: token))
-    #expect(model.state == .confirmRemoval && model.target?.id == first.id)
+    guard case .confirmRemoval(let old) = model.state else {
+        Issue.record("Missing confirmation")
+        return
+    }
+    #expect(model.target?.id == first.id)
+    let cancelled = { model.confirmRemoval(old, from: token) }
     #expect(model.visit(first, from: token) == nil)
     #expect(model.back(from: token))
-    #expect(model.confirmRemoval(from: token) == nil)
+    #expect(cancelled() == nil)
+    let other = try #require(model.entries.first)
+    try #require(model.requestRemoval(other, from: token))
+    // A delayed click on the previous question must never remove this entry.
+    try #require(cancelled() == nil)
+    #expect(model.target?.id == other.id)
+    #expect(model.back(from: token))
     #expect(model.requestRemoval(first, from: token))
-    #expect(model.confirmRemoval(from: UUID()) == nil)
-    await model.confirmRemoval(from: token)?.value
+    guard case .confirmRemoval(let new) = model.state else {
+        Issue.record("Missing new prompt")
+        return
+    }
+    #expect(cancelled() == nil)
+    #expect(model.confirmRemoval(new, from: UUID()) == nil)
+    await model.confirmRemoval(new, from: token)?.value
     #expect(model.entries.count == 1 && model.target == nil)
     #expect(model.visit(first, from: token) == nil)
     #expect(model.dismiss(token))
@@ -170,9 +186,13 @@ func windowBookmarkRetryKeepsTheExactEditInsteadOfCapturingTheLatestPosition() a
     #expect(model.entries.first?.position == prior.position && model.state == .ready)
     let first = try #require(model.entries.first)
     #expect(model.requestRemoval(first, from: token))
+    guard case .confirmRemoval(let question) = model.state else {
+        Issue.record("Missing prompt")
+        return
+    }
     try FileManager.default.moveItem(at: directory, to: backup)
     try Data([1]).write(to: directory)
-    await model.confirmRemoval(from: token)?.value
+    await model.confirmRemoval(question, from: token)?.value
     #expect(model.state == .failed(.remove) && model.hasPendingWrites)
     try FileManager.default.removeItem(at: directory)
     try FileManager.default.moveItem(at: backup, to: directory)

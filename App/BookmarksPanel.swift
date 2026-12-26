@@ -95,11 +95,11 @@ struct BookmarksPanel: View {
                 .accessibilityIdentifier("bookmarks.empty")
             Text("Add a bookmark to return to this spot later.")
             add
-        case .confirmRemoval:
+        case .confirmRemoval(let question):
             if let point = model.target?.position {
                 Text("Remove the bookmark on page \(point.page + 1)?").font(.title3.bold())
                 Text("This removes the bookmark from all windows. Your reading position will stay the same.")
-                Button("Remove Bookmark", role: .destructive) { model.confirmRemoval(from: token) }
+                Button("Remove Bookmark", role: .destructive) { model.confirmRemoval(question, from: token) }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("bookmarks.confirm")
             }

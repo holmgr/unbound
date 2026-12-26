@@ -7,7 +7,8 @@ package struct UnsavedBookmark: Error {
 
 @MainActor @Observable public final class WindowBookmarks: ReadingSurface {
     public enum State: Equatable, Sendable {
-        case idle, permission, remembering, loading, ready, saving, removing, locating, confirmRemoval
+        case idle, permission, remembering, loading, ready, saving, removing, locating
+        case confirmRemoval(UUID)
         case choose(PassageMatch)
         case failed(Failure)
     }
@@ -98,12 +99,13 @@ package struct UnsavedBookmark: Error {
     @discardableResult public func requestRemoval(_ entry: PersonalBookmark, from token: UUID) -> Bool {
         guard isCurrent(token), state == .ready, contains(entry) else { return false }
         target = entry
-        state = .confirmRemoval
+        state = .confirmRemoval(UUID())
         return true
     }
 
-    @discardableResult public func confirmRemoval(from token: UUID) -> Task<Void, Never>? {
-        guard isCurrent(token), state == .confirmRemoval, let target else { return nil }
+    // Cancel and a later removal share the same panel, even for the same row.
+    @discardableResult public func confirmRemoval(_ question: UUID, from token: UUID) -> Task<Void, Never>? {
+        guard isCurrent(token), state == .confirmRemoval(question), let target else { return nil }
         return prepare(removing: target)
     }
 
