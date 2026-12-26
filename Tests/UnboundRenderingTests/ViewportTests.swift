@@ -97,7 +97,10 @@ func reflowPreservesTheCurrentLineAcrossNeighborExtractionStyleAndResize() async
         host.setContentSize(NSSize(width: width, height: 590))
         reader.layoutSubtreeIfNeeded()
         let resized = try visibleLine(reader, position: initial, flow: completed)
-        #expect(abs(resized - baseline) < 4)
+        let distance = abs(resized - baseline)
+        let points = String(format: "%.3f", Double(distance))
+        print("Reflow \(Int(host.backingScaleFactor))x width \(Int(width)) delta \(points) pt")
+        #expect(distance < 4)
     }
     #expect(reader.isUsingTextKit2)
     #expect(reader.text.selectedRange().length == 0)
