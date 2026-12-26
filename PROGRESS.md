@@ -2,7 +2,11 @@
 
 **Status** M4 underway on validated paths. M0 through M3 remain open for outstanding evidence. Existing handoff and branding history preserved on private `holmgr/unbound-pages`. App name follows the handoff, **Unbound**. The two planning reviews do not satisfy implementation review gates.
 
-**Next action** M4 · Connect personal bookmarks to app lifecycle, menus and accessible reading controls. Add confirmed protected data removal. Rehearse release journeys, self-review and request independent review. Keep unresolved device, signing and manual gates open.
+[GitHub issues](https://github.com/holmgr/unbound-pages/issues) are the work queue. The 26 December checkpoint covers work in progress on [launch verification](https://github.com/holmgr/unbound-pages/issues/4), [bookmark durability](https://github.com/holmgr/unbound-pages/issues/7), [PDF survey tooling](https://github.com/holmgr/unbound-pages/issues/11) and [evidence organization](https://github.com/holmgr/unbound-pages/issues/15). [Offline recovery](https://github.com/holmgr/unbound-pages/issues/24) follows these changes.
+
+**Verification status** Hosted [PR checks](https://github.com/holmgr/unbound-pages/actions/runs/51317436900) passed for `core` and `app`. The [window tests](TESTING.md#ci-lanes) run on request or an opted-in nightly schedule. [Accessibility audits](https://github.com/holmgr/unbound-pages/issues/5) still time out. See the [CI corrections](docs/progress/issue-15.md#ci-corrections) to the historical M4 results.
+
+**Release gates** Bookmark controls, confirmed private data removal, the six release journeys, self-review and independent review remain open. Real device, signing and manual checks remain required.
 
 ## M0 · Evidence before adoption
 
