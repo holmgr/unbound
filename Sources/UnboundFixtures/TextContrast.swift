@@ -1,8 +1,8 @@
 import AppKit
 
-public extension NSBitmapImageRep {
+extension NSBitmapImageRep {
     /// A single, uniform text run and its background span the luminance extrema.
-    func textContrast() throws -> Double {
+    public func textContrast() throws -> Double {
         func linear(_ s: CGFloat) -> Double {
             s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
         }
@@ -21,7 +21,7 @@ public extension NSBitmapImageRep {
         return (high + 0.05) / (low + 0.05)
     }
 
-    func measuredRGB(x: Int, y: Int) throws -> NSColor {
+    public func measuredRGB(x: Int, y: Int) throws -> NSColor {
         // colorAt can tag Display P3 and sRGB components as Generic RGB.
         guard colorSpace.colorSpaceModel == .rgb, [8, 16].contains(bitsPerSample),
             !bitmapFormat.contains(.floatingPointSamples), (3...4).contains(samplesPerPixel)
