@@ -213,3 +213,33 @@ func sealedRecoveryCanOnlyAppendOnceToTheAuthenticatedCatalogAndCanRetryUnavaila
     try await owner.acknowledge(pending)
     #expect(try await owner.interruptions(in: primary) == nil)
 }
+
+@Test(.libraryFixture) @MainActor
+func privateRemovalDiscardsFailedSealedWarningsOnlyAfterCommit() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let key = RemovalKey(key: StorageOwner().key, failDeletion: true)
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { owner.close() }
+    try await owner.unlock()
+    let notice = try store.identity.warning(for: UUID(), permit: owner.permit())
+    let directory = space.root.appending(component: "Protected.noindex")
+    try FileManager.default.moveItem(
+        at: directory.appending(component: "catalog.sqlite"), to: directory.appending(component: "aside"))
+    store.changes.warnings.enqueue(notice, in: store)
+    #expect(await !store.finishWarnings())
+    await #expect(throws: ReadingError.cancelled) { try await owner.removePrivateLibrary(confirmed: false) }
+    #expect(store.hasPendingWarnings)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await owner.removePrivateLibrary(confirmed: true)
+    }
+    #expect(owner.isLocked && !store.hasPendingWarnings)
+    #expect(await store.finishWarnings())
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+    let retired = space.root.appending(component: "RemovingProtected.noindex")
+    #expect(FileManager.default.fileExists(atPath: retired.path))
+    await key.permitDeletion()
+    try await store.resumePrivateRemoval(using: key)
+    #expect(!FileManager.default.fileExists(atPath: retired.path))
+}
