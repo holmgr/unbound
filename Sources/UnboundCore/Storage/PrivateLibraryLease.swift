@@ -6,7 +6,10 @@ import Foundation
 /// The sibling contains no library files and is never unlinked under waiters.
 final class PrivateLibraryLease: Sendable {
     static let reserved = "RemovingProtected.noindex"
-    private static let gate = ".LibraryCoordination"
+    enum Gate: String {
+        case access = ".LibraryCoordination"
+        case enrollment = ".LibraryEnrollment"
+    }
     let descriptor: Int32
     private let lock: Int32
 
@@ -15,7 +18,16 @@ final class PrivateLibraryLease: Sendable {
         return try PrivateLibraryLease(files, exclusive: false)
     }
 
-    init(_ files: ManagedFiles, exclusive: Bool, create: Bool = true) throws {
+    /// Separate from session access so a window can authenticate removal
+    /// without dropping its own grant until the owner actually consents.
+    static func removalIntent(in root: URL) async throws -> PrivateLibraryLease {
+        do {
+            return try PrivateLibraryLease(
+                ManagedFiles(root: root, scope: .protected), exclusive: true, gate: .enrollment)
+        } catch { throw PrivateRemovalFailure.busy }
+    }
+
+    init(_ files: ManagedFiles, exclusive: Bool, create: Bool = true, gate: Gate = .access) throws {
         guard files.scope == .protected else { throw ReadingError.restricted }
         let root = files.directory.deletingLastPathComponent()
         if create {
@@ -31,8 +43,8 @@ final class PrivateLibraryLease: Sendable {
         }
         var keep = false
         defer { if !keep { Darwin.close(parent) } }
-        if mkdirat(parent, Self.gate, 0o700) != 0 && errno != EEXIST { throw StorageFailure.unavailable }
-        let fd = openat(parent, Self.gate, flags)
+        if mkdirat(parent, gate.rawValue, 0o700) != 0 && errno != EEXIST { throw StorageFailure.unavailable }
+        let fd = openat(parent, gate.rawValue, flags)
         guard fd >= 0 else { throw StorageFailure.unavailable }
         defer { if !keep { Darwin.close(fd) } }
         guard flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0 else {
@@ -40,7 +52,7 @@ final class PrivateLibraryLease: Sendable {
         }
         var info = stat()
         var path = stat()
-        guard fstat(fd, &info) == 0, fstatat(parent, Self.gate, &path, AT_SYMLINK_NOFOLLOW) == 0,
+        guard fstat(fd, &info) == 0, fstatat(parent, gate.rawValue, &path, AT_SYMLINK_NOFOLLOW) == 0,
             info.st_dev == path.st_dev, info.st_ino == path.st_ino
         else { throw StorageFailure.conflict }
         descriptor = parent

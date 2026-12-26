@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import os
 
 @testable import UnboundCore
 
@@ -357,4 +358,117 @@ func privateRemovalRejectsAReplacementLibraryCreatedDuringTheOwnerPrompt(initial
     await #expect(throws: ReadingError.stale) { try await owner.removePrivateLibrary(confirmed: true) }
     #expect(await key.events == [.confirm])
     #expect(try Data(contentsOf: catalog) == replacement)
+}
+
+extension LibraryStore {
+    fileprivate func stallPrivateRemoval(
+        _ blocked: OSAllocatedUnfairLock<Bool>, release: DispatchSemaphore
+    ) {
+        blocked.withLock { $0 = true }
+        _ = release.wait(timeout: .now() + 1.5)
+        blocked.withLock { $0 = false }
+    }
+}
+
+@Test(.libraryFixture) @MainActor
+func privateRemovalTimesOutEvenWhenTheStorageExecutorIsSuspended() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let key = RemovalKey(key: SymmetricKey(size: .bits256))
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer { owner.close() }
+    try await owner.unlock()
+    let blocked = OSAllocatedUnfairLock(initialState: false)
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let stalled = Task { await store.stallPrivateRemoval(blocked, release: release) }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while !blocked.withLock({ $0 }) {
+        guard ContinuousClock.now < deadline else { throw StorageFailure.conflict }
+        await Task.yield()
+    }
+    await #expect(throws: PrivateRemovalFailure.busy) {
+        try await owner.removePrivateLibrary(confirmed: true, drainTimeout: .milliseconds(50))
+    }
+    #expect(blocked.withLock { $0 })
+    release.signal()
+    await stalled.value
+    try await owner.unlock()
+    let ticket = try await store.begin(permit: owner.permit())
+    try await store.append(Data([1, 2, 3]), to: ticket)
+    await store.cancel(ticket)
+    #expect(await key.events == [.unlock, .read, .confirm, .unlock, .read])
+}
+
+private actor PausingDeletion: OwnerChallenge {
+    nonisolated let entered = OSAllocatedUnfairLock(initialState: false)
+    nonisolated let release = DispatchSemaphore(value: 0)
+
+    func confirmOwner() async throws { throw ReadingError.restricted }
+    func confirmRemoval() async throws {}
+    func readKey() throws -> SymmetricKey? { throw ReadingError.restricted }
+    func addKey() throws { throw ReadingError.restricted }
+    func deleteKey() throws {
+        entered.withLock { $0 = true }
+        guard release.wait(timeout: .now() + 2) == .success else { throw StorageFailure.conflict }
+    }
+    func invalidate() {}
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion(retry: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let retired = space.root.appending(component: "RemovingProtected.noindex")
+    if retry {
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: false)
+    }
+    let key = PausingDeletion()
+    let owner = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    defer {
+        owner.close()
+        key.release.signal()
+    }
+    let work = Task {
+        try await owner.removePrivateLibrary(confirmed: true, drainTimeout: .milliseconds(150))
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while !key.entered.withLock({ $0 }) {
+        guard ContinuousClock.now < deadline else { throw StorageFailure.conflict }
+        await Task.yield()
+    }
+    owner.lock()
+    try await Task.sleep(for: .milliseconds(175))
+    key.release.signal()
+    try await work.value
+    #expect(!FileManager.default.fileExists(atPath: retired.path))
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateRemovalExcludesCompetingEnrollmentThroughoutThePrompt(existingDirectory: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .protected)
+    let other = LibraryStore(root: space.root, scope: .protected)
+    let active = space.root.appending(component: "Protected.noindex")
+    if existingDirectory {
+        try FileManager.default.createDirectory(at: active, withIntermediateDirectories: false)
+    }
+    let enrolled = RemovalKey()
+    let owner = RemovalKey {
+        // Use the store boundary directly, bypassing process-local window registration.
+        await #expect(throws: StorageFailure.conflict) {
+            try await other.enrollIfEmpty { try await enrolled.addKey() }
+        }
+        throw CancellationError()
+    }
+    let session = WindowSession.privateWindow(store: store, visible: { true }, make: { owner })
+    defer { session.close() }
+    await #expect(throws: ReadingError.cancelled) { try await session.removePrivateLibrary(confirmed: true) }
+    #expect(await enrolled.key == nil)
+    #expect(FileManager.default.fileExists(atPath: active.path) == existingDirectory)
+    try await other.enrollIfEmpty { try await enrolled.addKey() }
+    #expect(await enrolled.events == [.enroll])
 }

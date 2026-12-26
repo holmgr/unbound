@@ -148,10 +148,12 @@ extension LibraryStore {
                 let reserved = PrivateLibraryLease.reserved
                 if try lease.contains(reserved) {
                     // A retry never moves a second library under an old marker.
-                    try request.check()
+                    guard let retired = try? lease.openDirectory(reserved) else {
+                        throw PrivateRemovalFailure.incomplete
+                    }
+                    defer { Darwin.close(retired) }
+                    try request.beginCommit()
                     do {
-                        let retired = try lease.openDirectory(reserved)
-                        defer { Darwin.close(retired) }
                         try await finishPrivateRemoval(lease, retired: retired, using: request.challenge)
                         return
                     } catch { throw PrivateRemovalFailure.incomplete }

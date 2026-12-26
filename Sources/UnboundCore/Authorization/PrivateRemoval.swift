@@ -4,8 +4,9 @@ import os
 /// Single-use authority, independent of the window grant intentionally
 /// revoked during the drain. An external lock can still cancel until rename.
 final class PrivateRemovalRequest: Sendable {
-    private enum State { case pending, cancelled, committing }
+    private enum State { case pending, cancelled, committing, finished }
     private let state = OSAllocatedUnfairLock(initialState: State.pending)
+    @MainActor private var reply: CheckedContinuation<Void, any Error>?
     let challenge: any OwnerChallenge
 
     init(_ challenge: any OwnerChallenge) { self.challenge = challenge }
@@ -16,7 +17,54 @@ final class PrivateRemovalRequest: Sendable {
             state = .cancelled
             return true
         }
-        if interrupt { Task { await challenge.invalidate() } }
+        if interrupt {
+            Task { @MainActor in
+                resolve(.failure(ReadingError.cancelled))
+                await challenge.invalidate()
+            }
+        }
+    }
+
+    var blocksTransfers: Bool {
+        state.withLock { $0 == .pending || $0 == .committing }
+    }
+
+    @MainActor private func resolve(_ result: Result<Void, any Error>) {
+        guard let reply else { return }
+        self.reply = nil
+        state.withLock { $0 = .finished }
+        reply.resume(with: result)
+    }
+
+    /// The serial library executor may itself be stalled. Never join a
+    /// queued worker on timeout. It must check this ticket before draining
+    /// or committing, and only the winner can complete the caller.
+    @MainActor func drain(
+        until deadline: ContinuousClock.Instant,
+        operation: @escaping @MainActor () async throws -> Void
+    ) async throws {
+        let timer = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            let expired = state.withLock { state in
+                guard state == .pending else { return false }
+                state = .cancelled
+                return true
+            }
+            if expired { resolve(.failure(PrivateRemovalFailure.busy)) }
+        }
+        defer { timer.cancel() }
+        try await withCheckedThrowingContinuation { reply in
+            self.reply = reply
+            Task {
+                do {
+                    try check()
+                    try await operation()
+                    resolve(.success(()))
+                } catch {
+                    resolve(.failure(error))
+                }
+            }
+        }
     }
 
     func check() throws {
@@ -57,6 +105,8 @@ enum PrivateRemoval {
         defer { pending[store.root.path] = nil }
         do {
             try await withTaskCancellationHandler {
+                let intent = try await PrivateLibraryLease.removalIntent(in: store.root)
+                defer { withExtendedLifetime(intent) {} }
                 let target = try await PrivateRemovalTarget.capture(in: store.root)
                 try request.check()
                 guard device.visible() else { throw ReadingError.cancelled }
@@ -75,15 +125,12 @@ enum PrivateRemoval {
                     stores[ObjectIdentifier(peer.store)] = peer.store
                     peer.window?.lockForPrivateRemoval()
                 }
-                for peer in stores.values { await peer.drainPrivateTransfers() }
-                do {
+                let affected = Array(stores.values)
+                try await request.drain(until: deadline) {
+                    for peer in affected { try await peer.drainPrivateTransfers(for: request) }
                     try await store.commitPrivateRemoval(
-                        request, target: target, before: deadline, stores: Array(stores.values))
-                } catch {
-                    for peer in stores.values { await peer.endPrivateDrain() }
-                    throw error
+                        request, target: target, before: deadline, stores: affected)
                 }
-                for peer in stores.values { await peer.endPrivateDrain() }
             } onCancel: {
                 request.cancel()
             }

@@ -49,17 +49,16 @@ public actor LibraryStore {
     }
 
     private var drafts: [UUID: Draft] = [:]
-    private var draining = false
+    private weak var draining: PrivateRemovalRequest?
 
-    func drainPrivateTransfers() {
-        guard scope == .protected else { return }
-        draining = true
-        for (id, draft) in drafts {
+    func drainPrivateTransfers(for request: PrivateRemovalRequest) throws {
+        guard scope == .protected else { throw ReadingError.restricted }
+        try request.check()
+        draining = request
+        for (id, draft) in drafts where (try? draft.permit.check()) == nil {
             cancel(TransferTicket(id: id, permit: draft.permit))
         }
     }
-
-    func endPrivateDrain() { draining = false }
 
     private struct Draft {
         let permit: SessionPermit
@@ -93,7 +92,7 @@ public actor LibraryStore {
         try permit.require(scope)
         try Task.checkCancellation()
         guard limit > 0 else { throw StorageFailure.tooLarge }
-        guard !draining, drafts.count < 4 else { throw StorageFailure.conflict }
+        guard draining?.blocksTransfers != true, drafts.count < 4 else { throw StorageFailure.conflict }
         let stream = BodyStream(scope: scope, limit: limit)
         let lease = try DirectoryLease(files, exclusive: false)
         if scope == .protected,
