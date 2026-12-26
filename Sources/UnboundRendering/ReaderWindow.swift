@@ -443,8 +443,23 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
     }
 
+    // A publisher can withdraw storage permission while the panel is open.
+    // The active revision can also remain eligible when a newer one is online only.
+    public var allowsBookmarksOnDisplayedVersion: Bool {
+        guard let reading = display.reading else { return false }
+        switch reading.origin {
+        case .local: return true
+        case .onlineOnly: return false
+        case .linked:
+            // The first page is usable before the integrity scan finishes.
+            // Withdrawal also clears progress, so a rescan cannot re-enable it.
+            guard let item = link.item else { return display.progress.document == reading.document }
+            return item.revision == reading.revision && item.reuse != .onlineOnly
+        }
+    }
+
     private var acceptsBookmarkCommand: Bool {
-        guard store != nil, let reading = display.reading, reading.origin != .onlineOnly,
+        guard store != nil, allowsBookmarksOnDisplayedVersion,
             bookmarks.id == nil, !bookmarks.hasPendingWrites, !isRemembering,
             !needsLinkRetry, problem == nil, versions.previousID == nil, libraryID == nil,
             savedChange == nil, linkDraft == nil, !pages.isPresented, !confirmRemember,

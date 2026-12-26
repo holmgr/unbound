@@ -66,10 +66,18 @@ struct BookmarksPanel: View {
         }
     }
 
-    private var add: some View {
-        Button("Add Bookmark") { model.add(from: token) }
+    @ViewBuilder private var add: some View {
+        if reader.allowsBookmarksOnDisplayedVersion {
+            Button("Add Bookmark") {
+                guard reader.allowsBookmarksOnDisplayedVersion else { return }
+                model.add(from: token)
+            }
             .keyboardShortcut(model.entries.isEmpty ? .defaultAction : nil)
             .accessibilityIdentifier("bookmarks.add")
+        } else {
+            Text("Can’t add bookmarks")
+                .accessibilityIdentifier("bookmarks.restricted")
+        }
     }
 
     private var notice: some View {
@@ -93,8 +101,13 @@ struct BookmarksPanel: View {
         case .ready:
             Text("No bookmarks yet").font(.title3.bold())
                 .accessibilityIdentifier("bookmarks.empty")
-            Text("Add a bookmark to return to this spot later.")
-            add
+            if reader.allowsBookmarksOnDisplayedVersion {
+                Text("Add a bookmark to return to this spot later.")
+                add
+            } else {
+                Text("You can’t add bookmarks to this version.")
+                    .accessibilityIdentifier("bookmarks.restricted")
+            }
         case .confirmRemoval:
             if let point = model.target?.position {
                 Text("Remove the bookmark on page \(point.page + 1)?").font(.title3.bold())
