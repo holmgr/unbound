@@ -1,8 +1,11 @@
 import AppKit
+import SwiftUI
 import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+
+@testable import UnboundViews
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneToolbarNavigatesBetweenPagesAndHidesWhenCovered() async throws {
@@ -51,17 +54,36 @@ func ordinarySceneToolbarNavigatesBetweenPagesAndHidesWhenCovered() async throws
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneRecoveryMovesFocusToRetryAndBackToThePassage() async throws {
-    let scene = OrdinaryScene(dark: true)
-    defer { scene.close() }
-    let reader = scene.reader
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    let scene = ShieldedHost(dark: true, width: 840, height: 680) {
+        ReaderScene(reader: reader).buttonStyle(KeyboardButtonStyle())
+    }
+    defer {
+        reader.close()
+        scene.window.close()
+    }
     try await reader.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
     try await reader.display.presentCurrent()
-    try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
-    let passage = try #require(scene.child(NSTextView.self))
-    try #require(scene.window.makeFirstResponder(passage))
+    try await scene.settle {
+        let passage = scene.window.firstResponder as? NSTextView
+        return (passage?.enclosingScrollView as? NativeReader)?.selectionStart != nil
+    }
+    let passage = try #require(scene.window.firstResponder as? NSTextView)
     let missing = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
     await reader.openFile(missing).value
+    try #require(reader.problem == .missing && reader.canRetry)
+    try await scene.settle { scene.element("open.retry")?.isAccessibilityEnabled?() == true }
     try await scene.settle { scene.element("open.retry")?.isAccessibilityFocused?() == true }
+    #expect(scene.window.firstResponder !== passage)
     try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
     try await scene.settle { scene.window.firstResponder === passage && reader.problem == nil }
+}
+
+// Ordinary buttons can be excluded from keyboard navigation by the Mac's
+// settings. Make them eligible in this host without choosing the focus target.
+// The scene still has to request focus and bind it to the correct button.
+private struct KeyboardButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.automatic).focusable(true, interactions: .edit)
+    }
 }
