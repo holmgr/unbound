@@ -15,6 +15,7 @@ derived=(-derivedDataPath .build/DerivedData)
 
 case "${1:-}" in
     core)
+        python3 Tests/Checks/ui.py
         python3 Tests/Checks/audit_probe.py
         python3 Tests/Checks/markdown.py
         python3 scripts/check-markdown.py

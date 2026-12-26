@@ -20,6 +20,29 @@ Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, includ
 
 Run `python3 scripts/check-markdown.py` from the repository root to check local Markdown links and heading anchors without network access. The core lane also runs `python3 Tests/Checks/markdown.py` against temporary documents.
 
+### Focused scenes
+
+For each UI edit start with the narrowest applicable scene. These commands use the same SwiftUI views, synthetic inputs, filtered diagnostics and assertions as the core suite.
+
+```sh
+scripts/ui test reader
+scripts/ui preview find
+scripts/ui preview bookmarks
+scripts/ui preview open-url
+scripts/ui preview reader
+```
+
+Both modes accept all four names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
+
+| Scene | Ordinary images in Light and Dark |
+| --- | --- |
+| find | Narrow search, two images |
+| bookmarks | Consent, list, increased contrast, confirmation and empty list, ten images |
+| open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
+| reader | Welcome, reading, failed open and narrow recovery, eight images |
+
+For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Run affected native cases for those changes and keep the full integration gates.
+
 ### CI lanes
 
 The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs `core` and `app`. Run `scripts/verify ui` locally before merging a change to the app, or start the workflow manually with `ui` selected. The nightly run includes it. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.

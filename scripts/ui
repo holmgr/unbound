@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Run a focused hosted scene, optionally exporting fresh ordinary previews."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENES = {
+    "find": ("ordinarySceneFindNavigatesTheWholeManualInANarrowWindow", ["find"]),
+    "open-url": ("ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize|"
+                 "emptyLinkPanelKeepsLegibleHintsWithIncreasedContrast",
+                 ["welcome-link", "link-empty", "link-panel", "link-increased"]),
+    "bookmarks": ("ordinarySceneBookmarksRequireConsentAndSupportVisitAndRemoval",
+                  ["bookmarks", "bookmarks-increased", "bookmarks-consent",
+                   "bookmarks-confirm", "bookmarks-empty"]),
+    "reader": ("ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances",
+               ["welcome", "reading", "recovery", "narrow"]),
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["preview", "test"])
+    parser.add_argument("scene", choices=SCENES)
+    args = parser.parse_args()
+    selection, names = SCENES[args.scene]
+    os.chdir(ROOT)
+    env = os.environ.copy()
+    env.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    env.pop("UNBOUND_ORDINARY_PREVIEWS", None)
+    images = []
+    start = time.monotonic()
+    if args.mode == "preview":
+        directory = Path(".build/OrdinaryScene") / str(uuid.uuid4())
+        directory.mkdir(parents=True)
+        env.update(UNBOUND_ORDINARY_PREVIEWS="1", UNBOUND_PREVIEW_RUN=directory.name)
+        images = [directory / f"{name}-{appearance}.png"
+                  for name in names for appearance in ("light", "dark")]
+    print(f"Replay with scripts/ui {args.mode} {args.scene}", flush=True)
+    result = subprocess.run(["scripts/test-swift", "-Xswiftc", "-warnings-as-errors",
+                             "--filter", selection], env=env)
+    print(f"Elapsed {time.monotonic() - start:.2f}s")
+    if result.returncode:
+        return result.returncode
+    if any(not path.is_file() or not path.stat().st_size for path in images):
+        sys.exit("Incomplete preview set")
+    for path in images:
+        print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

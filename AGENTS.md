@@ -20,6 +20,12 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 - Use isolated temporary profiles, synthetic fixtures, virtual time and controlled local transport. Test cold restart, concurrency and cancellation. Never run against personal data, the live app profile or public servers. Keep diagnostic traces and CI artifacts redacted.
 - Script authentication outcomes only through test dependency injection. Never ship a bypass, hidden unlock flag, driver listener or test credentials. Confirm the release archive excludes the driver and fixture adapters.
 
+## Fast UI feedback
+
+Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks` or `reader` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
+
+Run the affected native tests when editing keyboard delivery, menus, panels, window behavior or displayed pixels. Reserve the complete `scripts/verify ui` for integration before merging app changes. Keep the full PR, accessibility and release checks.
+
 ## Work in small, verified steps
 
 1. Inspect `git status --short`, relevant diffs, recent history and nearby tests. Preserve unrelated work. Identify the current milestone and one observable outcome. Define how you will verify it before editing.
