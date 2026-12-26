@@ -4,6 +4,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @testable import UnboundViews
 
@@ -138,4 +139,354 @@ func privateWindowsCountInputOnlyInsideTheOwningWindowAndItsSheet() async throws
     #expect(throws: ReadingError.locked) { _ = try first.session.permit() }
     #expect(panel.contentView?.isHidden == true && !panel.isVisible)
     #expect(surface.window === a && other.window === b)
+}
+
+private actor RemovalOwner: OwnerChallenge {
+    var key: SymmetricKey?
+    private(set) var prompts = 0
+    private(set) var deletions = 0
+    private var delay: AsyncStream<Void>?
+    private var failDeletion = false
+    func holdPrompt(until stream: AsyncStream<Void>) { delay = stream }
+
+    private var deny = false
+    private var cancelled = false
+
+    func configure(failDeletion: Bool = false, deny: Bool = false, cancelled: Bool = false) {
+        self.failDeletion = failDeletion
+        self.deny = deny
+        self.cancelled = cancelled
+    }
+
+    func confirmOwner() async throws {}
+    func confirmRemoval() async throws {
+        prompts += 1
+        if let delay {
+            for await _ in delay { break }
+        }
+        if deny { throw ReadingError.authenticationFailed }
+        if cancelled { throw CancellationError() }
+    }
+
+    func readKey() throws -> SymmetricKey? { key }
+    func addKey() throws { key = SymmetricKey(size: .bits256) }
+    func deleteKey() throws {
+        deletions += 1
+        if failDeletion { throw ReadingError.authenticationFailed }
+        key = nil
+    }
+    func invalidate() {}
+}
+
+@MainActor private final class RemovalProfile {
+    let owner = RemovalOwner()
+    let desktop = Desktop()
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    lazy var store = LibraryStore(root: root, scope: .protected)
+    var windows: PrivateWindows { desktop.windows }
+
+    func create(dark: Bool = false) throws -> (PrivateReading, ShieldedHost) {
+        let session = WindowSession.privateWindow(store: store, visible: { true }, make: { [owner] in owner })
+        let surface = PrivateWindowSurface()
+        let candidate = WindowProtection(
+            session: session, clock: desktop.clock, visible: { true }, cover: surface.cover)
+        let policy = try #require(candidate)
+        let reading = PrivateReading(protection: policy, surface: surface, store: store) { [owner] store in
+            try await store.resumePrivateRemoval(using: owner)
+        }
+        let host = ShieldedHost(dark: dark) {
+            PrivateReader(reading: reading, windows: windows, restoration: .constant(nil))
+        }
+        return (reading, host)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsRequireConfirmationAndAFreshChallengeEvenWithAMissingKey() async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("private.issue") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    #expect(await profile.owner.prompts == 0)
+    await profile.owner.configure(cancelled: true)
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(await profile.owner.prompts == 1)
+    #expect(await profile.owner.deletions == 0)
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    await profile.owner.configure(deny: true)
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    #expect(await profile.owner.deletions == 0)
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    #expect(await profile.owner.prompts == 2)
+    await profile.owner.configure()
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.removed") != nil }
+    #expect(await profile.owner.prompts == 3)
+    #expect(await profile.owner.deletions == 1)
+    #expect(book.protection.state == .setup && book.reader.session.isLocked)
+    #expect(host.fits("private.approve") && host.fits("private.cancel"))
+    try #require(host.press("private.approve"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(book.protection.state == .unlocked)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsCancelAnUnlockedQuestionOnLockAndReturnBothWindowsToSetupAfterRemoval() async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    let (peer, second) = try profile.create(dark: true)
+    let held = AsyncStream<Void>.makeStream()
+    defer {
+        held.continuation.finish()
+        book.reader.close()
+        peer.reader.close()
+        host.window.close()
+        second.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.setup") != nil }
+    try #require(host.press("private.setup"))
+    try await host.settle { host.element("private.approve") != nil }
+    try #require(host.press("private.approve"))
+    try await host.settle { host.element("welcome.open") != nil }
+    let panel = profile.windows.removal
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(book.protection.state == .unlocked)
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    profile.desktop.clock.advance(.seconds(301))
+    #expect(throws: ReadingError.locked) { _ = try book.reader.session.permit() }
+    panel.confirm(book.protection)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    panel.confirm(book.protection)
+    #expect(await profile.owner.prompts == 0)
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    try await second.settle { second.element("private.unlock") != nil }
+    try #require(second.press("private.unlock"))
+    try await second.settle { second.element("welcome.open") != nil }
+    let grant = try peer.reader.session.permit()
+    let manual = profile.root.appending(component: "manual.pdf")
+    let marker = UUID()
+    try ReferenceManual.pdf(.original, sentinel: marker).write(to: manual)
+    await peer.reader.openFile(manual).value
+    await peer.reader.remember()?.value
+    try #require(peer.reader.display.progress.status == .saved)
+    try await peer.reader.display.go(to: 1)
+    let windows = ReaderWindows()
+    await profile.owner.holdPrompt(until: held.stream)
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.progress") != nil }
+    #expect(!panel.canAsk(peer.protection))
+    held.continuation.finish()
+    try await host.settle { host.element("private.removed") != nil && !host.view.isHidden }
+    try await second.settle { second.element("private.removed") != nil && !second.view.isHidden }
+    #expect(!host.exposes(marker) && !second.exposes(marker))
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    #expect(book.protection.state == .setup && peer.protection.state == .setup)
+    #expect(await profile.owner.prompts == 1)
+    #expect(await profile.owner.deletions == 1)
+    #expect(FileManager.default.fileExists(atPath: manual.path))
+    #expect(!windows.needsTerminationWait(including: profile.store))
+    #expect(await windows.finishForTermination(including: profile.store))
+    profile.desktop.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    try await second.settle { second.element("private.unlock") != nil && !second.view.isHidden }
+    #expect(book.protection.state == .locked() && peer.protection.state == .locked())
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateWindowsResumeOnlyCommittedCleanupAndNeverDeleteAReplacement(replaced: Bool) async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    await profile.owner.configure(failDeletion: true)
+    try await host.settle { host.element("private.remove") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    try #require(try await profile.store.privateRemovalStatus() == .incomplete)
+    let (peer, second) = try profile.create(dark: true)
+    defer {
+        peer.reader.close()
+        second.window.close()
+    }
+    try await second.settle { second.element("private.remove.retry") != nil }
+    #expect(second.element("private.setup") == nil && second.element("private.unlock") == nil)
+    await profile.owner.configure()
+    if replaced {
+        try await profile.store.resumePrivateRemoval(using: profile.owner)
+        let fresh = WindowSession.privateWindow(
+            store: profile.store, visible: { true }, make: { profile.owner })
+        defer { fresh.close() }
+        try await fresh.setUpPrivateLibrary()
+    }
+    let before = await profile.owner.key
+    try #require(host.press("private.remove.retry"))
+    if replaced {
+        try await host.settle { host.element("private.unlock") != nil }
+        #expect(host.element("private.removed") == nil)
+        #expect(await profile.owner.key == before && before != nil)
+    } else {
+        try await host.settle { host.element("private.removed") != nil }
+        try await second.settle { second.element("private.removed") != nil }
+    }
+    #expect(try await profile.store.privateRemovalStatus() == .ready)
+    #expect(await profile.owner.prompts == 1)
+    #expect(await profile.owner.deletions == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsRecognizeCommittedCleanupOnColdOpenAndRetryWithoutASecondRemoval() async throws {
+    let profile = RemovalProfile()
+    let retired = profile.root.appending(component: "RemovingProtected.noindex")
+    try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    await profile.owner.configure(failDeletion: true)
+    try await host.settle { host.element("private.remove.retry") != nil }
+    #expect(host.element("private.setup") == nil && host.element("private.unlock") == nil)
+    try #require(host.press("private.remove.retry"))
+    let start = ContinuousClock.now
+    while await profile.owner.deletions == 0 && ContinuousClock.now - start < .seconds(3) {
+        try await Task.sleep(for: .milliseconds(16))
+    }
+    try #require(await profile.owner.deletions == 1)
+    try await host.settle { host.element("private.remove.retry") != nil }
+    await profile.owner.configure()
+    let event = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    host.window.sendEvent(event)
+    try await host.settle { host.element("private.removed") != nil }
+    #expect(await profile.owner.deletions == 2)
+    #expect(await profile.owner.prompts == 0)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsCancelRemovalWithoutTriggeringAnotherPublisherCheck() async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    var unlocks = 0
+    profile.windows.afterUnlock = { _ in unlocks += 1 }
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.setup") != nil }
+    try #require(host.press("private.setup"))
+    try await host.settle { host.element("private.approve") != nil }
+    try #require(host.press("private.approve"))
+    try await host.settle { host.element("welcome.open") != nil && unlocks == 1 }
+    profile.windows.removal.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.element("welcome.open") != nil }
+    let file = profile.root.appending(component: "manual.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await book.reader.openFile(file).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    #expect(unlocks == 1)
+    book.protection.lock()
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil && unlocks >= 2 }
+    #expect(unlocks == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsAcknowledgeARecoveredFinalParentSyncWithoutAnotherDeletion() async throws {
+    let profile = RemovalProfile()
+    let blocked = OSAllocatedUnfairLock(initialState: false)
+    profile.store = LibraryStore(
+        root: profile.root, scope: .protected, now: { Date() },
+        beforePrivateSync: {
+            if blocked.withLock({ $0 }) { throw StorageFailure.unavailable }
+        },
+        checkpoint: { checkpoint in
+            if case .deletedPrivateKey = checkpoint { blocked.withLock { $0 = true } }
+        })
+    let (book, host) = try profile.create()
+    let (peer, second) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        peer.reader.close()
+        host.window.close()
+        second.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.remove") != nil }
+    try #require(host.press("private.remove"))
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    try #require(host.press("private.remove.confirm"))
+    try await host.settle { host.element("private.remove.retry") != nil }
+    try await second.settle { second.element("private.remove.retry") != nil }
+    #expect(await profile.owner.deletions == 1)
+    #expect(try await profile.store.privateRemovalStatus() == .incomplete)
+    blocked.withLock { $0 = false }
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.removed") != nil }
+    try await second.settle { second.element("private.removed") != nil }
+    #expect(await profile.owner.deletions == 1)
+    #expect(await profile.owner.prompts == 1)
+    #expect(try await profile.store.privateRemovalStatus() == .ready)
+}
+
+@Test(.hostedScene) @MainActor
+func privateWindowsNeverReportRemovalAfterATransientStatusErrorWithOnlyAKey() async throws {
+    let profile = RemovalProfile()
+    try FileManager.default.createDirectory(at: profile.root, withIntermediateDirectories: true)
+    try await profile.owner.addKey()
+    let key = await profile.owner.key
+    let original = profile.windows.removal.completion
+    let blocked = OSAllocatedUnfairLock(initialState: true)
+    profile.store = LibraryStore(
+        root: profile.root, scope: .protected, now: { Date() },
+        beforePrivateSync: {
+            if blocked.withLock({ $0 }) { throw StorageFailure.unavailable }
+        }, checkpoint: { _ in })
+    let (book, host) = try profile.create()
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.remove.retry") != nil }
+    blocked.withLock { $0 = false }
+    try #require(host.press("private.remove.retry"))
+    try await host.settle { host.element("private.removed") != nil || host.element("private.unlock") != nil }
+    #expect(host.element("private.removed") == nil && host.element("private.unlock") != nil)
+    #expect(profile.windows.removal.completion == original)
+    #expect(await profile.owner.key == key && key != nil)
+    #expect(await profile.owner.prompts == 0)
+    #expect(await profile.owner.deletions == 0)
 }

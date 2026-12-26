@@ -533,3 +533,61 @@ func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands() async throws 
         })
     #expect(reader.bookmarks.visit(entry, from: token) == nil)
 }
+
+@Test(.hostedScene) @MainActor
+func privateReaderCancellingRemovalKeepsAnUnsentAddressAfterFailedRestoration() async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let reader = book.reader
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    await reader.remember()?.value
+    try await host.settle { profile.saved == reader.session.id.uuidString }
+    book.protection.lock()
+    try await host.settle { host.element("private.unlock") != nil }
+    try FileManager.default.removeItem(at: profile.manual)
+    try #require(host.press("private.unlock"))
+    try await host.settle { !reader.isOpening && reader.problem != nil }
+    try #require(profile.saved == reader.session.id.uuidString)
+    let draft = try #require(reader.enterLink("https://example.com/\(profile.marker.uuidString)"))
+    try await host.settle { host.exposes(profile.marker) }
+    profile.windows.removal.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    #expect(!host.exposes(profile.marker))
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.exposes(profile.marker) }
+    #expect(reader.linkDraft === draft && !reader.isOpening)
+    #expect(profile.saved == reader.session.id.uuidString)
+}
+
+@Test(.hostedScene) @MainActor
+func privateReaderTracksRememberWhileTheRemovalQuestionIsVisible() async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let reader = book.reader
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    profile.windows.removal.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    await reader.remember()?.value
+    try #require(reader.display.progress.status == .saved)
+    try await host.settle { profile.saved == reader.session.id.uuidString }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    #expect(profile.saved == reader.session.id.uuidString)
+}

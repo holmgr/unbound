@@ -58,6 +58,8 @@ struct DocumentCommands: Commands {
                 Button("Lock Now") { protection.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(protection.state != .unlocked)
+                Button("Remove Private Library…") { privateWindows.removal.ask(protection) }
+                    .disabled(!privateWindows.removal.canAsk(protection))
             }
         }
         // The native save group also supplies Close Window in a WindowGroup.

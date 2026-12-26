@@ -86,6 +86,7 @@ import UnboundCore
 
 @MainActor final class PrivateWindows: NSObject {
     let requests = PrivateRequests()
+    let removal = PrivateRemovalPanel()
     var afterUnlock: (@MainActor (SessionPermit) -> Void)?
 
     func activePermit() -> SessionPermit? {
@@ -153,12 +154,18 @@ import UnboundCore
     @objc private func interrupt(_ notification: Notification) { lockAll() }
 
     func lockAll() {
-        for surface in surfaces.allObjects { surface.protection?.lock() }
+        for surface in surfaces.allObjects {
+            if let protection = surface.protection {
+                removal.dismiss(protection)
+                protection.lock()
+            }
+        }
     }
 
     @objc private func windowEvent(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
         for surface in surfaces.allObjects where surface.window === window {
+            if let protection = surface.protection { removal.dismiss(protection) }
             if notification.name == NSWindow.willCloseNotification {
                 surface.protection?.session.close()
                 surfaces.remove(surface)
