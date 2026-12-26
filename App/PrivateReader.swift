@@ -34,15 +34,6 @@ struct PrivateReader: View {
         ZStack {
             if reading.protection.state == .unlocked, windows.removal.step(for: reading.protection) == nil {
                 ReaderScene(reader: reading.reader, restoration: restoration)
-                    .task {
-                        guard let grant = try? reading.reader.session.permit() else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled, (try? reading.reader.session.validate(grant)) != nil else {
-                            return
-                        }
-                        windows.afterUnlock?(grant)
-                        reading.presentRequest(in: windows, authorizedBy: grant)
-                    }
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
                         event in
                         guard (event.object as? NSWindow) === reading.surface.window,
@@ -67,6 +58,17 @@ struct PrivateReader: View {
         .navigationTitle("Private Window")
         .focusedSceneValue(reading.protection)
         .animation(nil, value: reading.protection.state)
+        // Cancelling removal remounts ReaderScene, but it does not grant
+        // new access or authorize another round of publisher checks.
+        .task(id: reading.protection.state) {
+            guard reading.protection.state == .unlocked,
+                let grant = try? reading.reader.session.permit()
+            else { return }
+            await Task.yield()
+            guard !Task.isCancelled, (try? reading.reader.session.validate(grant)) != nil else { return }
+            windows.afterUnlock?(grant)
+            reading.presentRequest(in: windows, authorizedBy: grant)
+        }
         .onChange(of: windows.removal.completion) {
             windows.requests.discard(reading.protection.session.id)
             restoration.wrappedValue = nil

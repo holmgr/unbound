@@ -389,3 +389,35 @@ func privateWindowsRecognizeCommittedCleanupOnColdOpenAndRetryWithoutASecondRemo
     #expect(await profile.owner.deletions == 2)
     #expect(await profile.owner.prompts == 0)
 }
+
+@Test(.hostedScene) @MainActor
+func privateWindowsCancelRemovalWithoutTriggeringAnotherPublisherCheck() async throws {
+    let profile = RemovalProfile()
+    let (book, host) = try profile.create()
+    var unlocks = 0
+    profile.windows.afterUnlock = { _ in unlocks += 1 }
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.root)
+    }
+    try await host.settle { host.element("private.setup") != nil }
+    try #require(host.press("private.setup"))
+    try await host.settle { host.element("private.approve") != nil }
+    try #require(host.press("private.approve"))
+    try await host.settle { host.element("welcome.open") != nil && unlocks == 1 }
+    profile.windows.removal.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.element("welcome.open") != nil }
+    let file = profile.root.appending(component: "manual.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await book.reader.openFile(file).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    #expect(unlocks == 1)
+    book.protection.lock()
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil && unlocks >= 2 }
+    #expect(unlocks == 2)
+}
