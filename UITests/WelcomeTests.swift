@@ -1,4 +1,5 @@
 import AppKit
+import UnboundFixtures
 import XCTest
 
 final class WelcomeTests: XCTestCase {
