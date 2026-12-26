@@ -3,7 +3,10 @@ import Foundation
 
 extension LibraryStore {
     func credentialLease() throws -> PrivateLibraryLease {
-        try PrivateLibraryLease(files, exclusive: false)
+        let lease = try PrivateLibraryLease(files, exclusive: false)
+        // Hold the same gate from the durability check through key access.
+        try synchronizePrivateRoot(lease)
+        return lease
     }
 
     /// A missing credential never authorizes replacing a lost key. Even an unknown
@@ -11,6 +14,8 @@ extension LibraryStore {
     func enrollIfEmpty(_ enroll: @Sendable () async throws -> Void) async throws {
         guard scope == .protected else { throw ReadingError.restricted }
         try Task.checkCancellation()
+        let gate = try credentialLease()
+        defer { withExtendedLifetime(gate) {} }
         let lease = try DirectoryLease(files, exclusive: true)
         defer { withExtendedLifetime(lease) {} }
         let items = try FileManager.default.contentsOfDirectory(atPath: files.directory.path)

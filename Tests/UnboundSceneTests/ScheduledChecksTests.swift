@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 import Testing
 import UnboundCore
@@ -183,4 +184,55 @@ func scheduledChecksOnlyUseAFreshPrivateGrantAndNeverRequestAnUnlock() async thr
     #expect(await tick() == .finished)
     #expect(profile.server.requests.count == 3)
     #expect(profile.owner.prompts == previous + 2)
+}
+
+private actor ScheduleKey: OwnerChallenge {
+    var key: SymmetricKey?
+    init(_ key: SymmetricKey) { self.key = key }
+    func confirmOwner() async throws {}
+    func confirmRemoval() async throws {}
+    func readKey() throws -> SymmetricKey? { key }
+    func addKey() throws { throw ReadingError.restricted }
+    func deleteKey() throws { key = nil }
+    func invalidate() {}
+}
+
+@Test(.hostedScene) @MainActor
+func scheduledChecksCannotRecreatePrivateDataAfterAConfirmedRemoval() async throws {
+    let profile = try await ScheduledProfile([manualReply(), .init(200, hold: true)])
+    defer { profile.close() }
+    try await profile.seed(.protected)
+    let store = profile.personal.store
+    let key = ScheduleKey(profile.owner.key)
+    let session = WindowSession.privateWindow(store: store, visible: { true }, make: { key })
+    let surface = PrivateWindowSurface()
+    let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
+    let policy = try #require(candidate)
+    let reading = PrivateReading(protection: policy, surface: surface, store: store)
+    let host = ShieldedHost(dark: false) {
+        PrivateReader(reading: reading, windows: profile.windows, restoration: .constant(nil))
+    }
+    defer {
+        reading.reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    profile.scheduler.start()
+    let tick = try #require(profile.activity.callback)
+    try #require(host.press("private.unlock"))
+    try await profile.server.waitForRequest(2)
+    let waiting = Task { await tick() }
+    let grant = try #require(profile.windows.activePermit())
+    try await session.removePrivateLibrary(confirmed: true)
+    #expect(session.isLocked && profile.windows.activePermit() == nil)
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    #expect(await waiting.value == .finished)
+    try await host.settle { host.element("private.unlock") != nil }
+    profile.advanceDay()
+    profile.wake()
+    #expect(await tick() == .finished)
+    #expect(profile.server.requests.count == 2)
+    for name in ["Protected.noindex", "RemovingProtected.noindex"] {
+        #expect(!FileManager.default.fileExists(atPath: profile.root.appending(component: name).path))
+    }
 }
