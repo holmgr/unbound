@@ -13,13 +13,24 @@ enum TrialError: String, Error {
 @main @MainActor
 enum Experiment {
     static func main() async {
-        guard Bundle.main.bundleIdentifier == "com.holmgr.Unbound.RenderLab",
+        let surveying = Array(CommandLine.arguments.dropFirst()) == ["survey"]
+        let bundle = surveying ? "com.holmgr.Unbound.Survey" : "com.holmgr.Unbound.RenderLab"
+        guard Bundle.main.bundleIdentifier == bundle,
             let task = SecTaskCreateFromSelf(nil),
             SecTaskCopyValueForEntitlement(task, "com.apple.security.app-sandbox" as CFString, nil) as? Bool
                 == true,
             FileManager.default.homeDirectoryForCurrentUser.path.contains(
-                "/Containers/com.holmgr.Unbound.RenderLab/Data")
+                "/Containers/\(bundle)/Data")
         else { exit(2) }
+        if surveying {
+            for entitlement in ["com.apple.security.network.client", "com.apple.security.network.server"] {
+                guard SecTaskCopyValueForEntitlement(task, entitlement as CFString, nil) == nil else {
+                    exit(2)
+                }
+            }
+            do { try await survey() } catch { exit(1) }
+            return
+        }
         print("LAB:sandboxed")
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)

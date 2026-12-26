@@ -18,6 +18,120 @@ def samples():
             for source in ("local", "cache") for scheme in ("light", "dark") for n in range(20, 0, -1)]
 
 
+class SurveyChecks(unittest.TestCase):
+    good = (b"ok pages 4 graphics 1 noText 0 complexLayout 1 tooDense 0 restricted 0 "
+            b"title 1 heading 1 body 4 listItem 0 code 0 source 123 mapped 110 hyphens 1 "
+            b"internalLinks 2 externalLinks 0 outline 1 openUS 5 firstUS 6 p95US 7 totalUS 27\n")
+
+    def setUp(self):
+        self.command = Path(__file__).resolve().parents[2] / "scripts" / "render-lab"
+        self.lab = runpy.run_path(str(self.command))
+        temporary = tempfile.TemporaryDirectory(prefix="survey-marker-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.folder = self.root / "survey-marker"
+        self.folder.mkdir()
+
+    def test_strictly_requires_one_complete_allowlisted_record(self):
+        parse = self.lab["survey_record"]
+        self.assertEqual(parse(self.good), self.good.decode().strip())
+        for bad in [b"", b"ok\n", self.good + self.good, self.good + b"\n", b"marker\n" + self.good,
+                    self.good.replace(b"title 1 ", b"title 1 title 2 "), self.good.replace(b" 4 ", b" 0 "),
+                    self.good.replace(b"body 4", b"body marker"), self.good.replace(b"code 0 ", b""),
+                    self.good.replace(b"openUS 5", b"openUS -1"), self.good.replace(b"outline 1", b"outline 2"),
+                    self.good.replace(b"totalUS 27", b"totalUS 999999999999999999999"),
+                    b"invalid\nmarker\n", b"password marker\n", b"crash\n", b"\xff"]:
+            with self.assertRaises(ValueError):
+                parse(bad)
+
+    def test_per_file_isolation_timeout_and_output_redaction(self):
+        # A separate executable exercises actual process failure, a hung parser,
+        # noisy diagnostics, and documents containing recognizable markers.
+        child = self.root / "worker"
+        child.write_text(f"""#!{sys.executable}
+import os, stat, sys, time
+if sys.argv[1:] != ["survey"] or not stat.S_ISFIFO(os.fstat(0).st_mode):
+    sys.exit(2)
+data = sys.stdin.buffer.read()
+sys.stderr.buffer.write(b"survey-marker" + data)
+if data == b"hang":
+    time.sleep(20)
+if data == b"stop":
+    sys.exit(7)
+if data.startswith(b"%PDF"):
+    sys.stdout.buffer.write({self.good!r})
+else:
+    sys.stdout.buffer.write(data)
+""")
+        child.chmod(0o700)
+        for index, value in enumerate([b"password\n", b"invalid\n", b"hang", b"stop",
+                                       b"survey-marker", b"tooLarge\n", self.marked_pdf()], start=1):
+            (self.folder / f"R{index:02}.pdf").write_bytes(value)
+        (self.folder / "X01.pdf").write_bytes(b"invalid\n")
+        out = StringIO()
+        with redirect_stdout(out):
+            self.lab["survey"](lambda: child, self.folder, reserved=False, timeout=1)
+        self.assertEqual(out.getvalue().splitlines(),
+                         ["password", "invalid", "timeout", "crash", "crash", "tooLarge",
+                          self.good.decode().strip()])
+        with redirect_stdout(reserved := StringIO()):
+            self.lab["survey"](lambda: child, self.folder, reserved=True)
+        self.assertEqual(reserved.getvalue(), "invalid\n")
+
+    def test_rejects_nonregular_or_unapproved_inputs_without_exposing_names(self):
+        outside = self.root / "survey-marker.pdf"
+        outside.write_bytes(self.marked_pdf())
+        alias = self.root / "link"
+        alias.symlink_to(self.folder, target_is_directory=True)
+        for name in ["R00.pdf", "R100.pdf", "r03.pdf", "survey-marker.pdf", "X01.pdf"]:
+            (self.folder / name).write_bytes(b"ignored")
+        (self.folder / "R01.pdf").symlink_to(outside)
+        (self.folder / "R02.pdf").mkdir()
+        for folder in [self.folder, alias, self.command.parent, outside]:
+            result = subprocess.run([self.command, "survey", folder], timeout=10, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+            self.assertNotIn(b"survey-marker", result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+
+    @staticmethod
+    def marked_pdf():
+        stream = b"BT /F1 14 Tf 40 400 Td (body-survey-marker) Tj ET\n"
+        objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+                   b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+                   b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+                   b"/Resources << /Font << /F1 5 0 R >> >> >>",
+                   b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
+                   b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                   b"<< /Title (title-survey-marker) >>"]
+        data = b"%PDF-1.4\n"
+        xref = b"xref\n0 7\n0000000000 65535 f \n"
+        for index, obj in enumerate(objects, start=1):
+            xref += b"%010d 00000 n \n" % len(data)
+            data += b"%d 0 obj\n" % index + obj + b"\nendobj\n"
+        return data + xref + b"trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n%d\n%%%%EOF\n" % len(data)
+
+    def test_signed_sandbox_reports_only_counts_from_a_real_pdf(self):
+        (self.folder / "R01.pdf").write_bytes(b"survey-marker")
+        (self.folder / "R02.pdf").write_bytes(self.marked_pdf())
+        (self.folder / "X01.pdf").write_bytes(b"invalid")
+        (self.folder / "survey-marker.pdf").write_bytes(b"ignored")
+        with (self.folder / "R99.pdf").open("wb") as too_large:
+            too_large.truncate(192 * 1024 * 1024 + 1)
+        result = subprocess.run([self.command, "survey", self.folder], timeout=420, capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, b"")
+        self.assertNotIn(b"survey-marker", result.stdout)
+        invalid, ok, oversized = result.stdout.splitlines(keepends=True)
+        self.assertEqual(oversized, b"tooLarge\n")
+        self.assertEqual(invalid, b"invalid\n")
+        self.assertTrue(self.lab["survey_record"](ok).startswith("ok pages 1 "))
+        self.assertIn(b"source 18 mapped 18", ok)
+        reserved = subprocess.run([self.command, "survey", self.folder, "--reserved"],
+                                  timeout=420, capture_output=True)
+        self.assertEqual((reserved.returncode, reserved.stdout, reserved.stderr), (0, b"invalid\n", b""))
+
+
 class CorpusChecks(unittest.TestCase):
     def test_only_complete_anonymous_quality_counts_can_be_kept(self):
         rows = [f"Corpus H0{i} pages 1 passages 4 warnings 0 errors 0/19".encode() for i in range(1, 6)]

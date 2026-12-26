@@ -3,6 +3,33 @@ from typing import NamedTuple
 import re
 
 
+SURVEY_FIELDS = (
+    "pages graphics noText complexLayout tooDense restricted title heading body listItem code "
+    "source mapped hyphens internalLinks externalLinks outline openUS firstUS p95US totalUS"
+).split()
+
+
+def survey_record(raw):
+    """Return one normalized record. Never include a rejected field in a diagnostic."""
+    if raw in (b"password\n", b"invalid\n", b"tooLarge\n"):
+        return raw[:-1].decode("ascii")
+    if len(raw) > 512 or not raw.endswith(b"\n"):
+        raise ValueError("Malformed survey record")
+    parts = raw[:-1].split(b" ")
+    if parts[0] != b"ok" or len(parts) != 1 + 2 * len(SURVEY_FIELDS):
+        raise ValueError("Incomplete survey record")
+    counts = {}
+    for key, name, value in zip(SURVEY_FIELDS, parts[1::2], parts[2::2]):
+        if name != key.encode() or not re.fullmatch(rb"0|[1-9][0-9]{0,11}", value):
+            raise ValueError("Malformed survey count")
+        counts[key] = int(value)
+    if (not 1 <= counts["pages"] <= 20_000 or counts["outline"] > 1
+            or sum(counts[key] for key in SURVEY_FIELDS[1:6]) > counts["pages"]
+            or counts["openUS"] + max(counts["firstUS"], counts["p95US"]) > counts["totalUS"]):
+        raise ValueError("Inconsistent survey counts")
+    return "ok " + " ".join(f"{key} {count}" for key, count in counts.items())
+
+
 class Latency(NamedTuple):
     first: int
     p95: int

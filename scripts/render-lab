@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Build a local sandboxed experiment. Only ordinary mode can return synthetic previews."""
+from contextlib import contextmanager
 import base64
 import os
 from pathlib import Path
 import plistlib
+import re
+import stat
 import shutil
 import subprocess
 import sys
@@ -11,7 +14,7 @@ import tempfile
 import signal
 import uuid
 
-from measurements import footprint, timings, traversal
+from measurements import footprint, survey_record, timings, traversal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build" / "RenderProof"
@@ -24,30 +27,104 @@ def require(condition, reason):
         raise SystemExit(reason)
 
 
-def build(directory, serve=False):
-    subprocess.run([*SWIFT, "--product", "unbound-lab"], check=True, timeout=300)
-    binaries = subprocess.check_output([*SWIFT, "--show-bin-path"], text=True).strip()
+def build(directory, serve=False, surveying=False):
+    subprocess.run([*SWIFT, "--product", "unbound-lab"], check=True, timeout=300,
+                   capture_output=surveying)
+    binaries = subprocess.check_output([*SWIFT, "--show-bin-path"], text=True,
+                                       stderr=subprocess.DEVNULL if surveying else None).strip()
     app = directory / "Unbound Lab.app"
     contents = app / "Contents"
     executable = contents / "MacOS" / "UnboundLab"
     executable.parent.mkdir(parents=True)
     shutil.copy2(Path(binaries) / "unbound-lab", executable)
-    info = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=executable.name,
+    info = dict(CFBundleIdentifier="com.holmgr.Unbound.Survey" if surveying else BUNDLE,
+                CFBundleExecutable=executable.name,
                 CFBundlePackageType="APPL", CFBundleVersion="1", CFBundleName="Unbound Lab",
                 LSUIElement=True, NSHighResolutionCapable=True, LSMinimumSystemVersion="14.0")
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     entitlements = directory / "lab.plist"
-    permissions = {
-        "com.apple.security.app-sandbox": True,
-        "com.apple.security.network.client": True,
-    }
-    if serve:
+    permissions = {"com.apple.security.app-sandbox": True}
+    if not surveying:
+        permissions["com.apple.security.network.client"] = True
+    if serve and not surveying:
         permissions["com.apple.security.network.server"] = True
     entitlements.write_bytes(plistlib.dumps(permissions))
     subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
                     "--entitlements", entitlements, app], check=True, capture_output=True)
     subprocess.run(["codesign", "--verify", "--strict", app], check=True, capture_output=True)
+    if surveying:
+        signed = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app],
+                                check=True, capture_output=True)
+        require(plistlib.loads(signed.stdout) == {"com.apple.security.app-sandbox": True},
+                "Unexpected survey entitlement")
     return executable
+
+
+@contextmanager
+def survey_files(folder, reserved):
+    # Pin a directory descriptor, then open only selected entries relative to it.
+    # Enumerating actual names also enforces exact case on a case-insensitive disk.
+    path = folder.resolve(strict=True)
+    require(path != ROOT and ROOT not in path.parents, "Use a folder outside the repository")
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        require(os.path.samestat(os.fstat(directory), path.stat()), "Survey folder changed")
+        prefix = "X" if reserved else "R"
+        names = sorted(name for name in os.listdir(directory)
+                       if re.fullmatch(prefix + r"(?:0[1-9]|[1-9][0-9])\.pdf", name))
+        require(names, "No survey inputs")
+        for name in names:
+            require(stat.S_ISREG(os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode),
+                    "Expected regular survey files")
+        yield directory, names
+    finally:
+        os.close(directory)
+
+
+def survey_one(binary, directory, name, timeout):
+    limit = 192 * 1024 * 1024  # SourcePDF.byteLimit
+    try:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(descriptor, "rb") as source:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode):
+                return "invalid"
+            if info.st_size > limit:
+                return "tooLarge"
+            data = source.read(info.st_size + 1)
+            if len(data) != info.st_size:
+                return "invalid"
+    except OSError:
+        return "invalid"
+    try:
+        trial = subprocess.run([binary, "survey"], input=data, timeout=timeout, cwd=ROOT,
+                               env={"PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL)
+        return survey_record(trial.stdout) if trial.returncode == 0 else "crash"
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    except (OSError, ValueError):
+        return "crash"
+
+
+def survey(build_worker, folder, *, reserved=False, timeout=120):
+    with survey_files(folder, reserved) as (directory, names):
+        binary = build_worker()
+        for name in names:
+            print(survey_one(binary, directory, name, timeout), flush=True)
+
+
+def run_survey(arguments):
+    reserved = "--reserved" in arguments
+    if reserved:
+        arguments.remove("--reserved")
+    require(len(arguments) == 1 and not arguments[0].startswith("--"),
+            "usage: scripts/render-lab survey <folder> [--reserved]")
+    folder = Path(arguments[0]).absolute()
+    os.chdir(ROOT)
+    (ROOT / ".build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="unbound-survey-", dir=ROOT / ".build") as root:
+        survey(lambda: build(Path(root), surveying=True), folder, reserved=reserved)
 
 
 def ordinary(binary):
@@ -203,11 +280,17 @@ def memory(binary):
 
 
 if __name__ == "__main__":
-    os.chdir(ROOT)
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    if sys.argv[1:2] == ["survey"]:
+        try:
+            run_survey(sys.argv[2:])
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, plistlib.InvalidFileException):
+            raise SystemExit("Survey setup failed") from None
+        sys.exit(0)
+    os.chdir(ROOT)
     actions = {"ordinary": ordinary, "protected": protected, "storage": storage, "network": network,
                "benchmark": benchmark, "traverse": traverse, "read-memory": atlas, "memory": memory}
-    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|read-memory|memory")
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|read-memory|memory|survey <folder> [--reserved]")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
         actions[sys.argv[1]](build(Path(root), serve=sys.argv[1] == "network"))
