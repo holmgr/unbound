@@ -2,6 +2,8 @@
 
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
+## Scenario commands
+
 ```sh
 swift run unbound-driver list --json
 swift run unbound-driver schema --json
@@ -24,9 +26,13 @@ swift build && python3 Tests/Driver/contract.py .build/debug/unbound-driver
 
 [Version 1](../decisions/004-headless-testing.md) accepts an allowlisted scenario or JSON from standard input. Commands complete in order. The [reader-smoke scenario](../../Sources/UnboundDriver/Scenarios/reader-smoke.json) verifies an actual [synthetic PDF](../fixtures.md) passage through Dark, type size and Original round trips. The `findPassage` and `findAbsent` commands search only for fixed test phrases. The first visits the exact match, the second checks a miss without changing position. No query text enters the trace, schema or replay. Optional `expect` fields check error, mode, appearance, pointSize, atPassage and offlineReady without logging document content. The private-lock scenario uses a driver-only scripted authenticator for cancellation, retry and revocation. Real device authentication needs hardware. Waits inspect the current window state and advance virtual time to the deadline on a miss. See `schema` for the supported fields and limits. Results use one-based step numbers. Exit 0 means success, 1 means an assertion or wait failed and 2 means invocation, profile or validation failure before a useful run. Replays contain only validated scenario values. No input paths, user content or public network access.
 
+## Private sessions
+
 The [private-lock scenario](../../Sources/UnboundDriver/Scenarios/private-lock.json) also exercises `{"command":"advance","milliseconds":299999}` (1 through 86,400,000), `activity`, `deactivate` and `activate`. Advance moves the fixture’s monotonic clock. Activity extends only a still-valid grant. A wait checks immediately and again at its virtual deadline. Deactivation revokes private access. Reactivation never unlocks. `python3 Tests/Driver/contract.py .build/debug/unbound-driver -k private_idle` checks the last millisecond, invalid intervals, replay and the unaffected ordinary window.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLifecycle|DeviceAuthenticatorTests|LibraryCredentialsTests|MacOwnerChallengeTests'` for independent idle deadlines, interrupted setup, cancellation, stale replies, grant checks while the timer is delayed, cover before surface cleanup and disposal. All prompts here are injected. Verify the signed app separately without any screenshot or recording.
+
+## Reading and bookmarks
 
 `visitChapter` resolves the second observation in the reference manual through the same window-bound table of contents used by the app. It requires the exact source line and omits titles from the trace. Exercise it in reader-smoke and verify locked denial in private-lock. Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter documentContents` for direct and nested PDF destinations, rejection of external actions, a bounded 2,049-entry fixture, cancellation, stale destinations and heading detection when there is no usable outline.
 
@@ -35,6 +41,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLifecycle|
 The [bookmarks scenario](../../Sources/UnboundDriver/Scenarios/bookmarks.json) starts with `recoverBookmarks`. Force-terminate an ordinary child immediately after committing a bookmark in a remembered synthetic manual. Reopen in a separate process, replace the fixture with inserted, duplicated and missing passages, then restore its original bytes. Verify the untouched bookmark in the parent. There is no transport adapter in the restart worker. On the controlled link, `addBookmark`, `visitBookmark` and `removeBookmark` operate at the current position or on the most recently added entry. Check `hasBookmark` before and after acceptance, offline reopen, rollback and removal. Locked or online-only sessions must not report it. No quote, position, URL or record key belongs in a trace.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PersonalBookmarkTests|BookmarkVisitTests|LinkRemovalTests|PolicyRevocationTests|CatalogMigrationTests'`. Test both privacy scopes, both reading modes, two independent windows, stale actions, interruption on either side of the commit, duplicate positions, corrupt identities and publisher restrictions. Download removal preserves personal state. Forgetting the source must remove it. Only a verified target can move the viewport. An explicit fallback never overwrites the original anchor.
+
+## Restart and interruption recovery
 
 The [local-restart scenario](../../Sources/UnboundDriver/Scenarios/local-restart.json) runs `recoverLocal` in an isolated ordinary profile. A child generates the manual, explicitly remembers its security bookmark, sets page two, size and mode as focused input, passively records page three for this window, and exits by SIGKILL. A fresh process and the parent independently look up an opaque window ID and require the third page. Each also resolves the bookmark in a new window, checks the original passage on page two and verifies the source bytes. Switch to Reader and require the same passage in the first prepared region. The command accepts no path. A file on disk does not count as a pinned offline copy. A real sandboxed launch remains a separate check.
 
@@ -47,6 +55,8 @@ The [lease-restart scenario](../../Sources/UnboundDriver/Scenarios/lease-restart
 The [offline-version scenario](../../Sources/UnboundDriver/Scenarios/offline-version.json) runs `recoverOfflineVersion`. An ordinary writer accepts two versions, sees a third online-only update and dies by SIGKILL. A second process advances past the default's expiry and explicitly chooses the older version. The parent opens the new default, checks the original bytes and confirms that the online update is still pending. Only the writer has a fixture publisher.
 
 The [policy-restart scenario](../../Sources/UnboundDriver/Scenarios/policy-restart.json) starts ordinary writers with a pinned manual, a saved passage and a positive check for its quote in the catalog. A local fixture withdraws storage permission. The recoverJournal command kills the writer after the withdrawal reaches the separate policy record and before SQLite commits. The recoverWithdrawal command kills the writer at SQLite commit on a 304. Both must block a new view even before cleanup. The inspector counts the policy files and bodies before opening SQLite. Child writers cannot advance past a self-sent signal while waiting for the kernel to deliver it. The recoverPurge command kills it after unlink on an identical 200 response. Separate offline children check the expected orphan counts, confirm the absence of the quote and PDF in regular files and verify that an attempted open is denied. These commands exercise independent profiles and leave the parent window unchanged.
+
+## Linked documents and updates
 
 Use `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FirstLinkViewTests|OnlineOpeningTests|ValidatedViewTests'` to exercise a new link before first publication. Try the downloaded request under a different grant, replay after a page change, lock, reauthenticate and repeat. Check public, no-cache and no-store responses. Between installation and first paint have the fixture return a 304 with no-store. Preserve the previous view and reject the late result.
 

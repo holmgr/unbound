@@ -2,6 +2,8 @@
 
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
+## Build and launch
+
 ```sh
 xcodebuild -list -project Unbound.xcodeproj
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Debug build
@@ -12,6 +14,8 @@ xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=mac
 Debug and UITest use separate bundle identifiers. The Ordinary plan requires a logged-in display. Its window screenshots and Xcode-generated diagnostics stay local. Keep protected tests out of this plan. Examine appearances in the resulting test bundle. To verify the raster catalog separately, use the Debug command with `-derivedDataPath .build/Raster` in place of its usual derived data directory and append `EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon`. Separate output directories prevent stale ICNS files from previous builds. Normal app builds use only the layered icon. Local archives use ad hoc signing. Never distribute them.
 
 Run `WelcomeTests/testWelcomeAccessibility`, `WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen` and `WelcomeTests/testWelcomeInBothAppearances` in the Ordinary plan. Require named Reader window and Welcome groups, a single Unbound heading, no separate decorative icon and an available Open button. Keep Apple’s complete audit enabled in both appearances, including with the pointer over Open PDF long enough for system hover help. Confirm contrast and inspect the window captures. Check the reading order separately with VoiceOver.
+
+## Local files and reading progress
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'localBookmark|localFiles|localSnapshot'`. Use a disposable file. Verify real Foundation bookmark creation and resolution across separate readers, balanced access on success and failure, locked or revoked denial, stale and damaged input, and that only the original file exists. [Apple’s sandbox guidance](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) describes explicit read-only scopes. Resolving a stored bookmark must neither show an access dialog nor mount a volume. The package check alone cannot prove restoration by a signed sandboxed app on another launch.
 
@@ -37,6 +41,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'windowDestination
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter localMonitor`. Coordinate an atomic write and a move followed by deletion. Confirm immutable source bytes, callback suppression on private lock and replacement, and access balancing after disposal. The SwiftPM fixture writer sends the move notification inside its coordinated write. It runs outside App Sandbox and needs no sandbox rename grant. Only the reader registers a presenter. Repeat in Finder with a read-only user-selected grant to check a real provider and sandbox. Also run `scripts/test-swift -Xswiftc -warnings-as-errors --filter localReviewOnReturn` for changes reported without coordination, unchanged stamps, disappearance, return, deferral and lock. Switch from another editor back to the reader to check the native activation event.
 
+## Saved documents and library changes
+
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateReaderClearsUnremembered|privateLibraryManages|ordinarySceneContinueReading'`. While authorized, confirm that a private name is available through the row label but absent from hover help. After lock, check all labels and values again. Ordinary rows should keep the full hover name. On hardware, hover over a long private name in Recents and Library and a chapter in Contents, then lock. Inspect live without recording.
 
 Use `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLibraryManages|ordinarySceneLibrary'` to reach the oldest of five saved PDFs, lock while reviewing, reconnect or forget the missing source and check the other four. Authentication is injected. Inspect SwiftUI rows in the native list’s hosted views. Never export a private view hierarchy. Use `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneLibrary` only for ordinary previews. Compare the minimum window with the expanded empty and unavailable states in both appearances. Run `LibraryTests` in the Ordinary plan for ⌥⌘L, hiding underlying reading from accessibility, Escape, reopening after launch and a 4.5:1 minimum contrast check on both empty-state text runs. Repeat with Full Keyboard Access and VoiceOver.
@@ -50,6 +56,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RememberedLinkTes
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneLibrary'`. Check four home rows and Show All at 480 × 420. Reopen the linked PDF on its saved page without a connection. Confirm a pinned item in the full list and check the visible deadline and paused pin. Inspect `linked-continue`, `linked-library`, `linked-library-until` and `linked-library-expired` in Light and Dark. Run the Ordinary LibraryTests on an unlocked test desktop and check the updated empty state, list and keyboard focus with VoiceOver.
 
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneUpdate|localReview|rememberedReplacement'`. Review the bottom update bar at 480 × 420 in Light and Dark. Check unchanged viewport and source anchor on notification, Later, review of a newer file, duplicate and missing passages, unavailable bytes, deletion, consent, two-window isolation and cancellation just before and after the database commit. Run `LocalUpdateTests` in the Ordinary plan. The fixture writes a replacement, chooses Later, checks both File menu commands and uses ⇧⌘R to accept it from the keyboard. In Finder repeat with the file open twice. Use ⌘R for an explicit check. Confirm the other window stays on its snapshot, including after closing the first window.
+
+## Opening files and links
 
 Run `FileEventTests/testOpeningAFileFromOutsideTheApp` in the Ordinary plan. Launch the fixture app by sending a file URL containing spaces, then separately send a truncated document. Check for a single window, the expected text and inline recovery. The archive inspection requires alternate PDF and web location viewer registration. Its controls reject broader file claims, ownership, editing roles and scheme handlers. In Finder, use Open With on a synthetic PDF and confirm the system's default app remains unchanged.
 
@@ -65,6 +73,8 @@ Use `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FieldEditorTests|
 
 The Ordinary plan includes `LocalReadingTests`. In its isolated target only, the system Open sheet starts inside a freshly generated folder. Use ⌘O to open the four-page Guide in both appearances. Verify its unique name in the sheet before using keyboard type selection and Return. Confirm the named Reader text view, canvas pixels, cancellation with Escape, invalid-file recovery, and a working Open action after dismissing the problem. Inspect the ordinary Reader window captures for layout and contrast. In a separate hands-on run check changing views, both page boundaries and focus returning to the document. Never point the fixture runner at personal files.
 
+## Transfers and publisher updates
+
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneTransfer|transferSummary'` to hold a loopback transfer at half its announced size. Compare `link-transfer` and `link-retry` at 480 × 420 in Light and Dark. Check host-only display, the first painted fraction and 3:1 track contrast, numeric progress, Cancel, a 404 and Try Again. Unknown lengths use the native busy indicator and received byte count. Exercise a long host in a right-to-left layout. Do not query real publishers.
 
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'windowLink|ordinarySceneOffline|linkDetails|windowProgressStops'`. Test a held viewport across acceptance in another window, a failed check, idle expiry, wake exactly at the deadline, lock and a 304 that withdraws storage permission. Verify the last check against the publisher separately from the visible revision. The footer must meet 4.5:1 for all five policies in both appearances at the minimum width. Confirm that the popover explains the actual permission to reopen. Inspect VoiceOver and keyboard dismissal on a Mac.
@@ -79,6 +89,8 @@ Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors
 
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneSavedLink|readerReconnect|readerSavedUpdate|linkedOpen|savedActivation'`. Restore a no-cache window and verify the host and zero requests before Reconnect. Check a failed attempt and retry. Repeat with a previously checked B and no permission to reuse A. Choose the same page, encounter a shorter PDF, and confirm that a second choice is required. Verify Later with an unwritable catalog, a fresh inspection after a changed response and revocation without a new request. Inspect the ordinary `saved-link` and `saved-reconnect` states in Light and Dark. Never capture private content.
 
+## Hosted scenes and keyboard navigation
+
 Use `@Test(.hostedScene)` for a test case that creates `OrdinaryScene` or `ShieldedHost`. One case at a time owns the process-wide AppKit event loop for rendering. Keep concurrent windows inside the same case, including activation changes and stale events. Cases without these hosts still run in parallel. Both hosts assert ownership. Keep the three-second per-state deadline in Debug and sanitizer builds. Run `scripts/verify thread` without any serial test-runner flag.
 
 The core lane also hosts the same SwiftUI scene without driving system UI. In a local checkout use `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinaryScene` to inspect ordinary content previews under `.build/OrdinaryScene/`. Check the wide and minimum window, ink, adaptive backgrounds, retained reading on failure and the narrow recovery bar. The SwiftPM host uses the system's placeholder app icon. These views omit the title bar and cannot verify real input delivery, first-frame timing, installed branding or the file panel.
@@ -90,6 +102,8 @@ The Ordinary cases `LocalReadingTests/testGoToPageByKeyboard` and `LocalReadingT
 In `LocalReadingTests/testKeyboardSwitchesBetweenTheDiagramAndReading`, press ⌥⌘↓ twice, ⌘2, ⌘1 and ⌥⌘↑. Require the page values 2, 3, 3, 3 and 2, including the switch to PDFKit. Inspect the ordinary Keyboard-Original capture for the diagram. Try the corresponding View and Go menu items with a document open, at the ends, and with an empty window.
 
 The two `LocalReadingTests/testReadingAppearanceIn…Mode` cases start from a known typography baseline. Inspect the Appearance attachments after ⌘= and Sepia. Check the point-size value, Reset and the restored canvas in both app appearances. In the shared scene tests, change every palette and the typeface, line width and spacing with a selected match. Verify the same source position and text range. Dim and restore the original diagram without replacing PDFKit's document or changing any bytes. Exercise the stored style in a disposable defaults domain and require private changes to leave that domain alone.
+
+## Archive inspection
 
 After archiving and building the UITest configuration, use the profile check and its negative controls.
 

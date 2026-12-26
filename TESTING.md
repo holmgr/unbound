@@ -1,5 +1,7 @@
 # Verification and definition of done
 
+[Bootstrap](#bootstrap) · [CI lanes](#ci-lanes) · [Test procedures](#test-procedures-by-area) · [Required evidence](#required-evidence) · [Milestones](#evidence-by-milestone) · [Budgets](#initial-performance-budgets) · [Sensitive runs](#sensitive-test-runs-and-https) · [Completion](#completion-rule)
+
 ## Bootstrap
 
 Use Xcode 27.3 (27C47), Swift 6 language mode and macOS 14 or newer as the deployment target. Use the full Xcode installation even if Command Line Tools is the system default.
@@ -40,6 +42,8 @@ For an intermittent audit timeout, first run the [isolated full Welcome audit](d
 Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock, occlusion and the last marker. XCTest code 1000 while enabling automation precedes the first test. Audit code −56 indicates a timed-out audit. Inspect the local result if neither is clear. Run `python3 Tests/Checks/audit_probe.py` to exercise selector and reporting failures without starting UI automation.
 
 ## Test procedures by area
+
+[App](docs/testing/app.md) · [Driver](docs/testing/driver.md) · [Transport](docs/testing/transport.md) · [Storage and authentication](docs/testing/storage.md) · [Rendering and reading quality](docs/testing/renderer.md)
 
 ### Native app
 
@@ -125,7 +129,7 @@ Maintain one local entry point per CI lane. Keep display-dependent tests on a lo
 | Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, View Update, rollback, ambiguous bookmarks and note recovery. Verify background work cannot move the viewport. |
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
 | UI or interaction | XCUITest critical paths, accessibility audits and visual comparisons on a pinned runner. Inspect the changed states in the running app. Only ordinary fixtures may be captured. Private rules below take precedence. |
-| Before review | Run the standard macOS CI suite, including integration and end-to-end tests on a small corpus. Check the cumulative diff and commit history. |
+| Before review | Run the core and app lanes on every pull request. Include integration and end-to-end checks on a small corpus. For app changes, run the full UI lane separately on a logged-in Mac or by manual workflow dispatch before merging. Check the cumulative diff and commit history. |
 | Nightly and before release | Full corpus, seeded randomized cases, large manuals, repeated refresh and offline restarts, sanitizers in separate jobs, interruption recovery and release-build performance measurements. Compare with recorded budgets on reference hardware. |
 | Release candidate | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping export, read sample EPUBs in Apple Books and a second reader. |
 
