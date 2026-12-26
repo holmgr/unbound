@@ -192,3 +192,39 @@ func ordinarySceneBookmarksResumeABlockedOpenAfterResolvingTheFailedEdit(discard
     await reader.reopenLocal(original).value
     #expect(try await reader.session.bookmarks(in: fixture.store).count == (discard ? 0 : 1))
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksConfirmQuickAddsWithoutCoveringThePage(dark: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: dark)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    let view = try #require(scene.child(NativeReader.self))
+    await reader.remember()?.value
+    let before = try #require(view.visiblePosition)
+    await reader.addBookmark()?.value
+    try await scene.settle { scene.element("bookmarks.feedback") != nil }
+    #expect(reader.bookmarks.id == nil && !view.isHiddenOrHasHiddenAncestor && view.visiblePosition == before)
+    try scene.snapshot("bookmarks-feedback")
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.feedback == nil && scene.element("bookmarks.feedback") == nil)
+    #expect(!reader.canShowBookmarks && !reader.canAddBookmark)
+    #expect(reader.addBookmark() == nil && reader.showBookmarks() == nil)
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneBookmarksDisableBothCommandsWhenOnlineOnly() async throws {
+    let fixture = try await PublisherScene(
+        dark: false,
+        replies: [
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original))
+        ])
+    defer { fixture.close() }
+    try await fixture.open()
+    let reader = fixture.reader
+    #expect(reader.display.reading?.origin == .onlineOnly)
+    #expect(!reader.canShowBookmarks && !reader.canAddBookmark)
+    #expect(reader.addBookmark() == nil && reader.showBookmarks() == nil)
+    #expect(reader.bookmarks.id == nil && reader.bookmarks.feedback == nil)
+}

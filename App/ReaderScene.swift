@@ -51,7 +51,13 @@ struct ReaderScene: View {
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
                         && !reader.pages.isPresented && !isCovered,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
-                    onFailure: reader.failedToRender)
+                    onFailure: reader.failedToRender
+                )
+                .overlay(alignment: .bottom) {
+                    if let token = reader.bookmarks.feedback {
+                        BookmarkFeedback(model: reader.bookmarks, token: token)
+                    }
+                }
                 if let reading = reader.display.reading, reading.origin != .local {
                     LinkUpdateBar(reader: reader)
                     LinkStatusBar(reader: reader).id(reading.revision)
@@ -140,7 +146,7 @@ struct ReaderScene: View {
             }
         }
         .focusedSceneValue(
-            isCovered ? nil : reader
+            isCovered || showingAppearance ? nil : reader
         )
         .focusedSceneValue(\.readingJump, jump)
         .sheet(
@@ -171,6 +177,16 @@ struct ReaderScene: View {
                     }
                     .accessibilityIdentifier("toolbar.contents")
                     .help("Contents and Go to Page (⌘L)")
+                }
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        reader.showBookmarks()
+                    } label: {
+                        Label("Show Bookmarks", systemImage: "bookmark")
+                    }
+                    .disabled(!reader.canShowBookmarks || showingAppearance)
+                    .accessibilityIdentifier("toolbar.bookmarks")
+                    .help("Show Bookmarks (⇧⌘B)")
                 }
                 ToolbarItem(placement: .principal) {
                     Picker(

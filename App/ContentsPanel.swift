@@ -46,6 +46,13 @@ struct NavigationCommands: Commands {
             Button("Go to Page…") { _ = try? reader?.pages.show() }
                 .keyboardShortcut("l")
                 .disabled(unavailable)
+            Divider()
+            Button("Add Bookmark") { reader?.addBookmark() }
+                .keyboardShortcut("d")
+                .disabled(reader?.canAddBookmark != true)
+            Button("Show Bookmarks") { reader?.showBookmarks() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(reader?.canShowBookmarks != true)
         }
     }
 }

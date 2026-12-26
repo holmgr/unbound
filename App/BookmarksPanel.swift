@@ -225,3 +225,27 @@ struct BookmarksPanel: View {
         }
     }
 }
+
+struct BookmarkFeedback: View {
+    let model: WindowBookmarks
+    let token: UUID
+
+    var body: some View {
+        let message = String(localized: "Bookmark saved")
+        Label(message, systemImage: "bookmark.fill")
+            .font(.headline)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.background, in: .capsule)
+            .overlay { Capsule().strokeBorder(.primary.opacity(0.5)) }
+            .padding(.bottom, 16)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("bookmarks.feedback")
+            .task(id: token) {
+                guard model.feedback == token else { return }
+                AccessibilityNotification.Announcement(message).post()
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                model.clearFeedback(token)
+            }
+    }
+}
