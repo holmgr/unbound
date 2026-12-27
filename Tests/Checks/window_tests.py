@@ -76,7 +76,9 @@ else:
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         events = (self.root / "events").read_text().splitlines()
-        self.assertEqual(sum("build-for-testing" in e for e in events), 1)
+        builds = [e for e in events if "build-for-testing" in e]
+        self.assertEqual(len(builds), 1)
+        self.assertIn(" -configuration UITest ", builds[0])
         stages = [e for e in events if 'test-without-building' in e and '-enumerate-tests' not in e]
         self.assertEqual(len(stages), 2)
         self.assertIn("-skip-testing:", stages[0])
@@ -97,7 +99,9 @@ else:
     def test_single_method_needs_only_one_xcodebuild_action(self):
         self.assertEqual(self.verify("ReaderTests/testA").returncode, 0)
         events = (self.root / "events").read_text().splitlines()
-        self.assertEqual(len([e for e in events if 'xcresulttool' not in e]), 1)
+        actions = [e for e in events if 'xcresulttool' not in e]
+        self.assertEqual(len(actions), 1)
+        self.assertIn(" -configuration UITest ", actions[0])
         self.assertNotEqual(self.verify("ReaderTests/testMissing").returncode, 0)
 
     def test_focused_selection(self):

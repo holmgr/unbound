@@ -13,6 +13,11 @@ mkdir -p .build
 xcode=(xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64)
 derived=(-derivedDataPath .build/DerivedData)
 
+# Standalone window checks also have to be safe before the scheme checks run.
+case "${1:-}" in
+    ui|audit-probe) xcode+=(-configuration UITest) ;;
+esac
+
 case "${1:-}" in
     core)
         python3 Tests/Checks/desktop.py
