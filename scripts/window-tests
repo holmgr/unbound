@@ -1,0 +1,93 @@
+"""Run under desktop.py with exclusive use of the ordinary fixture and its build."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+AUDITS = {
+    "LinkEntryTests/testAddressPanelAccessibility",
+    "WelcomeTests/testWelcomeAccessibility",
+    "WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen",
+}
+
+
+def passed(nodes):
+    for node in nodes:
+        if node["nodeType"] == "Test Case":
+            if node["result"] == "Passed":
+                yield node["nodeIdentifier"].removesuffix("()")
+        else:
+            yield from passed(node.get("children", []))
+
+
+def run_stage(command, output, selectors, expected):
+    result = subprocess.run([*command, "-resultBundlePath", output, *selectors])
+    if result.returncode:
+        return result.returncode
+    summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "tests",
+                              "--path", output], stdout=subprocess.PIPE)
+    if summary.returncode:
+        return summary.returncode
+    completed = list(passed(json.loads(summary.stdout)["testNodes"]))
+    if sorted(completed) != sorted(expected):
+        print(f"Incomplete UI evidence in {output.name} (expected {len(expected)} passes)", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(selection, build):
+    if selection == "probe":
+        with subprocess.Popen(build, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as probe:
+            report = subprocess.run([sys.executable, "scripts/audit-output.py"], stdin=probe.stdout)
+            return probe.wait() or report.returncode
+
+    derived = Path(build[build.index("-derivedDataPath") + 1])
+    results = derived / "Runs"
+    results.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(dir=results))
+    print(f"Ordinary results under {run}", flush=True)
+    if "/" in selection:
+        # A single method already has an exact inventory and no second stage.
+        command = [*build, "test", "-testPlan", "Ordinary", "-parallel-testing-enabled", "NO"]
+        return run_stage(command, run / "focused.xcresult",
+                         ["-only-testing:UnboundUITests/" + selection], {selection})
+
+    result = subprocess.run([*build, "build-for-testing", "-testPlan", "Ordinary"])
+    if result.returncode:
+        return result.returncode
+    manifests = list((derived / "Build/Products").glob("Unbound_Ordinary_*.xctestrun"))
+    if len(manifests) != 1:
+        sys.exit("Expected one Ordinary build product")
+    command = ["xcodebuild", "test-without-building", "-xctestrun", manifests[0],
+               "-destination", build[build.index("-destination") + 1], "-parallel-testing-enabled", "NO"]
+
+    inventory = run / "cases.txt"
+    subprocess.run([*command, "-enumerate-tests", "-test-enumeration-style", "flat",
+                    "-test-enumeration-format", "text", "-test-enumeration-output-path", inventory,
+                    "-resultBundlePath", run / "inventory.xcresult"], check=True)
+    cases = {line.strip().removeprefix("UnboundUITests/").removesuffix("()")
+             for line in inventory.read_text().splitlines() if line.strip().startswith("UnboundUITests/")}
+    if not AUDITS <= cases or not cases - AUDITS:
+        sys.exit("Incomplete Ordinary inventory")
+    expected = {case for case in cases if not selection or case.startswith(selection + "/")}
+    if not expected:
+        sys.exit("Unknown Ordinary test class")
+
+    # An audit failure can stall subsequent launches. Keep both stages independent.
+    status = 0
+    ordinary = expected - AUDITS
+    if ordinary:
+        selectors = (["-only-testing:UnboundUITests/" + name for name in sorted(ordinary)] if selection else
+                     ["-skip-testing:UnboundUITests/" + name for name in sorted(AUDITS)])
+        status = run_stage(command, run / "ordinary.xcresult", selectors, ordinary)
+    audits = expected & AUDITS
+    if audits:
+        selectors = ["-only-testing:UnboundUITests/" + name for name in sorted(audits)]
+        audit_status = run_stage(command, run / "audits.xcresult", selectors, audits)
+        status = status or audit_status
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], sys.argv[2:]))

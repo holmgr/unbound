@@ -6,7 +6,9 @@ import XCTest
 final class LocalReadingTests: XCTestCase {
     private let guide = "Guide-" + UUID().uuidString
 
-    func launch(_ appearance: String, data: Data = ReferenceManual.pdf(.original)) throws -> XCUIApplication {
+    private func launch(
+        _ appearance: String, data: Data = ReferenceManual.pdf(.original), openGuide: Bool = false
+    ) throws -> XCUIApplication {
         let directory = try ordinaryFolder([guide + ".pdf": data])
         let app = XCUIApplication()
         app.launchArguments = [
@@ -14,11 +16,15 @@ final class LocalReadingTests: XCTestCase {
             "-dimOriginal", "NO",
         ]
         app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
-        app.launch()
         addTeardownBlock { @MainActor in
             if app.state != .notRunning { app.terminate() }
         }
-        XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
+        if openGuide {
+            app.open(directory.appending(component: guide + ".pdf"))
+        } else {
+            app.launch()
+            XCTAssertTrue(app.staticTexts["welcome.title"].waitForExistence(timeout: 8))
+        }
         return app
     }
 
@@ -50,7 +56,7 @@ final class LocalReadingTests: XCTestCase {
             guard passage.waitForExistence(timeout: 8) else { return XCTFail("Missing Reader") }
             XCTAssertTrue((passage.value as? String)?.contains("A Field Guide to Tides") == true)
             XCTAssertFalse(app.staticTexts["welcome.title"].exists)
-            let screenshot = app.windows.firstMatch.screenshot()
+            let screenshot = try app.windows.firstMatch.ordinaryScreenshot()
             let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
             let canvas = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
             if name == "dark" {
@@ -62,6 +68,18 @@ final class LocalReadingTests: XCTestCase {
             capture.name = "Reader-\(name)"
             capture.lifetime = .keepAlways
             add(capture)
+            // Confirm keyboard delivery immediately after dismissing the real Open panel.
+            app.typeKey(.downArrow, modifierFlags: [.command, .option])
+            let second = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+            ).firstMatch
+            XCTAssertTrue(second.waitForExistence(timeout: 5))
+            // Command-Up needs focus in the native passage.
+            app.typeKey(.upArrow, modifierFlags: .command)
+            let first = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "1 of 4")
+            ).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
             app.terminate()
         }
     }
@@ -101,14 +119,14 @@ final class LocalReadingTests: XCTestCase {
         let picker = app.popovers.firstMatch
         guard picker.waitForExistence(timeout: 4) else { return XCTFail("Missing reading controls") }
         app.buttons["palette.sepia"].click()
-        let capture = XCTAttachment(screenshot: picker.screenshot())
+        let capture = try XCTAttachment(screenshot: picker.ordinaryScreenshot())
         capture.name = "Appearance-\(scheme)"
         capture.lifetime = .keepAlways
         add(capture)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         let image = try XCTUnwrap(
-            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+            NSBitmapImageRep(data: app.windows.firstMatch.ordinaryScreenshot().pngRepresentation))
         let paper = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
         XCTAssertGreaterThan(paper.redComponent, 0.88)
         XCTAssertGreaterThan(paper.redComponent - paper.blueComponent, 0.11)
@@ -120,7 +138,7 @@ final class LocalReadingTests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         let reset = try XCTUnwrap(
-            NSBitmapImageRep(data: app.windows.firstMatch.screenshot().pngRepresentation))
+            NSBitmapImageRep(data: app.windows.firstMatch.ordinaryScreenshot().pngRepresentation))
         let canvas = try reset.measuredRGB(x: reset.pixelsWide / 20, y: reset.pixelsHigh * 2 / 3)
         XCTAssertTrue(
             scheme == "dark" ? canvas.brightnessComponent < 0.26 : canvas.brightnessComponent > 0.92)
@@ -129,8 +147,7 @@ final class LocalReadingTests: XCTestCase {
 
 extension LocalReadingTests {
     func testKeyboardFindAndWrap() throws {
-        let app = try launch("dark")
-        try chooseManual(in: app)
+        let app = try launch("dark", openGuide: true)
         guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
             return XCTFail("Missing Reader")
         }
@@ -151,7 +168,7 @@ extension LocalReadingTests {
         checkStatus("Page 2")
         app.typeKey("g", modifierFlags: .command)
         checkStatus("Wrapped to page 2")
-        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.windows.firstMatch.ordinaryScreenshot())
         capture.name = "Find-dark"
         capture.lifetime = .keepAlways
         add(capture)
@@ -185,7 +202,7 @@ extension LocalReadingTests {
         let chapter = app.buttons["contents.chapter.3"]
         guard chapter.waitForExistence(timeout: 5) else { throw Missing.chapter }
         XCTAssertEqual(chapter.label, "A second observation")
-        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.sheets.firstMatch.ordinaryScreenshot())
         capture.name = "Contents-\(appearance)"
         capture.lifetime = .keepAlways
         add(capture)
@@ -220,7 +237,7 @@ extension LocalReadingTests {
         for _ in 0..<4 { app.typeKey(.downArrow, modifierFlags: []) }
         app.typeKey(.upArrow, modifierFlags: [])
         app.typeKey(.downArrow, modifierFlags: [])
-        let capture = XCTAttachment(screenshot: app.sheets.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.sheets.firstMatch.ordinaryScreenshot())
         capture.name = "Keyboard-contents"
         capture.lifetime = .keepAlways
         add(capture)
@@ -252,7 +269,7 @@ extension LocalReadingTests {
         expectPage(3)
         let original = app.descendants(matching: .any)["original.pages"]
         XCTAssertTrue(original.waitForExistence(timeout: 4))
-        let capture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let capture = try XCTAttachment(screenshot: app.windows.firstMatch.ordinaryScreenshot())
         capture.name = "Keyboard-Original"
         capture.lifetime = .keepAlways
         add(capture)

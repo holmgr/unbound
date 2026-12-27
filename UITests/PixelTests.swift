@@ -3,6 +3,14 @@ import UnboundFixtures
 import XCTest
 
 final class PixelTests: XCTestCase {
+    func testCaptureRequiresANonemptyFrameOnThePrimaryDisplay() {
+        let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        XCTAssertTrue(canCapture(CGRect(x: 50, y: 80, width: 480, height: 420), on: display))
+        XCTAssertFalse(canCapture(.zero, on: display))
+        XCTAssertFalse(canCapture(CGRect(x: -10, y: 30, width: 480, height: 420), on: display))
+        XCTAssertFalse(canCapture(CGRect(x: 1440, y: 0, width: 480, height: 420), on: display))
+    }
+
     @MainActor
     func testReadPixelsInTheScreenshotsEmbeddedProfile() throws {
         for profile in [NSColorSpace.displayP3, .sRGB] {

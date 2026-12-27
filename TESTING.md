@@ -20,6 +20,29 @@ Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, includ
 
 Run `python3 scripts/check-markdown.py` from the repository root to check local Markdown links and heading anchors without network access. The core lane also runs `python3 Tests/Checks/markdown.py` against temporary documents.
 
+### Focused scenes
+
+For each UI edit start with the narrowest applicable scene. These commands use the same SwiftUI views, synthetic inputs, filtered diagnostics and assertions as the core suite.
+
+```sh
+scripts/ui test reader
+scripts/ui preview find
+scripts/ui preview bookmarks
+scripts/ui preview open-url
+scripts/ui preview reader
+```
+
+Both modes accept all four names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
+
+| Scene | Ordinary images in Light and Dark |
+| --- | --- |
+| find | Narrow search, two images |
+| bookmarks | Consent, list, increased contrast, confirmation and empty list, ten images |
+| open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
+| reader | Welcome, reading, failed open and narrow recovery, eight images |
+
+For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Run affected native cases for those changes and keep the full integration gates.
+
 ### CI lanes
 
 The [Mac workflow](.github/workflows/mac.yml) and local checks use the same commands from the repository root. Every PR runs `core` and `app`. Run `scripts/verify ui` locally before merging a change to the app, or start the workflow manually with `ui` selected. The nightly run includes it. A manual extended run also exercises the Release package and each sanitizer in a separate job. A nightly schedule uses the repository variable `UNBOUND_NIGHTLY=true` to opt into recurring hosted compute. Leave that variable unset until the owner has allocated minutes. No result bundles, traces, snapshots or builds are uploaded.
@@ -28,7 +51,7 @@ The [Mac workflow](.github/workflows/mac.yml) and local checks use the same comm
 | --- | --- |
 | `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, benchmark calculation checks |
 | `scripts/verify app` | Scheme discovery, Debug, test build, 15-second launch check of the isolated UITest app with fatal exceptions and suppressed output, separate raster build, local Release archive and inspection |
-| `scripts/verify ui` | Logged-in ordinary window tests and pixel checks, then the accessibility audits in a second run. Add new audits to the list in the script. |
+| `scripts/verify ui` | Logged-in ordinary window tests and pixel checks, then the accessibility audits in a second run. Add new audits to the list in `scripts/window-tests`. |
 | `scripts/verify release` | Optimized Swift tests, driver and zero leaks on ordinary reader-smoke using Apple's `leaks --noContent --atExit` |
 | `scripts/verify address` | Address Sanitizer in a separate scratch directory |
 | `scripts/verify thread` | Thread Sanitizer in a separate scratch directory |
@@ -40,6 +63,14 @@ Run all applicable rows. Add coverage at the lowest level that can detect the fa
 For an intermittent audit timeout, first run the [isolated full Welcome audit](docs/progress/issue-5.md#baseline) on an unobstructed logged-in Mac. Then run `scripts/verify audit-probe action` to check one type on the same ordinary Welcome window in Light and Dark. Other available types are `parentChild`, `contrast`, `elementDetection`, `hitRegion` and `sufficientElementDescription`. Each command requires exactly one type, a successful XCTest exit and both pairs of start and finish markers. Keep local results under `.build/AuditProbe/Logs/Test`. The diagnostic uses a separate build. Always run `scripts/verify ui` for the required complete audits.
 
 Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock, occlusion and the last marker. XCTest code 1000 while enabling automation precedes the first test. Audit code −56 indicates a timed-out audit. Inspect the local result if neither is clear. Run `python3 Tests/Checks/audit_probe.py` to exercise selector and reporting failures without starting UI automation.
+
+### Native desktop coordination
+
+Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui BookmarkTests` for one class. The unfiltered command remains mandatory before integration. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
+
+One method uses a single Xcode test action. A class or full run builds once for testing and enumerates that generated Ordinary `.xctestrun`. Both execution stages reuse it. Keep the checkout stable during the build. Results in `.build/WindowTests/Runs/` must contain the selected passes, including all three audits on a full run. Zero tests, skips and a failed first stage remain failures. Use `python3 Tests/Checks/window_tests.py` for the runner controls. See the [benchmark and native pilot replay](docs/progress/pr-25.md).
+
+Local window tests, audit probes and the app lane’s 15-second launch check share a nonblocking, per-user desktop lock across checkouts. A busy fixture or a locked, asleep or unavailable display exits with 75. Record pending evidence, continue offscreen checks and repeat on an unobstructed desktop. The launch monitor needs no input and can run while locked. Explicit screenshots and audits require a nonempty target fully on the active primary display. A placement failure means the capture is unverified. Move only the ordinary fixture, then repeat. Placement cannot prove the absence of occlusion. The lock only coordinates cooperating scripts. Never kill another agent’s process, change desktop settings or use retries to erase a failed assertion. Exercise contention and interruption with `python3 Tests/Checks/desktop.py`.
 
 ## Test procedures by area
 

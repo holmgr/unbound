@@ -90,8 +90,11 @@ final class OrdinaryScene {
         guard reader.session.scope == .ordinary,
             ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1"
         else { return nil }
-        return URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+        guard let run = ProcessInfo.processInfo.environment["UNBOUND_PREVIEW_RUN"] else { return directory }
+        guard let id = UUID(uuidString: run) else { return nil }
+        return directory.appending(component: id.uuidString.lowercased())
     }
 
     @discardableResult

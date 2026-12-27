@@ -60,6 +60,7 @@ struct LinkPanel: View {
                         .accessibilityIdentifier("link.host")
                 } else {
                     Text("You’ll see the publisher here before connecting.")
+                        .fontWeight(.medium)
                         .accessibilityIdentifier("link.publisherHint")
                 }
             }

@@ -84,8 +84,8 @@ final class RememberedReadingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), bytes)
     }
 
-    private func capture(_ view: XCUIElement, _ name: String) {
-        let attachment = XCTAttachment(screenshot: view.screenshot())
+    private func capture(_ view: XCUIElement, _ name: String) throws {
+        let attachment = try XCTAttachment(screenshot: view.ordinaryScreenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -111,7 +111,7 @@ final class RememberedReadingTests: XCTestCase {
         app.typeKey("s", modifierFlags: .command)
         let confirm = app.buttons["Remember PDF"]
         guard confirm.waitForExistence(timeout: 4) else { return XCTFail("No explanation") }
-        capture(app.windows.firstMatch, "Remember-" + appearance)
+        try capture(app.windows.firstMatch, "Remember-" + appearance)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 4))
         XCTAssertTrue(remember.isEnabled)
@@ -128,12 +128,12 @@ final class RememberedReadingTests: XCTestCase {
         app.typeKey("2", modifierFlags: .command)
         XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 4))
         XCTAssertTrue(saved.waitForExistence(timeout: 4))
-        capture(app.windows.firstMatch, "Saved-" + appearance)
+        try capture(app.windows.firstMatch, "Saved-" + appearance)
         app.terminate()
         app.launch()
         let recent = app.buttons["resume.file.0"]
         guard recent.waitForExistence(timeout: 6) else { return XCTFail("Missing recent file") }
-        capture(app.windows.firstMatch, "Resume-" + appearance)
+        try capture(app.windows.firstMatch, "Resume-" + appearance)
         recent.click()
         XCTAssertTrue(target.waitForExistence(timeout: 6))
         XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 5))

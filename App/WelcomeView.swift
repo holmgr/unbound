@@ -3,8 +3,6 @@ import UnboundRendering
 import UniformTypeIdentifiers
 
 struct WelcomeView: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-
     let reader: ReaderWindow
 
     private func icon(size: CGFloat) -> some View {
@@ -37,8 +35,9 @@ struct WelcomeView: View {
             .layoutPriority(-1)
             if !recents {
                 Text("PDFs, made for reading.")
-                    .font(.title3)
-                    .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.8))
+                    .font(.title3.weight(.medium))
+                    .accessibilityIdentifier("welcome.subtitle")
+                    .foregroundStyle(.primary)
             }
             HStack(spacing: 12) {
                 Button(action: reader.choosePDF) {
