@@ -64,6 +64,10 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 **Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify progress, bookmarks, accessibility, offline status and recovery on the signed build.
 
+### Personal use during development
+
+Keep the installed reader independent of branch builds. The [shared scheme](docs/testing/app.md#build-and-launch) uses the development sandbox for both Run and optimized Profile, and a disposable library for Test. Keep Archive on the personal identity. Prepare [personal builds](README.md#use-unbound-while-developing) from a checked main revision and leave installation explicit. A local archive does not clear the signed upgrade or authentication gates.
+
 ## Follow-on work after the reader release candidate
 
 Keep these milestones outside the initial implementation scope unless requested.

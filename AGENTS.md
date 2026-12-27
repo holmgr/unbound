@@ -20,6 +20,12 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 - Use isolated temporary profiles, synthetic fixtures, virtual time and controlled local transport. Test cold restart, concurrency and cancellation. Never run against personal data, the live app profile or public servers. Keep diagnostic traces and CI artifacts redacted.
 - Script authentication outcomes only through test dependency injection. Never ship a bypass, hidden unlock flag, driver listener or test credentials. Confirm the release archive excludes the driver and fixture adapters.
 
+## Keep the installed reader separate
+
+- Use the shared scheme. Run uses Debug and Profile uses DevRelease. Both share the development identity across worktrees. Reserve the UITest identity and isolated profiles for automated window checks. See [build profiles](docs/testing/app.md#build-and-launch).
+- Never launch Release during development or verification on a personal login, including copies in build folders. Never inspect, copy, migrate or reset the personal sandbox, preferences or Keychain. Use a disposable login for signed installation and upgrade trials.
+- Stop only processes started by the current task, using their process handles. Never quit apps by name. Leave installation, replacement, signing credentials and default document associations to the owner unless explicitly authorized.
+
 ## Fast UI feedback
 
 Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks` or `reader` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
