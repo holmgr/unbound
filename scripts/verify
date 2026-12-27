@@ -24,6 +24,7 @@ case "${1:-}" in
         python3 Tests/Checks/window_tests.py
         python3 Tests/Checks/ui.py
         python3 Tests/Checks/audit_probe.py
+        python3 Tests/Checks/personal_build.py
         python3 Tests/Checks/markdown.py
         python3 scripts/check-markdown.py
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift

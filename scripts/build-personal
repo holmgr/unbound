@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Archive an exact main revision for manual installation. Never run or replace an app."""
+import argparse
+import os
+import plistlib
+import re
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def personal_revision(root):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+    if git("branch", "--show-current") != "main" or git("status", "--porcelain", "--untracked-files=all"):
+        raise SystemExit("Run from a clean main checkout.")
+    revision = git("rev-parse", "HEAD")
+    if revision != git("rev-parse", "--verify", "refs/remotes/origin/main"):
+        raise SystemExit("Fetch and fast-forward main to origin/main before building.")
+    return revision
+
+
+def check_signing(app, *, ad_hoc):
+    details = subprocess.run(["codesign", "-dv", app], check=True, capture_output=True).stderr
+    local = b"Signature=adhoc" in details.splitlines()
+    team = re.search(rb"^TeamIdentifier=[A-Z0-9]+$", details, re.MULTILINE)
+    if local != ad_hoc or (not ad_hoc and not team):
+        raise SystemExit("Unexpected signing mode or missing team. No archive retained.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    signing = parser.add_mutually_exclusive_group(required=True)
+    signing.add_argument("--ad-hoc", action="store_true", help="local evaluation only")
+    signing.add_argument("--sign", metavar="IDENTITY", help="local Apple signing identity for Xcode")
+    args = parser.parse_args()
+    root = Path.cwd()
+    if not (root / ".git").exists():
+        parser.error("Run from the repository root.")
+    revision = personal_revision(root)
+    os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    version = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
+    if version != f"Xcode {(root / '.xcode-version').read_text().strip()}\nBuild version 27C47":
+        raise SystemExit("Select the pinned Xcode version from TESTING.md.")
+
+    output = root / ".build/Personal"
+    output.mkdir(parents=True, exist_ok=True)
+    number = subprocess.check_output(["git", "rev-list", "--count", revision], text=True).strip()
+    # Export tracked sources only. Ignored local files and subsequent edits cannot enter the build.
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        stage = Path(temp)
+        source = stage / "source"
+        source.mkdir()
+        subprocess.run(["git", "archive", "--output", stage / "source.tar", revision], check=True)
+        subprocess.run(["tar", "-xf", stage / "source.tar", "-C", source], check=True)
+        archive = stage / "Unbound.xcarchive"
+        subprocess.run([
+            "xcodebuild", "-quiet", "-project", "Unbound.xcodeproj", "-scheme", "Unbound",
+            "-configuration", "Release", "-destination", "platform=macOS,arch=arm64",
+            "-derivedDataPath", stage / "DerivedData", "-archivePath", archive,
+            f"CURRENT_PROJECT_VERSION={number}", f"CODE_SIGN_IDENTITY={args.sign or '-'}",
+            "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO", "archive",
+        ], cwd=source, check=True)
+        app = archive / "Products/Applications/Unbound.app"
+        subprocess.run(["python3", "scripts/check-archive.py", app], cwd=source, check=True)
+        check_signing(app, ad_hoc=args.ad_hoc)
+        if plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleVersion"] != number:
+            raise SystemExit("Unexpected build number. No archive retained.")
+        # Each run gets a new directory, including repeated builds of the same revision.
+        folder = Path(tempfile.mkdtemp(prefix=f"{revision}-", dir=output))
+        archive.rename(folder / archive.name)
+    print(f"Build {number} from {revision}. Copy Unbound.app in Finder from this folder")
+    print(folder / app.parent.relative_to(stage))
+
+
+if __name__ == "__main__":
+    main()

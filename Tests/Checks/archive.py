@@ -1,6 +1,7 @@
 """Integration tests against a local ad hoc Release archive and the UI test bundle."""
 from pathlib import Path
 import plistlib
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,13 @@ class ArchiveChecks(unittest.TestCase):
     def test_release(self):
         result = check(ARCHIVE)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ad_hoc_archive_cannot_satisfy_personal_team_signing(self):
+        verify = runpy.run_path("scripts/build-personal").get("check_signing")
+        self.assertIsNotNone(verify)
+        verify(ARCHIVE, ad_hoc=True)
+        with self.assertRaisesRegex(SystemExit, "signing"):
+            verify(ARCHIVE, ad_hoc=False)
 
     def test_rejects_test_profile(self):
         result = check(TEST_APP)
