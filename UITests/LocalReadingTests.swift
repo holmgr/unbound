@@ -45,43 +45,48 @@ final class LocalReadingTests: XCTestCase {
 
     private enum Missing: Error { case sheet, guide, contents, chapter }
 
-    func testOpenOrdinaryManualUsingTheFileMenuInBothAppearances() throws {
-        for name in ["light", "dark"] {
-            let app = try launch(name)
-            guard app.buttons["welcome.open"].waitForExistence(timeout: 3) else {
-                return XCTFail("Missing Open PDF action")
-            }
-            try chooseManual(in: app)
-            let passage = app.textViews["reader.passage"]
-            guard passage.waitForExistence(timeout: 8) else { return XCTFail("Missing Reader") }
-            XCTAssertTrue((passage.value as? String)?.contains("A Field Guide to Tides") == true)
-            XCTAssertFalse(app.staticTexts["welcome.title"].exists)
-            let screenshot = try app.windows.firstMatch.ordinaryScreenshot()
-            let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
-            let canvas = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
-            if name == "dark" {
-                XCTAssertLessThan(canvas.brightnessComponent, 0.26)
-            } else {
-                XCTAssertGreaterThan(canvas.brightnessComponent, 0.92)
-            }
-            let capture = XCTAttachment(screenshot: screenshot)
-            capture.name = "Reader-\(name)"
-            capture.lifetime = .keepAlways
-            add(capture)
-            // Confirm keyboard delivery immediately after dismissing the real Open panel.
-            app.typeKey(.downArrow, modifierFlags: [.command, .option])
-            let second = app.staticTexts.matching(
-                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
-            ).firstMatch
-            XCTAssertTrue(second.waitForExistence(timeout: 5))
-            // Command-Up needs focus in the native passage.
-            app.typeKey(.upArrow, modifierFlags: .command)
-            let first = app.staticTexts.matching(
-                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "1 of 4")
-            ).firstMatch
-            XCTAssertTrue(first.waitForExistence(timeout: 5))
-            app.terminate()
+    func testOpenOrdinaryManualUsingTheFileMenuInLightMode() throws {
+        try checkFileMenuOpen("light")
+    }
+
+    func testOpenOrdinaryManualUsingTheFileMenuInDarkMode() throws {
+        try checkFileMenuOpen("dark")
+    }
+
+    private func checkFileMenuOpen(_ name: String) throws {
+        let app = try launch(name)
+        guard app.buttons["welcome.open"].waitForExistence(timeout: 3) else {
+            return XCTFail("Missing Open PDF action")
         }
+        try chooseManual(in: app)
+        let passage = app.textViews["reader.passage"]
+        guard passage.waitForExistence(timeout: 8) else { return XCTFail("Missing Reader") }
+        XCTAssertTrue((passage.value as? String)?.contains("A Field Guide to Tides") == true)
+        XCTAssertFalse(app.staticTexts["welcome.title"].exists)
+        let screenshot = try app.windows.firstMatch.ordinaryScreenshot()
+        let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
+        let canvas = try image.measuredRGB(x: image.pixelsWide / 20, y: image.pixelsHigh * 2 / 3)
+        if name == "dark" {
+            XCTAssertLessThan(canvas.brightnessComponent, 0.26)
+        } else {
+            XCTAssertGreaterThan(canvas.brightnessComponent, 0.92)
+        }
+        let capture = XCTAttachment(screenshot: screenshot)
+        capture.name = "Reader-\(name)"
+        capture.lifetime = .keepAlways
+        add(capture)
+        // Confirm keyboard delivery immediately after dismissing the real Open panel.
+        app.typeKey(.downArrow, modifierFlags: [.command, .option])
+        let second = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        // Command-Up needs focus in the native passage.
+        app.typeKey(.upArrow, modifierFlags: .command)
+        let first = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "1 of 4")
+        ).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
     }
 
     func testCancelAndInvalidInputReturnToAnAccessibleOpenAction() throws {
