@@ -10,7 +10,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>Alternate</string>
+            <string>$(DOCUMENT_HANDLER_RANK)</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.adobe.pdf</string>
@@ -22,7 +22,7 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>
-            <string>Alternate</string>
+            <string>$(DOCUMENT_HANDLER_RANK)</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.apple.web-internet-location</string>

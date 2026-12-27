@@ -49,8 +49,8 @@ The [Mac workflow](.github/workflows/mac.yml) and local checks use the same comm
 
 | Command | Evidence |
 | --- | --- |
-| `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, benchmark calculation checks |
-| `scripts/verify app` | Scheme discovery, Debug, test build, 15-second launch check of the isolated UITest app with fatal exceptions and suppressed output, separate raster build, local Release archive and inspection |
+| `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, personal build source checks, benchmark calculation checks |
+| `scripts/verify app` | Scheme discovery, Debug and optimized DevRelease, test build, profile isolation, 15-second launch check of the isolated UITest app with fatal exceptions and suppressed output, separate raster build, local Release archive and inspection |
 | `scripts/verify ui` | Logged-in ordinary window tests and pixel checks, then the accessibility audits in a second run. Add new audits to the list in `scripts/window-tests`. |
 | `scripts/verify release` | Optimized Swift tests, driver and zero leaks on ordinary reader-smoke using Apple's `leaks --noContent --atExit` |
 | `scripts/verify address` | Address Sanitizer in a separate scratch directory |
@@ -79,6 +79,10 @@ Local window tests, audit probes and the app lane’s 15-second launch check sha
 ### Native app
 
 [Build the app and check ordinary windows, opening, navigation and archives](docs/testing/app.md).
+
+### Personal build
+
+Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and feature-branch cases using temporary repositories. Follow the [personal build instructions](README.md#use-unbound-while-developing) from a clean main checkout after verification. The helper archives and checks the selected commit without installing or launching it. Rehearse installation and upgrades only in a dedicated test login as described in [Build and launch](docs/testing/app.md#build-and-launch). Ad hoc archive checks do not verify provisioned authentication.
 
 ### Catalog upgrades
 

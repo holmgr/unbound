@@ -18,6 +18,7 @@ class AuditProbeTests(unittest.TestCase):
             runner = Path(work) / "xcodebuild"
             runner.write_text("""#!/bin/bash
 if [[ $1 == -version ]]; then printf 'Xcode 27.3\\nBuild version 27C47\\n'; exit; fi
+[[ " $* " == *" -configuration UITest "* ]] || exit 78
 echo 'PRIVATE-MARKER' >&2
 echo "$LINES"
 exit "$RESULT"

@@ -58,6 +58,11 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         activity: SystemPublisherActivity(identifier: Bundle.main.bundleIdentifier ?? "com.holmgr.Unbound"))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if UNBOUND_DEVELOPMENT
+            NSApp.dockTile.badgeLabel = "DEV"
+        #elseif ORDINARY_FIXTURE
+            NSApp.dockTile.badgeLabel = "TEST"
+        #endif
         #if !ORDINARY_FIXTURE
             Task { try? await protectedLibrary.resumePrivateRemoval() }
         #endif

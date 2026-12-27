@@ -13,12 +13,18 @@ mkdir -p .build
 xcode=(xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64)
 derived=(-derivedDataPath .build/DerivedData)
 
+# Standalone window checks also have to be safe before the scheme checks run.
+case "${1:-}" in
+    ui|audit-probe) xcode+=(-configuration UITest) ;;
+esac
+
 case "${1:-}" in
     core)
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
         python3 Tests/Checks/ui.py
         python3 Tests/Checks/audit_probe.py
+        python3 Tests/Checks/personal_build.py
         python3 Tests/Checks/markdown.py
         python3 scripts/check-markdown.py
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
@@ -31,12 +37,14 @@ case "${1:-}" in
     app)
         xcodebuild -list -project Unbound.xcodeproj
         "${xcode[@]}" "${derived[@]}" -configuration Debug build
+        "${xcode[@]}" "${derived[@]}" -configuration DevRelease build
         "${xcode[@]}" "${derived[@]}" build-for-testing -testPlan Ordinary
+        python3 Tests/Checks/build_profiles.py
         python3 Tests/Checks/launch.py
         python3 scripts/desktop.py launch python3 scripts/check-launch.py
         "${xcode[@]}" -derivedDataPath .build/Raster -configuration Debug \
             EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon build
-        raster=.build/Raster/Build/Products/Debug/Unbound.app/Contents
+        raster=".build/Raster/Build/Products/Debug/Unbound Dev.app/Contents"
         test "$(plutil -extract CFBundleIconName raw "$raster/Info.plist")" = AppIcon
         test -f "$raster/Resources/AppIcon.icns"
         test ! -f "$raster/Resources/Unbound.icns"
