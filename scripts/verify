@@ -31,12 +31,14 @@ case "${1:-}" in
     app)
         xcodebuild -list -project Unbound.xcodeproj
         "${xcode[@]}" "${derived[@]}" -configuration Debug build
+        "${xcode[@]}" "${derived[@]}" -configuration DevRelease build
         "${xcode[@]}" "${derived[@]}" build-for-testing -testPlan Ordinary
+        python3 Tests/Checks/build_profiles.py
         python3 Tests/Checks/launch.py
         python3 scripts/desktop.py launch python3 scripts/check-launch.py
         "${xcode[@]}" -derivedDataPath .build/Raster -configuration Debug \
             EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon build
-        raster=.build/Raster/Build/Products/Debug/Unbound.app/Contents
+        raster=".build/Raster/Build/Products/Debug/Unbound Dev.app/Contents"
         test "$(plutil -extract CFBundleIconName raw "$raster/Info.plist")" = AppIcon
         test -f "$raster/Resources/AppIcon.icns"
         test ! -f "$raster/Resources/Unbound.icns"

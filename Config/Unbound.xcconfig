@@ -1,11 +1,13 @@
-PRODUCT_NAME = Unbound
-PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.Unbound$(PROFILE_SUFFIX)
+// New configurations inherit the development identity. Only Release opts into personal data.
+PRODUCT_NAME = Unbound Dev
+PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.Unbound.Development
+DOCUMENT_HANDLER_RANK = None
 MARKETING_VERSION = 0.1
 CURRENT_PROJECT_VERSION = 1
 GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = Config/Info.plist
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.books
-INFOPLIST_KEY_CFBundleDisplayName = Unbound
+INFOPLIST_KEY_CFBundleDisplayName = $(PRODUCT_NAME)
 ENABLE_APP_SANDBOX = YES
 ENABLE_HARDENED_RUNTIME = YES
 ENABLE_USER_SELECTED_FILES = readonly

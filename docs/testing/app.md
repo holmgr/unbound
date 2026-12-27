@@ -7,11 +7,18 @@ Run commands from the repository root after [bootstrap](../../TESTING.md#bootstr
 ```sh
 xcodebuild -list -project Unbound.xcodeproj
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Debug build
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration DevRelease build
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
+python3 Tests/Checks/build_profiles.py
 scripts/verify ui
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData -configuration Release -archivePath .build/Unbound.xcarchive archive
 ```
 
-Debug and UITest use separate bundle identifiers. The Ordinary plan requires a logged-in display. Its window screenshots and Xcode-generated diagnostics stay local. Keep protected tests out of this plan. Examine appearances in the resulting test bundle. To verify the raster catalog separately, use the Debug command with `-derivedDataPath .build/Raster` in place of its usual derived data directory and append `EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon`. Separate output directories prevent stale ICNS files from previous builds. Normal app builds use only the layered icon. Local archives use ad hoc signing. Never distribute them.
+The shared scheme runs Debug and profiles DevRelease. Both produce `Unbound Dev.app` and share the development sandbox across worktrees. Quit one before opening another. Only Archive uses Release. The Ordinary plan uses UITest, displayed as Unbound Test, with its own bundle identifier and disposable library. The test product path stays `UITest/Unbound.app` for the launch monitor. The app lane checks the scheme, defaults, optimization, actual names, identifiers, sandbox and document ranks before its launch check.
+
+On a dedicated test login with synthetic documents, check the DEV and TEST Dock badges and confirm that only Release advertises itself as an alternate PDF and web location viewer. In the Ordinary plan, `FileEventTests` must still open both types explicitly. For a signed side-by-side trial, use that disposable login only. Open different documents in the installed reader and the development build, save different appearances and positions, quit both, and confirm their separate histories after relaunch. Repeat with Product → Profile and confirm it resumes the development library. Never use a personal library for this trial.
+
+The Ordinary plan requires a logged-in display. Its window screenshots and Xcode-generated diagnostics stay local. Keep protected tests out of this plan. Examine appearances in the resulting test bundle. To verify the raster catalog separately, use the Debug command with `-derivedDataPath .build/Raster` in place of its usual derived data directory and append `EXCLUDED_SOURCE_FILE_NAMES=Unbound.icon ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon`. Separate output directories prevent stale ICNS files from previous builds. Normal app builds use only the layered icon. Local archives use ad hoc signing. Never distribute them.
 
 Run `WelcomeTests/testWelcomeAccessibility`, `WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen` and `WelcomeTests/testWelcomeInBothAppearances` in the Ordinary plan. Require named Reader window and Welcome groups, a single Unbound heading, no separate decorative icon and an available Open button. Keep Apple’s complete audit enabled in both appearances, including with the pointer over Open PDF long enough for system hover help. Confirm contrast and inspect the window captures. Check the reading order separately with VoiceOver.
 

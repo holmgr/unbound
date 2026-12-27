@@ -20,7 +20,7 @@
          <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000001" BuildableName="Unbound.app" BlueprintName="Unbound" ReferencedContainer="container:Unbound.xcodeproj"/>
       </BuildableProductRunnable>
    </LaunchAction>
-   <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
+   <ProfileAction buildConfiguration="DevRelease" shouldUseLaunchSchemeArgsEnv="YES" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
       <BuildableProductRunnable runnableDebuggingMode="0">
          <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000001" BuildableName="Unbound.app" BlueprintName="Unbound" ReferencedContainer="container:Unbound.xcodeproj"/>
       </BuildableProductRunnable>

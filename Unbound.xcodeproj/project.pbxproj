@@ -159,6 +159,24 @@
 			};
 			name = Release;
 		};
+		D10000000000000000000003 /* DevRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				CODE_SIGN_IDENTITY = "-";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = DevRelease;
+		};
 		D10000000000000000000002 /* UITest */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -183,7 +201,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = F00000000000000000000005;
 			buildSettings = {
-				PROFILE_SUFFIX = ".Development";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "UNBOUND_DEVELOPMENT $(inherited)";
 			};
 			name = Debug;
 		};
@@ -191,16 +209,28 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = F00000000000000000000005;
 			buildSettings = {
-				PROFILE_SUFFIX = "";
+				PRODUCT_NAME = Unbound;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.Unbound;
+				DOCUMENT_HANDLER_RANK = Alternate;
 			};
 			name = Release;
+		};
+		D11000000000000000000003 /* DevRelease */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F00000000000000000000005;
+			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "UNBOUND_DEVELOPMENT $(inherited)";
+			};
+			name = DevRelease;
 		};
 		D11000000000000000000002 /* UITest */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = F00000000000000000000005;
 			buildSettings = {
-				PROFILE_SUFFIX = ".UIFixture";
-			SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ORDINARY_FIXTURE $(inherited)";
+				PRODUCT_NAME = Unbound;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.Unbound.UIFixture;
+				INFOPLIST_KEY_CFBundleDisplayName = "Unbound Test";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ORDINARY_FIXTURE $(inherited)";
 			};
 			name = UITest;
 		};
@@ -224,6 +254,16 @@
 			};
 			name = Release;
 		};
+		D12000000000000000000003 /* DevRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.holmgr.UnboundUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Unbound;
+			};
+			name = DevRelease;
+		};
 		D12000000000000000000002 /* UITest */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -237,9 +277,9 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		D00000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D10000000000000000000000, D10000000000000000000001, D10000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		D00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (D11000000000000000000000, D11000000000000000000001, D11000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		D00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (D12000000000000000000000, D12000000000000000000001, D12000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D00000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D10000000000000000000000, D10000000000000000000001, D10000000000000000000003, D10000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		D00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (D11000000000000000000000, D11000000000000000000001, D11000000000000000000003, D11000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		D00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (D12000000000000000000000, D12000000000000000000001, D12000000000000000000003, D12000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 /* End XCConfigurationList section */
 
 		E00000000000000000000000 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
