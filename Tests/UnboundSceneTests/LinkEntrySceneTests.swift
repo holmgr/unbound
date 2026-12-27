@@ -167,7 +167,7 @@ func ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize() async throws {
         #expect(available.contains(secondaryFrame) && available.contains(primaryFrame))
         #expect(!primaryFrame.intersects(secondaryFrame))
         #expect(abs(primaryFrame.midY - secondaryFrame.midY) <= 1)
-        try scene.snapshot("welcome-link")
+        try scene.checkTextContrast("welcome-link", labels: ["welcome.subtitle"])
         #expect(active.accessibilityPerformPress?() == true)
         let draft = try #require(scene.reader.linkDraft)
         #expect(draft.text.isEmpty && scene.reader.display.reading == nil)
@@ -204,6 +204,11 @@ func emptyLinkPanelKeepsLegibleHintsWithIncreasedContrast() async throws {
 
 extension OrdinaryScene {
     fileprivate func checkEmptyLinkPanel(_ name: String) throws {
+        try checkTextContrast(
+            name, labels: ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"])
+    }
+
+    fileprivate func checkTextContrast(_ name: String, labels: [String]) throws {
         let native = try snapshot(name)
         // Draw directly into a 1× bitmap. Scaling down an existing Retina image changes the ink.
         let size = view.bounds.size
@@ -215,7 +220,7 @@ extension OrdinaryScene {
         view.cacheDisplay(in: view.bounds, to: standard)
         let available = window.convertToScreen(view.convert(view.bounds, to: nil))
         var readings = [String]()
-        for id in ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"] {
+        for id in labels {
             let label = try #require(element(id))
             let frame = try #require(label.accessibilityFrame?())
             #expect(available.contains(frame))
