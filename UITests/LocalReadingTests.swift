@@ -106,8 +106,7 @@ final class LocalReadingTests: XCTestCase {
     func testReadingAppearanceInLightMode() throws { try checkAppearance("light") }
 
     private func checkAppearance(_ scheme: String) throws {
-        let app = try launch(scheme)
-        try chooseManual(in: app)
+        let app = try launch(scheme, openGuide: true)
         let button = app.buttons["toolbar.typography"]
         guard button.waitForExistence(timeout: 5) else { return XCTFail("Missing appearance control") }
         app.typeKey("=", modifierFlags: .command)
@@ -189,7 +188,6 @@ extension LocalReadingTests {
 
 extension LocalReadingTests {
     private func contents(in app: XCUIApplication, appearance: String) throws -> XCUIElement {
-        try chooseManual(in: app)
         let button = app.buttons["toolbar.contents"]
         guard button.waitForExistence(timeout: 5) else { throw Missing.contents }
         if appearance == "dark" {
@@ -210,7 +208,7 @@ extension LocalReadingTests {
     }
 
     func testGoToPageByKeyboard() throws {
-        let app = try launch("dark")
+        let app = try launch("dark", openGuide: true)
         let field = try contents(in: app, appearance: "dark")
         app.typeText("5")
         app.typeKey(.return, modifierFlags: [])
@@ -223,7 +221,7 @@ extension LocalReadingTests {
     }
 
     func testOpenChapterFromTheToolbar() throws {
-        let app = try launch("light")
+        let app = try launch("light", openGuide: true)
         let field = try contents(in: app, appearance: "light")
         app.buttons["contents.chapter.3"].click()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
@@ -231,7 +229,7 @@ extension LocalReadingTests {
     }
 
     func testChooseChapterUsingArrowKeys() throws {
-        let app = try launch("dark")
+        let app = try launch("dark", openGuide: true)
         let field = try contents(in: app, appearance: "dark")
         XCTAssertEqual(field.label, "Go to page")
         for _ in 0..<4 { app.typeKey(.downArrow, modifierFlags: []) }
@@ -249,8 +247,7 @@ extension LocalReadingTests {
 
 extension LocalReadingTests {
     func testKeyboardSwitchesBetweenTheDiagramAndReading() throws {
-        let app = try launch("light")
-        try chooseManual(in: app)
+        let app = try launch("light", openGuide: true)
         let text = app.textViews["reader.passage"]
         guard text.waitForExistence(timeout: 6) else { return XCTFail("Missing Reader") }
         func expectPage(_ index: Int, line: UInt = #line) {
