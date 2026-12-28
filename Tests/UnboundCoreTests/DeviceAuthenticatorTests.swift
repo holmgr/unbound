@@ -417,7 +417,9 @@ private actor PausingDeletion: OwnerChallenge {
     func invalidate() {}
 }
 
-@Test(.libraryFixture, arguments: [false, true]) @MainActor
+// This test must reach key deletion before the short drain deadline. Another
+// fixture can intentionally suspend the shared storage executor during setup.
+@Test(.isolatedLibraryFixture, arguments: [false, true]) @MainActor
 func privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion(retry: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
