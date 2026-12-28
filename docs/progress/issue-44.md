@@ -72,3 +72,20 @@ scripts/ui preview find
 ```
 
 All three filters passed (24, 3 and 5 tests). All five preview sets passed after the Library fix. Inspected 48 ordinary images in both appearances and compared long-title controls at 480, 880 and 1200 pt, including increased contrast with right-to-left layout. Private checks were capture-free. Live VoiceOver, Full Keyboard Access, hardware authentication and translated strings remain manual.
+
+### Independent review and local verification · 2026-12-28 · M4
+
+Reviewed the cumulative diff against `39e88f2`. The independent reviewer found no blocking defect at `78aa11c` and requested stronger evidence for compact controls and cancellation from a noninitial row. `e1c819d` exercises page, mode, Find and the appearance presentation request in a 480 pt host. `4d70e83` verifies that the second bookmark remains selected after Return and Escape. Independent re-review of both changes, including the final bookmark test blob, found no remaining actionable issues.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'compactControlsRouteInput|readingControlsStayVisible'
+scripts/verify core
+scripts/verify app
+scripts/verify ui
+scripts/verify ui BookmarkTests/testQuickAddsKeepReadingAndTheToolbarOpensTheList
+scripts/verify ui LibraryTests/testLibraryCoversCurrentReadingAndReopensTheSavedPDF
+git diff --check origin/main HEAD
+python3 scripts/check-markdown.py
+```
+
+All passed locally. The final core run counted 756 Swift tests plus the driver and repository checks. The app lane passed the isolated launch, archive and exclusion checks on the final code. The unfiltered UI run on `405131e` passed 35 ordinary cases and four accessibility audits. After the covered-layout correction and review additions, both affected native cases passed again on the final code. The entire native suite was not repeated after those changes. Local logs are under `.build/44-*.log`. The manual checks above and GitHub verification are separate. No signed installation or distribution.
