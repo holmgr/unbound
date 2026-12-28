@@ -23,8 +23,19 @@ class PreviewTests(unittest.TestCase):
 set -eu
 if [[ ${UNBOUND_ORDINARY_PREVIEWS:-} == 1 ]]; then
     cd ".build/OrdinaryScene/$UNBOUND_PREVIEW_RUN"
-    echo image > find-light.png
-    if [[ $MODE != incomplete ]]; then echo image > find-dark.png; fi
+    if [[ $4 == *ordinarySceneLibraryAndContinueInTheWindow* ]]; then
+        [[ $4 == *ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery* &&
+           $4 == *ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank* ]]
+        for name in window-{continue,library}-{480,880,1200} {window-,}{recover,return}-480; do
+            echo image > "$name-light.png"
+            if [[ $MODE != incomplete || $name != window-return-480 ]]; then
+                echo image > "$name-dark.png"
+            fi
+        done
+    else
+        echo image > find-light.png
+        if [[ $MODE != incomplete ]]; then echo image > find-dark.png; fi
+    fi
 fi
 if [[ $MODE == failed ]]; then exit 1; fi
 """)
@@ -52,6 +63,21 @@ if [[ $MODE == failed ]]; then exit 1; fi
         self.assertFalse((self.root / ".build").exists())
         for args in (("preview", "private"), ("test", ".*"), ("preview", "find", "extra")):
             self.assertEqual(self.invoke(*args).returncode, 2)
+
+    def test_library_includes_both_surfaces_recovery_and_keyboard_return(self):
+        self.assertEqual(self.invoke("test", "library").returncode, 0)
+        self.assertFalse((self.root / ".build").exists())
+        result = self.invoke("preview", "library")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = {Path(p).name for p in result.stdout.splitlines() if p.endswith(".png")}
+        self.assertEqual(len(paths), 20)
+        self.assertIn("window-continue-480-light.png", paths)
+        self.assertIn("window-library-1200-dark.png", paths)
+        self.assertIn("recover-480-dark.png", paths)
+        self.assertIn("window-return-480-light.png", paths)
+        missing = self.invoke("preview", "library", mode="incomplete")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertNotIn(".png", missing.stdout)
 
 
 if __name__ == "__main__":

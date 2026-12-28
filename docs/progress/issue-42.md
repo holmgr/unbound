@@ -898,3 +898,14 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryKeepsThePublisher|ordinarySceneLibraryDropsAnOfflineClaim|libraryWaitsForBothListings|ordinarySceneLibraryAndContinueInTheWindow|privateLibraryClearsTheNative|privateLibraryManages|privateLinkedLibrary|LibrarySearchTests|LinkedListTests|LibraryChangesTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Focused replay
+
+The control for a new Library scene failed on the unknown command before registration. Both modes now use the same three ordinary hosted cases. Preview checks twenty fresh files in both appearances for both surfaces at 480 × 420, 880 × 720 and 1200 × 900 content sizes and for compact recovery and keyboard return. The frame images include the toolbar in addition to that size. All three Python controls passed, including suppressing the entire set when the Dark window return was missing. The real preview and assertion-only runs passed three tests each. Inspected all twenty images. The separate post-integration LibraryTests invocation returned 75 at the desktop guard before launch. The display was unavailable. The final native run remains pending.
+
+```sh
+python3 Tests/Checks/ui.py
+scripts/ui preview library
+scripts/ui test library
+scripts/verify ui LibraryTests
+```

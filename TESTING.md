@@ -30,9 +30,10 @@ scripts/ui preview find
 scripts/ui preview bookmarks
 scripts/ui preview open-url
 scripts/ui preview reader
+scripts/ui preview library
 ```
 
-Both modes accept all four names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
+Both modes accept all five names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
 
 | Scene | Ordinary images in Light and Dark |
 | --- | --- |
@@ -40,6 +41,7 @@ Both modes accept all four names. `test` suppresses file export. `preview` print
 | bookmarks | Consent, list, increased contrast, confirmation and empty list, ten images |
 | open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
 | reader | Welcome, reading, failed open and narrow recovery, eight images |
+| library | Continue Reading and Library at 480, 880 and 1200 points, compact recovery and keyboard return with and without the toolbar, twenty images |
 
 For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Run affected native cases for those changes and keep the full integration gates.
 

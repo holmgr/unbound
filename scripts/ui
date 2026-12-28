@@ -19,6 +19,12 @@ SCENES = {
                    "bookmarks-confirm", "bookmarks-empty"]),
     "reader": ("ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances",
                ["welcome", "reading", "recovery", "narrow"]),
+    "library": ("ordinarySceneLibraryAndContinueInTheWindow|"
+                "ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery|"
+                "ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank",
+                ["window-continue-480", "window-continue-880", "window-continue-1200",
+                 "window-library-480", "window-library-880", "window-library-1200",
+                 "window-recover-480", "window-return-480", "recover-480", "return-480"]),
 }
 
 

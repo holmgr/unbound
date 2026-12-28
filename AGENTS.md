@@ -28,7 +28,7 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 
 ## Fast UI feedback
 
-Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks` or `reader` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
+Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
 Use `scripts/verify ui ClassTests/testMethod` for the affected native tests when editing keyboard delivery, menus, panels, window behavior or displayed pixels. A busy or blocked desktop leaves the native check pending. Continue independent work and retry on a free desktop. Reserve the complete `scripts/verify ui` for integration before merging app changes. Keep the full PR, accessibility and release checks.
 
