@@ -31,8 +31,10 @@ import os
         try? FileManager.default.removeItem(at: root)
     }
 
-    func open(_ index: Int = 0, updates: UpdatePreference = .manualOnly) async throws {
-        let address = "https://manuals.example.com/book?private=\(index)"
+    func open(
+        _ index: Int = 0, host: String = "manuals.example.com", updates: UpdatePreference = .manualOnly
+    ) async throws {
+        let address = "https://\(host)/book?private=\(index)"
         let draft = try #require(reader.enterLink(address))
         try draft.choose(updates)
         let task = try #require(reader.submitLink(draft))
@@ -95,7 +97,8 @@ extension OrdinaryScene {
     /// Measure the text strokes inside an accessibility frame, excluding
     /// adjacent symbols. Compare against the empty margin in the same row.
     func checkInk(
-        in frame: NSRect, against bitmap: NSBitmapImageRep, excludingLeading: CGFloat, trailing: CGFloat
+        in frame: NSRect, against bitmap: NSBitmapImageRep, excludingLeading: CGFloat, trailing: CGFloat,
+        minimum: CGFloat = 4.5
     ) throws {
         let local = view.convert(window.convertFromScreen(frame), from: nil)
         let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
@@ -118,7 +121,7 @@ extension OrdinaryScene {
         for row in (y - radius)...(y + radius) {
             for x in minX..<maxX {
                 let ink = try luminance(x, row)
-                if (max(ink, background) + 0.05) / (min(ink, background) + 0.05) >= 4.5 {
+                if (max(ink, background) + 0.05) / (min(ink, background) + 0.05) >= minimum {
                     strokes += 1
                 }
             }

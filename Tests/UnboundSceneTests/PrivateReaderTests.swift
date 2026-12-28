@@ -26,7 +26,7 @@ import UnboundRendering
         try ReferenceManual.pdf(.original, sentinel: marker).write(to: manual)
     }
 
-    func create(dark: Bool) throws -> (PrivateReading, ShieldedHost) {
+    func create(dark: Bool, toolbar: Bool = false) throws -> (PrivateReading, ShieldedHost) {
         let session = WindowSession(
             scope: .protected, id: saved.flatMap(UUID.init(uuidString:)) ?? UUID(),
             authenticator: owner)
@@ -36,6 +36,7 @@ import UnboundRendering
         let reading = PrivateReading(protection: protection, surface: surface, store: store)
         let host = ShieldedHost(dark: dark) {
             PrivateReader(reading: reading, windows: windows, restoration: restoration)
+                .environment(\.usesWindowToolbar, toolbar)
         }
         return (reading, host)
     }
@@ -329,8 +330,8 @@ func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool
     #expect(reader.menuFiles.isEmpty)
 }
 
-@Test(.hostedScene) @MainActor
-func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock(toolbar: Bool) async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
     let seed = WindowSession(scope: .protected, authenticator: profile.owner)
@@ -345,7 +346,26 @@ func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock() asy
     let source = try PublisherURL("https://manuals.example.com/current?v=" + secret.uuidString)
     _ = try await seed.openLink(source, using: client, updates: .manualOnly)
     seed.close()
-    let (book, host) = try profile.create(dark: true)
+    let (book, host) = try profile.create(dark: true, toolbar: toolbar)
+    func checkToolbar(_ first: String, _ second: String, at location: SourceLocation = #_sourceLocation)
+        async throws
+    {
+        guard toolbar else { return }
+        host.window.setContentSize(NSSize(width: 480, height: 420))
+        try await host.settle(at: location) {
+            guard let bar = host.window.toolbar, bar.isVisible, host.view.bounds.width == 480 else {
+                return false
+            }
+            return bar.items.count == bar.visibleItems?.count
+        }
+        let controls = host.elements(windowRoot: true)
+        for id in ["private.lock", first, second] {
+            let item = try #require(controls.first { $0.accessibilityIdentifier?() == id })
+            let frame = try #require(item.accessibilityFrame?())
+            #expect(!frame.isEmpty && host.window.frame.contains(frame), sourceLocation: location)
+            #expect(item.isAccessibilityEnabled?() == true, sourceLocation: location)
+        }
+    }
     defer {
         book.reader.close()
         host.window.close()
@@ -356,10 +376,12 @@ func privateLinkedLibraryClearsSavedTitlesAndSuppressesHelpAtUnlockAndLock() asy
     try await host.settle { host.element("resume.link.0") != nil }
     #expect(host.exposes(profile.marker) && !host.exposes(secret))
     #expect(host.element("resume.link.0")?.accessibilityHelp?() == nil)
+    try await checkToolbar("welcome.open", "welcome.link")
     try #require(host.press("resume.all"))
     try await host.settle { host.element("library.link.0") != nil }
     #expect(host.exposes(profile.marker) && !host.exposes(secret))
     #expect(host.element("library.link.0")?.accessibilityHelp?() == nil)
+    try await checkToolbar("library.storage", "library.done")
     profile.app.post(name: NSApplication.willResignActiveNotification, object: nil)
     #expect(book.reader.library.recents.isEmpty && book.reader.libraryID == nil)
     try await host.settle { host.element("private.unlock") != nil }

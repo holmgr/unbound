@@ -30,9 +30,10 @@ scripts/ui preview find
 scripts/ui preview bookmarks
 scripts/ui preview open-url
 scripts/ui preview reader
+scripts/ui preview library
 ```
 
-Both modes accept all four names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
+Both modes accept all five names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
 
 | Scene | Ordinary images in Light and Dark |
 | --- | --- |
@@ -40,6 +41,7 @@ Both modes accept all four names. `test` suppresses file export. `preview` print
 | bookmarks | Consent, list, increased contrast, confirmation and empty list, ten images |
 | open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
 | reader | Welcome, reading, failed open and narrow recovery, eight images |
+| library | Continue Reading and Library at 480, 880 and 1200 points, compact recovery and keyboard return with and without the toolbar, twenty images |
 
 For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Run affected native cases for those changes and keep the full integration gates.
 
@@ -68,7 +70,7 @@ Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock
 
 Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui BookmarkTests` for one class. The unfiltered command remains mandatory before integration. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
 
-One method uses a single Xcode test action. A class or full run builds once for testing and enumerates that generated Ordinary `.xctestrun`. Both execution stages reuse it. Keep the checkout stable during the build. Results in `.build/WindowTests/Runs/` must contain the selected passes, including all three audits on a full run. Zero tests, skips and a failed first stage remain failures. Use `python3 Tests/Checks/window_tests.py` for the runner controls. See the [benchmark and native pilot replay](docs/progress/pr-25.md).
+One method uses a single Xcode test action. A class or full run builds once for testing and enumerates that generated Ordinary `.xctestrun`. Both execution stages reuse it. Keep the checkout stable during the build. Results in `.build/WindowTests/Runs/` must contain the selected passes, including all four audits on a full run. The Library audit covers populated Continue Reading and Library in both appearances. Zero tests, skips and a failed first stage remain failures. Use `python3 Tests/Checks/window_tests.py` for the runner controls. See the [benchmark and native pilot replay](docs/progress/pr-25.md).
 
 Local window tests, audit probes and the app lane’s 15-second launch check share a nonblocking, per-user desktop lock across checkouts. A busy fixture or a locked, asleep or unavailable display exits with 75. Record pending evidence, continue offscreen checks and repeat on an unobstructed desktop. The launch monitor needs no input and can run while locked. Explicit screenshots and audits require a nonempty target fully on the active primary display. A placement failure means the capture is unverified. Move only the ordinary fixture, then repeat. Placement cannot prove the absence of occlusion. The lock only coordinates cooperating scripts. Never kill another agent’s process, change desktop settings or use retries to erase a failed assertion. Exercise contention and interruption with `python3 Tests/Checks/desktop.py`.
 

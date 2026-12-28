@@ -34,6 +34,7 @@ with Path('events').open('a') as log:
     print(' '.join(args), file=log)
 case = os.environ['CASE']
 tests = ['WelcomeTests/testWelcome', 'ReaderTests/testA', 'ReaderTests/testB', 'LinkEntryTests/testAddressPanelAccessibility',
+         'LibraryTests/testLibraryAndContinueReadingAccessibility',
          'WelcomeTests/testWelcomeAccessibility', 'WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen']
 if 'build-for-testing' in args:
     products = Path(option('-derivedDataPath')) / 'Build/Products'
@@ -83,6 +84,9 @@ else:
         self.assertEqual(len(stages), 2)
         self.assertIn("-skip-testing:", stages[0])
         self.assertIn("-only-testing:", stages[1])
+        library = "UnboundUITests/LibraryTests/testLibraryAndContinueReadingAccessibility"
+        self.assertIn("-skip-testing:" + library, stages[0])
+        self.assertIn("-only-testing:" + library, stages[1])
         self.assertEqual(len({s.split('-xctestrun ')[1].split()[0] for s in stages}), 1)
 
     def test_failed_ordinary_stage_still_runs_audits_and_fails(self):

@@ -8,6 +8,8 @@ struct ReaderScene: View {
     @State private var showingAppearance = false
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
+    @Environment(\.usesWindowToolbar) private var usesWindowToolbar
+    @State private var compactToolbar = true
     enum Focus { case welcome, recovery }
 
     let restoration: Binding<String?>?
@@ -65,7 +67,7 @@ struct ReaderScene: View {
                     FileUpdateBar(reader: reader)
                 }
             } else {
-                WelcomeView(reader: reader)
+                WelcomeView(reader: reader, visible: !isCovered)
                     .focused($focus, equals: .welcome)
             }
             SaveRecoveryBar(reader: reader)
@@ -122,11 +124,7 @@ struct ReaderScene: View {
             }
         }
         .onDrop(of: [UTType.fileURL, .url], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
-        .navigationTitle(
-            reader.session.scope == .protected
-                ? Text("Private Window")
-                : Text(verbatim: reader.savedChange == nil ? reader.display.fileName ?? "Unbound" : "Unbound")
-        )
+        .navigationTitle(windowTitle)
         .onAppear {
             windows?.attach(reader)
             events?.attach(reader, request: request)
@@ -162,11 +160,39 @@ struct ReaderScene: View {
                     visit: { chapter in move { try await reader.display.visit(chapter) } })
             }
         }
+        .toolbar(removing: replacedWindowTitle)
         .toolbar {
+            if #available(macOS 26, *), replacedWindowTitle != nil {
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 6) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                        Text("Unbound")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible, placement: .navigation)
+            }
             if let reading = reader.display.reading, !isCovered {
                 ReaderToolbar(
                     reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
+            } else if usesWindowToolbar, !isCovered, !reader.library.recents.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    openAction(OpenPDFControls(reader: reader).file, hint: "Open PDF (⌘O)")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    openAction(OpenPDFControls(reader: reader).link, hint: "Open URL (⇧⌘O)")
+                }
             }
+        }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < 620
+        } action: {
+            compactToolbar = $0
         }
         .onChange(of: reader.display.reading?.revision) {
             showingAppearance = false
@@ -182,6 +208,35 @@ struct ReaderScene: View {
             guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
         }
+    }
+
+    // The title stays in the Window menu. Put its visible label next to the
+    // app icon, leaving only the text itself in the accessibility frame.
+    private var replacedWindowTitle: ToolbarDefaultItemKind? {
+        guard #available(macOS 26, *), usesWindowToolbar, reader.session.scope == .ordinary,
+            reader.libraryID != nil
+                || (!isCovered && reader.display.reading == nil && !reader.library.recents.isEmpty)
+        else { return nil }
+        return .title
+    }
+
+    @ViewBuilder private func openAction(_ action: some View, hint: LocalizedStringKey) -> some View {
+        if !compactToolbar {
+            action.labelStyle(.titleAndIcon)
+        } else if reader.session.scope == .protected {
+            // Leave room for Lock Now and the full private window title.
+            action.labelStyle(.iconOnly).help(hint)
+        } else {
+            action.labelStyle(.titleOnly).help(hint)
+        }
+    }
+
+    private var windowTitle: Text {
+        if reader.session.scope == .protected { return Text("Private Window") }
+        if reader.libraryID == nil, reader.savedChange == nil, let filename = reader.display.fileName {
+            return Text(verbatim: filename)
+        }
+        return Text(verbatim: "Unbound")
     }
 
     private func jump(_ destination: ReadingJump) {

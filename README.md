@@ -4,6 +4,10 @@ Unbound is a native Mac app for reading PDFs from local files and public HTTPS l
 
 Use **File → Open URL…** to open a linked PDF. **Offline ready** means you can reopen the saved copy without a connection. Some publishers require you to reconnect. When a new revision arrives, you choose when to switch. Select **Later** to keep reading your current copy.
 
+Choose **Remember This PDF…** (⌘S) to keep a local file in **Continue Reading** and **Library**. You can read a file without remembering it. **Resume** returns to the saved copy. If you see **Pin paused**, reconnect to the named publisher before relying on that copy offline.
+
+Press **⌥⌘L** to open Library. Search by title, filename or publisher, then use the arrow keys and Return to open a result. Press **⌥⌘L** again while reading to return to the same search in that window. Escape takes you back to reading.
+
 **Unreleased.** There is no Developer ID–signed or notarized build. The default verification archive uses ad hoc signing for testing only.
 
 ## Build and test

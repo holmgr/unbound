@@ -52,7 +52,9 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func manageLink(_ entry: RememberedLink, from token: UUID) -> UUID? {
         guard libraryID == token, storage.id == nil, removal.prompt == nil else { return nil }
-        return management.begin(entry)
+        guard let selection = management.begin(entry) else { return nil }
+        storage.appear()
+        return selection
     }
 
     @discardableResult
@@ -68,8 +70,8 @@ public final class ReaderWindow: ReadingSurface {
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
             (try? session.permit()) != nil
         else { return }
+        finder.dismiss()
         libraryID = UUID()
-        storage.appear()
     }
 
     /// A button retained by AppKit from a previous presentation must not
@@ -115,10 +117,10 @@ public final class ReaderWindow: ReadingSurface {
         self.client = client
         let store = client?.store
         self.store = store
-        library = WindowLibrary(session: session, store: store)
+        recovery = WindowRecovery(session: session, store: store)
+        library = WindowLibrary(session: session, store: store, recovery: recovery)
         management = LibraryManagement(library: library)
         storage = LibraryStorage(library: library)
-        recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
         link = WindowLink(display: display, client: client)
@@ -326,19 +328,58 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func openEntry(_ entry: RememberedLink, from token: UUID? = nil) -> Task<Void, Never>? {
-        guard token == libraryID, library.contains(entry), !isOpening, !isRemembering,
-            linkDraft == nil, savedChange == nil, removal.prompt == nil,
+        openDocument(.link(entry), from: token)
+    }
+
+    @discardableResult
+    public func openDocument(_ document: RecentDocument, from token: UUID? = nil) -> Task<Void, Never>? {
+        // Continue Reading stays visible during an open. Let open(_:) supersede
+        // a pending read or defer the choice until a committed view is installed.
+        guard token == libraryID, !isRemembering, linkDraft == nil,
+            savedChange == nil, removal.prompt == nil, token != nil || display.reading == nil,
             (try? session.permit()) != nil
         else { return nil }
-        if let token {
-            guard dismissLibrary(token) else { return nil }
-        } else if display.reading != nil {
-            return nil
+        let request: ReaderRequest
+        switch document {
+        case .file(let saved):
+            guard library.contains(saved) else { return nil }
+            request = .remembered(saved.id, restoring: false)
+        case .link(let entry):
+            guard library.contains(entry) else { return nil }
+            // Resume the default passage locally. If validation is required,
+            // show the host and wait for an explicit Reconnect.
+            request = .linked(entry.id, restoring: false, access: .restore)
         }
-        return reopenLinked(entry.id)
+        if let token {
+            guard !isOpening, browse(.select(document.id), from: token), dismissLibrary(token) else {
+                return nil
+            }
+        }
+        return open(request)
     }
 
     public private(set) var reconnectHost: String?
+
+    /// Identify the exact publisher decision in the recovery bar. Several
+    /// saved documents can have the same title, host or both.
+    public var publisherRecoveryDocument: UUID? {
+        guard reconnectHost != nil, problem != nil, savedChange == nil else { return nil }
+        if let savedOnline { return savedOnline.document }
+        switch retrySource {
+        case .linked(let id, _, .reconnect): return id
+        case .online(let offer, _): return offer.document
+        default: return nil
+        }
+    }
+
+    public func manageRecovery(_ entry: RememberedLink) {
+        guard libraryID == nil, display.reading == nil, entry.id == publisherRecoveryDocument,
+            library.contains(entry)
+        else { return }
+        showLibrary()
+        if let libraryID { manageLink(entry, from: libraryID) }
+    }
+
     @discardableResult
     public func reopenLinked(_ id: UUID) -> Task<Void, Never>? {
         guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,
@@ -600,7 +641,9 @@ public final class ReaderWindow: ReadingSurface {
         switch outcome {
         case .choose(let match): return match
         case .displayed(let retention):
-            if case .file = source { library.filesUnavailable = retention == .unavailable }
+            // A direct open can discover a storage failure. Only a fresh
+            // listing can restore the other files and clear their retry.
+            if case .file = source, retention == .unavailable { library.filesUnavailable = true }
             if retention == .remembered, let store { try display.progress.begin(in: store) }
             return nil
         }
@@ -763,8 +806,14 @@ public final class ReaderWindow: ReadingSurface {
     /// nearby pages. The installed document still needs its monitoring.
     private func monitorOpened(_ source: ReaderRequest) -> Task<Void, Never> {
         link.attach(temporaryHost: openingHost, afterOpen: true)
-        let changesLibrary =
-            source.accepting || source.selection != nil && display.progress.document != nil
+        // The writer is excluded from retained-file notifications. Refresh
+        // its row after either an open-time review or a live replacement.
+        let changesFile =
+            switch source {
+            case .accepting, .replacement: true
+            default: source.selection != nil
+            }
+        let changesLibrary = changesFile && display.progress.document != nil
         return Task { [weak self] in
             await self?.changes.attach()
             if changesLibrary { await self?.loadRecentFiles() }
@@ -1044,10 +1093,12 @@ extension ReaderWindow: LibraryObserver {
 
     package func readingOrderChanged(_ document: UUID) { library.readingOrderChanged(document) }
 
-    package func downloadLimitChanged() { storage.changed() }
+    package func downloadLimitChanged() {
+        if management.id != nil || storage.id != nil { storage.changed() }
+    }
 
     package func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
-        storage.changed()
+        downloadLimitChanged()
         management.changed(document, removed: removed)
         if let removed {
             if removed == .link { library.forgotLink(document) }
@@ -1082,7 +1133,7 @@ extension ReaderWindow: LibraryObserver {
         if !removed {
             Task { [weak self] in
                 guard let self, (try? self.session.validate(grant)) != nil else { return }
-                await self.loadRecentFiles()
+                await self.library.loadRecentFiles(preservingInspections: true)
             }
             return
         }

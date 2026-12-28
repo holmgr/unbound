@@ -1,4 +1,25 @@
 import Foundation
+import Observation
+import os
+
+/// One listing generation per document and store. A policy or body change
+/// withdraws already published values before a window starts its next read.
+/// A generation carries no document data or grant.
+@Observable package final class ListingLifetime: Sendable {
+    package let id = UUID()
+    private let live = OSAllocatedUnfairLock(initialState: true)
+
+    package var isCurrent: Bool {
+        access(keyPath: \.isCurrent)
+        return live.withLock { $0 }
+    }
+}
+
+extension ListingLifetime: ReadingSurface {
+    @MainActor package func clearReading() {
+        withMutation(keyPath: \.isCurrent) { live.withLock { $0 = false } }
+    }
+}
 
 @MainActor package protocol LibraryObserver: AnyObject {
     var session: WindowSession { get }
@@ -14,9 +35,28 @@ import Foundation
 @MainActor package final class LibraryChanges {
     nonisolated init() {}
     let warnings = WarningWrites()
+    private nonisolated let listings = OSAllocatedUnfairLock(initialState: [UUID: ListingLifetime]())
     private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
 
     private lazy var observers = NSHashTable<AnyObject>.weakObjects()
+
+    nonisolated func lifetime(for document: UUID) -> ListingLifetime {
+        listings.withLock { current in
+            if let lifetime = current[document] { return lifetime }
+            let lifetime = ListingLifetime()
+            current[document] = lifetime
+            return lifetime
+        }
+    }
+
+    nonisolated func owns(_ lifetime: ListingLifetime, for document: UUID) -> Bool {
+        listings.withLock { $0[document] === lifetime }
+    }
+
+    private func invalidate(_ document: UUID) {
+        let prior = listings.withLock { $0.removeValue(forKey: document) }
+        prior?.clearReading()
+    }
 
     package func observe(_ observer: any LibraryObserver) {
         observers.add(observer)
@@ -36,6 +76,7 @@ import Foundation
     /// Announce only the opaque identity. Every observing reader must
     /// authorize its own inspection of the policy for its displayed copy.
     func changedLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action? = nil) {
+        invalidate(document)
         for case let observer as any LibraryObserver in observers.allObjects {
             guard let permit = try? observer.session.permit(),
                 (try? permit.require(store.scope)) != nil
@@ -70,6 +111,7 @@ import Foundation
     }
 
     func retainedLocal(_ document: UUID, in store: LibraryStore, from session: WindowSession) {
+        invalidate(document)
         notify(document, removed: false, in: store, except: session)
     }
 
@@ -78,6 +120,7 @@ import Foundation
     }
 
     func forgotLocal(_ document: UUID, in store: LibraryStore) {
+        invalidate(document)
         notify(document, removed: true, in: store)
         for session in sessions.allObjects {
             session.didForgetLocal(document, in: store)

@@ -87,6 +87,44 @@ func localReviewDefersChangesPreservesThePageAndRearmsAfterAcceptance() async th
 }
 
 @Test @MainActor
+func localReviewRefreshesTheAcceptingWindowsLibraryBeforeTheNextPageTurn() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let original = try #require(reader.library.localItems.first)
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: fixture.store)
+    defer { peer.close() }
+    await peer.reopenLocal(original.id).value
+    try #require(peer.display.reading?.revision == original.revision)
+    let cover = try #require(try await reader.session.preview(original, in: fixture.store))
+    #expect(cover.pageCount == 4 && original.position?.page == 2)
+
+    try fixture.replace(ReferenceManual.pdf(.inserted))
+    try await fixture.waitForNotice(.available)
+    await reader.acceptChange()?.value
+    let current = try #require(reader.display.reading)
+    try #require(current.revision != original.revision && current.anchor.page == 2)
+    #expect(original.position == nil && cover.image == nil)
+
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    let saved = try #require(reader.library.results.first)
+    guard case .file(let entry) = saved else {
+        Issue.record("Missing updated file")
+        return
+    }
+    #expect(entry.revision == current.revision && entry.position?.page == 3)
+    #expect(try await reader.session.preview(entry, in: fixture.store)?.pageCount == 5)
+    #expect(reader.openDocument(.file(original), from: token) == nil)
+    let reopen = try #require(reader.openDocument(saved, from: token))
+    await reopen.value
+    #expect(reader.libraryID == nil && reader.problem == nil)
+    #expect(reader.display.reading?.anchor.page == 2 && reader.display.reading?.revision == current.revision)
+    #expect(peer.display.reading?.revision == original.revision && peer.display.reading?.anchor.page == 1)
+}
+
+@Test @MainActor
 func localReviewRequiresAnExplicitChoiceAndDoesNotRetainTemporaryFiles() async throws {
     let fixture = try await ReviewFixture()
     defer { fixture.remove() }

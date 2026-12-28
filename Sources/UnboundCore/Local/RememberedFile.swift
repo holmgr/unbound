@@ -4,8 +4,24 @@ import Foundation
 /// A catalog entry grants no direct access to either a source URL or bookmark bytes.
 public struct RememberedFile: Identifiable, Sendable {
     public let id: UUID
-    public let name: String
+    public let revision: UUID
     public let lastRead: Date
+    public var name: String { (try? permit.check()) == nil ? "" : filename }
+    public var position: SavedPosition? { lifetime.isCurrent && (try? permit.check()) != nil ? saved : nil }
+    let permit: SessionPermit
+    package let lifetime: ListingLifetime
+    fileprivate let filename: String
+    fileprivate let saved: SavedPosition?
+
+    fileprivate init(_ stored: StoredFile, permit: SessionPermit, lifetime: ListingLifetime) {
+        id = stored.id
+        revision = stored.current
+        lastRead = stored.lastRead
+        self.permit = permit
+        self.lifetime = lifetime
+        filename = stored.name
+        saved = stored.history.position(for: stored.current)
+    }
 }
 
 struct LocalAccess: Sendable {
@@ -77,12 +93,19 @@ extension LibraryStore {
     public func localItems(permit: SessionPermit) throws -> [RememberedFile] {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             try db.ids(.local).map { id in
-                let stored = try db.local(id)
-                return RememberedFile(id: id, name: stored.name, lastRead: stored.lastRead)
+                try Task.checkCancellation()
+                return RememberedFile(try db.local(id), permit: permit, lifetime: changes.lifetime(for: id))
             }.sorted {
                 $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
             }
         }
+    }
+
+    package func updatingPosition(of entry: RememberedFile) throws -> RememberedFile {
+        let current = try localFile(entry.id, permit: entry.permit)
+        guard current.current == entry.revision else { throw ReadingError.stale }
+        guard entry.lifetime.isCurrent else { throw ReadingError.stale }
+        return RememberedFile(current, permit: entry.permit, lifetime: entry.lifetime)
     }
 
     func remember(_ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool) throws {

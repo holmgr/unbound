@@ -6,15 +6,33 @@ import UnboundRendering
 struct LibraryPanel: View {
     let reader: ReaderWindow
     let token: UUID
+    var announceResults: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     @Environment(\.colorSchemeContrast) private var contrast
-    @FocusState private var done: Bool
+    @Environment(\.usesWindowToolbar) private var toolbar
+    enum Focus: Hashable {
+        case done, list, search
+        case filter(LibrarySource)
+        case sort, retry, reset
+        case action(UUID)
+    }
+    @FocusState private var focus: Focus?
     @AccessibilityFocusState private var heading: Bool
-    @State private var hover: UUID?
+    @State private var countRequest: UUID?
+
+    private var library: WindowLibrary { reader.library }
+    private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
+    private var unavailable: Bool {
+        reader.recovery.state == .unavailable || (library.filesUnavailable && library.linksUnavailable)
+    }
+    private var showsSort: Bool { !unavailable && !library.isLoading && library.count(.all) != 0 }
+    private var needsRetry: Bool {
+        unavailable || (!library.isLoading && (library.filesUnavailable || library.linksUnavailable))
+    }
 
     var body: some View {
         if let selection = reader.management.id {
             LibraryLinkPanel(
-                management: reader.management, token: selection, library: reader.library,
+                management: reader.management, token: selection, library: library,
                 usage: reader.storage.usage)
         } else if let selection = reader.storage.id {
             LibraryStoragePanel(storage: reader.storage, token: selection)
@@ -24,159 +42,376 @@ struct LibraryPanel: View {
     }
 
     private var listing: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 14) {
+        GeometryReader { proxy in
+            let sidebar = proxy.size.width >= 820
+            let compact = proxy.size.width - (sidebar ? 186 : 0) < 630
+            let inset: CGFloat = compact ? 17 : 26
+            HStack(spacing: 0) {
+                if sidebar {
+                    LibraryFilters(reader: reader, token: token, sidebar: true, focus: $focus)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    header(compact: compact, sidebar: sidebar)
+                        .padding(.horizontal, inset)
+                    if unavailable {
+                        failure
+                    } else if library.isLoading {
+                        ProgressView("Loading saved PDFs…")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .accessibilityIdentifier("library.loading")
+                    } else {
+                        results(library.results, compact: compact, inset: inset)
+                    }
+                }
+                .frame(maxWidth: 1020, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+            }
+            // AppKit can encode Shift-Tab as NSBackTabCharacter.
+            .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { key in
+                guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
+                    return .ignored
+                }
+                let back = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
+                return moveFocus(from: focus, sidebar: sidebar, back: back) ? .handled : .ignored
+            }
+        }
+        .background(.background)
+        // The footer is absent during loading and for an unavailable source.
+        // Keep the user's request until an actual count can be announced.
+        .onChange(of: library.query) { countRequest = UUID() }
+        .onChange(of: library.source) { countRequest = UUID() }
+        .onDisappear { countRequest = nil }
+        .onChange(of: needsRetry) { _, needed in
+            guard !needed, focus == .retry else { return }
+            focusResults()
+        }
+        .toolbar {
+            if toolbar {
+                ToolbarItem(placement: .primaryAction) { storage.labelStyle(.titleAndIcon) }
+                ToolbarItem(placement: .confirmationAction) {
+                    LibraryDoneButton(reader: reader, token: token) { focus = .search }
+                }
+            }
+        }
+        .onAppear {
+            guard !library.hasSelection || unavailable else { return }
+            heading = true
+            if !toolbar { focus = .done }
+        }
+    }
+
+    // Keep a single reading order across the sidebar and inline layouts. The
+    // native toolbar and field editor handle entry. Leave the ends to AppKit.
+    private func moveFocus(from current: Focus, sidebar: Bool, back: Bool = false) -> Bool {
+        var stops: [Focus] = [.search]
+        let sortable = showsSort
+        if sidebar || sortable { stops += LibrarySource.allCases.map(Focus.filter) }
+        if sortable { stops.append(.sort) }
+        if needsRetry { stops.append(.retry) }
+        if sortable {
+            let rows = library.results
+            if rows.isEmpty {
+                // Show All PDFs appears only for empty results from an available source.
+                if library.count(library.source) != nil { stops.append(.reset) }
+            } else {
+                stops.append(.list)
+                if let id = library.selected(in: rows) { stops.append(.action(id)) }
+            }
+        }
+        guard let index = stops.firstIndex(of: current) else { return false }
+        let next = index + (back ? -1 : 1)
+        guard stops.indices.contains(next) else { return false }
+        focus = stops[next]
+        return true
+    }
+
+    private func focusResults() {
+        focus = library.results.isEmpty ? .search : .list
+    }
+
+    @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
+        let incomplete = library.count(library.source) == nil
+        if rows.isEmpty && incomplete {
+            ListingProblem(reader: reader, token: token, centered: true, focus: $focus)
+        } else {
+            if needsRetry {
+                ListingProblem(reader: reader, token: token, focus: $focus)
+            }
+            if rows.isEmpty {
+                empty.onAppear { if library.hasSelection { focus = .search } }
+            } else {
+                documents(rows, compact: compact)
+                    .padding(.horizontal, inset - 8)
+            }
+            if !rows.isEmpty || library.count(.all) != 0 {
+                footer(count: rows.count, compact: compact, incomplete: incomplete)
+            }
+        }
+    }
+
+    private var storage: some View {
+        Button {
+            reader.manageStorage(from: token)
+        } label: {
+            Label("Storage…", systemImage: "externaldrive")
+                .frame(minWidth: 24, minHeight: 24)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Download Storage…")
+        .accessibilityIdentifier("library.storage")
+        .help("Download Storage…")
+    }
+
+    private var doneButton: some View {
+        Button("Done") { reader.dismissLibrary(token) }
+            .keyboardShortcut(.cancelAction)
+            .focusable(true, interactions: .edit)
+            .focused($focus, equals: .done)
+            .accessibilityIdentifier("library.done")
+    }
+
+    private func header(compact: Bool, sidebar: Bool) -> some View {
+        VStack(spacing: compact ? 10 : 18) {
+            HStack(spacing: compact ? 10 : 15) {
                 Text("Library")
-                    .font(.system(size: 24, weight: .semibold, design: .serif))
+                    .font(.system(size: compact ? 23 : 31, weight: .bold, design: .serif))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($heading)
                     .accessibilityIdentifier("library.title")
-                Spacer()
-                Button("Storage…") { reader.manageStorage(from: token) }
-                    .accessibilityLabel("Download Storage…")
-                    .accessibilityIdentifier("library.storage")
-                Button("Done") { reader.dismissLibrary(token) }
-                    .keyboardShortcut(.cancelAction)
-                    .focused($done)
-                    .accessibilityIdentifier("library.done")
+                Spacer(minLength: 0)
+                LibrarySearchField(reader: reader, token: token, focusList: { focus = .list }) {
+                    moveFocus(from: .search, sidebar: sidebar)
+                }
+                .frame(minWidth: 125, maxWidth: compact ? 190 : 220)
+                .focused($focus, equals: .search)
+                if !toolbar {
+                    if compact {
+                        storage.labelStyle(.iconOnly)
+                    } else {
+                        storage.labelStyle(.titleAndIcon).buttonStyle(.borderless).foregroundStyle(.primary)
+                    }
+                    doneButton
+                }
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 16)
-            .frame(maxWidth: 720)
-            Divider()
-            if reader.filesUnavailable {
-                ContentUnavailableView {
-                    Label {
-                        Text("Library Unavailable").foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "externaldrive.badge.exclamationmark")
-                            .foregroundStyle(.primary.opacity(0.75))
+            if showsSort {
+                HStack(spacing: 0) {
+                    if !sidebar {
+                        LibraryFilters(reader: reader, token: token, sidebar: false, focus: $focus)
+                        Spacer(minLength: 6)
                     }
-                } description: {
-                    Text("Check available storage and try again.")
-                        .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.8))
-                } actions: {
-                    Button("Try Again") {
-                        Task {
-                            guard reader.libraryID == token else { return }
-                            await reader.checkLibrary()
+                    LibrarySortMenu(reader: reader, token: token, focus: $focus)
+                    if sidebar {
+                        Spacer(minLength: 6)
+                        HStack(spacing: 16) {
+                            Text("Position").accessibilityAddTraits(.isHeader).frame(
+                                width: 112, alignment: .leading)
+                            Text("Availability").accessibilityAddTraits(.isHeader).frame(
+                                width: 160, alignment: .leading)
                         }
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(secondary)
+                        .padding(.trailing, 39)
                     }
-                    .accessibilityIdentifier("library.retry")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if reader.localItems.isEmpty && reader.library.linkedItems.isEmpty
-                && !reader.library.linksUnavailable
-            {
-                ContentUnavailableView {
-                    Label {
-                        Text("No Saved PDFs").foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "books.vertical").foregroundStyle(.primary.opacity(0.75))
-                    }
-                    .accessibilityIdentifier("library.empty")
-                } description: {
-                    Text("Open a PDF link or choose Remember This PDF while reading a local file.")
-                        .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.8))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    if reader.library.linksUnavailable {
-                        HStack {
-                            Text("Linked PDFs couldn’t be loaded.")
-                            Spacer()
-                            Button("Try Again") { Task { await reader.checkLibrary() } }
-                                .accessibilityIdentifier("library.retryLinks")
-                        }
-                    }
-                    links(reader.library.pinnedLinks, title: "Pinned", prefix: "library.pinned")
-                    links(reader.library.otherLinks, title: "Linked PDFs", prefix: "library.link")
-                    if !reader.localItems.isEmpty {
-                        Section {
-                            ForEach(Array(reader.localItems.enumerated()), id: \.element.id) { index, file in
-                                row(file, index: index)
-                            }
-                        } header: {
-                            Text("On This Mac")
-                                .foregroundStyle(.primary)
-                                .accessibilityAddTraits(.isHeader)
+            }
+        }
+        .padding(.top, compact ? 13 : 20)
+        .padding(.bottom, compact ? 9 : 11)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func documents(_ rows: [RecentDocument], compact: Bool) -> some View {
+        let current = library.selected(in: rows)
+        let selection = Binding<UUID?>(
+            get: { library.selected(in: rows) },
+            set: { if let id = $0 { reader.browse(.select(id), from: token) } })
+        return ScrollViewReader { scroll in
+            GeometryReader { proxy in
+                List(rows, selection: selection) { document in
+                    LibraryDocumentRow(
+                        reader: reader, token: token, document: document, compact: compact,
+                        viewport: proxy.frame(in: .global), contrast: contrast, focus: $focus,
+                        selected: current == document.id
+                    )
+                    .tag(document.id)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .background {
+                        if current == document.id {
+                            let shape = RoundedRectangle(cornerRadius: 8)
+                            shape.fill(Color.libraryFill.opacity(0.17))
+                                .overlay {
+                                    if focus == .list {
+                                        shape.strokeBorder(Color.libraryAction, lineWidth: 2)
+                                    }
+                                }
+                                .padding(.horizontal, 1)
+                                .background(.background, ignoresSafeAreaEdges: [])
+                                .padding(.horizontal, -8)
                         }
                     }
                 }
-                .listStyle(.inset)
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, compact ? 60 : 72)
                 .scrollContentBackground(.hidden)
-                .frame(maxWidth: 720)
+                .accessibilityLabel("Saved PDFs")
+                .accessibilityIdentifier("library.list")
+                .focused($focus, equals: .list)
+                .onKeyPress(.return) {
+                    let id = selection.wrappedValue
+                    guard let row = rows.first(where: { $0.id == id }) else {
+                        return .ignored
+                    }
+                    reader.activateLibraryDocument(row, from: token)
+                    return .handled
+                }
+                .task {
+                    // Let the toolbar and table join the window before directing focus.
+                    await Task.yield()
+                    guard !Task.isCancelled, reader.libraryID == token,
+                        selection.wrappedValue != nil
+                    else { return }
+                    focus = .list
+                }
+                .onChange(of: rows.firstIndex { $0.id == current }, initial: true) { _, index in
+                    if let index { scroll.scrollTo(rows[index].id) }
+                }
+                .task(id: proxy.size) {
+                    // The table updates row heights after the enclosing window resizes.
+                    // Keep the focused row in view without replacing the list or its cells.
+                    await Task.yield()
+                    guard !Task.isCancelled, reader.libraryID == token, focus == .list,
+                        let current = selection.wrappedValue
+                    else { return }
+                    scroll.scrollTo(current)
+                }
+            }
+        }
+    }
+
+    private var failure: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Library Unavailable").foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(secondary)
+            }
+        } description: {
+            Text("Check available storage and try again.").foregroundStyle(secondary)
+        } actions: {
+            LibraryRecoveryButton.retry(reader: reader, token: token, focus: $focus)
+                .accessibilityIdentifier("library.retry")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            if library.count(.all) == 0 {
+                Label {
+                    Text("No Saved PDFs").foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "books.vertical").foregroundStyle(secondary)
+                }
+                .accessibilityIdentifier("library.empty")
+            } else {
+                Label {
+                    Text("No Matching PDFs").foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(secondary)
+                }
+                .accessibilityIdentifier("library.noMatches")
+            }
+        } description: {
+            if library.count(.all) == 0 {
+                Text("Open a PDF link or choose Remember This PDF while reading a local file.")
+                    .foregroundStyle(secondary)
+            } else {
+                Text("Try a different title, filename, host or source.").foregroundStyle(secondary)
+            }
+        } actions: {
+            if library.count(.all) != 0 {
+                LibraryRecoveryButton(title: "Show All PDFs", focus: $focus, target: .reset) {
+                    guard reader.browse(.filter(.all), from: token),
+                        reader.browse(.search(""), from: token)
+                    else { return }
+                    focusResults()
+                }
+                .accessibilityIdentifier("library.reset")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
-        .onAppear {
-            done = true
-            heading = true
-        }
     }
 
-    @ViewBuilder private func links(_ items: [RememberedLink], title: LocalizedStringKey, prefix: String)
-        -> some View
-    {
-        if !items.isEmpty {
-            Section {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                    LibraryLinkRow(
-                        entry: entry, reader: reader, token: token, identifier: "\(prefix).\(index)")
-                }
-            } header: {
-                Text(title)
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
+    private struct ResultFeedback: Equatable {
+        let request: UUID?
+        let text: String
     }
 
-    private func row(_ file: RememberedFile, index: Int) -> some View {
-        HStack(spacing: 14) {
-            Button {
-                guard reader.dismissLibrary(token) else { return }
-                reader.reopenLocal(file.id)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "doc.text")
-                        .font(.system(size: 21, weight: .light))
-                        .frame(width: 26)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: file.name)
-                            .font(.body.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text("Last read \(file.lastRead, format: .relative(presentation: .named))")
-                            .font(.callout)
-                            .foregroundStyle(.primary.opacity(contrast == .increased ? 1 : 0.79))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+    private func footer(count: Int, compact: Bool, incomplete: Bool) -> some View {
+        let filtered = !library.query.isEmpty || library.source != .all
+        let text: String
+        if incomplete {
+            text = count == 1 ? String(localized: "1 PDF shown") : String(localized: "\(count) PDFs shown")
+        } else if filtered {
+            text = count == 1 ? String(localized: "1 result") : String(localized: "\(count) results")
+        } else {
+            text = count == 1 ? String(localized: "1 PDF") : String(localized: "\(count) PDFs")
+        }
+        return Text(verbatim: text)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(secondary)
+            .frame(height: compact ? 32 : 46)
+            .accessibilityIdentifier("library.results")
+            .task(id: ResultFeedback(request: countRequest, text: text)) {
+                guard let request = countRequest else { return }
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                guard !Task.isCancelled, reader.libraryID == token, countRequest == request else { return }
+                countRequest = nil
+                announceResults(text)
             }
-            .buttonStyle(.plain)
-            .documentHelp(file.name)
-            .accessibilityLabel(Text(verbatim: file.name))
-            .accessibilityValue(Text("Last read \(file.lastRead, format: .relative(presentation: .named))"))
-            .accessibilityIdentifier("library.open.\(index)")
-            Button("Forget…") {
+    }
+}
+
+struct LibraryRecoveryButton: View {
+    let title: LocalizedStringKey
+    let focus: FocusState<LibraryPanel.Focus?>.Binding?
+    let target: LibraryPanel.Focus
+    let action: () -> Void
+
+    static func retry(
+        reader: ReaderWindow, token: UUID?, focus: FocusState<LibraryPanel.Focus?>.Binding?
+    ) -> Self {
+        Self(title: "Try Again", focus: focus, target: .retry) {
+            Task {
                 guard reader.libraryID == token else { return }
-                reader.requestRemoval(file.id)
+                await reader.checkLibrary()
             }
-            .controlSize(.small)
-            .accessibilityLabel(Text("Forget \(file.name)…"))
-            .accessibilityIdentifier("library.forget.\(index)")
         }
-        .accessibilityElement(children: .contain)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 10)
-        .background(.primary.opacity(hover == file.id ? 0.08 : 0), in: .rect(cornerRadius: 9))
-        .onHover { inside in
-            if inside { hover = file.id } else if hover == file.id { hover = nil }
+    }
+
+    var body: some View {
+        let button = Button(title, action: action)
+        if let focus {
+            button
+                .focusable(true, interactions: .edit)
+                .focused(focus, equals: target)
+                .focusEffectDisabled()
+                .overlay {
+                    if focus.wrappedValue == target {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(Color.libraryAction, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onKeyPress(.space, phases: .down) { key in
+                    guard key.modifiers.isEmpty else { return .ignored }
+                    action()
+                    return .handled
+                }
+        } else {
+            button
         }
     }
 }

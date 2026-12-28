@@ -13,9 +13,7 @@ extension ReaderWindow {
         guard session.scope == .ordinary, canEnterLink else { return nil }
         switch item {
         case .file(let saved):
-            guard localItems.contains(where: { $0.id == saved.id && $0.name == saved.name }) else {
-                return nil
-            }
+            guard library.contains(saved) else { return nil }
             return reopenLocal(saved.id)
         case .link(let entry):
             guard library.contains(entry) else { return nil }

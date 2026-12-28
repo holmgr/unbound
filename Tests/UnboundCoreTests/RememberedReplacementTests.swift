@@ -43,6 +43,8 @@ func rememberedReplacementChangesOnlyTheConsentingReaderAndFutureOpens() async t
     #expect(later.id == offer.id)
     let cold = LibraryStore(root: space.root, scope: .ordinary)
     let fresh = WindowSession(scope: .ordinary)
+    let listed = try #require(try await cold.localItems(permit: fresh.permit()).first)
+    #expect(listed.revision == offer.id && listed.position?.page == 3)
     let resumed = try await fresh.reopenLocal(document, from: cold, using: LocalFiles())
     #expect(resumed.document == document && resumed.revision == offer.id)
     #expect(resumed.anchor == SourcePosition(page: 2, offset: 334))

@@ -9,6 +9,20 @@ import UnboundRendering
 
 @MainActor
 final class OrdinaryScene {
+    private static let repository = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    // The SwiftPM host has no app bundle. Use the project's raster fallback
+    // instead of a generic folder for its ordinary windows.
+    private static let application: NSApplication = {
+        let app = NSApplication.shared
+        let asset = repository.appending(path: "Branding/Unbound.xcassets/AppIcon.appiconset/app-128.png")
+        let icon = NSImage(contentsOf: asset)
+        #expect(icon != nil)
+        app.applicationIconImage = icon
+        return app
+    }()
+
     let reader: ReaderWindow
     let window: NSWindow
     let view: NSView
@@ -17,10 +31,10 @@ final class OrdinaryScene {
     init(
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
         restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil, increased: Bool = false,
-        toolbar: Bool = false
+        toolbar: Bool = false, rightToLeft: Bool = false
     ) {
         #expect(HostedScene.isActive)
-        _ = NSApplication.shared
+        _ = Self.application
         let id = restoration?.wrappedValue.flatMap(UUID.init(uuidString:)) ?? UUID()
         let owner = WindowSession(scope: .ordinary, id: id)
         if let client {
@@ -33,7 +47,8 @@ final class OrdinaryScene {
         let host = NSHostingController(
             rootView: ReaderScene(reader: reader, restoration: restoration).environment(
                 \.accessibilityEnabled, true
-            ).transformEnvironment(\.self) { values in
+            ).environment(\.usesWindowToolbar, toolbar).transformEnvironment(\.self) { values in
+                if rightToLeft { values.layoutDirection = .rightToLeft }
                 // NSAppearance's high-contrast names are for matching only. Keep the
                 // SDK's writable test override here and verify the public SwiftUI value.
                 if increased {
@@ -41,7 +56,7 @@ final class OrdinaryScene {
                     #expect(values.colorSchemeContrast == .increased)
                 }
             }.frame(minWidth: 480, minHeight: 420))
-        if toolbar { host.sceneBridgingOptions = .toolbars }
+        if toolbar { host.sceneBridgingOptions = [.toolbars, .title] }
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -90,8 +105,7 @@ final class OrdinaryScene {
         guard reader.session.scope == .ordinary,
             ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1"
         else { return nil }
-        let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+        let directory = Self.repository.appending(path: ".build/OrdinaryScene")
         guard let run = ProcessInfo.processInfo.environment["UNBOUND_PREVIEW_RUN"] else { return directory }
         guard let id = UUID(uuidString: run) else { return nil }
         return directory.appending(component: id.uuidString.lowercased())

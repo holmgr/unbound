@@ -171,12 +171,28 @@ func ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry() async 
         #expect(name as? String == "manuals.example.com")
         let retry = try #require(scene.element("open.retry"))
         #expect(retry.accessibilityLabel?() == "Reconnect")
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Connection required") == true
+        }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
         try scene.snapshot("saved-reconnect")
+        try choose("resume.link.0", in: scene)
+        try await scene.settle { scene.element("manage.back") != nil }
+        #expect(scene.element("open.retry") == nil && fixture.server.requests.count == 1)
+        try choose("manage.back", in: scene)
+        try await scene.settle { scene.element("library.done") != nil }
+        try choose("library.done", in: scene)
+        try await scene.settle { scene.element("open.retry") != nil }
+        #expect(fixture.server.requests.count == 1)
         try choose("open.retry", in: scene)
         try await scene.settle { scene.reader.problem == .publisher(.missing) && !scene.reader.isOpening }
         #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
         let failed = try #require(scene.element("open.retry"))
         #expect(failed.accessibilityLabel?() == "Try Again" && scene.element("open.publisher") != nil)
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Connection required") == true
+        }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
         try scene.snapshot("saved-reconnect-failed")
         try choose("open.retry", in: scene)
         try await scene.settle {
@@ -213,6 +229,22 @@ func ordinarySceneOnlineUpdateTakesNoActionUntilExplicitlyOpenedAndShowsWhatCanR
         #expect(reader.display.focus?.id == focus.id && view.visiblePosition == visible)
         #expect(view.convert(view.bounds, to: nil).maxY == top && fixture.server.requests.count == 2)
         #expect(scene.element("link.online.notice") != nil && scene.element("link.update.view") == nil)
+        do {
+            let welcome = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+            defer { welcome.close() }
+            try await welcome.settle {
+                welcome.documentValue("resume.link.0")?.contains("Resume saved copy") == true
+            }
+            #expect(welcome.documentValue("resume.link.0")?.contains("Online-only update") == true)
+            try welcome.snapshot("continue-online-update-480")
+            welcome.reader.showLibrary()
+            try await welcome.settle {
+                welcome.libraryValue("library.link.0")?.contains("Opens saved copy") == true
+            }
+            #expect(welcome.libraryValue("library.link.0")?.contains("Online-only update") == true)
+            try welcome.snapshot("library-online-update-480")
+            #expect(fixture.server.requests.count == 2)
+        }
         try scene.snapshot("online-change")
         try choose("link.online.later", in: scene)
         try await scene.settle {
@@ -251,6 +283,9 @@ func ordinarySceneOnlineWithdrawalExplainsTheLossOfOfflineStorageBeforeANewReque
         #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
         #expect(scene.element("open.onlineOnly") != nil && scene.element("open.retry") == nil)
         #expect(scene.element("open.publisher") != nil)
+        try await scene.settle { scene.documentValue("resume.link.0")?.contains("Online only") == true }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
+        #expect(scene.documentValue("resume.link.0")?.contains("Online-only update") == false)
         try scene.snapshot("online-withdrawal")
         try choose("open.online", in: scene)
         try await scene.settle { scene.reader.link.status == .temporary }
@@ -304,5 +339,59 @@ func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() as
             try await scene.settle { scene.reader.display.reading?.revision == first }
             #expect(fixture.server.requests.count == (online ? 3 : 2))
         }
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryKeepsTheSavedCopyAndOnlineUpdateLegibleDuringRecovery() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+            ])
+        defer { fixture.close() }
+        let reader = fixture.reader
+        reader.checkFocus { true }
+        for book in [LibrarySample.pier, .east, .survey] {
+            let url = fixture.root.appending(component: book.rawValue + ".pdf")
+            try book.data.write(to: url)
+            await reader.openFile(url).value
+            try await reader.display.go(to: 1, mode: .original)
+            try await #require(reader.remember()).value
+            try #require(await reader.finishWrites())
+            fixture.clock.withLock { $0.addTimeInterval(60) }
+        }
+        try await fixture.open()
+        try await reader.display.go(to: 1)
+        try #require(await reader.finishWrites())
+        let reading = try #require(reader.display.reading)
+        try await #require(reader.link.check()).value
+        try await fixture.scene.settle { reader.link.onlineUpdate != nil }
+        try FileManager.default.removeItem(at: fixture.root.appending(component: "Headland Survey.pdf"))
+        let welcome = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { welcome.close() }
+        let action = "resume.link.0"
+        try await welcome.settle { welcome.documentValue(action)?.contains("Page 2 of 4") == true }
+        try choose("resume.file.1", in: welcome)
+        try await welcome.settle { welcome.element("open.relink") != nil }
+        let value = try #require(welcome.documentValue(action))
+        #expect(value.contains("Resume saved copy") && value.contains("Online-only update"))
+        #expect(value.contains("Verified") && value.contains("manuals.example.com"))
+        try welcome.checkVisibleButtons([
+            "welcome.open", "welcome.link", action, "resume.file.1", "resume.file.2", "resume.file.3",
+            "resume.all", "open.relink", "open.retry", "open.dismiss",
+        ])
+        let pixels = try welcome.snapshot("continue-recover-update-480")
+        // Give the candidate its own line below the saved-copy action. Sharing
+        // one line with the verification date truncates both at minimum width.
+        let button = try #require(welcome.element(action)?.accessibilityFrame?())
+        let candidate = NSRect(x: button.minX, y: button.minY - 23, width: button.width, height: 18)
+        try welcome.checkInk(in: candidate, against: pixels, excludingLeading: 18, trailing: 18)
+        try choose(action, in: welcome)
+        try await welcome.settle { welcome.reader.display.reading?.document == reading.document }
+        #expect(welcome.reader.display.reading?.revision == reading.revision)
+        #expect(welcome.reader.display.reading?.anchor.page == 1 && fixture.server.requests.count == 2)
     }
 }

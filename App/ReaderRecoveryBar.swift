@@ -6,10 +6,18 @@ struct ReaderRecoveryBar: View {
     let problem: ReaderProblem
     let focus: FocusState<ReaderScene.Focus?>.Binding
 
+    private var missingFile: String? {
+        guard reader.display.reading == nil, !reader.filesUnavailable,
+            problem == .missing || problem == .permission, let id = reader.relinkTarget
+        else { return nil }
+        return reader.localItems.first { $0.id == id }?.name
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: missingFile == nil ? 12 : 8) {
             Image(systemName: "exclamationmark.triangle")
                 .imageScale(.large)
+                .foregroundStyle(Color.libraryWarning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 if let host = reader.reconnectHost {
@@ -21,7 +29,18 @@ struct ReaderRecoveryBar: View {
                         .accessibilityValue(Text(verbatim: host))
                         .accessibilityIdentifier("open.publisher")
                 }
-                if reader.savedOnline != nil {
+                if let name = missingFile {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Locate \(name)").fixedSize()
+                        Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.headline)
+                    Text("Choose it to restore access.")
+                        .font(.callout)
+                        .foregroundStyle(Color.librarySecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("open.problem")
+                } else if reader.savedOnline != nil {
                     Text("This PDF is now online only. Open it from the beginning without saving your place.")
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("open.onlineOnly")
@@ -33,7 +52,7 @@ struct ReaderRecoveryBar: View {
             }
             Spacer(minLength: 4)
             if let offer = reader.savedOnline {
-                Button("Open Online") { reader.acceptOnline(offer) }
+                publisherAction("Open Online") { reader.acceptOnline(offer) }
                     .focused(focus, equals: .recovery)
                     .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
                     .accessibilityIdentifier("open.online")
@@ -50,7 +69,7 @@ struct ReaderRecoveryBar: View {
                         .accessibilityIdentifier("open.storage")
                 }
                 let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
-                Button(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
+                publisherAction(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
                     .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
@@ -62,12 +81,31 @@ struct ReaderRecoveryBar: View {
                 reader.dismissProblem()
             } label: {
                 Label("Dismiss", systemImage: "xmark")
+                    .frame(width: 23, height: 24)
+                    .contentShape(Rectangle())
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .accessibilityIdentifier("open.dismiss")
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, missingFile == nil ? 18 : 14)
+        .padding(.vertical, missingFile == nil ? 14 : 11)
+        .background(Color.libraryWarning.opacity(missingFile == nil ? 0 : 0.055))
+    }
+
+    @ViewBuilder private func publisherAction(_ title: LocalizedStringKey, perform: @escaping () -> Void)
+        -> some View
+    {
+        if reader.display.reading == nil, reader.publisherRecoveryDocument != nil {
+            Button(action: perform) {
+                Text(title)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 31)
+            }
+            .buttonStyle(ResumeStyle())
+        } else {
+            Button(title, action: perform)
+        }
     }
 }

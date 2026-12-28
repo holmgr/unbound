@@ -14,7 +14,6 @@ public final class LibraryStorage {
     }
 
     private let library: WindowLibrary
-    private var visible = false
     public private(set) var id: UUID?
     public private(set) var usage: DownloadUsage?
     public private(set) var problem: Problem?
@@ -28,21 +27,23 @@ public final class LibraryStorage {
     init(library: WindowLibrary) { self.library = library }
 
     func open() -> UUID? {
-        guard id == nil, visible, (try? library.session.permit()) != nil else { return nil }
+        guard id == nil, (try? library.session.permit()) != nil else { return nil }
         let ticket = UUID()
         id = ticket
+        appear()
         return ticket
     }
 
     func appear() {
-        visible = true
+        usage = nil
+        problem = nil
         refresh()
     }
 
     @discardableResult
     private func refresh() -> Task<Void, Never>? {
         let session = library.session
-        guard visible, !isSaving, let store = library.store, let grant = try? session.permit() else {
+        guard !isSaving, let store = library.store, let grant = try? session.permit() else {
             return nil
         }
         work?.cancel()
@@ -134,7 +135,6 @@ public final class LibraryStorage {
     @ObservationIgnored private var changedDuringSave = false
 
     func changed() {
-        guard visible else { return }
         if isSaving {
             changedDuringSave = true
             return
@@ -158,7 +158,6 @@ public final class LibraryStorage {
         usage = nil
         problem = nil
         prompt = nil
-        visible = false
         changedDuringSave = false
         isSaving = false
         isChecking = false

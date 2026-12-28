@@ -36,11 +36,27 @@ struct ReadingRecord: Codable, Sendable {
     var preferenceOrder: InputOrder?
 }
 
+/// A one-based location for a new open. Listings never need quoted text,
+/// window restoration entries or the publisher's candidate revision.
+public struct SavedPosition: Equatable, Sendable {
+    public let page: Int
+    public let section: String?
+}
+
 struct ReadingHistory: Codable, Sendable {
     var windows: [UUID: ReadingRecord] = [:]
     // Exact per-window return locations are independent of deliberate navigation in other windows.
     var departures: [UUID: [UUID: SourcePosition]]?
     var focused: [UUID: ReadingRecord] = [:]
+
+    func position(for revision: UUID, allowingText: Bool = true) -> SavedPosition? {
+        guard let entry = focused[revision], entry.revision == revision, entry.style.isValid,
+            (0..<Int.max).contains(entry.passage.position.page), entry.passage.position.offset >= 0
+        else { return nil }
+        return SavedPosition(
+            page: entry.passage.position.page + 1,
+            section: allowingText ? entry.passage.section : nil)
+    }
 
     mutating func record(_ edit: ProgressEdit, allowText: Bool) {
         var record = edit.record

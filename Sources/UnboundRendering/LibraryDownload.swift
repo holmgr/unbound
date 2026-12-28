@@ -7,7 +7,11 @@ import UnboundCore
 @MainActor @Observable
 public final class LibraryDownload: ReadingSurface {
     public private(set) var failed = false
-    public private(set) var item: LibraryItem?
+    public var item: LibraryItem? { lifetime?.isCurrent == true ? checkedItem : nil }
+    public var preview: LibraryPreview? { lifetime?.isCurrent == true ? artwork : nil }
+    private var lifetime: ListingLifetime?
+    private var checkedItem: LibraryItem?
+    private var artwork: LibraryPreview?
     private let wait: @Sendable (TimeInterval) async throws -> Void
 
     public convenience init() {
@@ -21,19 +25,68 @@ public final class LibraryDownload: ReadingSurface {
     public private(set) var inspection: UUID?
     @ObservationIgnored private var request = UUID()
     @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var work: Task<Void, Never>?
+
+    public func inspectVisible(_ document: RecentDocument, in library: WindowLibrary) async {
+        clearReading()
+        guard let grant = try? library.session.permit(), let store = library.store, !Task.isCancelled
+        else { return }
+        library.session.bindWindow(self)
+        let token = request
+        lifetime = document.lifetime
+        inspection = document.inspection
+        let task = library.schedulePreview(for: document) { [weak self, weak library] in
+            guard let self, self.request == token, let library,
+                (try? library.session.validate(grant)) != nil
+            else { return }
+            switch document {
+            case .link(let entry):
+                await self.load(entry, in: library, withPreview: true)
+            case .file(let entry):
+                guard library.contains(entry) else { return }
+                let result = try? await library.session.preview(entry, in: store)
+                guard self.request == token, !Task.isCancelled, library.contains(entry),
+                    (try? library.session.validate(grant)) != nil
+                else { return }
+                self.artwork = result
+            }
+        }
+        work = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if request == token { work = nil }
+    }
 
     public func inspect(_ entry: RememberedLink, in library: WindowLibrary) async {
         clearReading()
+        await load(entry, in: library, withPreview: false)
+    }
+
+    private func load(_ entry: RememberedLink, in library: WindowLibrary, withPreview: Bool) async {
         guard let grant = try? library.session.permit(), let store = library.store,
             library.contains(entry), !Task.isCancelled
         else { return }
         library.session.bindWindow(self)
         let token = request
+        lifetime = entry.lifetime
         inspection = entry.inspection
         do {
-            let checked = try await library.inspect(entry)
-            guard request == token, !Task.isCancelled else { return }
-            item = checked
+            let checked: LibraryItem
+            let artwork: LibraryPreview?
+            if withPreview {
+                (checked, artwork) = try await store.inspectPreview(entry, permit: grant)
+            } else {
+                checked = try await library.inspect(entry)
+                artwork = nil
+            }
+            guard request == token, !Task.isCancelled, library.contains(entry),
+                (try? library.session.validate(grant)) != nil
+            else { return }
+            checkedItem = checked
+            self.artwork = artwork
             guard let deadline = checked.freshUntil else { return }
             let delay = store.delayUntilRefresh(deadline)
             expiry = Task { [weak self, weak library, wait] in
@@ -42,7 +95,11 @@ public final class LibraryDownload: ReadingSurface {
                     (try? library.session.validate(grant)) != nil
                 else { return }
                 self.expiry = nil
-                await self.inspect(entry, in: library)
+                if withPreview {
+                    await self.inspectVisible(.link(entry), in: library)
+                } else {
+                    await self.inspect(entry, in: library)
+                }
             }
         } catch {
             guard request == token, !Task.isCancelled,
@@ -54,12 +111,19 @@ public final class LibraryDownload: ReadingSurface {
 
     public func clearReading() {
         request = UUID()
+        work?.cancel()
+        work = nil
         expiry?.cancel()
         expiry = nil
         inspection = nil
-        item = nil
+        lifetime = nil
+        checkedItem = nil
+        artwork = nil
         failed = false
     }
 
-    isolated deinit { expiry?.cancel() }
+    isolated deinit {
+        work?.cancel()
+        expiry?.cancel()
+    }
 }

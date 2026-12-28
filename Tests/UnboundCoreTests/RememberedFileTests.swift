@@ -33,6 +33,8 @@ func rememberedFileRestoresTheExactPassageWithoutKeepingAPDF() async throws {
     let items = try await cold.localItems(permit: next.permit())
     #expect(items.map(\.id) == [id])
     #expect(items.first?.name == file.lastPathComponent)
+    #expect(items.first?.position?.page == 2 && items.first?.revision == first.revision)
+    #expect(items.first?.position?.section == "A second observation")
     #expect(try await cold.documentIDs(permit: next.permit()).isEmpty)
     let restored = try await next.reopenLocal(id, from: cold, using: LocalFiles())
     #expect(restored.origin == .local && restored.revision == first.revision)
@@ -87,7 +89,10 @@ func rememberedFileRemainsProtectedAndCannotBeOpenedWithAnUnrelatedGrant() async
     #expect(space.files.isEmpty)
     let grant = try reader.permit()
     let id = try await reader.rememberLocal(in: store, using: files)
+    let listed = try #require(try await store.localItems(permit: grant).first)
+    #expect(listed.position?.page == 1)
     reader.lock()
+    #expect(listed.position == nil && listed.name.isEmpty)
     await #expect(throws: ReadingError.stale) { try await store.localItems(permit: grant) }
     await #expect(throws: ReadingError.locked) { try await reader.reopenLocal(id, from: store, using: files) }
     await #expect(throws: ReadingError.restricted) {

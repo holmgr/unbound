@@ -81,10 +81,17 @@ struct LibraryLinkPanel: View {
                         .accessibilityIdentifier("manage.name")
                 }
                 VStack(spacing: 11) {
+                    let item = download.inspection == entry.inspection ? download.item : nil
                     detail(
-                        "Last checked",
+                        item?.lastFailure == nil ? "Last checked" : "Last verified",
                         value: entry.lastChecked.formatted(date: .abbreviated, time: .shortened),
                         id: "manage.checked")
+                    if let item, let failure = item.lastFailure {
+                        let time = item.lastAttempt.formatted(date: .abbreviated, time: .shortened)
+                        detail(
+                            "Last check failed", value: String(localized: "\(failure.summary) · \(time)"),
+                            id: "manage.lastFailure")
+                    }
                     detail(
                         "Updates",
                         value: entry.updates == .automatic
