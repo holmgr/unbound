@@ -19,7 +19,18 @@ case "${1:-}" in
 esac
 
 case "${1:-}" in
+    standard)
+        unset UNBOUND_ORDINARY_PREVIEWS UNBOUND_PREVIEW_RUN
+        python3 scripts/check-markdown.py
+        python3 Tests/Checks/standard.py
+        python3 Tests/Checks/test_output.py
+        xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
+        "${xcode[@]}" "${derived[@]}" -configuration Debug SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
+        swift build -Xswiftc -warnings-as-errors --product unbound-driver >/dev/null
+        python3 scripts/standard.py
+        ;;
     core)
+        python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
         python3 Tests/Checks/ui.py

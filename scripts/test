@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 0 ]] || { echo "usage: scripts/test" >&2; exit 2; }
+exec scripts/verify standard
