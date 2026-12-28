@@ -500,12 +500,24 @@ func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scop
     try await linked.display.go(to: 3)
     #expect(await linked.finishWrites())
     #expect(local.library.linkedItems.first?.inspection == inspection)
+    try await p.waitForList {
+        local.library.linkedItems.first?.position?.page == 4
+            && linked.library.linkedItems.first?.position?.page == 4
+    }
+    #expect(local.library.linkedItems.first?.inspection == inspection)
     p.clock.withLock { $0.addTimeInterval(60) }
     local.checkFocus { true }
     try await local.display.go(to: 1)
     #expect(await local.finishWrites())
     try await p.waitForList {
         local.library.recents.first?.id == second && linked.library.recents.first?.id == second
+    }
+    p.clock.withLock { $0.addTimeInterval(60) }
+    try await local.display.go(to: 2)
+    #expect(await local.finishWrites())
+    try await p.waitForList {
+        linked.localItems.first?.position?.page == 3 && local.localItems.first?.position?.page == 3
+            && linked.localItems.first?.lastRead == p.clock.withLock { $0 }
     }
     if scope == .protected {
         local.session.lock()

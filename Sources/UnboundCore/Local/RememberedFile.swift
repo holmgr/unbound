@@ -11,6 +11,15 @@ public struct RememberedFile: Identifiable, Sendable {
     let permit: SessionPermit
     fileprivate let filename: String
     fileprivate let saved: SavedPosition?
+
+    fileprivate init(_ stored: StoredFile, permit: SessionPermit) {
+        id = stored.id
+        revision = stored.current
+        lastRead = stored.lastRead
+        self.permit = permit
+        filename = stored.name
+        saved = stored.history.position(for: stored.current)
+    }
 }
 
 struct LocalAccess: Sendable {
@@ -82,15 +91,18 @@ extension LibraryStore {
     public func localItems(permit: SessionPermit) throws -> [RememberedFile] {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             try db.ids(.local).map { id in
-                let stored = try db.local(id)
                 try Task.checkCancellation()
-                return RememberedFile(
-                    id: id, revision: stored.current, lastRead: stored.lastRead, permit: permit,
-                    filename: stored.name, saved: stored.history.position(for: stored.current))
+                return RememberedFile(try db.local(id), permit: permit)
             }.sorted {
                 $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
             }
         }
+    }
+
+    package func updatingPosition(of entry: RememberedFile) throws -> RememberedFile {
+        let current = try localFile(entry.id, permit: entry.permit)
+        guard current.current == entry.revision else { throw ReadingError.stale }
+        return RememberedFile(current, permit: entry.permit)
     }
 
     func remember(_ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool) throws {

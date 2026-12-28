@@ -95,24 +95,46 @@ public final class WindowLibrary {
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
-    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var moved = Set<UUID>()
 
     /// A focused move can change the order across files and links. Keep
     /// scrolling in the leading document from invalidating every row.
     func readingOrderChanged(_ document: UUID) {
-        if recentWork != nil {
-            refreshAgain = true
-            return
-        }
-        guard recents.first?.id != document, let grant = try? session.permit() else { return }
+        guard let grant = try? session.permit() else { return }
+        moved.insert(document)
+        guard recentWork == nil else { return }
         recentWork = Task { [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.recentWork = nil } }
             repeat {
                 guard !Task.isCancelled, (try? self.session.validate(grant)) != nil else { return }
-                self.refreshAgain = false
-                await self.loadRecentFiles()
-            } while self.refreshAgain
+                let pending = self.moved
+                self.moved.removeAll()
+                if pending.count == 1, let first = self.recents.first, pending.contains(first.id) {
+                    await self.refreshPosition(of: first)
+                } else {
+                    await self.loadRecentFiles()
+                }
+            } while !self.moved.isEmpty
+        }
+    }
+
+    private func refreshPosition(of first: RecentDocument) async {
+        guard let store else { return }
+        do {
+            switch first {
+            case .link(let entry):
+                let updated = try await store.updatingPosition(of: entry)
+                guard !Task.isCancelled, linkedItems.first?.inspection == entry.inspection else { return }
+                linkedItems[0] = updated
+            case .file(let entry):
+                let ticket = listing
+                let updated = try await store.updatingPosition(of: entry)
+                guard !Task.isCancelled, listing == ticket, localItems.first?.id == entry.id else { return }
+                localItems[0] = updated
+            }
+        } catch {
+            if !Task.isCancelled { await loadRecentFiles() }
         }
     }
 
@@ -168,7 +190,7 @@ public final class WindowLibrary {
     func clear() {
         recentWork?.cancel()
         recentWork = nil
-        refreshAgain = false
+        moved.removeAll()
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()

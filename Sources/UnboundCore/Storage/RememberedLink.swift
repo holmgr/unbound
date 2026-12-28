@@ -6,7 +6,7 @@ public struct RememberedLink: Identifiable, Sendable {
     public let inspection = UUID()
     public let id: UUID
     public let revision: UUID
-    public let lastRead: Date
+    public fileprivate(set) var lastRead: Date
     public let lastChecked: Date
     public let pinRequested: Bool
     public let updates: UpdatePreference
@@ -26,10 +26,27 @@ public struct RememberedLink: Identifiable, Sendable {
     fileprivate let publisher: String
     fileprivate let policy: CachePolicy
     fileprivate let now: @Sendable () -> Date
-    fileprivate let saved: SavedPosition?
+    fileprivate var saved: SavedPosition?
 }
 
 extension LibraryStore {
+    /// Intentional moves do not invalidate an inspection of the same body.
+    /// Re-read just this record under the observing window's own authority.
+    package func updatingPosition(of entry: RememberedLink) throws -> RememberedLink {
+        try CatalogDatabase.transaction(files, .read, permit: entry.permit) { db in
+            let record = try db.document(entry.id)
+            let current = try record.revision(record.defaultRevision)
+            guard current.id == entry.revision, current.response.policy == entry.policy else {
+                throw ReadingError.stale
+            }
+            var updated = entry
+            updated.lastRead = record.lastRead ?? .distantPast
+            updated.saved = record.history?.position(
+                for: current.id, allowingText: current.response.policy.allowsQuotedAnchors)
+            return updated
+        }
+    }
+
     package nonisolated func delayUntilRefresh(_ deadline: Date) -> TimeInterval {
         min(86_400, max(0, deadline.timeIntervalSince(now())))
     }
