@@ -971,3 +971,12 @@ The final workflow review identified loss of all local results on a concurrent r
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|ReaderRetentionTests|LocalReviewTests|FileRemovalTests|RelinkTests|LibraryPreviewTests|LinkedListTests|libraryWaitsForBothListings|ordinarySceneLibrarySeparatesPartialListings|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Focused progress racing publication
+
+A leading-row refresh could publish a newer page before an older full listing completed. The old listing then replaced the saved page and last-read time. Reproduced eight incorrect values in the protected fixture, across local and linked PDFs and explicit and notification-driven reloads. The isolated patch `a415283` coalesces an overlapping move through a newer listing. It retains the one-row update when no older result can overwrite it. Check the listing identity and lifetime at publication. The integrated patch passed 23 + 54 + 19 tests and seven replays. The protected assertions ran without capture.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|ReaderRetentionTests|LocalReviewTests|FileRemovalTests|RelinkTests|LibraryPreviewTests|LinkedListTests|libraryWaitsForBothListings|ordinarySceneLibrarySeparatesPartialListings|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|RememberedLinkTests|WindowProgressTests|LibraryRevisionTests|LibraryBrowsingTests|ContinueReadingTests|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|ReaderProgressTests|LinkedLibrarySceneTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

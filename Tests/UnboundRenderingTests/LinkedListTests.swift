@@ -850,6 +850,37 @@ func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthenticatio
     #expect(reader.storage.id != nil && p.server.requests.count == 2)
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func libraryKeepsFocusedMovesThatFinishDuringAListing(local: Bool, explicit: Bool) async throws {
+    let p = try await ListProfile(.protected)
+    defer { p.close() }
+    _ = try await p.link(0)
+    if local {
+        p.clock.withLock { $0.addTimeInterval(60) }
+        let file = p.root.appending(component: "Chart.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        await p.reader.openFile(file).value
+        await p.reader.remember()?.value
+    }
+    p.reader.checkFocus { true }
+    let leading = try #require(p.reader.display.reading?.document)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let link = try #require(list.linkedItems.first)
+    try #require(list.recents.first?.id == leading && list.recents.first?.position?.page != 3)
+    p.clock.withLock { $0.addTimeInterval(60) }
+    try await list.loadRecentFiles(preservingInspections: !explicit) {
+        try await p.reader.display.go(to: 2)
+        try #require(await p.reader.finishWrites())
+        try await p.waitForList { list.recents.first?.position?.page == 3 }
+    }
+    #expect(list.recents.first?.id == leading && list.recents.first?.position?.page == 3)
+    #expect(list.recents.first?.lastRead == p.clock.withLock { $0 })
+    #expect(list.contains(link) == !explicit)
+    #expect(p.server.requests.count == 1)
+}
+
 @Test(arguments: [Protection.ordinary, .protected]) @MainActor
 func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scope: Protection) async throws {
     let p = try await ListProfile(scope)

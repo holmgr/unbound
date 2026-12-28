@@ -163,6 +163,16 @@ public final class WindowLibrary {
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
     @ObservationIgnored private var moved = Set<UUID>()
+    @ObservationIgnored private var pendingListings = Set<UUID>()
+
+    // A one-row update cannot supersede a whole list without losing other
+    // changes. Replace a pending read with a newer listing in that case.
+    private func hasPendingListing(for document: RecentDocument) -> Bool {
+        switch document {
+        case .file: pendingListings.contains(listing)
+        case .link: linksTask != nil || pendingListings.contains(linksTicket)
+        }
+    }
 
     /// A focused move can change the order across files and links. Keep
     /// scrolling in the leading document from invalidating every row.
@@ -177,7 +187,9 @@ public final class WindowLibrary {
                 guard !Task.isCancelled, (try? self.session.validate(grant)) != nil else { return }
                 let pending = self.moved
                 self.moved.removeAll()
-                if pending.count == 1, let first = self.recents.first, pending.contains(first.id) {
+                if pending.count == 1, let first = self.recents.first, pending.contains(first.id),
+                    !self.hasPendingListing(for: first)
+                {
                     await self.refreshPosition(of: first)
                 } else {
                     await self.loadRecentFiles(preservingInspections: true)
@@ -191,17 +203,22 @@ public final class WindowLibrary {
         do {
             switch first {
             case .link(let entry):
+                let ticket = linksTicket
                 let updated = try await store.updatingPosition(of: entry)
-                guard !Task.isCancelled, linkedItems.first?.inspection == entry.inspection else { return }
+                guard !Task.isCancelled, linksTicket == ticket, entry.lifetime.isCurrent,
+                    linkedItems.first?.inspection == entry.inspection
+                else { return }
                 linkedItems[0] = updated
             case .file(let entry):
                 let ticket = listing
                 let updated = try await store.updatingPosition(of: entry)
-                guard !Task.isCancelled, listing == ticket, localItems.first?.id == entry.id else { return }
+                guard !Task.isCancelled, listing == ticket, entry.lifetime.isCurrent,
+                    localItems.first?.id == entry.id
+                else { return }
                 localItems[0] = updated
             }
         } catch {
-            if !Task.isCancelled { await loadRecentFiles() }
+            if !Task.isCancelled { await loadRecentFiles(preservingInspections: true) }
         }
     }
 
@@ -211,6 +228,8 @@ public final class WindowLibrary {
     ) async rethrows {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
+        pendingListings.insert(ticket)
+        defer { pendingListings.remove(ticket) }
         listing = ticket
         if !preservingInspections { needsFreshInspections = true }
         linksTask?.cancel()
@@ -235,6 +254,8 @@ public final class WindowLibrary {
         let grant = try session.permit()
         guard let store else { return }
         let ticket = UUID()
+        pendingListings.insert(ticket)
+        defer { pendingListings.remove(ticket) }
         listing = ticket
         let items = try await store.localItems(permit: grant)
         try session.validate(grant)
@@ -269,6 +290,7 @@ public final class WindowLibrary {
         recentWork?.cancel()
         recentWork = nil
         moved.removeAll()
+        pendingListings.removeAll()
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()
