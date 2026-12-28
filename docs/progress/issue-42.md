@@ -287,3 +287,27 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKe
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · Partial and empty listings
+
+`6f4b065` covers revision choice. A held first listing presented loading,
+then the genuine empty state after both listings completed. The partial
+listing case initially failed eight assertions. With an unreadable local
+record after successful startup, the other four links remain usable and
+the count describes shown rows. Selecting the affected source now offers
+recovery without claiming zero results. Reverse the fault to linked rows,
+retain the healthy files and retry the original filter. Cold catalog
+authentication remains unchanged.
+
+Inspected ordinary Light and Dark at minimum size, including a paused pin,
+all four welcome actions beside recovery and the unavailable source title
+with a 4.5:1 ink check. The two focused cases and all 48 related tests
+(25 + 23), strict formatting and five scenarios passed. WelcomeTests
+still requires an awake desktop (75).
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartial|ordinarySceneLibraryRetries'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartial|libraryWaitsForBothListings|ordinarySceneLibraryReturnsToTheSame|ordinarySceneLibraryToolbarHides|ordinarySceneLibraryRestoresTheScrolled|ordinarySceneLibrary|LinkedListTests|LibraryChangesTests|SaveRecoveryTests|ResumeSceneTests|ContinueReadingTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|ordinarySceneWelcomesBoth'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui WelcomeTests
+```

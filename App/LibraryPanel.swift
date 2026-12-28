@@ -50,20 +50,7 @@ struct LibraryPanel: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .accessibilityIdentifier("library.loading")
                     } else {
-                        if library.filesUnavailable || library.linksUnavailable {
-                            ListingProblem(reader: reader, token: token)
-                        }
-                        let rows = library.results
-                        if rows.isEmpty {
-                            empty
-                                .onAppear { if library.hasSelection { focus = .search } }
-                        } else {
-                            documents(rows, compact: compact)
-                                .padding(.horizontal, inset - 8)
-                        }
-                        if !rows.isEmpty || library.count(.all) != 0 {
-                            footer(count: rows.count, compact: compact)
-                        }
+                        results(library.results, compact: compact, inset: inset)
                     }
                 }
                 .frame(maxWidth: 1020, maxHeight: .infinity)
@@ -83,6 +70,26 @@ struct LibraryPanel: View {
             guard !library.hasSelection || unavailable else { return }
             heading = true
             if !toolbar { focus = .done }
+        }
+    }
+
+    @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
+        let incomplete = library.count(library.source) == nil
+        if rows.isEmpty && incomplete {
+            ListingProblem(reader: reader, token: token, centered: true)
+        } else {
+            if library.filesUnavailable || library.linksUnavailable {
+                ListingProblem(reader: reader, token: token)
+            }
+            if rows.isEmpty {
+                empty.onAppear { if library.hasSelection { focus = .search } }
+            } else {
+                documents(rows, compact: compact)
+                    .padding(.horizontal, inset - 8)
+            }
+            if !rows.isEmpty || library.count(.all) != 0 {
+                footer(count: rows.count, compact: compact, incomplete: incomplete)
+            }
         }
     }
 
@@ -269,10 +276,12 @@ struct LibraryPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func footer(count: Int, compact: Bool) -> some View {
+    private func footer(count: Int, compact: Bool, incomplete: Bool) -> some View {
         let filtered = !library.query.isEmpty || library.source != .all
         let text: String
-        if filtered {
+        if incomplete {
+            text = count == 1 ? String(localized: "1 PDF shown") : String(localized: "\(count) PDFs shown")
+        } else if filtered {
             text = count == 1 ? String(localized: "1 result") : String(localized: "\(count) results")
         } else {
             text = count == 1 ? String(localized: "1 PDF") : String(localized: "\(count) PDFs")

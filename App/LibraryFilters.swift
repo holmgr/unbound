@@ -101,7 +101,11 @@ struct LibraryFilters: View {
             if inside { hovered = source } else if hovered == source { hovered = nil }
         }
         .accessibilityLabel(Text(verbatim: source.title))
-        .accessibilityValue(Text(verbatim: count.map(String.init) ?? String(localized: "Unavailable")))
+        .accessibilityValue(
+            count.map { Text(verbatim: String($0)) }
+                ?? (source == .all && reader.filesUnavailable != reader.library.linksUnavailable
+                    ? Text("Some sources unavailable") : Text("Unavailable"))
+        )
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("library.filter.\(source.rawValue)")
     }

@@ -126,30 +126,60 @@ struct WelcomeView: View {
 struct ListingProblem: View {
     let reader: ReaderWindow
     let token: UUID?
+    var centered = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(Color.libraryWarning)
-                .accessibilityHidden(true)
-            if reader.filesUnavailable && reader.library.linksUnavailable {
-                Text("Saved PDFs couldn’t be loaded.")
-            } else if reader.filesUnavailable {
-                Text("PDFs on this Mac couldn’t be loaded.")
-            } else {
-                Text("Linked PDFs couldn’t be loaded.")
-            }
-            Spacer(minLength: 0)
-            Button("Try Again") {
-                Task {
-                    guard reader.libraryID == token else { return }
-                    await reader.checkLibrary()
+        if centered {
+            ContentUnavailableView {
+                Label {
+                    if reader.library.source == .all {
+                        Text("Library Incomplete").foregroundStyle(.primary)
+                    } else {
+                        Text("Source Unavailable").foregroundStyle(.primary)
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.libraryWarning)
                 }
+                .accessibilityIdentifier("library.partial")
+            } description: {
+                reason.foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+            } actions: {
+                retry
             }
-            .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Color.libraryWarning)
+                    .accessibilityHidden(true)
+                reason
+                Spacer(minLength: 0)
+                retry
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(Color.libraryWarning.opacity(0.06))
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
-        .background(Color.libraryWarning.opacity(0.06))
+    }
+
+    private var reason: Text {
+        if reader.filesUnavailable && reader.library.linksUnavailable {
+            Text("Saved PDFs couldn’t be loaded.")
+        } else if reader.filesUnavailable {
+            Text("PDFs on this Mac couldn’t be loaded.")
+        } else {
+            Text("Linked PDFs couldn’t be loaded.")
+        }
+    }
+
+    private var retry: some View {
+        Button("Try Again") {
+            Task {
+                guard reader.libraryID == token else { return }
+                await reader.checkLibrary()
+            }
+        }
+        .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
     }
 }
