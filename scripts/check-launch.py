@@ -15,14 +15,22 @@ def interrupt(signum, frame):
     interrupted = True
 
 
-def check_launch():
-    info = plistlib.loads((CONTENTS / "Info.plist").read_bytes())
+def check_launch(contents=CONTENTS):
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != "com.holmgr.Unbound.UIFixture":
         raise SystemExit("Wrong bundle identifier for launch check")
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, interrupt)
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    previous = {sig: signal.signal(sig, interrupt) for sig in signals}
+    try:
+        monitor(contents)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def monitor(contents):
     app = subprocess.Popen(
-        [CONTENTS / "MacOS/Unbound", "-ApplePersistenceIgnoreState", "YES",
+        [contents / "MacOS/Unbound", "-ApplePersistenceIgnoreState", "YES",
          "-NSApplicationCrashOnExceptions", "YES"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

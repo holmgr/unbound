@@ -66,8 +66,9 @@ case "${1:-}" in
         ;;
     ui)
         [[ $# -le 2 ]] || exit 2
-        if [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9_]+Tests(/test[A-Za-z0-9_]+)?$ ]]; then
-            echo "Expected TestClassTests or TestClassTests/testMethod" >&2
+        if [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9_]+Tests(/test[A-Za-z0-9_]+)?$ &&
+              ( ! $2 =~ ^[a-z]+(,[a-z]+)*$ || $2 == probe ) ]]; then
+            echo "Expected comma-separated UI groups or ClassTests[/testMethod]" >&2
             exit 2
         fi
         exec python3 scripts/desktop.py ui python3 scripts/window-tests "${2:-}" \

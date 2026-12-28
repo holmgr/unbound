@@ -20,6 +20,12 @@ class WindowTests(unittest.TestCase):
             path = self.root / name
             path.write_text("#!/bin/sh\n" + body)
             path.chmod(0o700)
+        (self.root / "scripts/check-launch.py").write_text(
+            "def check_launch(contents):\n"
+            "    assert str(contents) == '.build/WindowTests/Build/Products/UITest/Unbound.app/Contents'\n"
+            "    with open('events', 'a') as log: print('launch', file=log)\n"
+            "    import os\n"
+            "    if os.environ['CASE'] == 'crash': raise SystemExit(1)\n")
         xcode = self.root / "xcodebuild"
         xcode.write_text("""#!/usr/bin/env python3
 import json, os, sys
@@ -36,6 +42,11 @@ case = os.environ['CASE']
 tests = ['WelcomeTests/testWelcome', 'ReaderTests/testA', 'ReaderTests/testB', 'LinkEntryTests/testAddressPanelAccessibility',
          'LibraryTests/testLibraryAndContinueReadingAccessibility',
          'WelcomeTests/testWelcomeAccessibility', 'WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen']
+tests += ['FileEventTests/testOpen', 'LocalReadingTests/testNewCase', 'LibraryTests/testNewCase',
+          'BookmarkTests/testB', 'RememberedReadingTests/testR', 'ForgetFileTests/testF',
+          'LinkEntryTests/testAddress', 'LocalUpdateTests/testUpdate']
+if case == 'missing-class':
+    tests.remove('ForgetFileTests/testF')
 if 'build-for-testing' in args:
     products = Path(option('-derivedDataPath')) / 'Build/Products'
     products.mkdir(parents=True, exist_ok=True)
@@ -54,6 +65,8 @@ elif 'test-without-building' in args or 'test' in args:
                 (not only or t in only or t.split('/')[0] in only)]
     if case == 'failure' and 'ReaderTests/testA' in selected:
         sys.exit(65)
+    if case == 'duplicate':
+        selected += selected[:1]
     if case == 'missing':
         selected = selected[:-1]
     result = 'Skipped' if case == 'skip' else 'Passed'
@@ -94,11 +107,45 @@ else:
         self.assertIn("-only-testing:UnboundUITests/WelcomeTests/", (self.root / "events").read_text())
 
     def test_incomplete_or_ambiguous_evidence_is_never_green(self):
-        for case in ("missing", "ambiguous", "skip"):
+        for case in ("missing", "ambiguous", "skip", "duplicate"):
             self.assertNotEqual(self.verify(case=case).returncode, 0)
             shutil.rmtree(self.root / ".build")
         self.assertNotEqual(self.verify("UnknownTests").returncode, 0)
         self.assertNotEqual(self.verify("-skip-testing:OtherTests").returncode, 0)
+
+    def test_group_union_discovers_new_cases_and_runs_each_audit_once(self):
+        result = self.verify("links,library,accessibility,library")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = (self.root / "events").read_text()
+        self.assertEqual(events.count("build-for-testing"), 1)
+        self.assertIn("LibraryTests/testNewCase", events)
+        self.assertIn("LocalUpdateTests/testUpdate", events)
+        self.assertNotIn("LocalReadingTests/testNewCase", events)
+        for audit in ("testLibraryAndContinueReadingAccessibility", "testAddressPanelAccessibility",
+                      "testWelcomeAccessibility", "testWelcomeAccessibilityWhileHoveringOpen"):
+            self.assertEqual(sum(arg.endswith("/" + audit) for arg in events.split()), 1)
+
+    def test_reader_excludes_audits_and_library_and_links_include_their_own(self):
+        for group, audit in [("reader", None), ("library", "testLibraryAndContinueReadingAccessibility"),
+                             ("links", "testAddressPanelAccessibility")]:
+            self.assertEqual(self.verify(group).returncode, 0)
+            events = (self.root / "events").read_text()
+            if audit:
+                self.assertIn(audit, events)
+            else:
+                self.assertIn("LocalReadingTests/testNewCase", events)
+                self.assertIn("WelcomeTests/testWelcome", events)
+                self.assertNotIn("Accessibility", events)
+            (self.root / "events").unlink()
+        self.assertNotEqual(self.verify("library", case="missing-class").returncode, 0)
+        self.assertNotEqual(self.verify("all,unknown").returncode, 0)
+
+    def test_all_wins_and_checks_launch_on_the_same_product(self):
+        self.assertEqual(self.verify("links,all").returncode, 0)
+        events = (self.root / "events").read_text()
+        self.assertIn("launch", events)
+        self.assertIn("-skip-testing:", events)
+        self.assertNotEqual(self.verify("all", case="crash").returncode, 0)
 
     def test_single_method_needs_only_one_xcodebuild_action(self):
         self.assertEqual(self.verify("ReaderTests/testA").returncode, 0)
