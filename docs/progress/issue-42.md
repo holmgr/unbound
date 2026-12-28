@@ -149,3 +149,41 @@ for replay in local-restart linked-refresh linked-online offline-version private
 ```
 
 Next render both surfaces. Native focus, pixels and manual review pending.
+
+## 28 December 2026 · M4 · Continue Reading
+
+`897ff15` supplies window search and activation. This checkpoint replaces
+the repeated welcome rows with a single featured action, up to three recent
+PDFs, the opt-in explanation, View Library and a compact recovery layout.
+The embedded host places Open PDF and Open URL in the header. Window groups
+use native toolbar items. Both paths use the same commands. A cold local row
+shows a symbol and saved page until a matching authorized reader is open.
+The almanac has no candidate, so it says Resume without an update label.
+
+Before the change all three new scene tests failed. The first render showed
+a muted primary action, small inline hit areas, a clipped recovery filename and
+a duplicate local chapter. After correction the 11 ordinary checks passed.
+Inspected fresh Light and Dark mixed, empty, local, interrupted and relink
+renders at 480 × 420, 880 × 720 and 1200 × 900 as applicable. The fourth action
+and all recovery controls fit. The synthetic almanac opens at the exact page 412
+anchor and the two manuals have distinct hosts. Relinking an identical replacement
+restored the survey at page 3. The four controlled publisher requests stayed fixed.
+
+A separate toolbar check exposed Open URL overflowing at 480 points even as
+two separate items. Use icon labels with accessible names and keyboard help
+at narrow widths. Both native actions then fit in the actual hosted window,
+and the URL panel hid the underlying actions. All 88 tests (41 + 44 + 3),
+strict formatting and seven replays passed. The desktop guard returned 75
+for both native classes below. These are pending, not passes.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ContinueReadingTests|ResumeSceneTests|ordinarySceneContinuesLinked|ordinarySceneWelcomesBoth|ordinarySceneSaveRecovery'
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneContinueReadingWindowToolbar|ordinarySceneKeepsTheEntireMixedList|ordinarySceneContinueReadingShowsRelink'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ContinueReadingTests|ResumeSceneTests|ordinarySceneContinuesLinked|ordinarySceneWelcomesBoth|SaveRecoveryTests|ReaderControlsTests|RemovalSceneTests|SavedChangeSceneTests|SavedLinkSceneTests|ReaderReconnectTests|LinkedListTests|PrivateReaderTests|RestorationTests|LibraryCollection|LibraryPreviewTests'
+for replay in local-restart cold-restart linked-refresh linked-online offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui WelcomeTests
+scripts/verify ui RememberedReadingTests
+```
+
+The embedded captures omit system title bars. Next use the same rows and
+availability logic in Library and verify keyboard behavior and revocation.

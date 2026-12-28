@@ -2,8 +2,111 @@ import SwiftUI
 import UnboundRendering
 import UniformTypeIdentifiers
 
+extension EnvironmentValues {
+    // Standalone hosts without a window toolbar keep the same commands inline.
+    @Entry var usesWindowToolbar = false
+}
+
+struct OpenPDFControls: View {
+    let reader: ReaderWindow
+    var prominent = false
+
+    var body: some View {
+        Group {
+            if prominent {
+                file.buttonStyle(.borderedProminent)
+            } else {
+                file
+            }
+            link
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    var link: some View {
+        Button {
+            reader.enterLink()
+        } label: {
+            Label("Open URL…", systemImage: "link")
+                .frame(minWidth: prominent ? 112 : nil, minHeight: prominent ? nil : 24)
+                .contentShape(Rectangle())
+        }
+        .disabled(!reader.canEnterLink)
+        .accessibilityIdentifier("welcome.link")
+        .accessibilityHint("Enter a public PDF link (⇧⌘O) or paste one here (⌘V)")
+    }
+
+    var file: some View {
+        Button(action: reader.choosePDF) {
+            Label("Open PDF…", systemImage: "folder")
+                .frame(minWidth: prominent ? 112 : nil, minHeight: prominent ? nil : 24)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("welcome.open")
+        .accessibilityHint("Choose a PDF to read (⌘O)")
+    }
+}
+
 struct WelcomeView: View {
     let reader: ReaderWindow
+    let visible: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let recents = reader.library.recents
+        VStack(spacing: 0) {
+            if (reader.filesUnavailable || reader.library.linksUnavailable)
+                && reader.recovery.state != .unavailable
+            {
+                ListingProblem(reader: reader, token: nil)
+            }
+            if let first = recents.first {
+                ContinueReading(
+                    reader: reader, featured: first, others: Array(recents.dropFirst()), visible: visible)
+            } else {
+                empty
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .onPasteCommand(of: [.plainText, .url]) { providers in
+            reader.pasteLink(providers)
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 10) {
+                    icon(size: 104)
+                    heading(size: 36)
+                }
+                HStack(spacing: 10) {
+                    icon(size: 36)
+                    heading(size: 26)
+                }
+            }
+            .layoutPriority(-1)
+            Text("PDFs, made for reading.")
+                .font(.title3.weight(.medium))
+                .accessibilityIdentifier("welcome.subtitle")
+            HStack(spacing: 12) { OpenPDFControls(reader: reader, prominent: true) }
+                .controlSize(.large)
+                .padding(.top, 14)
+            if !reader.filesUnavailable && !reader.library.linksUnavailable
+                && reader.recovery.state != .unavailable
+            {
+                Text("Choose Remember This PDF while reading to pick up where you left off.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                    .frame(maxWidth: 330)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("welcome.remember")
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 
     private func icon(size: CGFloat) -> some View {
         Image(nsImage: NSApp.applicationIconImage)
@@ -18,62 +121,35 @@ struct WelcomeView: View {
             .accessibilityIdentifier("welcome.title")
             .accessibilityAddTraits(.isHeader)
     }
+}
+
+struct ListingProblem: View {
+    let reader: ReaderWindow
+    let token: UUID?
 
     var body: some View {
-        let recents = !reader.library.recents.isEmpty
-        VStack(spacing: 10) {
-            ViewThatFits(in: .vertical) {
-                VStack(spacing: 10) {
-                    icon(size: recents ? 68 : 104)
-                    heading(size: 36)
-                }
-                HStack(spacing: 10) {
-                    icon(size: 36)
-                    heading(size: 26)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(Color.libraryWarning)
+                .accessibilityHidden(true)
+            if reader.filesUnavailable && reader.library.linksUnavailable {
+                Text("Saved PDFs couldn’t be loaded.")
+            } else if reader.filesUnavailable {
+                Text("PDFs on this Mac couldn’t be loaded.")
+            } else {
+                Text("Linked PDFs couldn’t be loaded.")
+            }
+            Spacer(minLength: 0)
+            Button("Try Again") {
+                Task {
+                    guard reader.libraryID == token else { return }
+                    await reader.checkLibrary()
                 }
             }
-            .layoutPriority(-1)
-            if !recents {
-                Text("PDFs, made for reading.")
-                    .font(.title3.weight(.medium))
-                    .accessibilityIdentifier("welcome.subtitle")
-                    .foregroundStyle(.primary)
-            }
-            HStack(spacing: 12) {
-                Button(action: reader.choosePDF) {
-                    Label("Open PDF…", systemImage: "folder")
-                        .frame(minWidth: 112)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("welcome.open")
-                .accessibilityHint("Choose a PDF to read (⌘O)")
-                Button {
-                    reader.enterLink()
-                } label: {
-                    Label("Open URL…", systemImage: "link")
-                        .frame(minWidth: 112)
-                }
-                .disabled(!reader.canEnterLink)
-                .accessibilityIdentifier("welcome.link")
-                .accessibilityHint("Enter a public PDF link (⇧⌘O) or paste one here (⌘V)")
-            }
-            .controlSize(.large)
-            .padding(.top, recents ? 4 : 16)
-            if (reader.filesUnavailable || reader.library.linksUnavailable && !recents)
-                && reader.recovery.state != .unavailable
-            {
-                Text("Recent PDFs couldn’t be loaded.")
-                Button("Try Again") { Task { await reader.loadRecentFiles() } }
-            } else if recents {
-                ContinueReading(reader: reader)
-                    .padding(.top, 14)
-            }
+            .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
         }
-        .padding(recents ? 16 : 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
-        .onPasteCommand(of: [.plainText, .url]) { providers in
-            reader.pasteLink(providers)
-        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(Color.libraryWarning.opacity(0.06))
     }
 }

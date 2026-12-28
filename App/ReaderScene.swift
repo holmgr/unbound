@@ -8,6 +8,8 @@ struct ReaderScene: View {
     @State private var showingAppearance = false
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
+    @Environment(\.usesWindowToolbar) private var usesWindowToolbar
+    @State private var compactToolbar = true
     enum Focus { case welcome, recovery }
 
     let restoration: Binding<String?>?
@@ -65,7 +67,7 @@ struct ReaderScene: View {
                     FileUpdateBar(reader: reader)
                 }
             } else {
-                WelcomeView(reader: reader)
+                WelcomeView(reader: reader, visible: !isCovered)
                     .focused($focus, equals: .welcome)
             }
             SaveRecoveryBar(reader: reader)
@@ -166,7 +168,27 @@ struct ReaderScene: View {
             if let reading = reader.display.reading, !isCovered {
                 ReaderToolbar(
                     reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
+            } else if usesWindowToolbar, !isCovered, !reader.library.recents.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    if compactToolbar {
+                        OpenPDFControls(reader: reader).file.labelStyle(.iconOnly).help("Open PDF (⌘O)")
+                    } else {
+                        OpenPDFControls(reader: reader).file.labelStyle(.titleAndIcon)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    if compactToolbar {
+                        OpenPDFControls(reader: reader).link.labelStyle(.iconOnly).help("Open URL (⇧⌘O)")
+                    } else {
+                        OpenPDFControls(reader: reader).link.labelStyle(.titleAndIcon)
+                    }
+                }
             }
+        }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < 620
+        } action: {
+            compactToolbar = $0
         }
         .onChange(of: reader.display.reading?.revision) {
             showingAppearance = false

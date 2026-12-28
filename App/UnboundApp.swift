@@ -13,6 +13,7 @@ struct UnboundApp: App {
                 store: delegate.library, events: delegate.events, windows: delegate.windows,
                 request: request.wrappedValue
             )
+            .environment(\.usesWindowToolbar, true)
             .frame(minWidth: 480, minHeight: 420)
         }
         .handlesExternalEvents(matching: [])
@@ -32,6 +33,7 @@ struct UnboundApp: App {
                 store: delegate.protectedLibrary, windows: delegate.privateWindows,
                 request: request.wrappedValue
             )
+            .environment(\.usesWindowToolbar, true)
             .frame(minWidth: 480, minHeight: 420)
         }
         .commandsRemoved()

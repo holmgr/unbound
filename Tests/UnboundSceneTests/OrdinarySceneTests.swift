@@ -33,7 +33,7 @@ final class OrdinaryScene {
         let host = NSHostingController(
             rootView: ReaderScene(reader: reader, restoration: restoration).environment(
                 \.accessibilityEnabled, true
-            ).transformEnvironment(\.self) { values in
+            ).environment(\.usesWindowToolbar, toolbar).transformEnvironment(\.self) { values in
                 // NSAppearance's high-contrast names are for matching only. Keep the
                 // SDK's writable test override here and verify the public SwiftUI value.
                 if increased {
