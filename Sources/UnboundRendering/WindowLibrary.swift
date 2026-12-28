@@ -13,7 +13,14 @@ public enum RecentDocument: Identifiable, Sendable {
         }
     }
 
-    var lastRead: Date {
+    public var inspection: UUID {
+        switch self {
+        case .file(let entry): entry.revision
+        case .link(let entry): entry.inspection
+        }
+    }
+
+    public var lastRead: Date {
         switch self {
         case .file(let entry): entry.lastRead
         case .link(let entry): entry.lastRead
@@ -73,6 +80,24 @@ public final class WindowLibrary {
 
     func contains(_ entry: RememberedLink) -> Bool {
         linkedItems.contains { $0.inspection == entry.inspection }
+    }
+
+    func contains(_ file: RememberedFile) -> Bool {
+        !filesUnavailable && localItems.contains { $0.id == file.id && $0.revision == file.revision }
+    }
+
+    // Queue identities, never PDF buffers. Only one visible row per window
+    // may hold a newly authenticated body while its first page renders.
+    @ObservationIgnored private var previewTail: Task<Void, Never>?
+
+    func schedulePreview(_ load: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = previewTail
+        let work = Task {
+            await previous?.value
+            if !Task.isCancelled { await load() }
+        }
+        previewTail = work
+        return work
     }
 
     public func inspect(_ entry: RememberedLink) async throws -> LibraryItem {
@@ -188,6 +213,8 @@ public final class WindowLibrary {
     }
 
     func clear() {
+        previewTail?.cancel()
+        previewTail = nil
         recentWork?.cancel()
         recentWork = nil
         moved.removeAll()

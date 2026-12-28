@@ -193,6 +193,73 @@ func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
 }
 
 @Test @MainActor
+func linkedListPreviewFollowsTheVisibleDefaultAndExpiresWithIt() async throws {
+    let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")
+    defer { p.close() }
+    let id = try await p.link(0)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let entry = try #require(list.recents.first)
+    let wake = AsyncStream<Void>.makeStream()
+    defer { wake.continuation.finish() }
+    let row = LibraryDownload { _ in
+        for await _ in wake.stream { return }
+    }
+    await row.inspectVisible(entry, in: list)
+    #expect(row.item?.id == id && row.preview?.pageCount == 4 && row.preview?.image != nil)
+    p.clock.withLock { $0.addTimeInterval(120) }
+    wake.continuation.yield()
+    try await p.waitForList { row.item?.reuse == .connectionRequired }
+    #expect(row.preview == nil && !row.failed)
+    #expect(p.server.requests.count == 1)
+}
+
+@Test @MainActor
+func linkedListRejectsQueuedArtworkAfterReuseRemovalAndLock() async throws {
+    let p = try await ListProfile(.protected, count: 2)
+    defer { p.close() }
+    _ = try await p.link(0)
+    _ = try await p.link(1)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let first = try #require(list.linkedItems.first)
+    let last = try #require(list.linkedItems.last)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(first), in: list)
+    try #require(row.preview != nil)
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let blocker = list.schedulePreview { for await _ in gate.stream { return } }
+    let pending = Task { await row.inspectVisible(.link(last), in: list) }
+    try await p.waitForList { row.inspection == last.inspection }
+    #expect(row.preview == nil && row.item == nil)
+    list.forgotLink(last.id)
+    let cancelled = LibraryDownload()
+    let other = Task { await cancelled.inspectVisible(.link(first), in: list) }
+    try await p.waitForList { cancelled.inspection == first.inspection }
+    cancelled.clearReading()
+    gate.continuation.yield()
+    await blocker.value
+    await pending.value
+    await other.value
+    #expect(row.preview == nil && row.item == nil && !row.failed)
+    #expect(cancelled.preview == nil && cancelled.item == nil && !cancelled.failed)
+    let wait = AsyncStream<Void>.makeStream()
+    defer { wait.continuation.finish() }
+    let held = list.schedulePreview { for await _ in wait.stream { return } }
+    let stale = Task { await row.inspectVisible(.link(first), in: list) }
+    try await p.waitForList { row.inspection == first.inspection }
+    p.welcome.session.lock()
+    wait.continuation.yield()
+    await held.value
+    await stale.value
+    #expect(row.preview == nil && row.item == nil && !row.failed && row.inspection == nil)
+    #expect(p.server.requests.count == 2)
+}
+
+@Test @MainActor
 func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -213,6 +280,8 @@ func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws 
     try Data([0]).write(to: root)
     await status.inspect(current, in: list)
     #expect(status.item == nil && status.failed)
+    await status.inspectVisible(.link(current), in: list)
+    #expect(status.item == nil && status.preview == nil && status.failed)
     try FileManager.default.removeItem(at: root)
     try FileManager.default.moveItem(at: backup, to: root)
     await status.inspect(current, in: list)
