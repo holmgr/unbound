@@ -93,15 +93,14 @@ extension LibraryStore {
                 let record = try db.document(id)
                 let current = try record.revision(record.defaultRevision)
                 let publisher = try record.revision(record.publisher)
-                // A withdrawal for the default itself leaves no new revision to choose.
-                let online =
-                    record.onlineChange != nil
-                    || (current.id != publisher.id && !publisher.response.policy.allowsStorage)
+                // Rolling back after a withdrawal does not create an online offer.
+                // Use the Reader's choices for the revision Resume will open.
                 var entry = RememberedLink(
                     id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
                     lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
                     pinRequested: record.pinned, updates: record.updates,
-                    hasUpdate: !online && current.id != publisher.id, hasOnlineUpdate: online,
+                    hasUpdate: try record.canOfferUpdate(from: current.id),
+                    hasOnlineUpdate: record.onlineChange != nil,
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,

@@ -57,7 +57,11 @@ extension StoredDocument {
     func canOfferUpdate(to context: RevisionContext) throws -> Bool {
         guard id == context.document else { throw ReadingError.stale }
         _ = try revision(context.displayed)
-        guard onlineChange == nil, publisher != context.displayed else { return false }
+        return try canOfferUpdate(from: context.displayed)
+    }
+
+    func canOfferUpdate(from displayed: UUID) throws -> Bool {
+        guard onlineChange == nil, publisher != displayed else { return false }
         let latest = try revision(publisher)
         return latest.response.policy.allowsStorage
     }

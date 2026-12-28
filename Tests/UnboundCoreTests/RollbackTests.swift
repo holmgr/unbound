@@ -139,3 +139,44 @@ func withheldPublisherVersionDoesNotReplaceAnEarlierChoice() async throws {
     record.onlineChange = p.dates.now
     #expect(try record.rollbackOptions(for: context) == [ids[0], ids[1], ids[2]])
 }
+
+@Test(.libraryFixture) @MainActor
+func rollbackAfterAnIdenticalWithdrawalKeepsTheListingInSyncWithReaderChoices() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let first = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        .item
+    try await reader.openSaved(first.id, from: store)
+    try await reader.showPage(1, at: SourcePosition(page: 1, offset: 334))
+    dates.advance(5)
+    _ = try await store.refreshManual(
+        first.id, .inserted, response: dates.response("public", etag: "\"b\""), permit: permit)
+    let update = try #require(try await reader.revisionChoices(in: store).first)
+    try await reader.activate(update, in: store)
+    dates.advance(5)
+    let attempt = try await store.prepareRefresh(first.id, permit: permit)
+    _ = try await store.finishOnlineCheck(
+        attempt, response: dates.response("no-store"), bytes: ReferenceManual.pdf(.inserted))
+    let previous = try #require(try await reader.revisionChoices(in: store).first)
+    try #require(previous.id == first.revision && previous.action == .rollback)
+    try await reader.activate(previous, in: store)
+    let status = try await store.item(first.id, permit: permit)
+    let entry = try #require(try await store.linkedItems(permit: permit).first)
+    #expect(entry.revision == first.revision && entry.position?.page == 2)
+    #expect(status.revision == first.revision && status.reuse == .offline)
+    #expect(!status.hasOnlineUpdate && entry.hasOnlineUpdate == status.hasOnlineUpdate)
+    let actions = try await reader.revisionChoices(in: store).map(\.action)
+    #expect(!actions.contains(.viewUpdate) && !entry.hasUpdate)
+    dates.advance(5)
+    let later = try await store.prepareRefresh(first.id, permit: permit)
+    _ = try await store.finishOnlineCheck(
+        later, response: dates.response("no-store"), bytes: ReferenceManual.pdf(.deleted))
+    let offer = try #require(try await store.linkedItems(permit: permit).first)
+    #expect(try await store.item(first.id, permit: permit).hasOnlineUpdate)
+    #expect(offer.hasOnlineUpdate && !offer.hasUpdate && offer.revision == first.revision)
+}

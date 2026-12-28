@@ -952,3 +952,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneFeaturesTheSavedAlmanac|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneLibraryKeepsTheSavedCopy|ordinarySceneCollectionLayout|ordinarySceneContinueReadingWindow|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneLibraryKeepsTheDeferred|ordinarySceneLibraryReconnects|ordinarySceneLibraryNamesAStaleOrFailed|privateLinkedLibrary|privateLibraryManages|ResumeSceneTests'
 for replay in local-restart linked-refresh private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Rollback after a withdrawal
+
+The final workflow review noted that a restricted publisher revision could become a spurious online-only update after rollback. Reproduced by accepting B, receiving an identical no-store response for B, then returning to A. Reader had no pending change, while the list inferred one from the publisher policy alone. Use the same stored update eligibility as Reader and the existing explicit online-change marker. Preserve the revision, offline passage, policy and Reader decisions. After a later change the legitimate online offer appears again. The new regression, 12 + 54 + 47 related tests and eight scenarios passed.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RollbackTests|RememberedLinkTests|OnlineCheckTests|OnlineOpeningTests|PolicyRevocationTests|PolicyJournalTests|PublisherRefreshTests|RevisionActivationTests|SavedReviewTests|SavedLinkSceneTests|LibraryRevisionTests|ordinarySceneLibraryKeepsTheDeferred|ordinarySceneLibraryKeepsTheSavedCopy|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneSavedLinkNames|ordinaryScenePreviousVersions|WindowLinkTests|ReaderReconnectTests|LinkedListTests|LibraryPreviewTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke linked-schedule; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'rollbackAfterAnIdenticalWithdrawalKeepsTheListingInSyncWithReaderChoices'
+```
