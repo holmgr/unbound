@@ -858,3 +858,13 @@ The second workflow review prompted a counter check. Before the fix a peer pin r
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload|linkedListRechecksAnExpiredRowWhenAnotherLinkChanges|navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement|ordinarySceneLibraryDropsAnOfflineClaim|LibraryPreviewTests|RememberedLinkTests|LinkedListTests|LibraryChangesTests|privateLinkedLibrary|privateLibraryManages|LibraryAvailabilityTests|LibraryBrowsingTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryStorageSceneTests|ContinueReadingTests|ResumeSceneTests|SavedLinkSceneTests|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|LocalReviewTests|ReaderRetentionTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Retention and failed verification
+
+The second accessibility review found a pin conveyed only by a decorative icon when verifications were old or a later check failed. The new hosted test reproduced eight missing pin descriptions across the two screens, two appearances and two check outcomes. Use the same status title and detail for visible and spoken information. Keep the date, failure reason, schedule and paused pin distinction. Inspected both compact pairs with a failed check and verified live unpinning, with no unsolicited request. The focused case, 17 + 2 related tests and seven replays passed. The assertions cover accessible values. Spoken VoiceOver interaction remains manual.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryNamesAStaleOrFailedOfflinePin'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryNamesAStaleOrFailedOfflinePin|ordinarySceneLibraryExplainsAFailedCheck|ordinarySceneLinkManagementSeparates|ordinarySceneLinkedLibrary|ordinarySceneContinuesLinked|ordinarySceneLibraryDropsAnOfflineClaim|libraryShowsTimeLimited|ordinarySceneFeaturesTheSaved|ordinarySceneLibraryReconnects|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneLibraryKeeps|privateLinkedLibrary|privateLibraryManages|LinkStatusTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

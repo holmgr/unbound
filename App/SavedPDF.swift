@@ -130,7 +130,9 @@ struct SavedPDF {
         case .offline where !item.isFresh || item.lastFailure != nil:
             let date = item.verifiedAt.formatted(date: .numeric, time: .shortened)
             return Availability(
-                title: String(localized: "Offline copy"), icon: summary.icon,
+                title: item.isPinned
+                    ? String(localized: "Pinned offline") : String(localized: "Offline copy"),
+                icon: summary.icon,
                 color: .libraryOffline, detail: String(localized: "Verified \(date)"),
                 checkFailed: item.lastFailure != nil && update == nil)
         case .offline:
@@ -157,11 +159,7 @@ struct SavedPDF {
             let schedule =
                 entry.updates == .automatic
                 ? String(localized: "Automatic checks") : String(localized: "Manual checks")
-            let full = item.map { OfflineSummary($0).compact($0) } ?? status.title
-            if item?.pinRequested == true && item?.isPinned == false {
-                parts.append(String(localized: "Pin paused"))
-            }
-            parts += [full, update, String(localized: "Checked \(when)"), schedule]
+            parts += [status.title, status.detail, update, String(localized: "Checked \(when)"), schedule]
             if let failure = item?.lastFailure {
                 parts.append(String(localized: "Last check failed, \(failure.summary)"))
             }

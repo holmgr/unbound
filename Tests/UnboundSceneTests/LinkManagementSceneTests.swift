@@ -143,3 +143,47 @@ func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() as
         #expect(await scene.reader.finishWrites())
     }
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneLibraryNamesAStaleOrFailedOfflinePin(failed: Bool) async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "max-age=90", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(404),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let document = try #require(fixture.reader.display.reading?.document)
+        let permit = try fixture.reader.session.permit()
+        let date = fixture.now.formatted(date: .numeric, time: .shortened)
+        _ = try await fixture.store.pin(document, enabled: true, permit: permit)
+        try await fixture.scene.settle { fixture.reader.link.item?.isPinned == true }
+        fixture.clock.withLock { $0.addTimeInterval(120) }
+        if failed {
+            try await #require(fixture.reader.link.check()).value
+            try await fixture.scene.settle { fixture.reader.link.item?.lastFailure == .notFound }
+        }
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.documentValue("resume.link.0")?.contains("Verified") == true }
+        let resume = try #require(scene.documentValue("resume.link.0"))
+        #expect(resume.contains("Pinned offline") && resume.contains(date))
+        #expect(resume.contains("Last check failed") == failed)
+        if failed { try scene.snapshot("continue-pinned-check-480") }
+        scene.reader.showLibrary()
+        try await scene.settle { scene.libraryValue("library.pinned.0")?.contains("Verified") == true }
+        let row = try #require(scene.libraryValue("library.pinned.0"))
+        #expect(row.contains("Pinned offline") && row.contains(date))
+        #expect(row.contains("Last check failed") == failed)
+        if failed { try scene.snapshot("library-pinned-check-480") }
+        _ = try await fixture.store.pin(document, enabled: false, permit: permit)
+        try await scene.settle { scene.libraryValue("library.link.0")?.contains("Verified") == true }
+        let unpinned = try #require(scene.libraryValue("library.link.0"))
+        #expect(!unpinned.contains("Pinned") && unpinned.contains("Offline copy") && unpinned.contains(date))
+        #expect(fixture.server.requests.count == (failed ? 2 : 1))
+    }
+}
