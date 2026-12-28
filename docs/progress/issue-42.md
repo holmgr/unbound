@@ -1266,3 +1266,56 @@ scripts/verify ui
 python3 scripts/check-markdown.py
 git diff --check da01d08..HEAD
 ```
+
+## 28 December 2026 · M4 · PR 43 native verification on `0cfff2b`
+
+The owner requested an unlocked Mac and the complete native suite before
+merge. On macOS 27.3 (26C62), arm64, Xcode 27.3 (27C47), the local display
+was active and unlocked. Xcode first-launch setup passed. Developer mode
+reported disabled. No permission settings, desktop preferences, gate or
+test limits changed. Only the isolated ordinary test app was launched.
+
+The first unfiltered run in `.build/WindowTests/Runs/tmpwfawrhai` passed
+34 ordinary tests in 559.325 s. Its separate audit runner then failed
+during startup with XCTest code 1000 while enabling automation. No audit
+body ran and there was no first audit marker. This differs from audit
+timeout −56. The Mac still reported an active unlocked console. The
+isolated Welcome audit in `tmp0lc1qlfs` passed in 6.979 s. The separate
+action probe printed Light start and finish and Dark start and finish and
+returned success. Four probe runner checks passed. These diagnostics
+do not establish a cause for the initial launch timeout.
+
+The second unfiltered `scripts/verify ui` exited 0 on the same revision.
+Both result bundles in `.build/WindowTests/Runs/tmpzl8mmgew` agreed with
+the inventory. All 34 ordinary tests passed in 559.717 s. All four audits
+passed in 64.068 s. No failures, skips or expected failures. The four Library
+interactions included the keyboard round trip in 54.490 s. The populated
+Continue Reading and Library audit passed in 31.664 s including both
+appearances and the active search prompt contrast measurement. Open URL,
+Welcome and Welcome with hover all passed in the same run.
+
+Inspected the six named ordinary window captures in both appearances for
+Welcome, Continue Reading and Library. Primary-display assertions passed.
+No visible obstruction in those captures. Continuous occlusion outside the
+named captures was not independently observed. No private captures or
+result bundles were published.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/verify ui
+xcodebuild -checkFirstLaunchStatus
+DevToolsSecurity -status
+python3 Tests/Checks/audit_probe.py
+scripts/verify ui WelcomeTests/testWelcomeAccessibility
+scripts/verify audit-probe action
+scripts/verify ui
+for stage in ordinary audits; do xcrun xcresulttool get test-results summary --path ".build/WindowTests/Runs/tmpzl8mmgew/$stage.xcresult" | python3 -c 'import json,sys;r=json.load(sys.stdin);print({k:r.get(k) for k in ("result","totalTestCount","failedTests","passedTests","skippedTests","expectedFailures")})'; done
+python3 scripts/check-markdown.py
+git diff --check da01d08..HEAD
+```
+
+[GitHub Actions on this revision](https://github.com/holmgr/unbound-pages/actions/runs/52369437689)
+again assigned no runner because of the account billing limit. Local core,
+app, full native, optimized and both sanitizer lanes are now passed for
+the integrated code. This entry changes evidence only. Hosted CI and the
+separate manual and release checks remain open. No distribution or installation.
