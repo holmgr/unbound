@@ -9,6 +9,7 @@ import UnboundRendering
 extension OrdinaryScene {
     enum LibraryKey: UInt16 {
         case enter = 36
+        case tab = 48
         case space = 49
         case escape = 53
         case down = 125
@@ -17,6 +18,7 @@ extension OrdinaryScene {
         var characters: String {
             switch self {
             case .enter: "\r"
+            case .tab: "\t"
             case .space: " "
             case .escape: "\u{1B}"
             case .down: "\u{F701}"
@@ -25,12 +27,13 @@ extension OrdinaryScene {
         }
     }
 
-    func pressLibraryKey(_ key: LibraryKey) throws {
+    func pressLibraryKey(_ key: LibraryKey, shift: Bool = false) throws {
+        var modifiers: NSEvent.ModifierFlags = key == .down || key == .up ? [.function, .numericPad] : []
+        if shift { modifiers.insert(.shift) }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = try #require(
                 NSEvent.keyEvent(
-                    with: type, location: .zero,
-                    modifierFlags: key == .down || key == .up ? [.function, .numericPad] : [],
+                    with: type, location: .zero, modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters,
                     isARepeat: false, keyCode: key.rawValue))
@@ -222,5 +225,120 @@ extension FieldEditorTests {
             search.currentEditor() != nil && scene.window.firstResponder === search.currentEditor()
         }
         #expect(search.stringValue == "station" && library.results.isEmpty)
+    }
+}
+
+extension FieldEditorTests {
+    @Test(.hostedScene)
+    func ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone() async throws {
+        let fixture = try await PublisherScene.libraryCollection()
+        defer { fixture.close() }
+        for (width, dark) in [(CGFloat(480), true), (880, false), (480, false), (880, true)] {
+            let scene = OrdinaryScene(
+                dark: dark, width: width, height: width == 480 ? 420 : 720,
+                client: fixture.client, toolbar: true)
+            defer { scene.close() }
+            let reader = scene.reader
+            func tab(to control: String, back: Bool = false, at line: SourceLocation = #_sourceLocation)
+                async throws
+            {
+                try scene.pressLibraryKey(.tab, shift: back)
+                try await scene.settle(at: line) {
+                    scene.element("library." + control)?.isAccessibilityFocused?() == true
+                }
+            }
+            func manageIsFocused() -> Bool {
+                let action = scene.listRow("library.link.0.manage", whenOpen: "library.search")
+                return action?.isAccessibilityFocused?() == true
+            }
+            try await scene.waitForRecentCovers()
+            reader.showLibrary()
+            try await scene.settle {
+                (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+            }
+            let search = try #require(scene.child(NSSearchField.self))
+            try scene.pressLibraryKey(.tab)
+            try await scene.settle { search.currentEditor() != nil }
+            try await tab(to: "filter.all")
+            try await tab(to: "filter.pinned")
+            try await tab(to: "filter.linked")
+            try scene.pressLibraryKey(.space)
+            try await scene.settle { reader.library.source == .linked }
+            try await tab(to: "filter.local")
+            try await scene.settle {
+                let row = scene.listRow("library.pinned.2", whenOpen: "library.search")
+                let value: Any? = row?.accessibilityValue?()
+                return (value as? String)?.contains("Pin paused") == true
+            }
+            try scene.snapshot("library-filter-\(Int(width))")
+            try await tab(to: "sort")
+            try scene.pressLibraryKey(.tab)
+            try await scene.settle { scene.window.firstResponder === scene.child(NSTableView.self) }
+            try await tab(to: "sort", back: true)
+            try await tab(to: "filter.local", back: true)
+            try await tab(to: "filter.linked", back: true)
+            try await tab(to: "filter.pinned", back: true)
+            try await tab(to: "filter.all", back: true)
+            try scene.pressLibraryKey(.tab, shift: true)
+            try await scene.settle { search.currentEditor() != nil }
+            let editor = try #require(search.currentEditor() as? NSTextView)
+            editor.insertText("station", replacementRange: NSRange(location: 0, length: 0))
+            try await scene.settle { scene.child(NSTableView.self)?.numberOfRows == 2 }
+            try scene.pressLibraryKey(.down)
+            try await scene.waitForSelectedRow(0)
+            try scene.pressLibraryKey(.down)
+            try await scene.waitForSelectedRow(1)
+            try scene.pressLibraryKey(.tab)
+            try await scene.settle(until: manageIsFocused)
+            try scene.pressLibraryKey(.tab, shift: true)
+            try await scene.waitForSelectedRow(1)
+            try scene.pressLibraryKey(.tab)
+            try await scene.settle(until: manageIsFocused)
+            try scene.snapshot("library-action-\(Int(width))")
+            try scene.pressLibraryKey(.space)
+            try await scene.settle { scene.element("manage.back") != nil }
+            #expect(reader.management.entry?.host == "east.example.com")
+            try scene.pressLibraryKey(.escape)
+            try await scene.waitForSelectedRow(1)
+            #expect(reader.library.query == "station" && reader.library.source == .linked)
+            #expect(fixture.server.requests.count == 4)
+        }
+    }
+
+    @Test(.hostedScene)
+    func ordinarySceneLibraryKeyboardCancelsForgetWithoutLosingTheSelection() async throws {
+        let fixture = try await PublisherScene.libraryCollection()
+        defer { fixture.close() }
+        let scene = OrdinaryScene(dark: false, width: 480, height: 420, client: fixture.client, toolbar: true)
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.waitForRecentCovers()
+        let survey = try #require(reader.localItems.first)
+        reader.showLibrary()
+        try await scene.settle {
+            (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+        }
+        let search = try #require(scene.child(NSSearchField.self))
+        try scene.pressLibraryKey(.tab)
+        try await scene.settle { search.currentEditor() != nil }
+        let editor = try #require(search.currentEditor() as? NSTextView)
+        editor.insertText("headland", replacementRange: NSRange(location: 0, length: 0))
+        try await scene.settle { scene.child(NSTableView.self)?.numberOfRows == 1 }
+        try scene.pressLibraryKey(.down)
+        try await scene.waitForSelectedRow(0)
+        try scene.pressLibraryKey(.tab)
+        try await scene.settle {
+            let action = scene.listRow("library.forget.0", whenOpen: "library.search")
+            return action?.isAccessibilityFocused?() == true
+        }
+        try scene.pressLibraryKey(.space)
+        try await scene.settle { reader.removal.prompt?.document == survey.id }
+        reader.removal.cancel()
+        try await scene.waitForSelectedRow(0)
+        #expect(reader.library.query == "headland" && reader.localItems.count == 2)
+        try scene.pressLibraryKey(.enter)
+        try await scene.settle { reader.rememberedDocument == survey.id && !reader.isOpening }
+        #expect(reader.display.reading?.anchor.page == 2)
+        #expect(fixture.server.requests.count == 4)
     }
 }

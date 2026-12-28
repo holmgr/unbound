@@ -25,6 +25,7 @@ struct LibraryFilters: View {
     let reader: ReaderWindow
     let token: UUID
     let sidebar: Bool
+    let focus: FocusState<LibraryPanel.Focus?>.Binding
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovered: LibrarySource?
 
@@ -93,10 +94,21 @@ struct LibraryFilters: View {
                 }
             }
             .overlay {
-                if selected && contrast == .increased { shape.strokeBorder(.primary) }
+                if focus.wrappedValue == .filter(source) {
+                    shape.strokeBorder(Color.libraryAction, lineWidth: 2)
+                } else if selected && contrast == .increased {
+                    shape.strokeBorder(.primary)
+                }
             }
         }
         .buttonStyle(.plain)
+        .focusable(true, interactions: .edit)
+        .focused(focus, equals: .filter(source))
+        .focusEffectDisabled()
+        .onKeyPress(.space) {
+            reader.browse(.filter(source), from: token)
+            return .handled
+        }
         .onHover { inside in
             if inside { hovered = source } else if hovered == source { hovered = nil }
         }
@@ -120,6 +132,7 @@ struct LibraryFilters: View {
 struct LibrarySortMenu: View {
     let reader: ReaderWindow
     let token: UUID
+    let focus: FocusState<LibraryPanel.Focus?>.Binding
 
     var body: some View {
         HStack(spacing: 3) {
@@ -138,6 +151,7 @@ struct LibrarySortMenu: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
+            .focused(focus, equals: .sort)
             .accessibilityLabel("Sort PDFs")
             .accessibilityIdentifier("library.sort")
         }

@@ -6,6 +6,7 @@ import UnboundRendering
 struct LibraryDoneButton: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
+    let focusSearch: () -> Void
 
     func makeNSView(context: Context) -> Button {
         let button = Button(title: String(localized: "Done"), target: nil, action: #selector(Button.dismiss))
@@ -18,18 +19,23 @@ struct LibraryDoneButton: NSViewRepresentable {
         return button
     }
 
-    func updateNSView(_ button: Button, context: Context) {}
+    func updateNSView(_ button: Button, context: Context) {
+        button.focusSearch = focusSearch
+    }
 
     final class Button: NSButton {
         weak var reader: ReaderWindow?
         var token: UUID?
+        var focusSearch: (() -> Void)?
         private var appeared = false
 
         override var acceptsFirstResponder: Bool { true }
 
         override func keyDown(with event: NSEvent) {
-            if event.characters == " ", event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
-            {
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.characters == "\t", modifiers.isEmpty, let token, reader?.libraryID == token {
+                focusSearch?()
+            } else if event.characters == " ", modifiers.isEmpty {
                 performClick(nil)
             } else {
                 super.keyDown(with: event)

@@ -7,6 +7,7 @@ struct LibrarySearchField: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
     let focusList: () -> Void
+    let focusFilters: () -> Bool
 
     func makeNSView(context: Context) -> Field {
         let field = Field(frame: .zero)
@@ -35,6 +36,7 @@ struct LibrarySearchField: NSViewRepresentable {
         field.reader = reader
         field.token = token
         field.focusList = focusList
+        field.focusFilters = focusFilters
         if field.stringValue != reader.library.query { field.stringValue = reader.library.query }
     }
 
@@ -44,6 +46,7 @@ struct LibrarySearchField: NSViewRepresentable {
         weak var reader: ReaderWindow?
         var token: UUID?
         var focusList: (() -> Void)?
+        var focusFilters: (() -> Bool)?
 
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
@@ -58,6 +61,8 @@ struct LibrarySearchField: NSViewRepresentable {
                 return false
             }
             switch command {
+            case #selector(NSResponder.insertTab(_:)):
+                return focusFilters?() == true
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
                 let down = command == #selector(NSResponder.moveDown(_:))
                 if reader.browse(down ? .next : .previous, from: token) { focusList?() }
@@ -85,6 +90,7 @@ struct LibrarySearchField: NSViewRepresentable {
             token = nil
             reader = nil
             focusList = nil
+            focusFilters = nil
             clearTransientEditor()
             recentSearches = []
         }

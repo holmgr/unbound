@@ -21,6 +21,8 @@ struct LibraryDocumentRow: View {
     let viewport: CGRect
     // AppKit mounts list cells in separate hosts. Pass the window override through.
     let contrast: ColorSchemeContrast
+    let focus: FocusState<LibraryPanel.Focus?>.Binding
+    let selected: Bool
     @State private var hovered = false
     @State private var visible = false
 
@@ -58,6 +60,21 @@ struct LibraryDocumentRow: View {
                 .accessibilityValue(actionDescription(pdf))
                 .accessibilityIdentifier(identifier)
                 actions(pdf)
+                    .focusable(selected, interactions: .edit)
+                    .focused(focus, equals: .action(document.id))
+                    .focusEffectDisabled()
+                    .overlay {
+                        if focus.wrappedValue == .action(document.id) {
+                            RoundedRectangle(cornerRadius: 7)
+                                .strokeBorder(Color.libraryAction, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onKeyPress(keys: [.space, .return]) { key in
+                        guard key.modifiers.isEmpty else { return .ignored }
+                        manage()
+                        return .handled
+                    }
             }
             .background(.primary.opacity(hovered ? 0.055 : 0), in: .rect(cornerRadius: 8))
             .onHover { hovered = $0 }
@@ -79,13 +96,21 @@ struct LibraryDocumentRow: View {
         return Text(verbatim: pdf.details)
     }
 
-    @ViewBuilder private func actions(_ pdf: SavedPDF) -> some View {
+    private func manage() {
+        guard reader.browse(.select(document.id), from: token) else { return }
         switch document {
         case .file(let saved):
-            Button {
-                guard reader.browse(.select(saved.id), from: token) else { return }
-                reader.requestRemoval(saved.id)
-            } label: {
+            // Return from the confirmation sheet to the document.
+            focus.wrappedValue = .list
+            reader.requestRemoval(saved.id)
+        case .link(let entry): reader.manageLink(entry, from: token)
+        }
+    }
+
+    @ViewBuilder private func actions(_ pdf: SavedPDF) -> some View {
+        switch document {
+        case .file:
+            Button(action: manage) {
                 actionIcon("minus.circle")
             }
             .accessibilityLabel(Text("Forget \(pdf.name)…"))
@@ -93,10 +118,7 @@ struct LibraryDocumentRow: View {
             .help("Forget This PDF…")
             .buttonStyle(.plain)
         case .link(let entry):
-            Button {
-                guard reader.browse(.select(entry.id), from: token) else { return }
-                reader.manageLink(entry, from: token)
-            } label: {
+            Button(action: manage) {
                 actionIcon("ellipsis.circle")
             }
             .accessibilityLabel(Text("Manage \(pdf.name)…"))

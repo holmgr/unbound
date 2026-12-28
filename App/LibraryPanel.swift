@@ -8,7 +8,12 @@ struct LibraryPanel: View {
     let token: UUID
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.usesWindowToolbar) private var toolbar
-    private enum Focus { case done, list, search }
+    enum Focus: Hashable {
+        case done, list, search
+        case filter(LibrarySource)
+        case sort
+        case action(UUID)
+    }
     @FocusState private var focus: Focus?
     @AccessibilityFocusState private var heading: Bool
 
@@ -17,6 +22,7 @@ struct LibraryPanel: View {
     private var unavailable: Bool {
         reader.recovery.state == .unavailable || (library.filesUnavailable && library.linksUnavailable)
     }
+    private var showsSort: Bool { !unavailable && !library.isLoading && library.count(.all) != 0 }
 
     var body: some View {
         if let selection = reader.management.id {
@@ -37,7 +43,7 @@ struct LibraryPanel: View {
             let inset: CGFloat = compact ? 17 : 26
             HStack(spacing: 0) {
                 if sidebar {
-                    LibraryFilters(reader: reader, token: token, sidebar: true)
+                    LibraryFilters(reader: reader, token: token, sidebar: true, focus: $focus)
                     Divider()
                 }
                 VStack(spacing: 0) {
@@ -58,11 +64,12 @@ struct LibraryPanel: View {
             }
         }
         .background(.background)
+        .onKeyPress(keys: [.tab], action: moveFocus)
         .toolbar {
             if toolbar {
                 ToolbarItem(placement: .primaryAction) { storage }
                 ToolbarItem(placement: .confirmationAction) {
-                    LibraryDoneButton(reader: reader, token: token)
+                    LibraryDoneButton(reader: reader, token: token) { focus = .search }
                 }
             }
         }
@@ -71,6 +78,26 @@ struct LibraryPanel: View {
             heading = true
             if !toolbar { focus = .done }
         }
+    }
+
+    // Keep a single reading order across the sidebar and inline layouts. The
+    // native toolbar and field editor handle entry. Leave the ends to AppKit.
+    private func moveFocus(_ key: KeyPress) -> KeyPress.Result {
+        guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
+            return .ignored
+        }
+        var stops: [Focus] = [.search] + LibrarySource.allCases.map(Focus.filter)
+        if showsSort {
+            stops.append(.sort)
+            let rows = library.results
+            if !rows.isEmpty { stops.append(.list) }
+            if let id = library.selected(in: rows) { stops.append(.action(id)) }
+        }
+        guard let index = stops.firstIndex(of: focus) else { return .ignored }
+        let next = index + (key.modifiers.contains(.shift) ? -1 : 1)
+        guard stops.indices.contains(next) else { return .ignored }
+        self.focus = stops[next]
+        return .handled
     }
 
     @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
@@ -123,9 +150,13 @@ struct LibraryPanel: View {
                     .accessibilityFocused($heading)
                     .accessibilityIdentifier("library.title")
                 Spacer(minLength: 0)
-                LibrarySearchField(reader: reader, token: token) { focus = .list }
-                    .frame(minWidth: 125, maxWidth: compact ? 190 : 220)
-                    .focused($focus, equals: .search)
+                LibrarySearchField(reader: reader, token: token, focusList: { focus = .list }) {
+                    guard sidebar || showsSort else { return false }
+                    focus = .filter(.all)
+                    return true
+                }
+                .frame(minWidth: 125, maxWidth: compact ? 190 : 220)
+                .focused($focus, equals: .search)
                 if !toolbar {
                     if compact {
                         storage.labelStyle(.iconOnly)
@@ -135,13 +166,13 @@ struct LibraryPanel: View {
                     doneButton
                 }
             }
-            if !unavailable && !library.isLoading && library.count(.all) != 0 {
+            if showsSort {
                 HStack(spacing: 0) {
                     if !sidebar {
-                        LibraryFilters(reader: reader, token: token, sidebar: false)
+                        LibraryFilters(reader: reader, token: token, sidebar: false, focus: $focus)
                         Spacer(minLength: 6)
                     }
-                    LibrarySortMenu(reader: reader, token: token)
+                    LibrarySortMenu(reader: reader, token: token, focus: $focus)
                     if sidebar {
                         Spacer(minLength: 6)
                         HStack(spacing: 16) {
@@ -170,7 +201,8 @@ struct LibraryPanel: View {
                 List(rows, selection: selection) { document in
                     LibraryDocumentRow(
                         reader: reader, token: token, document: document, compact: compact,
-                        viewport: proxy.frame(in: .global), contrast: contrast
+                        viewport: proxy.frame(in: .global), contrast: contrast, focus: $focus,
+                        selected: current == document.id
                     )
                     .tag(document.id)
                     .listRowInsets(EdgeInsets())

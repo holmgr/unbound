@@ -45,8 +45,11 @@ final class LibraryTests: XCTestCase {
 
         app.typeKey("l", modifierFlags: [.command, .option])
         guard local.waitForExistence(timeout: 5) else { return XCTFail("Missing source filters") }
-        local.click()
-        search.click()
+        // Start on Done, then visit search and all four source filters.
+        for _ in 0..<5 { app.typeKey(.tab, modifierFlags: []) }
+        app.typeKey(" ", modifierFlags: [])
+        XCTAssertTrue(local.isSelected)
+        for _ in 0..<4 { app.typeKey(.tab, modifierFlags: [.shift]) }
         app.typeText("station")
         guard second.waitForExistence(timeout: 5), second.label == east else {
             return XCTFail("Missing older station result")
@@ -68,6 +71,14 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(passage.exists)
         let selected = app.tableRows.matching(NSPredicate(format: "selected == YES"))
             .containing(.button, identifier: "library.open.0").firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 4))
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeKey(" ", modifierFlags: [])
+        let cancel = app.buttons["forget.cancel"]
+        guard cancel.waitForExistence(timeout: 5) else { return XCTFail("No confirmation") }
+        XCTAssertEqual(app.staticTexts["forget.name"].value as? String, east)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 4))
         XCTAssertTrue(selected.waitForExistence(timeout: 4))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(passage.waitForExistence(timeout: 6))

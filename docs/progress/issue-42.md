@@ -531,3 +531,30 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkManagementSceneTests|LinkStatusTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkUpdateTests|SavedLinkSceneTests|LibraryAvailabilityTests|ContinueReadingTests|LinkedListTests|NetworkRefreshTests|ReaderReconnectTests|privateLinkedLibrary|privateLibraryManages'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · keyboard-only browsing
+
+Followed up the independent accessibility review at `4651899`. A hosted
+Tab from the toolbar stayed on Done. Focus stopped at the first filter
+and cancelling Forget left the action focused. Keep a consistent order
+when filters move between sidebar and header. Let the field editor handle
+composition and AppKit handle the boundaries. A focused filter or action
+now has a distinct outline independent of document and source selection.
+
+The three focused scenes, 55 related tests (31 + 24), strict formatting,
+seven replays and Ordinary build-for-testing passed. Inspected both
+appearances at both widths with focus on a different source, on Manage and
+after return. The hosted route used real NSWindow key events and the
+native field editor, including reverse traversal, Space, Back via Escape,
+a Forget request, cancellation through the model, and Return. The
+XCUITest now selects a source and cancels Forget through the keyboard.
+Its run remains pending with exit 75 on the blocked desktop. Full Keyboard
+Access, VoiceOver and the native sheet transition still need live review.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryKeyboardTests|LibraryBrowsingTests|LibraryAvailabilityTests|FieldEditorTests|LinkedLibrarySceneTests|privateLinkedLibrary|privateLibraryManages|privateLibrarySearch|RemovalSceneTests|LibraryRevisionTests|LinkedListTests|LibraryChangesTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
+```
