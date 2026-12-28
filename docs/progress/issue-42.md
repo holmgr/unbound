@@ -91,3 +91,33 @@ Next bind inspection to visible rows, cancellation and expiry.
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|RememberedLinkTests|OfflineLibraryTests|PolicyRevocationTests|RememberedReplacementTests|LibraryChangesTests'
 for replay in local-restart cold-restart policy-restart offline-version linked-refresh private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · visible inspections and explicit actions
+
+`509d8de` supplies the first page. In `df20171` each visible row owns its
+cancellable work. The window serializes reads and the permit, inspection identity
+and deadline govern publication. Missing API, delayed reuse, removal and expiry
+checks led to 28 passing tests (5 + 20 + 3) on the integrated branch.
+
+On a separate checkout at `b7bce4c` the Find regression first failed three
+assertions when a covered reader moved. Cancelling Find on presentation
+(`4975b31` here) passed 15 focused tests. Two connection-required cases
+initially failed eight assertions. `c94f8cc` now waits for an explicit Reconnect
+after host disclosure and preserves the pin and passage through a 404 and 304.
+The isolated checkout passed 54 focused and all 688 Swift tests.
+
+Opening the list alone also started a full download-usage inventory in each
+window. Four new assertions failed across both scopes. The change recorded
+here starts measurement for Storage or link management only. All 60 integrated
+tests (16 + 42 + 2), strict formatting and these driver replays passed.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryPreviewTests|LibraryChangesTests|ordinarySceneLinkedLibrary|privateLinkedLibrary|libraryCollectionReopens'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'openingLibraryCancelsFind|WindowFindTests|ReaderWindowTests|LibraryChangesTests|FindSceneTests|PrivateFindTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|LinkedListTests|LinkedLibrarySceneTests|SavedLinkSceneTests|ReaderWindowTests|WindowFindTests|privateLinkedLibrary'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|LinkedListTests|LinkedLibrarySceneTests|SavedLinkSceneTests|ReaderWindowTests|WindowFindTests|privateLinkedLibrary|LibraryStorageSceneTests|privateLibraryStorage|LinkManagementSceneTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
+
+Next verify transient search, sort, filtering and selection with independent
+window grants. Native and manual checks remain pending.

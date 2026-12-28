@@ -52,7 +52,9 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func manageLink(_ entry: RememberedLink, from token: UUID) -> UUID? {
         guard libraryID == token, storage.id == nil, removal.prompt == nil else { return nil }
-        return management.begin(entry)
+        guard let selection = management.begin(entry) else { return nil }
+        storage.appear()
+        return selection
     }
 
     @discardableResult
@@ -70,7 +72,6 @@ public final class ReaderWindow: ReadingSurface {
         else { return }
         finder.dismiss()
         libraryID = UUID()
-        storage.appear()
     }
 
     /// A button retained by AppKit from a previous presentation must not
@@ -1047,10 +1048,12 @@ extension ReaderWindow: LibraryObserver {
 
     package func readingOrderChanged(_ document: UUID) { library.readingOrderChanged(document) }
 
-    package func downloadLimitChanged() { storage.changed() }
+    package func downloadLimitChanged() {
+        if management.id != nil || storage.id != nil { storage.changed() }
+    }
 
     package func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
-        storage.changed()
+        downloadLimitChanged()
         management.changed(document, removed: removed)
         if let removed {
             if removed == .link { library.forgotLink(document) }

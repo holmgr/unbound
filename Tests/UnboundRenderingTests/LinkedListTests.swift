@@ -428,6 +428,8 @@ func libraryStorageMeasuresOnDemandAndTracksAnotherWindowsLimitWithoutOpeningThe
     #expect(first.storage.usage == nil)
     first.showLibrary()
     next.showLibrary()
+    #expect(!first.storage.isChecking && first.storage.usage == nil)
+    #expect(!next.storage.isChecking && next.storage.usage == nil)
     let panel = try #require(first.libraryID)
     let otherPanel = try #require(next.libraryID)
     #expect(first.manageStorage(from: UUID()) == nil)
