@@ -37,6 +37,11 @@ func ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast() async t
                 try scene.checkLibraryControls()
                 let library = try scene.snapshot("library-\(style)-\(width)")
                 let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+                let search = try #require(scene.element("library.search")?.accessibilityFrame?())
+                // Exclude the magnifier, cancel button and native bezel.
+                try scene.checkInk(
+                    in: search.insetBy(dx: 0, dy: 5), against: library, excludingLeading: 30,
+                    trailing: 30, minimum: rtl ? 4.5 : 9)
                 for id in ["library.title", "library.results", "library.filter.linked"] {
                     let frame = try #require(scene.element(id)?.accessibilityFrame?())
                     #expect(available.contains(frame))

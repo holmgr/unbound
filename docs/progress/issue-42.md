@@ -929,3 +929,16 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 python3 Tests/Checks/markdown.py
 python3 scripts/check-markdown.py
 ```
+
+## 28 December 2026 · M4 · Search prompt contrast
+
+The complete core run for the code at `fbe4ad1` passed 156 + 147 + 433 + 3 Swift tests, 24 driver contract checks and 41 support checks. The final visual review found a Light search prompt below the text threshold in the active app. Rechecking the original ordinary screenshot with the project's profile-aware textContrast measured 3.949:1 in Light and 6.033:1 in Dark. Six hosted placeholder ink assertions also failed before the change. Use adaptive secondary text for the attributed placeholder and label color for Increase Contrast. Preserve the same search field, editor and accessible name. The new native check samples the text without the magnifier or bezel. The focused hosted pair and 23 related tests passed, including live field focus, lock, right-to-left layout and Increase Contrast. Reviewed both appearances. Four replays and build-for-testing passed. The focused native retry returned 75 at the desktop guard. Final active-window measurement remains pending.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryAndContinueInTheWindow'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryLayoutTests|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryToolbarHides|privateLinkedLibrary|LibrarySearchTests|FieldEditorTests'
+for replay in local-restart linked-refresh private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryAndContinueReadingAccessibility
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
+scripts/verify core
+```

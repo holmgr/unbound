@@ -15,7 +15,6 @@ struct LibrarySearchField: NSViewRepresentable {
         field.setAccessibilityIdentifier("library.search")
         field.cell?.setAccessibilityIdentifier("library.search")
         field.setAccessibilityLabel(label)
-        field.placeholderString = label
         field.recentsAutosaveName = nil
         field.maximumRecents = 0
         field.searchMenuTemplate = nil
@@ -37,6 +36,13 @@ struct LibrarySearchField: NSViewRepresentable {
         field.token = token
         field.focusList = focusList
         field.focusFilters = focusFilters
+        let increased = context.environment.colorSchemeContrast == .increased
+        if field.increasedContrast != increased {
+            field.increasedContrast = increased
+            let ink = increased ? NSColor.labelColor : NSColor(Color.librarySecondary)
+            field.placeholderAttributedString = NSAttributedString(
+                string: String(localized: "Search PDFs"), attributes: [.foregroundColor: ink])
+        }
         if field.stringValue != reader.library.query { field.stringValue = reader.library.query }
     }
 
@@ -47,6 +53,7 @@ struct LibrarySearchField: NSViewRepresentable {
         var token: UUID?
         var focusList: (() -> Void)?
         var focusFilters: (() -> Bool)?
+        var increasedContrast: Bool?
 
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()

@@ -69,9 +69,21 @@ final class LibraryTests: XCTestCase {
             XCTAssertTrue(app.buttons["library.storage"].isEnabled)
             try assertTextContrast(window.staticTexts["Unbound"])
             try assertTextContrast(window.staticTexts["Availability"])
+            try assertSearchPromptContrast(app.searchFields["library.search"])
             try audit("Library-\(mode)")
             app.terminate()
         }
+    }
+
+    private func assertSearchPromptContrast(_ search: XCUIElement) throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: search.ordinaryScreenshot().pngRepresentation))
+        let scale = CGFloat(bitmap.pixelsWide) / search.frame.width
+        let bounds = CGRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh)
+        // Restrict the sample to prompt text and its own background. The
+        // magnifier can be darker than the default placeholder on macOS.
+        let area = bounds.insetBy(dx: 30 * scale, dy: 5 * scale)
+        let label = try XCTUnwrap(bitmap.cgImage?.cropping(to: area))
+        XCTAssertGreaterThanOrEqual(try NSBitmapImageRep(cgImage: label).textContrast(), 4.5)
     }
 
     func testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting() throws {
