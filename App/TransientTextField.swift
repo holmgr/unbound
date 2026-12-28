@@ -1,8 +1,6 @@
 import AppKit
 import UnboundCore
 
-/// Control the native field editor as well as SwiftUI's model. AppKit
-/// shares this editor across text fields and may keep it after dismissal.
 class TransientTextField: NSTextField, ReadingSurface {
     func configure(identifier: String, label: String, placeholder: String) {
         usesSingleLineMode = true
@@ -18,6 +16,17 @@ class TransientTextField: NSTextField, ReadingSurface {
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
+        prepareTransientEditor()
+        return accepted
+    }
+
+    func clearReading() { clearTransientEditor() }
+}
+
+/// Control the native field editor as well as SwiftUI's model. AppKit
+/// shares this editor across text fields and may keep it after dismissal.
+extension NSTextField {
+    func prepareTransientEditor() {
         if let editor = currentEditor() as? NSTextView {
             editor.isContinuousSpellCheckingEnabled = false
             editor.isAutomaticSpellingCorrectionEnabled = false
@@ -27,10 +36,9 @@ class TransientTextField: NSTextField, ReadingSurface {
             editor.isAutomaticQuoteSubstitutionEnabled = false
             if #available(macOS 15, *) { editor.writingToolsBehavior = .none }
         }
-        return accepted
     }
 
-    func clearReading() {
+    func clearTransientEditor() {
         let editor = currentEditor() as? NSTextView
         let undo = editor?.undoManager
         abortEditing()
