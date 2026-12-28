@@ -522,11 +522,11 @@ func privatePreviousVersionsCannotActOnTheNextAuthorization() async throws {
     #expect(book.reader.display.reading?.revision == update.id && server.requests.count == 2)
 }
 
-@Test(.hostedScene) @MainActor
-func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands(toolbar: Bool) async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
-    let (book, host) = try profile.create(dark: true)
+    let (book, host) = try profile.create(dark: true, toolbar: toolbar)
     defer {
         book.reader.close()
         host.window.close()
@@ -537,6 +537,17 @@ func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands() async throws 
     try #require(host.press("private.unlock"))
     try await host.settle { host.element("welcome.open") != nil }
     await reader.openFile(profile.manual).value
+    if toolbar {
+        host.window.setContentSize(NSSize(width: 480, height: 420))
+        try await host.settle { host.element("page.current") != nil && host.view.bounds.width == 480 }
+        let controls = host.elements(windowRoot: true)
+        for id in ["private.lock", "page.current", "toolbar.find", "toolbar.typography"] {
+            let item = try #require(controls.first { $0.accessibilityIdentifier?() == id })
+            let frame = try #require(item.accessibilityFrame?())
+            #expect(!frame.isEmpty && host.window.frame.contains(frame))
+            if id == "private.lock" { #expect(item.isAccessibilityEnabled?() == true) }
+        }
+    }
     await reader.remember()?.value
     await reader.addBookmark()?.value
     await reader.showBookmarks()?.value
