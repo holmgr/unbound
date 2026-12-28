@@ -1044,3 +1044,42 @@ for replay in local-restart linked-refresh linked-online linked-storage offline-
 scripts/verify ui LibraryTests
 scripts/ui preview library
 ```
+
+## 28 December 2026 · M4 · Integration at `faf21ba`
+
+On macOS 27.3 (26C62), arm64, Xcode 27.3 (27C47), the core lane passed 749 Swift tests (159 + 152 + 435 + 3), 24 driver tests and 41 supporting checks. This includes strict format, warnings as errors, redaction controls, the 24-PDF visible-row check, duplicate-title keyboard return, failed and restored availability and protected tests without screenshots. The app lane passed Debug, DevRelease, Ordinary test build, profile isolation, 15 seconds of isolated UITest launch, raster fallback, Release archive inspection and 4 + 3 + 10 checks. The archived app excludes the driver, fixture adapters and all five new test PDFs. Only the UITest app launched. No installation or distribution signing.
+
+The reviewed ordinary windows from `93c1b9aa-d0eb-46d9-a6b7-86b0bb3128da` match the full comparison set at `4832579`. Using the project's profile-aware `NSBitmapImageRep.textContrast()` on the prompt lettering inside the search field at 480 and 880 points yielded 7.570∶1 Light and 10.139∶1 Dark in both hosted windows. The corresponding pre-change renders measured 4.542∶1 and 6.754∶1. The original active Light reading was lower, so keep the new XCUITest measurement mandatory. The 480 pt Dark Resume control measured 3.531∶1 against the background and 4.721∶1 for the white content. In Light both samples measured 6.927∶1.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -checkFirstLaunchStatus
+scripts/verify core
+scripts/verify app
+python3 - <<'PY'
+from pathlib import Path
+root = Path('.build/Unbound.xcarchive/Products/Applications/Unbound.app/Contents')
+samples = list(Path('Tests/UnboundSceneTests/LibrarySamples').glob('*.pdf'))
+assert (root / 'MacOS/Unbound').is_file() and len(samples) == 5
+excluded = [b'librarysamples', b'unboundscenetests', b'almanacs.example.com', b'count the ripples beneath the eastern pier']
+excluded += [sample.name.lower().encode() for sample in samples]
+art = [sample.read_bytes() for sample in samples]
+for file in root.rglob('*'):
+    assert all(term not in file.name.lower().encode() for term in excluded)
+    if file.is_file():
+        payload = file.read_bytes()
+        lower = payload.lower()
+        assert all(term not in lower for term in excluded)
+        assert all(data not in payload for data in art)
+print('All five synthetic PDFs and the scene fixture markers are absent from the archived app.')
+PY
+```
+
+The optimized Swift package passed all 749 tests (159 + 152 + 435 + 3), all 24 driver tests and the ordinary reader-smoke allocation check with zero leaks. This runs the development driver and package tests, never the Release reader. The Xcode first-launch check passed. LibraryTests, WelcomeTests and the complete UI command each exited 75 before launch on the final code after the app lane. No audit markers or placement information exist for these guarded attempts. Earlier successful native checks are recorded separately above. Keep the final native suite, both sanitizers and manual checks open.
+
+```sh
+scripts/verify release
+scripts/verify ui LibraryTests
+scripts/verify ui WelcomeTests
+scripts/verify ui
+```
