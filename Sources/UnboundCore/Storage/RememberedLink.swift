@@ -3,7 +3,7 @@ import Foundation
 /// A lightweight listing. Obtain a fresh LibraryItem for the visible row
 /// before making a claim about a body, its eligibility or its effective pin.
 public struct RememberedLink: Identifiable, Sendable {
-    public let inspection = UUID()
+    public fileprivate(set) var inspection = UUID()
     public let id: UUID
     public let revision: UUID
     public fileprivate(set) var lastRead: Date
@@ -37,8 +37,23 @@ public struct RememberedLink: Identifiable, Sendable {
     fileprivate let name: String?
     fileprivate let publisher: String
     fileprivate let policy: CachePolicy
+    fileprivate let body: UUID?
+    fileprivate let wasFresh: Bool
     fileprivate let now: @Sendable () -> Date
     fileprivate var saved: SavedPosition?
+
+    /// Keep a visible row's work only within the same window grant and live
+    /// store generation. Position and reading order come from the new listing.
+    fileprivate mutating func preserveInspection(from previous: Self?) {
+        guard let previous, permit === previous.permit, lifetime === previous.lifetime, lifetime.isCurrent,
+            revision == previous.revision, body == previous.body, policy == previous.policy,
+            wasFresh == previous.wasFresh, pinRequested == previous.pinRequested,
+            updates == previous.updates, lastChecked == previous.lastChecked,
+            hasUpdate == previous.hasUpdate, hasOnlineUpdate == previous.hasOnlineUpdate,
+            downloaded == previous.downloaded
+        else { return }
+        inspection = previous.inspection
+    }
 }
 
 extension LibraryStore {
@@ -64,8 +79,16 @@ extension LibraryStore {
     }
 
     public func linkedItems(permit: SessionPermit) throws -> [RememberedLink] {
-        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
-            try db.ids(.document).map { id in
+        try linkedItems(permit: permit, preservingInspectionsOf: [])
+    }
+
+    package func linkedItems(permit: SessionPermit, preservingInspectionsOf previous: [RememberedLink])
+        throws -> [RememberedLink]
+    {
+        let prior = Dictionary(uniqueKeysWithValues: previous.lazy.map { ($0.id, $0) })
+        return try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            let date = now()
+            return try db.ids(.document).map { id in
                 try Task.checkCancellation()
                 let record = try db.document(id)
                 let current = try record.revision(record.defaultRevision)
@@ -74,7 +97,7 @@ extension LibraryStore {
                 let online =
                     record.onlineChange != nil
                     || (current.id != publisher.id && !publisher.response.policy.allowsStorage)
-                return RememberedLink(
+                var entry = RememberedLink(
                     id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
                     lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
                     pinRequested: record.pinned, updates: record.updates,
@@ -82,9 +105,12 @@ extension LibraryStore {
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
-                    publisher: record.source.host, policy: current.response.policy, now: now,
+                    publisher: record.source.host, policy: current.response.policy, body: current.body?.id,
+                    wasFresh: current.response.policy.isFresh(at: date), now: now,
                     saved: record.history?.position(
                         for: current.id, allowingText: current.response.policy.allowsQuotedAnchors))
+                entry.preserveInspection(from: prior[id])
+                return entry
             }.sorted {
                 $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
             }

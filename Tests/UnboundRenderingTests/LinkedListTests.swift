@@ -339,8 +339,39 @@ func linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload() async throws
     #expect(!list.contains(first) && list.contains(last))
     try await p.waitForList { list.linkedItems.first?.inspection != first.inspection }
     let fresh = try #require(list.linkedItems.first)
+    #expect(list.contains(last) && list.linkedItems.last?.inspection == unrelated.inspection)
     await affected.inspectVisible(.link(fresh), in: list)
     #expect(affected.preview?.image != nil && affected.item?.canPin == true)
+
+    // A newer change may finish first, but it must still honor an explicit reload.
+    try await list.loadRecentFiles {
+        _ = try await p.store.pin(fresh.id, enabled: true, permit: p.reader.session.permit())
+        try await p.waitForList { list.pinnedLinks.first?.id == fresh.id }
+    }
+    #expect(!list.contains(last))
+    #expect(p.server.requests.count == 2)
+}
+
+@Test @MainActor
+func linkedListRechecksAnExpiredRowWhenAnotherLinkChanges() async throws {
+    let p = try await ListProfile(.ordinary, count: 2, policy: "max-age=120, must-revalidate")
+    defer { p.close() }
+    let first = try await p.link(0)
+    let second = try await p.link(1)
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let original = try #require(list.linkedItems.last)
+    try #require(original.id == first)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(original), in: list)
+    try #require(row.item?.canPin == true && row.preview?.image != nil)
+    p.clock.withLock { $0.addTimeInterval(60) }
+    _ = try await p.store.pin(second, enabled: true, permit: p.reader.session.permit())
+    try await p.waitForList { list.pinnedLinks.first?.id == second }
+    let expired = try #require(list.linkedItems.last)
+    #expect(!list.contains(original) && row.preview?.image == nil)
+    await row.inspectVisible(.link(expired), in: list)
+    #expect(row.item?.reuse == .connectionRequired && row.preview == nil)
     #expect(p.server.requests.count == 2)
 }
 
@@ -831,9 +862,14 @@ func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scop
     let file = p.root.appending(component: "Local.pdf")
     try ReferenceManual.pdf(.original).write(to: file)
     await local.openFile(file).value
+    await linked.loadRecentFiles()
+    let beforeRemember = try #require(linked.library.linkedItems.first)
     await local.remember()?.value
     let second = try #require(local.display.reading?.document)
+    try await p.waitForList { linked.library.localItems.first?.id == second }
+    #expect(linked.library.contains(beforeRemember))
     await linked.loadRecentFiles()
+    #expect(!linked.library.contains(beforeRemember))
     await local.loadRecentFiles()
     #expect(local.library.recents.map(\.id) == [second, first])
     #expect(linked.library.recents.map(\.id) == [second, first])
@@ -869,6 +905,7 @@ func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scop
     try await p.waitForList {
         local.library.recents.first?.id == second && linked.library.recents.first?.id == second
     }
+    #expect(local.library.linkedItems.first?.inspection == inspection)
     p.clock.withLock { $0.addTimeInterval(60) }
     try await local.display.go(to: 2)
     #expect(await local.finishWrites())

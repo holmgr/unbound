@@ -1131,7 +1131,7 @@ extension ReaderWindow: LibraryObserver {
         if !removed {
             Task { [weak self] in
                 guard let self, (try? self.session.validate(grant)) != nil else { return }
-                await self.loadRecentFiles()
+                await self.library.loadRecentFiles(preservingInspections: true)
             }
             return
         }

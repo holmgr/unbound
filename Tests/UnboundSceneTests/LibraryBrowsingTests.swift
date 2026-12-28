@@ -240,6 +240,24 @@ func ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling() async
     let end = table.rows(in: table.visibleRect)
     try await scene.settle { scene.libraryValue("library.link.23")?.contains("Offline ready") == true }
     #expect(reads.withLock { $0 } <= start.length + end.length)
+
+    // Another window pins the last visible PDF. Only that row needs a new inspection.
+    let writer = WindowSession(scope: .ordinary)
+    defer { writer.close() }
+    let last = try #require(reader.library.linkedItems.last)
+    let unchanged = end.location..<(count - 1)
+    try #require(unchanged.count >= 2)
+    func othersReady() -> Bool {
+        unchanged.allSatisfy { scene.libraryValue("library.link.\($0)")?.contains("Offline ready") == true }
+    }
+    try await scene.settle { othersReady() }
+    let beforePin = reads.withLock { $0 }
+    _ = try await store.pin(last.id, enabled: true, permit: writer.permit())
+    try await scene.settle {
+        scene.libraryValue("library.pinned.0")?.contains("Pinned offline") == true && othersReady()
+    }
+    #expect(reads.withLock { $0 } == beforePin + 1)
+
     try #require(reader.browse(.search("no matches"), from: #require(reader.libraryID)))
     try await scene.settle { scene.element("library.noMatches") != nil }
     #expect(reads.withLock { $0 } < count)

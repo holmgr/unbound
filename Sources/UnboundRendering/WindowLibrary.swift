@@ -71,6 +71,16 @@ public final class WindowLibrary {
 
     @ObservationIgnored private var linksTask: Task<Void, Never>?
     @ObservationIgnored private var linksTicket = UUID()
+    // A store notification can supersede an explicit reload. The winning
+    // listing must still replace every inspection requested by that reload.
+    @ObservationIgnored private var needsFreshInspections = false
+    private var reusableLinks: [RememberedLink] { needsFreshInspections ? [] : listedLinks }
+
+    private func publishLinks(_ items: [RememberedLink]?) {
+        needsFreshInspections = false
+        linkedItems = items ?? []
+        linksUnavailable = items == nil
+    }
 
     @discardableResult
     func reloadLinks() -> Task<Void, Never>? {
@@ -78,21 +88,20 @@ public final class WindowLibrary {
         linksTask?.cancel()
         let ticket = UUID()
         linksTicket = ticket
+        let previous = reusableLinks
         let work = Task { [weak self] in
             defer { if self?.linksTicket == ticket { self?.linksTask = nil } }
             do {
-                let items = try await store.linkedItems(permit: grant)
+                let items = try await store.linkedItems(permit: grant, preservingInspectionsOf: previous)
                 guard !Task.isCancelled, let self, self.linksTicket == ticket else { return }
                 try self.session.validate(grant)
-                self.linkedItems = items
-                self.linksUnavailable = false
+                self.publishLinks(items)
                 self.reconcileSelection()
             } catch {
                 guard !Task.isCancelled, let self, self.linksTicket == ticket,
                     (try? self.session.validate(grant)) != nil
                 else { return }
-                self.linkedItems = []
-                self.linksUnavailable = true
+                self.publishLinks(nil)
             }
         }
         linksTask = work
@@ -164,7 +173,7 @@ public final class WindowLibrary {
                 if pending.count == 1, let first = self.recents.first, pending.contains(first.id) {
                     await self.refreshPosition(of: first)
                 } else {
-                    await self.loadRecentFiles()
+                    await self.loadRecentFiles(preservingInspections: true)
                 }
             } while !self.moved.isEmpty
         }
@@ -189,26 +198,27 @@ public final class WindowLibrary {
         }
     }
 
-    func loadRecentFiles(beforePublication: (@MainActor () async throws -> Void)? = nil) async rethrows {
+    func loadRecentFiles(
+        preservingInspections: Bool = false,
+        beforePublication: (@MainActor () async throws -> Void)? = nil
+    ) async rethrows {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
         listing = ticket
+        if !preservingInspections { needsFreshInspections = true }
         linksTask?.cancel()
         linksTask = nil
         linksTicket = ticket
         let files = try? await store.localItems(permit: grant)
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
-        let links = try? await store.linkedItems(permit: grant)
+        let links = try? await store.linkedItems(permit: grant, preservingInspectionsOf: reusableLinks)
         // A suspension here can race with removal or reauthorization.
         // The observer receives no metadata and cannot skip validation.
         try await beforePublication?()
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
         // Publish the completed listings in the same main-actor turn.
         // A more recent removal or publisher event owns its own list.
-        if linksTicket == ticket {
-            linkedItems = links ?? []
-            linksUnavailable = links == nil
-        }
+        if linksTicket == ticket { publishLinks(links) }
         if listing == ticket {
             if let files { localItems = files }
             filesUnavailable = files == nil
@@ -260,8 +270,7 @@ public final class WindowLibrary {
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()
-        linkedItems = []
-        linksUnavailable = false
+        publishLinks([])
         filesUnavailable = false
         listing = UUID()
         localItems = []

@@ -849,3 +849,12 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryKeyboardTests|LibraryAvailabilityTests|privateLibraryClearsTheNative|ordinarySceneLibraryKeeps|ordinarySceneLibraryKeyboard|ordinarySceneLibrarySeparatesPartial|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryDropsAnOfflineClaim'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Rereading unaffected visible rows
+
+The second workflow review prompted a counter check. Before the fix a peer pin reread every visible PDF. Local changes and reading-order notifications also discarded unrelated inspections. Preserve the inspection only under the same authorization, live store generation, body, policy, revision, freshness and matching metadata. Continue relisting the lightweight catalog. A newer pin racing an explicit reload originally reused the previous inspection, so the winning refresh now honors the pending full check. Expiry still withdraws the artwork. The isolated change `64c5bda` passed 91 affected tests. The identical integrated patch passed 36 + 49 + 9 tests and seven scenarios, including one body read for one visible pin, private reauthorization without capture and both missing-body failures.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload|linkedListRechecksAnExpiredRowWhenAnotherLinkChanges|navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement|ordinarySceneLibraryDropsAnOfflineClaim|LibraryPreviewTests|RememberedLinkTests|LinkedListTests|LibraryChangesTests|privateLinkedLibrary|privateLibraryManages|LibraryAvailabilityTests|LibraryBrowsingTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryStorageSceneTests|ContinueReadingTests|ResumeSceneTests|SavedLinkSceneTests|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|LocalReviewTests|ReaderRetentionTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
