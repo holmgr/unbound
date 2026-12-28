@@ -980,3 +980,15 @@ A leading-row refresh could publish a newer page before an older full listing co
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|ReaderRetentionTests|LocalReviewTests|FileRemovalTests|RelinkTests|LibraryPreviewTests|LinkedListTests|libraryWaitsForBothListings|ordinarySceneLibrarySeparatesPartialListings|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|RememberedLinkTests|WindowProgressTests|LibraryRevisionTests|LibraryBrowsingTests|ContinueReadingTests|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|ReaderProgressTests|LinkedLibrarySceneTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Cancellation behind an active draw
+
+The independent workflow review found a second window could take protected PDF bytes while the first was drawing. The new isolated regression observed all four premature reads and two late completions. Step `57e3725` admits one preview before opening the body. Local and linked waiters withdraw on task cancellation or permit revocation without waiting for Core Graphics. The active synchronous draw still runs to completion with existing authorization and cancellation checks before returning an image. An authorized successor reads once. No new storage or persistent cache.
+
+Integrated run passed 20 + 51 + 16 tests and seven replays. The held-renderer cases for lock and cancellation ran without capture. The first command below is the original red replay.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|LinkedListTests|LibraryChangesTests|RememberedLinkTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClears|LocalReviewTests|LibraryAvailabilityTests|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|LibraryRevisionTests|ContinueReadingTests|ResumeSceneTests|ReaderRetentionTests|SessionPermitTests|WindowProtectionTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter libraryPreviewAbandonsQueuedPrivateWorkBeforeTakingBytes
+```

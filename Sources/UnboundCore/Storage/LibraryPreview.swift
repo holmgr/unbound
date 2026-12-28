@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// Only a small, flattened first page escapes the renderer. A retained
 /// value does not extend the session or the publisher's deadline.
@@ -20,9 +21,12 @@ extension LibraryStore {
     package func inspectPreview(_ entry: RememberedLink, permit: SessionPermit) async throws
         -> (item: LibraryItem, preview: LibraryPreview?)
     {
+        guard entry.permit === permit else { throw ReadingError.stale }
+        try await PreviewSlot.acquire(permit, checkpoint: checkpoint)
+        defer { PreviewSlot.release() }
+        try permit.check()
         try Task.checkCancellation()
-        guard entry.permit === permit, changes.owns(entry.lifetime, for: entry.id)
-        else { throw ReadingError.stale }
+        guard changes.owns(entry.lifetime, for: entry.id) else { throw ReadingError.stale }
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(entry.id)
         }
@@ -66,8 +70,14 @@ extension WindowSession {
         guard try permit() === entry.permit, store.changes.owns(entry.lifetime, for: entry.id),
             let opening = previewOpening(for: entry, in: store)
         else { return nil }
+        try await PreviewSlot.acquire(entry.permit, checkpoint: store.checkpoint)
+        defer { PreviewSlot.release() }
+        try validate(entry.permit)
+        try Task.checkCancellation()
+        guard entry.lifetime.isCurrent, previewOpening(for: entry, in: store) == opening else { return nil }
         let snapshot = ListingLifetime()
         try bind(snapshot, to: entry.revision)
+        store.checkpoint(.willReadPreview)
         let preview = try await FirstPage.shared.render(
             originalBytes(for: entry.revision), permit: entry.permit, checkpoint: store.checkpoint,
             available: { [lifetime = entry.lifetime] in lifetime.isCurrent && snapshot.isCurrent })
@@ -83,6 +93,59 @@ extension WindowSession {
             reading.revision == entry.revision
         else { return nil }
         return opened.id
+    }
+}
+
+/// Wait outside the renderer so a long draw cannot hold up cancellation
+/// or leave another window's decrypted PDF waiting on the serial executor.
+private enum PreviewSlot {
+    private typealias Waiter = (id: UUID, ready: CheckedContinuation<Void, any Error>)
+    private static let queue = OSAllocatedUnfairLock(initialState: (busy: false, waiting: [Waiter]()))
+
+    static func acquire(
+        _ permit: SessionPermit, checkpoint: @Sendable (StorageCheckpoint) -> Void
+    ) async throws {
+        let id = UUID()
+        let hook = try permit.cancelOnRevoke { withdraw(id, throwing: ReadingError.stale) }
+        defer { permit.finished(hook) }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, any Error>) in
+                do {
+                    let queued = try queue.withLock { state in
+                        try permit.check()
+                        try Task.checkCancellation()
+                        if state.busy {
+                            state.waiting.append((id, ready))
+                            return true
+                        }
+                        state.busy = true
+                        return false
+                    }
+                    if queued { checkpoint(.queuedPreview) } else { ready.resume() }
+                } catch {
+                    ready.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            withdraw(id, throwing: CancellationError())
+        }
+    }
+
+    private static func withdraw(_ id: UUID, throwing error: any Error) {
+        let removed = queue.withLock { state -> Waiter? in
+            guard let index = state.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+            return state.waiting.remove(at: index)
+        }
+        removed?.ready.resume(throwing: error)
+    }
+
+    static func release() {
+        let next = queue.withLock { state -> Waiter? in
+            guard state.waiting.isEmpty else { return state.waiting.removeFirst() }
+            state.busy = false
+            return nil
+        }
+        next?.ready.resume()
     }
 }
 

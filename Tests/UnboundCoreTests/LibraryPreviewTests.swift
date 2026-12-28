@@ -5,6 +5,91 @@ import os
 
 @testable import UnboundCore
 
+private func receivedPreviewEvent(_ event: DispatchSemaphore) async -> Bool {
+    await withCheckedContinuation { result in
+        DispatchQueue.global().async {
+            result.resume(returning: event.wait(timeout: .now() + 5) == .success)
+        }
+    }
+}
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func libraryPreviewAbandonsQueuedPrivateWorkBeforeTakingBytes(local: Bool, cancel: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let drawing = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+    let ordinary = LibraryStore(
+        root: space.root, scope: .ordinary, now: { dates.now },
+        checkpoint: {
+            guard $0 == .didDrawPreview else { return }
+            drawing.signal()
+            #expect(resume.wait(timeout: .now() + 15) == .success)
+        })
+    let first = WindowSession(scope: .ordinary)
+    defer { first.close() }
+    let grant = try first.permit()
+    _ = try await ordinary.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    let active = try #require(try await ordinary.linkedItems(permit: grant).first)
+
+    let started = DispatchSemaphore(value: 0)
+    let finished = DispatchSemaphore(value: 0)
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let store = LibraryStore(
+        root: space.root, scope: .protected, now: { dates.now },
+        checkpoint: {
+            if $0 == .willReadPreview { reads.withLock { $0 += 1 } }
+            if $0 == .queuedPreview || $0 == .willReadPreview { started.signal() }
+        })
+    let reader = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { reader.close() }
+    try await reader.unlock()
+    let permit = try reader.permit()
+    let inspect: @MainActor () async throws -> LibraryPreview?
+    if local {
+        let file = space.root.appending(component: "Chart.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let files = LocalFiles()
+        try await reader.openFile(file, using: files)
+        try await reader.rememberLocal(in: store, using: files)
+        let entry = try #require(try await store.localItems(permit: permit).first)
+        inspect = { try await reader.preview(entry, in: store) }
+    } else {
+        _ = try await store.saveTestManual(.original, response: dates.response("private"), permit: permit)
+        let entry = try #require(try await store.linkedItems(permit: permit).first)
+        inspect = { try await store.inspectPreview(entry, permit: permit).preview }
+    }
+
+    let rendering = Task { try await ordinary.inspectPreview(active, permit: grant) }
+    let pending: Task<LibraryPreview?, any Error>
+    var replacement: Task<LibraryPreview?, any Error>?
+    do {
+        defer { resume.signal() }
+        try #require(await receivedPreviewEvent(drawing))
+        pending = Task {
+            defer { finished.signal() }
+            return try await inspect()
+        }
+        try #require(await receivedPreviewEvent(started))
+        if cancel { pending.cancel() } else { reader.lock() }
+        try #require(await receivedPreviewEvent(finished))
+        if cancel {
+            replacement = Task { try await inspect() }
+            try #require(await receivedPreviewEvent(started))
+        }
+        #expect(reads.withLock { $0 } == 0)
+    }
+    #expect(try await rendering.value.preview?.pageCount == 4)
+    if cancel {
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        #expect(try await replacement?.value?.pageCount == 4)
+        #expect(reads.withLock { $0 } == 1)
+    } else {
+        await #expect(throws: ReadingError.stale) { try await pending.value }
+    }
+}
+
 @Test(.libraryFixture) @MainActor
 func libraryPreviewUsesTheDefaultBodyOnceAndLeavesNoDerivativeOnDisk() async throws {
     let space = try ScratchSpace()

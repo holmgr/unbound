@@ -8,7 +8,7 @@ public struct TransferTicket: Sendable {
 /// Synchronous, payload-free observations of storage and rendering boundaries. The production
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
-    case willReadPreview, didDrawPreview
+    case queuedPreview, willReadPreview, didDrawPreview
     case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
     case willCommitUpgrade
