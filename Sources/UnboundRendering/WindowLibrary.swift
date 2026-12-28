@@ -43,6 +43,7 @@ public final class WindowLibrary {
     let store: LibraryStore?
     private let recovery: WindowRecovery
     public private(set) var isLoading: Bool
+    var countsAvailable: Bool { !isLoading && recovery.state != .unavailable }
     public internal(set) var query = ""
     public internal(set) var source = LibrarySource.all
     public internal(set) var order = LibraryOrder.lastRead

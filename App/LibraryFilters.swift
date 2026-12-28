@@ -101,13 +101,19 @@ struct LibraryFilters: View {
             if inside { hovered = source } else if hovered == source { hovered = nil }
         }
         .accessibilityLabel(Text(verbatim: source.title))
-        .accessibilityValue(
-            count.map { Text(verbatim: String($0)) }
-                ?? (source == .all && reader.filesUnavailable != reader.library.linksUnavailable
-                    ? Text("Some sources unavailable") : Text("Unavailable"))
-        )
+        .accessibilityValue(countLabel(count, for: source))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("library.filter.\(source.rawValue)")
+    }
+
+    private func countLabel(_ count: Int?, for source: LibrarySource) -> Text {
+        if let count { return Text(verbatim: String(count)) }
+        if reader.recovery.state == .unavailable { return Text("Unavailable") }
+        if reader.library.isLoading { return Text("Loading") }
+        if source == .all && reader.filesUnavailable != reader.library.linksUnavailable {
+            return Text("Some sources unavailable")
+        }
+        return Text("Unavailable")
     }
 }
 

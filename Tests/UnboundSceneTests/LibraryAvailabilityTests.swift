@@ -23,9 +23,21 @@ func libraryWaitsForBothListingsBeforePresentingAnEmptyState() async throws {
     try await host.settle { host.element("library.loading") != nil }
     #expect(host.element("library.empty") == nil && host.element("library.noMatches") == nil)
     #expect(host.element("library.results") == nil)
+    host.window.setContentSize(NSSize(width: 880, height: 720))
+    try await host.settle { host.element("library.filter.local") != nil }
+    for source in LibrarySource.allCases {
+        #expect(reader.library.count(source) == nil)
+        let value: Any? = host.element("library.filter.\(source.rawValue)")?.accessibilityValue?()
+        #expect(value as? String == "Loading")
+    }
     await reader.checkLibrary()
     try await host.settle { host.element("library.empty") != nil }
     #expect(host.element("library.loading") == nil)
+    for source in LibrarySource.allCases {
+        #expect(reader.library.count(source) == 0)
+        let value: Any? = host.element("library.filter.\(source.rawValue)")?.accessibilityValue?()
+        #expect(value as? String == "0")
+    }
 }
 
 @Test(.hostedScene) @MainActor

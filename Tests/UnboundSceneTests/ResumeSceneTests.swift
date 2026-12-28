@@ -159,6 +159,10 @@ func ordinarySceneLibraryRetriesStorageAndKeepsItsHeaderFixed() async throws {
         let top = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil)).maxY
         let heading = try #require(scene.element("library.title")?.accessibilityFrame?())
         #expect(top - heading.maxY < 30)
+        for source in LibrarySource.allCases {
+            #expect(scene.reader.library.count(source) == nil)
+            #expect(scene.documentValue("library.filter.\(source.rawValue)") == "Unavailable")
+        }
         try scene.snapshot("library-unavailable")
         let retry = try #require(scene.element("library.retry"))
         try FileManager.default.removeItem(at: root)

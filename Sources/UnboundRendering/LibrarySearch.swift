@@ -71,7 +71,8 @@ struct LibrarySelection {
 
 extension WindowLibrary {
     public func count(_ filter: LibrarySource) -> Int? {
-        switch filter {
+        guard countsAvailable else { return nil }
+        return switch filter {
         case .all: filesUnavailable || linksUnavailable ? nil : listedFiles.count + listedLinks.count
         case .pinned: linksUnavailable ? nil : pinnedLinks.count
         case .linked: linksUnavailable ? nil : listedLinks.count

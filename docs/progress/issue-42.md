@@ -399,3 +399,26 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTes
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · accurate sidebar values
+
+The visual and accessibility reviewers found premature zero counts. The
+wide delayed-load assertions failed for all four sources. The sidebar
+now omits numbers during loading and announces Loading. Each count becomes
+zero only after a successful empty listing. Verified Unavailable after a
+global failure, partial listings and retry. Both appearances inspected.
+All 45 related tests (21 + 24), two preview cases, strict formatting and
+five scenarios passed.
+
+The LibraryTests attempt after `5adfbd5` built successfully but returned
+an incomplete inventory. The inventory and independent focused keyboard
+retry both reported XCTest timing out while enabling automation mode. No
+test body ran. Native interaction remains pending. Left system permissions
+unchanged.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartial|ordinarySceneLibraryRetriesStorage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTests|ResumeSceneTests|LibraryBrowsingTests|LibraryLayoutTests|LibraryKeyboardTests|LinkedListTests|LibraryChangesTests|SaveRecoveryTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+```
