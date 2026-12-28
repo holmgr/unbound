@@ -19,6 +19,8 @@ struct LibraryDocumentRow: View {
     let document: RecentDocument
     let compact: Bool
     let viewport: CGRect
+    // AppKit mounts list cells in separate hosts. Pass the window override through.
+    let contrast: ColorSchemeContrast
     @State private var hovered = false
     @State private var visible = false
 
@@ -46,7 +48,7 @@ struct LibraryDocumentRow: View {
                 Button {
                     reader.activateLibraryDocument(document, from: token)
                 } label: {
-                    SavedPDFRow(pdf: pdf, compact: compact)
+                    SavedPDFRow(pdf: pdf, compact: compact, contrast: contrast)
                         .frame(maxWidth: .infinity, minHeight: compact ? 60 : 72)
                         .contentShape(Rectangle())
                 }
@@ -106,7 +108,7 @@ struct LibraryDocumentRow: View {
         Image(systemName: name)
             .font(.system(size: 15))
             .frame(width: 27, height: 30)
-            .foregroundStyle(Color.librarySecondary)
+            .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
             .contentShape(Rectangle())
     }
 }

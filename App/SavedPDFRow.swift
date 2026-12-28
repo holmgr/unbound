@@ -48,7 +48,7 @@ struct AvailabilityLabel: View {
     let status: SavedPDF.Availability
     var compact = false
     var update: String?
-    @Environment(\.colorSchemeContrast) private var contrast
+    let contrast: ColorSchemeContrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 1 : 3) {
@@ -84,7 +84,7 @@ struct SavedPDFRow: View {
     let pdf: SavedPDF
     let compact: Bool
     var recent = false
-    @Environment(\.colorSchemeContrast) private var contrast
+    let contrast: ColorSchemeContrast
 
     var body: some View {
         HStack(spacing: compact ? 11 : 16) {
@@ -96,8 +96,9 @@ struct SavedPDFRow: View {
                 HStack(spacing: 5) {
                     Text(verbatim: subtitle)
                         .truncationMode(.middle)
-                    if compact, let page = pdf.page {
-                        Text(verbatim: "·  " + page).fixedSize()
+                    if let suffix {
+                        Text("·")
+                        Text(verbatim: suffix).fixedSize()
                     }
                 }
                 .font(.system(size: compact ? 12 : 13))
@@ -129,7 +130,8 @@ struct SavedPDFRow: View {
                             .foregroundStyle(secondary)
                     }
                 } else {
-                    AvailabilityLabel(status: pdf.availability, compact: compact, update: pdf.update)
+                    AvailabilityLabel(
+                        status: pdf.availability, compact: compact, update: pdf.update, contrast: contrast)
                 }
             }
             .frame(width: compact ? nil : 160, alignment: compact ? .trailing : .leading)
@@ -148,9 +150,13 @@ struct SavedPDFRow: View {
     private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
 
     private var subtitle: String {
-        if compact { return pdf.source }
-        if case .file = pdf.document { return pdf.date ?? pdf.source }
-        if recent { return pdf.source }
-        return [pdf.source, pdf.date].compactMap { $0 }.joined(separator: "  ·  ")
+        if !compact, case .file = pdf.document { return pdf.date ?? pdf.source }
+        return pdf.source
+    }
+
+    private var suffix: String? {
+        if compact { return pdf.page }
+        if !recent, case .link = pdf.document { return pdf.date }
+        return nil
     }
 }

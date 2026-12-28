@@ -51,7 +51,7 @@ struct ContinueReading: View {
                     ForEach(Array(others.enumerated()), id: \.element.id) { index, document in
                         VisiblePDF(reader: reader, document: document, visible: visible) { pdf in
                             action(pdf, index: index + 1) {
-                                SavedPDFRow(pdf: pdf, compact: !wide, recent: true)
+                                SavedPDFRow(pdf: pdf, compact: !wide, recent: true, contrast: contrast)
                                     .frame(height: rowHeight)
                                     .contentShape(Rectangle())
                                     .background {
@@ -163,7 +163,7 @@ struct ContinueReading: View {
                         }
                         if pdf.document.host != nil || pdf.needsLocation {
                             Spacer(minLength: 0)
-                            AvailabilityLabel(status: pdf.availability, compact: !wide)
+                            AvailabilityLabel(status: pdf.availability, compact: !wide, contrast: contrast)
                         }
                     }
                     .accessibilityHidden(true)
@@ -195,12 +195,18 @@ struct ContinueReading: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: pdf.name)
                     .font(.system(size: 15, weight: .semibold))
-                Text(verbatim: [pdf.source, pdf.page].compactMap { $0 }.joined(separator: "  ·  "))
-                    .font(.callout)
-                    .foregroundStyle(secondary)
+                HStack(spacing: 5) {
+                    Text(verbatim: pdf.source)
+                    if let page = pdf.page {
+                        Text("·")
+                        Text(verbatim: page).fixedSize()
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(secondary)
                 if pdf.document.host != nil {
                     HStack(spacing: 6) {
-                        AvailabilityLabel(status: pdf.availability, compact: true)
+                        AvailabilityLabel(status: pdf.availability, compact: true, contrast: contrast)
                         if let update = pdf.update {
                             Text(verbatim: update)
                                 .font(.callout.weight(.medium))

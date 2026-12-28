@@ -170,7 +170,7 @@ struct LibraryPanel: View {
                 List(rows, selection: selection) { document in
                     LibraryDocumentRow(
                         reader: reader, token: token, document: document, compact: compact,
-                        viewport: proxy.frame(in: .global)
+                        viewport: proxy.frame(in: .global), contrast: contrast
                     )
                     .tag(document.id)
                     .listRowInsets(EdgeInsets())

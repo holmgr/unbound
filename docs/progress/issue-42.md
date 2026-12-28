@@ -311,3 +311,27 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySe
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui WelcomeTests
 ```
+
+## 28 December 2026 · M4 · Direction, increased contrast and scanned PDFs
+
+`415964b` resolved the partial listing. At 480 and 880 points the first
+RTL renders put a dot outside the page and publisher. Separate the three
+text runs so the dot remains between them in either direction. A second
+visual issue affected AppKit's separately hosted cells, which kept the
+standard status colors under Increase Contrast. Twelve ink checks failed
+at the stricter 9:1 test threshold. Pass through the window's contrast
+value. All existing ink checks still use 4.5:1.
+
+The three focused and 42 related tests (40 + 2), strict formatting and
+seven scenarios passed. Inspected 20 ordinary images, including recovery
+and the open image-only scan. It shows the full first page and Page 2 of 2
+without a heading or completion claim. The unopened local file has no total.
+These RTL checks use mirrored layout with English strings. Live display
+appearance changes and VoiceOver are pending. LibraryTests returned 75.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectionLayout|ordinarySceneLibraryShowsTheAuthorizedScan|ordinarySceneKeepsTheEntireMixedList'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectionLayout|ordinarySceneLibraryShowsTheAuthorizedScan|ordinarySceneLibrary|ordinarySceneLinkedLibrary|ContinueReadingTests|LinkStatusTests|LibraryStorageSceneTests|LinkManagementSceneTests|LinkEntrySceneTests|LinkUpdateTests|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+```

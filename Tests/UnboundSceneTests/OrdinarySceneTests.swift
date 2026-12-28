@@ -17,7 +17,7 @@ final class OrdinaryScene {
     init(
         dark: Bool, width: CGFloat = 840, height: CGFloat = 680, store: LibraryStore? = nil,
         restoration: Binding<String?>? = nil, client: LinkedLibrary? = nil, increased: Bool = false,
-        toolbar: Bool = false
+        toolbar: Bool = false, rightToLeft: Bool = false
     ) {
         #expect(HostedScene.isActive)
         _ = NSApplication.shared
@@ -34,6 +34,7 @@ final class OrdinaryScene {
             rootView: ReaderScene(reader: reader, restoration: restoration).environment(
                 \.accessibilityEnabled, true
             ).environment(\.usesWindowToolbar, toolbar).transformEnvironment(\.self) { values in
+                if rightToLeft { values.layoutDirection = .rightToLeft }
                 // NSAppearance's high-contrast names are for matching only. Keep the
                 // SDK's writable test override here and verify the public SwiftUI value.
                 if increased {
