@@ -1154,3 +1154,55 @@ Full Keyboard Access, physical Finder and Safari drops, desktop appearance and
 lock changes, hardware authorization, macOS 14 and provisioned TLS remain
 pending. No hosted CI, signing for distribution, personal profile access,
 installation, upgrade, push, publication or GitHub changes.
+
+## 28 December 2026 · M4 · Pre-merge review of `b16595f`
+
+The independent PR review identified two actions that could override the state
+shown by Library. The first fixture initially hit global recovery. Moved the
+fault between a successful catalog check and the local listing to exercise the
+partial failure. The first direct-open test then failed both count checks.
+After `ef88a88`, opening an unrelated temporary document preserves the local
+retry and the linked source until a successful listing. The 54 affected tests
+(8 + 46) and three driver scenarios passed.
+
+The second case failed for both local-first and linked-first cold listings.
+The search delegate selected hidden rows on both arrow commands and opened
+one on Return. The first corrected run passed the selection checks but exposed
+a test racing the initial focus on Done. Wait for Done before editing and
+assert both the query and the field editor survive publication. With the
+loading guard removed the revised tests reproduced all six failures.
+Restored the guard at `44bbc60`. Both affected groups passed (21 + 32).
+Independent re-review found both findings resolved. No appearance changes.
+
+The local app lane at `b16595f` passed again. The concurrent local core run
+reported one failure in the unchanged synthetic private-removal test at
+`DeviceAuthenticatorTests.swift` line 420. The other three test reports passed.
+The test gives the initial drain 150 ms and waits at most two seconds to reach
+the simulated key deletion. The filtered output does not identify which throw
+occurred. Five separate focused runs passed with both arguments. An attempt to
+specify repetitions on the Swift command line yielded no completed tests and
+does not count. Keep the initial failure recorded. Rerun core separately from
+the app build and verify both changed paths on the integrated revision.
+
+The local UI guard returned 75 while locked and asleep. The
+[manual Mac workflow](https://github.com/holmgr/unbound-pages/actions/runs/52363153638)
+at `b16595f` selected UI. The core, app and UI jobs each received zero steps.
+All three annotations attributed refusal to account billing or a spending limit.
+No hosted test executed. Keep the full native suite pending for a free desktop.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift --scratch-path .build/pr42 -Xswiftc -warnings-as-errors --filter 'libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen'
+scripts/test-swift --scratch-path .build/pr42 -Xswiftc -warnings-as-errors --filter 'LinkedListTests|ReaderRetentionTests|LibraryChangesTests|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|SaveRecoveryTests|ResumeSceneTests'
+scripts/test-swift --scratch-path .build/pr42 -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading|libraryWaitsForTheWinningColdListings'
+scripts/test-swift --scratch-path .build/pr42 -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryKeyboardTests|LibraryAvailabilityTests|LibraryBrowsingTests|privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits'
+for replay in local-restart cold-restart private-lock; do .build/pr42/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+for pass in 1 2 3 4 5; do scripts/test-swift --scratch-path .build/pr42 -Xswiftc -warnings-as-errors --filter 'privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion' || exit 1; done
+xcrun swift-format lint --strict Sources/UnboundRendering/ReaderWindow.swift Tests/UnboundRenderingTests/LinkedListTests.swift
+xcrun swift-format lint --strict Sources/UnboundRendering/LibrarySearch.swift Tests/UnboundRenderingTests/LinkedListTests.swift Tests/UnboundSceneTests/LibraryKeyboardTests.swift
+git diff --check da01d08..HEAD
+scripts/verify app
+scripts/verify core
+scripts/verify ui
+gh workflow run mac.yml --repo holmgr/unbound-pages --ref work/issue-42 -f ui=true -f extended=false
+```
