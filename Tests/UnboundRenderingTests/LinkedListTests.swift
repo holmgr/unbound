@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
 import os
 
+@testable import UnboundCore
 @testable import UnboundRendering
 
 @MainActor private final class ListOwner: SessionAuthenticating {
@@ -59,6 +59,57 @@ import os
         server.stop()
         try? FileManager.default.removeItem(at: root)
     }
+}
+
+@Test @MainActor
+func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let linked = try await p.link(0)
+    let url = p.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: url)
+    await p.reader.openFile(url).value
+    await p.reader.remember()?.value
+    let reader = p.welcome
+    await reader.checkLibrary()
+    let library = reader.library
+    let saved = try #require(library.localItems.first)
+    let files = await p.store.files
+    let grant = try reader.session.permit()
+    let fault = UUID()
+    try CatalogDatabase.transaction(files, .write, permit: grant) {
+        try $0.put(Data([0]), id: fault, kind: .local)
+    }
+    await reader.checkLibrary()
+    #expect(reader.recovery.state == .clear)
+    #expect(library.filesUnavailable && !library.linksUnavailable)
+    #expect(library.recents.map(\.id) == [linked])
+    #expect(reader.menuRecents.map(\.id) == [linked])
+    #expect(reader.openRecent(.file(saved)) == nil)
+
+    // A cold catalog check still has to authenticate the entire catalog.
+    p.reader.close()
+    let cold = ReaderWindow(
+        session: WindowSession(scope: .ordinary),
+        store: LibraryStore(root: p.root, scope: .ordinary))
+    defer { cold.close() }
+    await cold.checkLibrary()
+    #expect(cold.recovery.state == .unavailable && cold.library.recents.isEmpty)
+    #expect(cold.menuRecents.isEmpty)
+
+    try CatalogDatabase.transaction(files, .write, permit: grant) {
+        try $0.remove(fault, kind: .local)
+        try $0.put(Data([0]), id: fault)
+    }
+    await reader.checkLibrary()
+    #expect(!library.filesUnavailable && library.linksUnavailable)
+    #expect(library.recents.map(\.id) == [saved.id])
+    try CatalogDatabase.transaction(files, .write, permit: grant) { try $0.remove(fault) }
+    await reader.checkLibrary()
+    await cold.checkLibrary()
+    #expect(!library.filesUnavailable && !library.linksUnavailable)
+    #expect(cold.recovery.state == .clear && cold.library.recents.count == 2)
+    #expect(library.recents.count == 2 && p.server.requests.count == 1)
 }
 
 @Test @MainActor

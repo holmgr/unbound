@@ -34,15 +34,24 @@ public enum RecentDocument: Identifiable, Sendable {
 public final class WindowLibrary {
     let session: WindowSession
     let store: LibraryStore?
+    private let recovery: WindowRecovery
     public private(set) var linkedItems: [RememberedLink] = []
     public private(set) var linksUnavailable = false
-    public var pinnedLinks: [RememberedLink] { linkedItems.filter(\.pinRequested) }
-    public var otherLinks: [RememberedLink] { linkedItems.filter { !$0.pinRequested } }
+    // Keep the last local snapshot for an existing reader's recovery controls.
+    // Only a successful listing may offer a new opening or inspection.
+    var listedFiles: [RememberedFile] {
+        filesUnavailable || recovery.state == .unavailable ? [] : localItems
+    }
+    var listedLinks: [RememberedLink] {
+        linksUnavailable || recovery.state == .unavailable ? [] : linkedItems
+    }
+    public var pinnedLinks: [RememberedLink] { listedLinks.filter(\.pinRequested) }
+    public var otherLinks: [RememberedLink] { listedLinks.filter { !$0.pinRequested } }
     public var recents: [RecentDocument] { recentDocuments(limit: 4) }
 
     func recentDocuments(limit: Int) -> [RecentDocument] {
-        let local = localItems.prefix(limit).map(RecentDocument.file)
-        let linked = linkedItems.prefix(limit).map(RecentDocument.link)
+        let local = listedFiles.prefix(limit).map(RecentDocument.file)
+        let linked = listedLinks.prefix(limit).map(RecentDocument.link)
         let ordered = (local + linked).sorted {
             $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
         }
@@ -79,11 +88,11 @@ public final class WindowLibrary {
     }
 
     func contains(_ entry: RememberedLink) -> Bool {
-        linkedItems.contains { $0.inspection == entry.inspection }
+        listedLinks.contains { $0.inspection == entry.inspection }
     }
 
     func contains(_ file: RememberedFile) -> Bool {
-        !filesUnavailable && localItems.contains { $0.id == file.id && $0.revision == file.revision }
+        listedFiles.contains { $0.id == file.id && $0.revision == file.revision && $0.name == file.name }
     }
 
     // Queue identities, never PDF buffers. Only one visible row per window
@@ -114,9 +123,10 @@ public final class WindowLibrary {
     public internal(set) var filesUnavailable = false
     @ObservationIgnored private var listing = UUID()
 
-    init(session: WindowSession, store: LibraryStore?) {
+    init(session: WindowSession, store: LibraryStore?, recovery: WindowRecovery) {
         self.session = session
         self.store = store
+        self.recovery = recovery
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?

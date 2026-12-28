@@ -117,10 +117,10 @@ public final class ReaderWindow: ReadingSurface {
         self.client = client
         let store = client?.store
         self.store = store
-        library = WindowLibrary(session: session, store: store)
+        recovery = WindowRecovery(session: session, store: store)
+        library = WindowLibrary(session: session, store: store, recovery: recovery)
         management = LibraryManagement(library: library)
         storage = LibraryStorage(library: library)
-        recovery = WindowRecovery(session: session, store: store)
         removal = FileRemoval(session: session, store: store)
         display = ReadingPresentation(session: session)
         link = WindowLink(display: display, client: client)

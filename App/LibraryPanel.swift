@@ -44,7 +44,7 @@ struct LibraryPanel: View {
             .padding(.vertical, 16)
             .frame(maxWidth: 720)
             Divider()
-            if reader.filesUnavailable {
+            if reader.recovery.state == .unavailable || reader.filesUnavailable {
                 ContentUnavailableView {
                     Label {
                         Text("Library Unavailable").foregroundStyle(.primary)
