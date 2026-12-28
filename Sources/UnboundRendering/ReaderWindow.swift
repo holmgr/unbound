@@ -127,7 +127,7 @@ public final class ReaderWindow: ReadingSurface {
         versions = LinkReview(link: link, display: display, store: store)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
-        pages = WindowContents(display: display)
+        pages = WindowContents(display: display, finder: finder)
         bookmarks = WindowBookmarks(display: display, store: store)
         preferences = ReaderPreferences(display: display, defaults: defaults)
         session.bindWindow(self)
@@ -496,8 +496,9 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     @discardableResult public func showPreviousVersions() -> UUID? {
-        guard canShowPreviousVersions else { return nil }
-        return versions.beginPrevious()
+        guard canShowPreviousVersions, let token = versions.beginPrevious() else { return nil }
+        finder.dismiss()
+        return token
     }
 
     @discardableResult public func returnToVersion(

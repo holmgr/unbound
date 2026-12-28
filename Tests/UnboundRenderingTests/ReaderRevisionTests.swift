@@ -368,6 +368,45 @@ func readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization(scope: 
     #expect(pair.server.requests.count == 3)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func pendingFindCannotMoveThePageUnderContentsOrPreviousVersions(contents: Bool) async throws {
+    let pair = try await ReadingPair(
+        [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let update = try #require(reader.versions.update)
+    let task = try #require(reader.acceptUpdate(update))
+    await task.value
+    try await pair.settle { reader.canShowPreviousVersions }
+    try await reader.display.go(to: 0)
+    let initial = try #require(reader.display.focus)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    let pending = try reader.finder.search()
+    try #require(reader.finder.isSearching)
+    if contents {
+        let headings = try reader.pages.show()
+        await pending.value
+        await headings.value
+        #expect(reader.pages.isPresented)
+        reader.pages.dismiss()
+    } else {
+        let token = try #require(reader.showPreviousVersions())
+        await pending.value
+        #expect(reader.versions.previousID == token)
+        reader.versions.dismissPrevious(token)
+    }
+    #expect(reader.finder.focus == nil && reader.finder.query.isEmpty)
+    #expect(reader.display.focus?.id == initial.id)
+    #expect(reader.display.reading?.anchor.page == 0)
+    #expect(try reader.session.perform(.inspect).anchor.page == 0)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    try await reader.finder.search().value
+    #expect(reader.display.reading?.anchor.page == 2)
+}
+
 @Test(arguments: [Protection.ordinary, .protected]) @MainActor
 func readerPreviousVersionsNeedFreshConsentAndRestoreOnlyTheChoosingWindow(scope: Protection) async throws {
     let pair = try await ReadingPair(
