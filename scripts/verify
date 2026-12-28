@@ -29,7 +29,27 @@ case "${1:-}" in
         swift build -Xswiftc -warnings-as-errors --product unbound-driver >/dev/null
         python3 scripts/standard.py
         ;;
+    nightly)
+        [[ $# == 1 ]] || exit 2
+        status=0
+        for lane in core app ui release address thread; do
+            echo "Starting nightly $lane"
+            if scripts/verify "$lane"; then
+                echo "Passed nightly $lane"
+            else
+                result=$?
+                echo "Incomplete nightly $lane (exit $result)" >&2
+                if [[ $result == 75 && $status != 1 ]]; then
+                    status=75
+                else
+                    status=1
+                fi
+            fi
+        done
+        exit "$status"
+        ;;
     core)
+        python3 Tests/Checks/nightly.py
         python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
@@ -104,7 +124,7 @@ case "${1:-}" in
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)
-        echo 'usage: scripts/verify core|app|ui [ClassTests[/testMethod]]|audit-probe <type>|tls|address|thread|release' >&2
+        echo 'usage: scripts/verify standard|nightly|core|app|ui [groups|ClassTests[/testMethod]]|audit-probe <type>|tls|address|thread|release' >&2
         exit 2
         ;;
 esac
