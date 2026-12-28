@@ -909,3 +909,13 @@ scripts/ui preview library
 scripts/ui test library
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · Ordinary window frames
+
+The first ordinary frames inherited the SwiftPM host's generic blue folder in both the title bar and empty state. The isolated test host now loads the project's raster fallback once from the checkout. The app still uses its own bundled icon. The dual-surface and empty previews passed, then all five focused commands passed (eight tests, 48 new images reviewed in both appearances). Local restart, reader and refresh scenarios passed. The inactive native toolbars remain dimmed in hosted frames. Keep the active ordinary app screenshots alongside them.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneExplainsOptIn'
+for replay in local-restart reader-smoke linked-refresh; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+for scene in library reader open-url find bookmarks; do scripts/ui preview "$scene" || exit 1; done
+```

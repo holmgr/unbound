@@ -9,6 +9,20 @@ import UnboundRendering
 
 @MainActor
 final class OrdinaryScene {
+    private static let repository = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    // The SwiftPM host has no app bundle. Use the project's raster fallback
+    // instead of a generic folder for its ordinary windows.
+    private static let application: NSApplication = {
+        let app = NSApplication.shared
+        let asset = repository.appending(path: "Branding/Unbound.xcassets/AppIcon.appiconset/app-128.png")
+        let icon = NSImage(contentsOf: asset)
+        #expect(icon != nil)
+        app.applicationIconImage = icon
+        return app
+    }()
+
     let reader: ReaderWindow
     let window: NSWindow
     let view: NSView
@@ -20,7 +34,7 @@ final class OrdinaryScene {
         toolbar: Bool = false, rightToLeft: Bool = false
     ) {
         #expect(HostedScene.isActive)
-        _ = NSApplication.shared
+        _ = Self.application
         let id = restoration?.wrappedValue.flatMap(UUID.init(uuidString:)) ?? UUID()
         let owner = WindowSession(scope: .ordinary, id: id)
         if let client {
@@ -91,8 +105,7 @@ final class OrdinaryScene {
         guard reader.session.scope == .ordinary,
             ProcessInfo.processInfo.environment["UNBOUND_ORDINARY_PREVIEWS"] == "1"
         else { return nil }
-        let directory = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: ".build/OrdinaryScene")
+        let directory = Self.repository.appending(path: ".build/OrdinaryScene")
         guard let run = ProcessInfo.processInfo.environment["UNBOUND_PREVIEW_RUN"] else { return directory }
         guard let id = UUID(uuidString: run) else { return nil }
         return directory.appending(component: id.uuidString.lowercased())
