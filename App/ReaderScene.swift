@@ -46,7 +46,9 @@ struct ReaderScene: View {
                 Divider()
             }
             if let current = reader.display.reading {
-                if narrowReader && usesWindowToolbar && !isCovered {
+                // Keep the canvas height stable on panel entry. The parent disables and
+                // hides these controls from accessibility along with the covered page.
+                if narrowReader && usesWindowToolbar {
                     CompactReadingControls(
                         reader: reader, reading: current, showingAppearance: $showingAppearance, jump: jump)
                     Divider()
