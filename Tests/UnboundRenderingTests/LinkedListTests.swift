@@ -981,6 +981,7 @@ func libraryWaitsForTheWinningColdListings(first: LibrarySource) async throws {
         if first == .linked { await list.reloadLinks()?.value }
     }
     #expect(list.isLoading)
+    #expect(list.results.isEmpty)
     for source in LibrarySource.allCases { #expect(list.count(source) == nil) }
     release = true
     try await pending?.value

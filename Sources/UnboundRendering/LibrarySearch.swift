@@ -81,6 +81,9 @@ extension WindowLibrary {
     }
 
     public var results: [RecentDocument] {
+        // Search remains editable while loading. Keyboard commands can
+        // only select or open a row the Library is ready to present.
+        guard !isLoading else { return [] }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var documents = [RecentDocument]()
         if source == .all || source == .local { documents += listedFiles.map(RecentDocument.file) }

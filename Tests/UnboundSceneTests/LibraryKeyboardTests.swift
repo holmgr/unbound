@@ -52,6 +52,44 @@ extension OrdinaryScene {
 }
 
 extension FieldEditorTests {
+    @Test(.hostedScene)
+    func ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading() async throws {
+        let fixture = try await PublisherScene.libraryCollection()
+        defer { fixture.close() }
+        let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
+        defer { reader.close() }
+        try await reader.refreshFiles()
+        let library = reader.library
+        let survey = try #require(library.localItems.first)
+        try #require(library.isLoading && survey.name == "Headland Survey.pdf")
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        let host = ShieldedHost(dark: false) { LibraryPanel(reader: reader, token: token) }
+        defer { host.window.close() }
+        try await host.settle {
+            host.element("library.loading") != nil
+                && host.element("library.done")?.isAccessibilityFocused?() == true
+        }
+        let field = try #require(host.child(LibrarySearchField.Field.self))
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("survey", replacementRange: NSRange(location: 0, length: 0))
+        try await host.settle { library.query == "survey" }
+        let enter = #selector(NSResponder.insertNewline(_:))
+        for key in [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)), enter] {
+            #expect(field.control(field, textView: editor, doCommandBy: key))
+            #expect(!library.hasSelection && reader.libraryID == token && !reader.isOpening)
+        }
+        try #require(reader.libraryID == token)
+        await reader.checkLibrary()
+        try await host.settle { host.child(NSTableView.self)?.numberOfRows == 1 }
+        #expect(library.query == "survey")
+        #expect(host.window.firstResponder === editor)
+        try #require(field.control(field, textView: editor, doCommandBy: enter))
+        try await host.settle { !reader.isOpening && reader.display.reading?.document == survey.id }
+        #expect(reader.libraryID == nil && fixture.server.requests.count == 4)
+    }
+
     @Test(.hostedScene, arguments: [false, true])
     func ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank(toolbar: Bool) async throws {
         for dark in [false, true] {
