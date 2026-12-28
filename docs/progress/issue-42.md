@@ -684,3 +684,29 @@ for replay in local-restart linked-refresh linked-online linked-storage offline-
 scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · window toolbar labels
+
+The first ordinary window check failed eight label-width assertions.
+With icons and text on both Open controls AppKit moved a control into
+overflow at 480 pt. Text alone fits in ordinary windows. The private
+fixture also has Lock Now and a longer title. Its new noncapturing
+check failed with both titles, so keep both icons, labels for assistive
+technology and shortcut help there. Storage has its text and icon at
+both sizes. Wait for AppKit's visible toolbar items to settle on entry.
+
+Inspected both appearances of both windows at 480 and 880 pt. All
+eight fresh captures matched the inspected final layout byte for byte.
+Passed 44 tests (37 + 4 + 3), strict format and five scenarios. The
+Welcome class passed including both audits before the label change.
+Afterwards the focused Library and Welcome native checks passed
+(`tmp_cqy5sv6` and `tmpe282g1nx` in the WindowTests runs).
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryWindowTests|LibraryKeyboardTests|ReaderControlsTests|ContinueReadingTests|LibraryBrowsingTests|PrivateSceneTests|privateLibraryClears|privateLibraryManages|privateLinkedLibrary|ReaderSceneTests|ReaderWindowTests|WindowDestinationTests|ResumeSceneTests|privateReader|PrivateWindowsTests'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui WelcomeTests
+scripts/verify ui LibraryTests/testLibraryCoversCurrentReadingAndReopensTheSavedPDF
+scripts/verify ui WelcomeTests/testWelcomeInBothAppearances
+```

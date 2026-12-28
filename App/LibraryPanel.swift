@@ -68,7 +68,7 @@ struct LibraryPanel: View {
         .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], action: moveFocus)
         .toolbar {
             if toolbar {
-                ToolbarItem(placement: .primaryAction) { storage }
+                ToolbarItem(placement: .primaryAction) { storage.labelStyle(.titleAndIcon) }
                 ToolbarItem(placement: .confirmationAction) {
                     LibraryDoneButton(reader: reader, token: token) { focus = .search }
                 }

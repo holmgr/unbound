@@ -41,6 +41,8 @@ func ordinarySceneLibraryAndContinueInTheWindow() async throws {
                 let frame = try #require(item.accessibilityFrame?())
                 #expect(!frame.isEmpty && scene.window.frame.contains(frame))
                 #expect(item.isAccessibilityEnabled?() == true)
+                // Allow native padding variations but do not collapse to an unlabeled icon.
+                if id != "library.done" { #expect(frame.width >= 70) }
             }
         }
         try await scene.waitForRecentCovers()

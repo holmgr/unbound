@@ -166,18 +166,10 @@ struct ReaderScene: View {
                     reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
             } else if usesWindowToolbar, !isCovered, !reader.library.recents.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
-                    if compactToolbar {
-                        OpenPDFControls(reader: reader).file.labelStyle(.iconOnly).help("Open PDF (⌘O)")
-                    } else {
-                        OpenPDFControls(reader: reader).file.labelStyle(.titleAndIcon)
-                    }
+                    openAction(OpenPDFControls(reader: reader).file, hint: "Open PDF (⌘O)")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if compactToolbar {
-                        OpenPDFControls(reader: reader).link.labelStyle(.iconOnly).help("Open URL (⇧⌘O)")
-                    } else {
-                        OpenPDFControls(reader: reader).link.labelStyle(.titleAndIcon)
-                    }
+                    openAction(OpenPDFControls(reader: reader).link, hint: "Open URL (⇧⌘O)")
                 }
             }
         }
@@ -199,6 +191,17 @@ struct ReaderScene: View {
             // A private lock removes this view while its window remains open.
             guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
+        }
+    }
+
+    @ViewBuilder private func openAction(_ action: some View, hint: LocalizedStringKey) -> some View {
+        if !compactToolbar {
+            action.labelStyle(.titleAndIcon)
+        } else if reader.session.scope == .protected {
+            // Leave room for Lock Now and the full private window title.
+            action.labelStyle(.iconOnly).help(hint)
+        } else {
+            action.labelStyle(.titleOnly).help(hint)
         }
     }
 
