@@ -615,3 +615,20 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RejectsInFlightPreview
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/test-swift --skip-build --filter 'RejectsInFlightPreview'
 ```
+
+## 28 December 2026 · M4 · single-item recovery
+
+The expired and online-only samples at `279bcba` showed a status floating
+at the opposite edge from the action in the absence of a saved page.
+Both light and dark geometry and contrast probes failed. Keep the
+explanation directly above Reconnect and View Library at the same
+trailing edge regardless of the recent count. Inspected both appearances
+after the change. Ten focused scenes, 31 related tests, strict formatting
+and seven replays passed. The WelcomeTests desktop guard exited 75.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkedLibraryRechecksExpiry|ordinarySceneContinuesLinked|ordinarySceneSavedLinkNames|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneLibraryReconnectsAnExpiredPin|ordinarySceneLibraryExplainsAFailedCheck|ordinarySceneKeepsTheEntireMixedList|ordinarySceneFeaturesTheSaved|ordinarySceneContinueReadingWindowToolbar'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ResumeSceneTests|ContinueReadingTests|LibraryRevisionTests|LibraryLayoutTests|LibraryAvailabilityTests|LinkedLibrarySceneTests|SavedLinkSceneTests|LinkManagementSceneTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClears'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui WelcomeTests
+```

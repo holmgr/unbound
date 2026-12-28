@@ -95,8 +95,8 @@ struct ContinueReading: View {
                 Text("Recent PDFs")
                     .font(.system(size: wide ? 21 : 17, weight: .bold, design: .serif))
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
             }
+            Spacer(minLength: 0)
             Button(action: reader.showLibrary) {
                 HStack(spacing: 6) {
                     Text("View Library")
@@ -162,7 +162,7 @@ struct ContinueReading: View {
                                 .lineLimit(1)
                         }
                         if pdf.document.host != nil || pdf.needsLocation {
-                            Spacer(minLength: 0)
+                            if pdf.position != nil { Spacer(minLength: 0) }
                             AvailabilityLabel(status: pdf.availability, compact: !wide, contrast: contrast)
                         }
                     }

@@ -128,7 +128,13 @@ func ordinarySceneLinkedLibraryRechecksExpiryOnWakeAndKeepsThePinReachable() asy
         try await scene.settle {
             scene.documentValue("resume.link.0")?.hasPrefix("Reconnect…") == true
         }
-        try scene.snapshot("continue-expired-480")
+        let image = try scene.snapshot("continue-expired-480")
+        let reconnect = try #require(scene.element("resume.link.0")?.accessibilityFrame?())
+        let library = try #require(scene.element("resume.all")?.accessibilityFrame?())
+        #expect(library.minX > reconnect.maxX)
+        // Without a saved position, keep the explanation above its action.
+        let status = NSRect(x: reconnect.minX, y: reconnect.maxY + 10, width: reconnect.width, height: 18)
+        try scene.checkInk(in: status, against: image, excludingLeading: 12, trailing: 12)
         try #require(scene.element("resume.link.0")?.accessibilityPerformPress?() == true)
         try await scene.settle { scene.documentValue("open.publisher") == "manuals.example.com" }
         #expect(scene.element("open.retry")?.accessibilityLabel?() == "Reconnect")
