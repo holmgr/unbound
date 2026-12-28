@@ -311,7 +311,7 @@ struct ResumeStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 8)
         configuration.label
             .foregroundStyle(.white)
-            .background(Color(red: 0.36, green: 0.27, blue: 0.74), in: shape)
+            .background(Color.libraryButton, in: shape)
             .overlay { shape.fill(.black.opacity(configuration.isPressed ? 0.2 : 0)) }
             .overlay {
                 if contrast == .increased { shape.strokeBorder(.primary, lineWidth: 1) }

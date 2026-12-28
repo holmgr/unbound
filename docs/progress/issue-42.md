@@ -942,3 +942,13 @@ scripts/verify ui LibraryTests/testLibraryAndContinueReadingAccessibility
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
 scripts/verify core
 ```
+
+## 28 December 2026 · M4 · Primary control contrast
+
+The independent visual review measured the standard Dark button below 3:1 against the active window. A leading-padding ink check reproduced this at all three hosted sizes. The control now uses an adaptive violet fill alongside the existing Increase Contrast outline. A profile-aware sample from the 480 × 420 Dark render changed from 2.407:1 to 3.531:1 across its edge and measured 4.721:1 for the white label. Light retained 6.927:1. Assertions check at least 3:1 for the fill and 4.5:1 for the content at all three sizes. Reviewed standard and compact recovery in Light and Dark. Three focused previews, 16 related tests and four scenarios passed. Active-window confirmation follows when available.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneFeaturesTheSavedAlmanacAndDistinguishesIdenticalManuals|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneKeepsTheEntireMixedList'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneFeaturesTheSavedAlmanac|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneLibraryKeepsTheSavedCopy|ordinarySceneCollectionLayout|ordinarySceneContinueReadingWindow|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneLibraryKeepsTheDeferred|ordinarySceneLibraryReconnects|ordinarySceneLibraryNamesAStaleOrFailed|privateLinkedLibrary|privateLibraryManages|ResumeSceneTests'
+for replay in local-restart linked-refresh private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

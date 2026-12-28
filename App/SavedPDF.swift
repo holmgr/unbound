@@ -179,6 +179,7 @@ struct SavedPDF {
 extension Color {
     // The text accents contrast with both the window surface and a tinted selection.
     static let libraryAction = libraryInk(0x513AB2, 0xC5BAFF)
+    static let libraryButton = libraryInk(0x5C45BD, 0x7560DB)
     static let libraryOffline = libraryInk(0x126454, 0x82DDC5)
     static let libraryWarning = libraryInk(0x874400, 0xFFC27D)
     static let librarySecondary = libraryInk(0x535360, 0xC1C1CC)

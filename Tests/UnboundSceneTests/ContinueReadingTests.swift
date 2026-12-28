@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import UnboundCore
+import UnboundFixtures
 import UnboundRendering
 
 extension OrdinaryScene {
@@ -68,7 +69,19 @@ func ordinarySceneFeaturesTheSavedAlmanacAndDistinguishesIdenticalManuals() asyn
             try await scene.settle { scene.view.bounds.size == size }
             try await scene.waitForRecentCovers()
             try scene.checkVisibleButtons(recentActions)
-            try scene.snapshot("continue-\(width)")
+            let pixels = try scene.snapshot("continue-\(width)")
+            let button = try #require(scene.element("resume.link.0")?.accessibilityFrame?())
+            // The leading padding is solid fill. The icon and label sit further in.
+            try scene.checkInk(
+                in: button, against: pixels, excludingLeading: 3, trailing: button.width - 9, minimum: 3)
+            let frame = scene.view.convert(scene.window.convertFromScreen(button), from: nil)
+            let y = scene.view.isFlipped ? frame.minY : scene.view.bounds.height - frame.maxY
+            let scale = CGFloat(pixels.pixelsWide) / scene.view.bounds.width
+            let label = CGRect(x: frame.minX, y: y, width: frame.width, height: frame.height)
+                .insetBy(dx: 8, dy: 5)
+                .applying(CGAffineTransform(scaleX: scale, y: scale))
+            let text = try #require(pixels.cgImage?.cropping(to: label))
+            #expect(try NSBitmapImageRep(cgImage: text).textContrast() >= 4.5)
         }
         let action = try #require(scene.element("resume.link.0"))
         try #require(action.accessibilityPerformPress?() == true)
