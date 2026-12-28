@@ -105,6 +105,78 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
     }
 }
 
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters(showAll: Bool) async throws {
+    let fixture = try await PublisherScene.libraryCollection()
+    defer { fixture.close() }
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
+    defer { reader.close() }
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    var counts: [String] = []
+    let host = ShieldedHost(dark: false) {
+        LibraryPanel(reader: reader, token: token, announceResults: { counts.append($0) })
+    }
+    defer { host.window.close() }
+    try await host.settle { host.element("library.results") != nil }
+    if showAll { try #require(reader.browse(.filter(.local), from: token)) }
+    try #require(reader.browse(.search("missing"), from: token))
+    try await host.settle { host.element("library.reset") != nil && counts == ["0 results"] }
+    if showAll {
+        try #require(host.press("library.reset"))
+    } else {
+        try #require(reader.browse(.search(""), from: token))
+    }
+    try await host.settle { host.child(NSTableView.self)?.numberOfRows == 6 }
+    try await host.settle { counts == ["0 results", "6 PDFs"] }
+    #expect(fixture.server.requests.count == 4)
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryKeepsRestoredAndBackgroundCountsQuiet() async throws {
+    let fixture = try await PublisherScene.libraryCollection()
+    defer { fixture.close() }
+    let background = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
+    defer { background.close() }
+    await background.checkLibrary()
+    background.showLibrary()
+    let prior = try #require(background.libraryID)
+    try #require(background.browse(.filter(.local), from: prior))
+    var counts: [String] = []
+    let restored = ShieldedHost(dark: false) {
+        LibraryPanel(reader: background, token: prior, announceResults: { counts.append($0) })
+    }
+    defer { restored.window.close() }
+    try await restored.settle { restored.child(NSTableView.self)?.numberOfRows == 2 }
+
+    // Let an active window's announcements bound each check for silence.
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
+    defer { reader.close() }
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    let host = ShieldedHost(dark: false) {
+        LibraryPanel(reader: reader, token: token, announceResults: { counts.append($0) })
+    }
+    defer { host.window.close() }
+    try await host.settle { host.element("library.results") != nil }
+    try #require(reader.browse(.filter(.linked), from: token))
+    try await host.settle { counts == ["4 results"] }
+    let file = try #require(reader.library.localItems.first)
+    try await reader.session.forgetLocal(file.id, in: fixture.store)
+    try await restored.settle { restored.child(NSTableView.self)?.numberOfRows == 1 }
+    try #require(reader.browse(.filter(.pinned), from: token))
+    try await host.settle { counts == ["4 results", "3 results"] }
+
+    // Keep the dismissed panel mounted while its last search finishes.
+    try #require(background.browse(.search("missing"), from: prior))
+    try #require(background.dismissLibrary(prior))
+    try await restored.settle { restored.element("library.reset") != nil }
+    try #require(reader.browse(.filter(.all), from: token))
+    try await host.settle { counts == ["4 results", "3 results", "5 PDFs"] }
+}
+
 extension FieldEditorTests {
     @Test(.hostedScene, arguments: [LibrarySource.all, .local, .linked])
     func ordinarySceneLibraryKeyboardRetriesPartialListingsAndRefocusesResults(source: LibrarySource)

@@ -6,6 +6,7 @@ import UnboundRendering
 struct LibraryPanel: View {
     let reader: ReaderWindow
     let token: UUID
+    var announceResults: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.usesWindowToolbar) private var toolbar
     enum Focus: Hashable {
@@ -16,6 +17,7 @@ struct LibraryPanel: View {
     }
     @FocusState private var focus: Focus?
     @AccessibilityFocusState private var heading: Bool
+    @State private var resultAnnouncement: String?
 
     private var library: WindowLibrary { reader.library }
     private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
@@ -352,11 +354,18 @@ struct LibraryPanel: View {
             .foregroundStyle(secondary)
             .frame(height: compact ? 32 : 46)
             .accessibilityIdentifier("library.results")
-            .task(id: text) {
-                guard filtered else { return }
+            // Only a search or source change requests feedback, including a return to All PDFs.
+            .onChange(of: library.query) { resultAnnouncement = text }
+            .onChange(of: library.source) { resultAnnouncement = text }
+            .onChange(of: text) {
+                if resultAnnouncement != text { resultAnnouncement = nil }
+            }
+            .onDisappear { resultAnnouncement = nil }
+            .task(id: resultAnnouncement) {
+                guard resultAnnouncement == text else { return }
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                guard reader.libraryID == token else { return }
-                AccessibilityNotification.Announcement(text).post()
+                guard !Task.isCancelled, reader.libraryID == token, resultAnnouncement == text else { return }
+                announceResults(text)
             }
     }
 }

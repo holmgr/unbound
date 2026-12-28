@@ -992,3 +992,14 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|Li
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter libraryPreviewAbandonsQueuedPrivateWorkBeforeTakingBytes
 ```
+
+## 28 December 2026 · M4 · Announce restored results without background chatter
+
+The accessibility reviewer reproduced a missing count after clearing the final filter. The new tests in `58b4c8f` first observed only “0 results” on both paths. Clearing the query or activating Show All PDFs now posts “6 PDFs” after that message. Reopening a window, changing a listing in the background or dismissing the panel during the feedback delay stays quiet. Only the localized count reaches the announcement callback. Live VoiceOver speech remains a manual gate. The integrated patch passed 13 + 34 tests and seven replays.
+
+Correction to the preceding checkpoint — the original red renderer replay is its last command, the one using `--no-parallel`.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters|ordinarySceneLibraryKeepsRestoredAndBackgroundCountsQuiet|ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryRestoresTheScrolledSelection|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|privateLibraryManages|privateLinkedLibrary|LinkedListTests|LibraryChangesTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
