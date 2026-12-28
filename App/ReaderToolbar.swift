@@ -5,6 +5,7 @@ import UnboundRendering
 struct ReaderToolbar: ToolbarContent {
     let reader: ReaderWindow
     let reading: ReadingSnapshot
+    let compact: Bool
     @Binding var showingAppearance: Bool
     let jump: @MainActor (ReadingJump) -> Void
 
@@ -33,24 +34,11 @@ struct ReaderToolbar: ToolbarContent {
             .accessibilityIdentifier("toolbar.bookmarks")
             .help("Show Bookmarks (⇧⌘B)")
         }
-        ToolbarItem(placement: .principal) {
-            Picker(
-                "Reading view",
-                selection: Binding(
-                    get: { reading.mode },
-                    set: { mode in jump(.mode(mode)) }
-                )
-            ) {
-                if reading.summary.allowsCopy { Text("Reader").tag(ReadingMode.reader) }
-                Text("Original").tag(ReadingMode.original)
+        if !compact {
+            ToolbarItem(placement: .principal) { ReaderModeControl(reading: reading, jump: jump) }
+            ToolbarItem(placement: .primaryAction) {
+                ReaderPageControls(reading: reading, jump: jump)
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .accessibilityIdentifier("toolbar.mode")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            ReaderPageControls(reading: reading, jump: jump)
         }
         if reading.origin == .local {
             if reader.changes.notice == .later {
@@ -67,28 +55,88 @@ struct ReaderToolbar: ToolbarContent {
             }
             ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                showingAppearance.toggle()
-            } label: {
-                Label(
-                    "Reading Appearance",
-                    systemImage: reading.mode == .reader ? "textformat.size" : "sun.min")
-            }
-            .accessibilityIdentifier("toolbar.typography")
-            .help("Reading appearance")
-            .popover(isPresented: $showingAppearance) { ReadingAppearance(reader: reader) }
-        }
-        if reading.summary.allowsCopy {
+        if !compact {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    try? reader.finder.begin()
-                } label: {
-                    Label("Find…", systemImage: "magnifyingglass")
-                }
-                .accessibilityIdentifier("toolbar.find")
-                .help("Find (⌘F)")
+                AppearanceButton(reader: reader, mode: reading.mode, showing: $showingAppearance)
+            }
+            if reading.summary.allowsCopy {
+                ToolbarItem(placement: .primaryAction) { FindButton(reader: reader) }
             }
         }
+    }
+}
+
+private struct ReaderModeControl: View {
+    let reading: ReadingSnapshot
+    let jump: @MainActor (ReadingJump) -> Void
+
+    var body: some View {
+        Picker(
+            "Reading view",
+            selection: Binding(
+                get: { reading.mode },
+                set: { mode in jump(.mode(mode)) }
+            )
+        ) {
+            if reading.summary.allowsCopy { Text("Reader").tag(ReadingMode.reader) }
+            Text("Original").tag(ReadingMode.original)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .accessibilityIdentifier("toolbar.mode")
+    }
+}
+
+private struct AppearanceButton: View {
+    let reader: ReaderWindow
+    let mode: ReadingMode
+    @Binding var showing: Bool
+
+    var body: some View {
+        Button {
+            showing.toggle()
+        } label: {
+            Label("Reading Appearance", systemImage: mode == .reader ? "textformat.size" : "sun.min")
+        }
+        .accessibilityIdentifier("toolbar.typography")
+        .help("Reading appearance")
+        .popover(isPresented: $showing) { ReadingAppearance(reader: reader) }
+    }
+}
+
+private struct FindButton: View {
+    let reader: ReaderWindow
+
+    var body: some View {
+        Button {
+            try? reader.finder.begin()
+        } label: {
+            Label("Find…", systemImage: "magnifyingglass")
+        }
+        .accessibilityIdentifier("toolbar.find")
+        .help("Find (⌘F)")
+    }
+}
+
+// A long title and the private lock can crowd the entire principal group into overflow.
+struct CompactReadingControls: View {
+    let reader: ReaderWindow
+    let reading: ReadingSnapshot
+    @Binding var showingAppearance: Bool
+    let jump: @MainActor (ReadingJump) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ReaderModeControl(reading: reading, jump: jump)
+            Spacer(minLength: 0)
+            ReaderPageControls(reading: reading, jump: jump)
+            Spacer(minLength: 0)
+            AppearanceButton(reader: reader, mode: reading.mode, showing: $showingAppearance)
+            if reading.summary.allowsCopy { FindButton(reader: reader) }
+        }
+        .labelStyle(.iconOnly)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
     }
 }

@@ -113,6 +113,9 @@ struct ReadingAppearance: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reader palette")
+        Text("App follows the appearance in Settings.")
+            .font(.callout)
+            .accessibilityIdentifier("palette.explanation")
     }
 
     private func binding<Value>(_ property: WritableKeyPath<ReaderStyle, Value>, fallback: ReaderStyle)
@@ -164,7 +167,7 @@ struct ReadingAppearance: View {
 extension ReaderStyle.Palette {
     fileprivate var title: LocalizedStringKey {
         switch self {
-        case .automatic: "Auto"
+        case .automatic: "App"
         case .light: "Light"
         case .paper: "Paper"
         case .sepia: "Sepia"
@@ -193,7 +196,12 @@ extension ReaderWindow {
     }
 }
 
+extension FocusedValues {
+    @Entry var appearanceSheet: Binding<Bool>?
+}
+
 struct ReadingAppearanceCommands: Commands {
+    @FocusedValue(\.appearanceSheet) private var appearanceSheet
     @FocusedValue(ReaderWindow.self) private var reader
 
     var body: some Commands {
@@ -201,6 +209,11 @@ struct ReadingAppearanceCommands: Commands {
             let reading = reader?.display.reading
             let size = reading?.mode == .reader ? reading?.style.pointSize : nil
             Divider()
+            Button("Reading Appearance…") {
+                reader?.finder.dismiss()
+                appearanceSheet?.wrappedValue = true
+            }
+            .disabled(reading == nil || appearanceSheet == nil || reader?.pages.isPresented == true)
             Button("Larger Text") { reader?.resizeText(by: 1) }
                 .keyboardShortcut("=")
                 .disabled((size ?? 38) >= 38)

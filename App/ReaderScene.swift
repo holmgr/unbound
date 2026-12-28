@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ReaderScene: View {
     @State private var reader: ReaderWindow
     @State private var showingAppearance = false
+    @State private var appearanceSheet = false
+    @State private var narrowReader = false
     @State private var navigation: Task<Void, Never>?
     @FocusState private var focus: Focus?
     @Environment(\.usesWindowToolbar) private var usesWindowToolbar
@@ -43,7 +45,12 @@ struct ReaderScene: View {
                 ReaderRecoveryBar(reader: reader, problem: problem, focus: $focus)
                 Divider()
             }
-            if reader.display.reading != nil {
+            if let current = reader.display.reading {
+                if narrowReader && usesWindowToolbar && !isCovered {
+                    CompactReadingControls(
+                        reader: reader, reading: current, showingAppearance: $showingAppearance, jump: jump)
+                    Divider()
+                }
                 if reader.finder.focus != nil {
                     FindBar(finder: reader.finder)
                     Divider()
@@ -51,7 +58,7 @@ struct ReaderScene: View {
                 ReaderCanvas(
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
-                        && !reader.pages.isPresented && !isCovered,
+                        && !reader.pages.isPresented && !isCovered && !appearanceSheet,
                     onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
                     onFailure: reader.failedToRender
                 )
@@ -144,9 +151,22 @@ struct ReaderScene: View {
             }
         }
         .focusedSceneValue(
-            isCovered || showingAppearance ? nil : reader
+            isCovered || showingAppearance || appearanceSheet ? nil : reader
         )
         .focusedSceneValue(\.readingJump, jump)
+        .focusedSceneValue(\.appearanceSheet, $appearanceSheet)
+        .sheet(isPresented: $appearanceSheet) {
+            VStack(spacing: 0) {
+                ReadingAppearance(reader: reader)
+                Button("Done") { appearanceSheet = false }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("type.done")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding([.horizontal, .bottom], 20)
+            }
+            .fixedSize()
+            .onExitCommand { appearanceSheet = false }
+        }
         .sheet(
             isPresented: Binding(
                 get: { reader.pages.isPresented },
@@ -179,7 +199,8 @@ struct ReaderScene: View {
             }
             if let reading = reader.display.reading, !isCovered {
                 ReaderToolbar(
-                    reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
+                    reader: reader, reading: reading, compact: narrowReader,
+                    showingAppearance: $showingAppearance, jump: jump)
             } else if usesWindowToolbar, !isCovered, !reader.library.recents.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     openAction(OpenPDFControls(reader: reader).file, hint: "Open PDF (⌘O)")
@@ -194,7 +215,14 @@ struct ReaderScene: View {
         } action: {
             compactToolbar = $0
         }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < 800
+        } action: {
+            if narrowReader != $0 { showingAppearance = false }
+            narrowReader = $0
+        }
         .onChange(of: reader.display.reading?.revision) {
+            appearanceSheet = false
             showingAppearance = false
             reader.confirmRemember = false
         }

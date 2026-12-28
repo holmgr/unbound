@@ -8,6 +8,48 @@ import UnboundRendering
 @testable import UnboundViews
 
 @Test(.hostedScene) @MainActor
+func readingControlsStayVisibleWhenTheWindowNarrows() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let file = root.appending(component: String(repeating: "A Field Guide to Tides ", count: 5) + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: root.appending(component: "library"), scope: .ordinary)
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 880, store: store, toolbar: true)
+        defer { scene.close() }
+        scene.window.styleMask.formUnion([.closable, .miniaturizable])
+        await scene.reader.openFile(file).value
+        try await scene.settle { scene.window.title == file.lastPathComponent }
+        for width in [480, 880, 1200] {
+            let size = NSSize(width: width, height: width == 480 ? 420 : 720)
+            scene.window.setContentSize(size)
+            try await scene.settle { scene.view.bounds.size == size }
+            for mode in [ReadingMode.reader, .original] {
+                try await scene.reader.display.go(to: 1, mode: mode)
+                try await scene.settle {
+                    if mode == .original { return scene.child(OriginalReader.self)?.pageIndex == 1 }
+                    return scene.child(NativeReader.self)?.selectionStart?.page == 1
+                }
+                if width == 480 {
+                    let picker = try #require(scene.child(NSSegmentedControl.self))
+                    #expect(picker.segmentCount == 2 && picker.selectedSegment == (mode == .reader ? 0 : 1))
+                    #expect(!picker.visibleRect.isEmpty)
+                }
+                try scene.snapshotWindow("controls-\(mode)-\(width)")
+                for id in [
+                    "page.previous", "page.current", "page.next", "toolbar.find", "toolbar.typography",
+                ] {
+                    let control = try #require(scene.element(id, windowRoot: true))
+                    let frame = try #require(control.accessibilityFrame?())
+                    #expect(!frame.isEmpty && scene.window.frame.contains(frame))
+                }
+            }
+        }
+    }
+}
+
+@Test(.hostedScene) @MainActor
 func ordinarySceneToolbarNavigatesBetweenPagesAndHidesWhenCovered() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
