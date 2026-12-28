@@ -38,6 +38,10 @@ final class LibraryTests: XCTestCase {
         let sort = app.popUpButtons["library.sort"]
         let first = app.buttons["library.open.0"]
         let second = app.buttons["library.open.1"]
+        func selectedRow(_ index: Int) -> XCUIElement {
+            app.outlineRows.matching(NSPredicate(format: "selected == YES"))
+                .containing(.button, identifier: "library.open.\(index)").firstMatch
+        }
         let page = app.staticTexts.matching(
             NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
         ).firstMatch
@@ -51,11 +55,14 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(local.isSelected)
         for _ in 0..<4 { app.typeKey(.tab, modifierFlags: [.shift]) }
         app.typeText("station")
+        XCTAssertEqual(search.value as? String, "station")
         guard second.waitForExistence(timeout: 5), second.label == east else {
             return XCTFail("Missing older station result")
         }
         app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(selectedRow(0).waitForExistence(timeout: 3))
         app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(selectedRow(1).waitForExistence(timeout: 3))
         app.typeKey(.return, modifierFlags: [])
         guard passage.waitForExistence(timeout: 6) else { return XCTFail("Wrong keyboard result") }
         app.typeKey(.downArrow, modifierFlags: [.command, .option])
@@ -71,8 +78,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(app.windows["Unbound"].exists)
         XCTAssertFalse(app.textViews["reader.passage"].exists)
         XCTAssertFalse(passage.exists)
-        let selected = app.tableRows.matching(NSPredicate(format: "selected == YES"))
-            .containing(.button, identifier: "library.open.0").firstMatch
+        let selected = selectedRow(0)
         XCTAssertTrue(selected.waitForExistence(timeout: 4))
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])

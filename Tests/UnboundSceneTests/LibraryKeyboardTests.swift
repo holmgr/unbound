@@ -30,12 +30,13 @@ extension OrdinaryScene {
     func pressLibraryKey(_ key: LibraryKey, shift: Bool = false) throws {
         var modifiers: NSEvent.ModifierFlags = key == .down || key == .up ? [.function, .numericPad] : []
         if shift { modifiers.insert(.shift) }
+        let characters = key == .tab && shift ? "\u{19}" : key.characters
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = try #require(
                 NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: modifiers,
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters,
                     isARepeat: false, keyCode: key.rawValue))
             window.sendEvent(event)
         }

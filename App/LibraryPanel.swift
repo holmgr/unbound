@@ -64,7 +64,8 @@ struct LibraryPanel: View {
             }
         }
         .background(.background)
-        .onKeyPress(keys: [.tab], action: moveFocus)
+        // AppKit can encode Shift-Tab as NSBackTabCharacter.
+        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], action: moveFocus)
         .toolbar {
             if toolbar {
                 ToolbarItem(placement: .primaryAction) { storage }
@@ -94,7 +95,8 @@ struct LibraryPanel: View {
             if let id = library.selected(in: rows) { stops.append(.action(id)) }
         }
         guard let index = stops.firstIndex(of: focus) else { return .ignored }
-        let next = index + (key.modifiers.contains(.shift) ? -1 : 1)
+        let backward = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
+        let next = index + (backward ? -1 : 1)
         guard stops.indices.contains(next) else { return .ignored }
         self.focus = stops[next]
         return .handled

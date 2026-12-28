@@ -659,3 +659,28 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryWindowTests|Lib
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · native keyboard round trip
+
+The failed window case at `63f882f` showed a selected source, empty
+search and no opened document. Reproduced the reverse traversal failure
+in the hosted event test by sending AppKit's back-tab character instead
+of a forward tab plus Shift. Handle either representation. The native
+list exposes outline rows, so query those directly and require the
+search value and each arrow-key selection as well as the final result.
+
+The focused native retest passed in 52.6 s
+(`.build/WindowTests/Runs/tmp85jj6y12/focused.xcresult`). The full
+Library class passed four of four in 102.0 s
+(`.build/WindowTests/Runs/tmpb86o20s2/ordinary.xcresult`). This includes
+Escape from Forget, page preservation, focus after reordering, title
+restoration and the sort menu. The native case uses saved local PDFs.
+The controlled-publisher hosted case uses the duplicate linked manuals.
+Also passed 52 tests (22 + 30), strict format and seven scenarios.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryKeyboardTests|LibraryWindowTests|LibraryBrowsingTests|LibraryLayoutTests|FieldEditorTests|privateLibraryClears|privateLinkedLibrary|LinkedListTests|LibraryChangesTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+scripts/verify ui LibraryTests
+```
