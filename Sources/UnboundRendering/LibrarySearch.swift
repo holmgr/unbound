@@ -115,6 +115,12 @@ extension WindowLibrary {
 }
 
 extension ReaderWindow {
+    public func bindLibraryEditor(_ editor: any ReadingSurface, from token: UUID) -> Bool {
+        guard libraryID == token, (try? session.permit()) != nil else { return false }
+        session.bindWindow(editor)
+        return true
+    }
+
     /// An editor or table callback may arrive after dismissal, lock or reauthentication.
     @discardableResult
     public func browse(_ action: LibraryAction, from token: UUID) -> Bool {

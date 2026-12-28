@@ -1,0 +1,105 @@
+import SwiftUI
+import UnboundCore
+import UnboundRendering
+
+struct LibraryDocumentRow: View {
+    let reader: ReaderWindow
+    let token: UUID
+    let document: RecentDocument
+    let compact: Bool
+    let viewport: CGRect
+    @State private var hovered = false
+    @State private var visible = false
+
+    // Keep the existing per-source identifiers independent of search and sort.
+    private var index: Int {
+        let library = reader.library
+        switch document {
+        case .file: return library.localItems.firstIndex { $0.id == document.id } ?? 0
+        case .link(let entry):
+            let links = entry.pinRequested ? library.pinnedLinks : library.otherLinks
+            return links.firstIndex { $0.id == document.id } ?? 0
+        }
+    }
+
+    private var identifier: String {
+        switch document {
+        case .file: "library.open.\(index)"
+        case .link(let entry): entry.pinRequested ? "library.pinned.\(index)" : "library.link.\(index)"
+        }
+    }
+
+    var body: some View {
+        VisiblePDF(reader: reader, document: document, visible: visible) { pdf in
+            HStack(spacing: compact ? 7 : 12) {
+                Button {
+                    if pdf.needsLocation, reader.relinkTarget == document.id {
+                        guard reader.browse(.select(document.id), from: token),
+                            reader.dismissLibrary(token)
+                        else { return }
+                        reader.choosePDF(relinking: document.id)
+                    } else {
+                        reader.openDocument(document, from: token)
+                    }
+                } label: {
+                    SavedPDFRow(pdf: pdf, compact: compact)
+                        .frame(maxWidth: .infinity, minHeight: compact ? 60 : 72)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .documentHelp(pdf.name)
+                .accessibilityLabel(Text(verbatim: pdf.name))
+                .accessibilityValue(Text(verbatim: pdf.details))
+                .accessibilityIdentifier(identifier)
+                actions(pdf)
+            }
+            .background(.primary.opacity(hovered ? 0.055 : 0), in: .rect(cornerRadius: 8))
+            .onHover { hovered = $0 }
+            .accessibilityElement(children: .contain)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.frame(in: .global).intersects(viewport)
+        } action: {
+            visible = $0
+        }
+    }
+
+    @ViewBuilder private func actions(_ pdf: SavedPDF) -> some View {
+        switch document {
+        case .file(let saved):
+            Button {
+                guard reader.browse(.select(saved.id), from: token) else { return }
+                reader.requestRemoval(saved.id)
+            } label: {
+                actionIcon("minus.circle")
+            }
+            .accessibilityLabel(Text("Forget \(pdf.name)…"))
+            .accessibilityIdentifier("library.forget.\(index)")
+            .help("Forget This PDF…")
+            .buttonStyle(.plain)
+        case .link(let entry):
+            Button {
+                guard reader.browse(.select(entry.id), from: token) else { return }
+                reader.manageLink(entry, from: token)
+            } label: {
+                actionIcon("ellipsis.circle")
+            }
+            .accessibilityLabel(Text("Manage \(pdf.name)…"))
+            .accessibilityValue(Text(verbatim: entry.host ?? ""))
+            .accessibilityIdentifier(identifier + ".manage")
+            .help("Manage Linked PDF…")
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func actionIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15))
+            .frame(width: 27, height: 30)
+            .foregroundStyle(Color.librarySecondary)
+            .contentShape(Rectangle())
+    }
+}

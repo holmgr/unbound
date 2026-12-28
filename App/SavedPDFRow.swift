@@ -78,7 +78,7 @@ struct SavedPDFRow: View {
 
     var body: some View {
         HStack(spacing: compact ? 11 : 16) {
-            PDFCover(pdf: pdf, width: compact ? 34 : 50, height: compact ? 39 : 54)
+            PDFCover(pdf: pdf, width: compact ? 34 : 50, height: compact ? (recent ? 39 : 44) : 54)
             VStack(alignment: .leading, spacing: compact ? 2 : 5) {
                 HStack(spacing: 6) {
                     Text(verbatim: pdf.title)
@@ -130,7 +130,9 @@ struct SavedPDFRow: View {
                     AvailabilityLabel(status: pdf.availability, compact: compact)
                 }
             }
-            .frame(width: compact ? 142 : 160, alignment: compact ? .trailing : .leading)
+            .frame(width: compact ? nil : 160, alignment: compact ? .trailing : .leading)
+            .frame(maxWidth: compact ? 144 : nil)
+            .fixedSize(horizontal: compact, vertical: false)
             if recent {
                 Image(systemName: "chevron.forward")
                     .font(.system(size: compact ? 11 : 13, weight: .medium))

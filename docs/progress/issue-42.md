@@ -187,3 +187,45 @@ scripts/verify ui RememberedReadingTests
 
 The embedded captures omit system title bars. Next use the same rows and
 availability logic in Library and verify keyboard behavior and revocation.
+
+## 28 December 2026 · M4 · Library list and search
+
+`1871dc8` completes the first Continue Reading pass. Before adding another
+field, `1982de4` characterized the shared AppKit editor. `62b90bd` extracted
+the existing transient text treatment. All five field checks passed before
+and after, along with reader-smoke and private-lock. Inspected both appearances
+from Find, Open URL and Reader, including the contrast variants (18 renders).
+
+The initial list failed five checks in three new tests. The replacement uses a
+native list, NSSearchField and sort picker, with a source sidebar or compact
+buttons. Search uses the current window grant. The capture-free test verified
+immediate editor and undo clearance on lock, including rejection of late edits.
+Keep the existing source-specific action identifiers and the confirmation
+panels. Hidden source counts are unknown when their listing fails.
+
+A fourth visible row was stuck checking after resizing. A second failure
+occurred after scrolling to the last row of 24. Use one coordinate space for
+the viewport and rows and set the native estimated minimum row height. The
+instrumented test verifies actual body reads at both ends and no new publisher
+requests. The eight ordinary tests passed. Compared both appearances with the
+references at 480, 880 and 1200 points wide. Inspected empty, zero matches,
+failure, expiry, long and accented names and the landscape cover. The
+first integrated run caught a sub-22-point Storage action in both appearances.
+A larger label hit area passed the focused retest, including limit review,
+cancellation and management. The desktop guard blocked LibraryTests (75).
+
+The integrated rerun passed 64 tests (41 + 23), strict formatting and all
+seven scenarios. Native toolbar focus, result selection, scroll restoration,
+partial-listing visuals and manual acceptance remain to check.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'clearingAnInactiveField|privateFindErases|linkEntryIsLocalUntilConfirmed|linkEntryErasesPrivateControls|addressUsesOneEditable'
+scripts/ui preview find
+scripts/ui preview open-url
+scripts/ui preview reader
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryDisplaysTheMixed|ordinarySceneLibrarySearchMatches|ordinarySceneLinkedLibrary|ordinarySceneLibraryOffers|ordinarySceneLibraryRetries|ordinarySceneLibraryReadsOnlyBodies'
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryStorageAdaptsToTheLimit|ordinarySceneLibraryDisplaysTheMixed'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryBrowsingTests|ordinarySceneLibraryDisplaysTheMixed|ordinarySceneLibraryReadsOnlyBodies|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|LinkedListTests|LibraryChangesTests|ResumeSceneTests|ContinueReadingTests|LinkedLibrarySceneTests|LibraryStorageSceneTests|LinkManagementSceneTests|PrivateReaderTests|SavedLinkSceneTests|ReaderControlsTests|RemovalSceneTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+```

@@ -1,0 +1,136 @@
+import SwiftUI
+import UnboundRendering
+
+extension LibrarySource {
+    var title: String {
+        switch self {
+        case .all: String(localized: "All PDFs")
+        case .pinned: String(localized: "Pinned")
+        case .linked: String(localized: "Linked PDFs")
+        case .local: String(localized: "On This Mac")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "books.vertical"
+        case .pinned: "pin"
+        case .linked: "link"
+        case .local: "desktopcomputer"
+        }
+    }
+}
+
+struct LibraryFilters: View {
+    let reader: ReaderWindow
+    let token: UUID
+    let sidebar: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered: LibrarySource?
+
+    var body: some View {
+        if sidebar {
+            VStack(alignment: .leading, spacing: 4) {
+                button(.all)
+                button(.pinned)
+                Text("Sources")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                    .padding(.leading, 10)
+                    .padding(.top, 20)
+                    .padding(.bottom, 6)
+                    .accessibilityAddTraits(.isHeader)
+                button(.linked)
+                button(.local)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 22)
+            .frame(width: 186)
+            .background(.primary.opacity(0.038))
+        } else {
+            HStack(spacing: 2) {
+                ForEach(LibrarySource.allCases, id: \.self) { button($0) }
+            }
+        }
+    }
+
+    private func button(_ source: LibrarySource) -> some View {
+        let selected = source == reader.library.source
+        let count = reader.library.count(source)
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return Button {
+            reader.browse(.filter(source), from: token)
+        } label: {
+            HStack(spacing: 9) {
+                if sidebar {
+                    Image(systemName: source.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 17)
+                        .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
+                }
+                Text(verbatim: source.title)
+                    .font(.system(size: sidebar ? 13 : 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(selected && contrast != .increased ? Color.libraryAction : .primary)
+                if sidebar {
+                    Spacer(minLength: 0)
+                    if let count {
+                        Text(verbatim: String(count))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                    }
+                }
+            }
+            .frame(minHeight: sidebar ? 35 : 28)
+            .padding(.horizontal, sidebar ? 10 : 7)
+            .contentShape(shape)
+            .background {
+                if selected {
+                    shape.fill(Color.libraryFill.opacity(0.15))
+                } else if hovered == source {
+                    shape.fill(.primary.opacity(0.065))
+                }
+            }
+            .overlay {
+                if selected && contrast == .increased { shape.strokeBorder(.primary) }
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = source } else if hovered == source { hovered = nil }
+        }
+        .accessibilityLabel(Text(verbatim: source.title))
+        .accessibilityValue(Text(verbatim: count.map(String.init) ?? String(localized: "Unavailable")))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("library.filter.\(source.rawValue)")
+    }
+}
+
+struct LibrarySortMenu: View {
+    let reader: ReaderWindow
+    let token: UUID
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .foregroundStyle(Color.librarySecondary)
+                .accessibilityHidden(true)
+            Picker(
+                "Sort PDFs",
+                selection: Binding(
+                    get: { reader.library.order },
+                    set: { reader.browse(.sort($0), from: token) })
+            ) {
+                Text("Last read").tag(LibraryOrder.lastRead)
+                Text("Title").tag(LibraryOrder.title)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .accessibilityLabel("Sort PDFs")
+            .accessibilityIdentifier("library.sort")
+        }
+        .frame(minHeight: 24)
+    }
+}
