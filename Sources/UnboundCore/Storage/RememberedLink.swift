@@ -70,7 +70,10 @@ extension LibraryStore {
                 let record = try db.document(id)
                 let current = try record.revision(record.defaultRevision)
                 let publisher = try record.revision(record.publisher)
-                let online = record.onlineChange != nil || !publisher.response.policy.allowsStorage
+                // A withdrawal for the default itself leaves no new revision to choose.
+                let online =
+                    record.onlineChange != nil
+                    || (current.id != publisher.id && !publisher.response.policy.allowsStorage)
                 return RememberedLink(
                     id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
                     lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,

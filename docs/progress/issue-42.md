@@ -496,3 +496,20 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|L
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 xcodebuild -checkFirstLaunchStatus
 ```
+
+## 28 December 2026 · M4 · no-store accuracy
+
+Inspection of the two online recovery renders at `248ec5e` caught duplicate
+Online only and Online-only update labels after a same-revision withdrawal.
+The listing disagreed with the checked item. The identical 200 and matching
+304 cases failed. Retain the update label when a separate online revision
+exists. Otherwise report only the actual access restriction. The other
+window can still choose the saved revision before accepting an online change.
+Both Light and Dark previews, 86 related tests (13 + 42 + 31), strict
+formatting and five scenarios passed with no added publisher traffic.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OnlineCheckTests|OnlineOpeningTests|PolicyRevocationTests|RememberedLinkTests|SavedLinkSceneTests|ReaderReconnectTests|LibraryPreviewTests|LinkedLibrarySceneTests|LibraryRevisionTests|LinkedListTests|WindowLinkTests|ReturningPublisherTests'
+for replay in linked-refresh linked-online linked-storage offline-version private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

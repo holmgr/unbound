@@ -229,6 +229,22 @@ func ordinarySceneOnlineUpdateTakesNoActionUntilExplicitlyOpenedAndShowsWhatCanR
         #expect(reader.display.focus?.id == focus.id && view.visiblePosition == visible)
         #expect(view.convert(view.bounds, to: nil).maxY == top && fixture.server.requests.count == 2)
         #expect(scene.element("link.online.notice") != nil && scene.element("link.update.view") == nil)
+        do {
+            let welcome = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+            defer { welcome.close() }
+            try await welcome.settle {
+                welcome.documentValue("resume.link.0")?.contains("Resume saved copy") == true
+            }
+            #expect(welcome.documentValue("resume.link.0")?.contains("Online-only update") == true)
+            try welcome.snapshot("continue-online-update-480")
+            welcome.reader.showLibrary()
+            try await welcome.settle {
+                welcome.libraryValue("library.link.0")?.contains("Opens saved copy") == true
+            }
+            #expect(welcome.libraryValue("library.link.0")?.contains("Online-only update") == true)
+            try welcome.snapshot("library-online-update-480")
+            #expect(fixture.server.requests.count == 2)
+        }
         try scene.snapshot("online-change")
         try choose("link.online.later", in: scene)
         try await scene.settle {
@@ -269,6 +285,7 @@ func ordinarySceneOnlineWithdrawalExplainsTheLossOfOfflineStorageBeforeANewReque
         #expect(scene.element("open.publisher") != nil)
         try await scene.settle { scene.documentValue("resume.link.0")?.contains("Online only") == true }
         #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
+        #expect(scene.documentValue("resume.link.0")?.contains("Online-only update") == false)
         try scene.snapshot("online-withdrawal")
         try choose("open.online", in: scene)
         try await scene.settle { scene.reader.link.status == .temporary }

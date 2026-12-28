@@ -35,6 +35,8 @@ func onlineChangeOffersAFreshRequestWithoutStagingTheBodyOrDisablingAnOlderPermi
     let cold = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
     let status = try await cold.item(item.id, permit: permit)
     #expect(status.hasOnlineUpdate && status.isPinned)
+    let listing = try #require(try await cold.linkedItems(permit: permit).first)
+    #expect(listing.hasOnlineUpdate && !listing.hasUpdate)
     #expect(status.publisherVerifiedAt == dates.now)
     #expect(status.verifiedAt == item.verifiedAt)
     #expect(try await reader.openSaved(item.id, from: cold).revision == item.revision)
@@ -67,6 +69,8 @@ func invalidOnlineBodyDoesNotTouchStorageAndAnIdenticalNoStoreRevokesReuse() asy
     _ = try await store.finishOnlineCheck(attempt, response: response, bytes: ReferenceManual.pdf(.original))
     let status = try await store.item(item.id, permit: permit)
     #expect(status.byteCount == 0 && !status.hasOnlineUpdate && status.reuse == .onlineOnly)
+    let listing = try #require(try await store.linkedItems(permit: permit).first)
+    #expect(!listing.hasOnlineUpdate && !listing.hasUpdate)
     #expect(try reader.perform(.read).revision == item.revision)
     await #expect(throws: ReadingError.restricted) { try await reader.openSaved(item.id, from: store) }
     reader.close()
