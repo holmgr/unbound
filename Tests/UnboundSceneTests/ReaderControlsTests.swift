@@ -53,6 +53,45 @@ func readingControlsStayVisibleWhenTheWindowNarrows(increasedRTL: Bool) async th
 }
 
 @Test(.hostedScene) @MainActor
+func compactControlsRouteInputToTheReader() async throws {
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary))
+    try await reader.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await reader.display.presentCurrent()
+    let reading = try #require(reader.display.reading)
+    var appearanceRequested = false
+    var request: ReadingJump?
+    // Observe the request without displaying a popover outside the offscreen host.
+    let appearance = Binding(get: { false }, set: { appearanceRequested = $0 })
+    let host = ShieldedHost(dark: false) {
+        CompactReadingControls(reader: reader, reading: reading, showingAppearance: appearance) {
+            request = $0
+        }
+    }
+    defer {
+        reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("page.next") != nil }
+    try #require(host.press("page.next"))
+    guard case .page(1) = request else {
+        Issue.record("Next should request the second page")
+        return
+    }
+    let picker = try #require(host.child(NSSegmentedControl.self))
+    try #require(picker.isEnabled && picker.isEnabled(forSegment: 1))
+    picker.selectedSegment = 1
+    try #require(picker.sendAction(picker.action, to: picker.target))
+    guard case .mode(.original) = request else {
+        Issue.record("Original should request a mode switch")
+        return
+    }
+    try #require(host.press("toolbar.typography"))
+    #expect(appearanceRequested)
+    try #require(host.press("toolbar.find"))
+    #expect(reader.finder.focus != nil)
+}
+
+@Test(.hostedScene) @MainActor
 func ordinarySceneToolbarNavigatesBetweenPagesAndHidesWhenCovered() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
