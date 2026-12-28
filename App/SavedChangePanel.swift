@@ -14,7 +14,7 @@ struct SavedChangePanel: View {
                 .accessibilityHidden(true)
                 .padding(.bottom, 16)
             Text(title)
-                .font(.system(size: 24, weight: .semibold, design: .serif))
+                .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("saved.title")
             if let file = reader.localItems.first(where: { $0.id == reader.relinkTarget }) {
@@ -58,8 +58,7 @@ struct SavedChangePanel: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: 384)
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .scrollablePrompt()
     }
 
     private var title: LocalizedStringKey {

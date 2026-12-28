@@ -70,6 +70,32 @@ extension FieldEditorTests {
     }
 
     @Test(.hostedScene)
+    func linkEntryScrollsLongOptionsWithoutHidingTheEditorOrActions() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reader = ReaderWindow(
+            session: WindowSession(scope: .ordinary),
+            store: LibraryStore(root: folder, scope: .ordinary))
+        let draft = try #require(reader.enterLink("https://manuals.example.com/book"))
+        // Simulate less room for the disclosure, as with longer translations.
+        let host = ShieldedHost(dark: false) { LinkPanel(reader: reader, draft: draft).frame(height: 250) }
+        defer {
+            reader.close()
+            host.window.close()
+        }
+        try await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let scroll = try #require(host.child(NSScrollView.self))
+        let document = try #require(scroll.documentView)
+        #expect(scroll.documentVisibleRect.height < document.bounds.height)
+        let panel = host.available.insetBy(dx: 0, dy: (host.available.height - 250) / 2)
+        for id in ["link.address", "link.cancel", "link.submit"] {
+            let frame = try #require(host.element(id)?.accessibilityFrame?())
+            #expect(!frame.isEmpty && panel.contains(frame))
+        }
+        #expect(reader.linkDraft === draft && !draft.text.isEmpty)
+    }
+
+    @Test(.hostedScene)
     func addressUsesOneEditableAccessibilityElementAndRestoresTheSharedEditor() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

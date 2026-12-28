@@ -30,7 +30,7 @@ struct LinkPanel: View {
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Open URL").font(.system(size: 24, weight: .semibold, design: .serif))
+                    Text("Open URL").font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text("Enter a public HTTPS link to a PDF.")
                         .accessibilityIdentifier("link.instructions")
@@ -64,26 +64,12 @@ struct LinkPanel: View {
                         .accessibilityIdentifier("link.publisherHint")
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(
-                    "Check for updates automatically",
-                    isOn: Binding(
-                        get: { draft.updates == .automatic },
-                        set: { try? draft.choose($0 ? .automatic : .manualOnly) }
-                    )
-                )
-                .accessibilityIdentifier("link.automatic")
-                Text(verbatim: schedule)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Update schedule")
-                    .accessibilityValue(Text(verbatim: schedule))
-                    .accessibilityIdentifier("link.schedule")
-                Text(
-                    "Existing links keep their settings. Unbound saves a copy on this Mac when the publisher allows it."
-                )
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("link.storageHint")
+            // Keep the address editor and actions mounted when the explanation needs to scroll.
+            ViewThatFits(in: .vertical) {
+                options.fixedSize(horizontal: false, vertical: true)
+                ScrollView { options }
             }
+            .layoutPriority(-1)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { reader.dismissLink(draft) }
@@ -96,12 +82,35 @@ struct LinkPanel: View {
             }
         }
         .padding(22)
-        .frame(width: 440)
+        .frame(maxWidth: 440)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open URL")
         .accessibilityIdentifier("link.panel")
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(
+                "Check for updates automatically",
+                isOn: Binding(
+                    get: { draft.updates == .automatic },
+                    set: { try? draft.choose($0 ? .automatic : .manualOnly) }
+                )
+            )
+            .accessibilityIdentifier("link.automatic")
+            Text(verbatim: schedule)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Update schedule")
+                .accessibilityValue(Text(verbatim: schedule))
+                .accessibilityIdentifier("link.schedule")
+            Text(
+                "Existing links keep their settings. Unbound saves a copy on this Mac when the publisher allows it."
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("link.storageHint")
+        }
     }
 }
 

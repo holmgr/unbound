@@ -298,3 +298,15 @@ struct ReaderScene: View {
         }
     }
 }
+
+extension View {
+    /// Keep prompts inside the window and its privacy cover.
+    func scrollablePrompt() -> some View {
+        ViewThatFits(in: .vertical) {
+            self.fixedSize(horizontal: false, vertical: true)
+            ScrollView { self }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+    }
+}
