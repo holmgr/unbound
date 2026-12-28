@@ -69,6 +69,75 @@ import os
 }
 
 @Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func libraryEntryDisclosesTheHostBeforeRetryingAnExpiredPin(scope: Protection) async throws {
+    let fixture = try await SavedReader(
+        [.init(404), .init(304, headers: ["Cache-Control": "must-revalidate, max-age=600"])],
+        scope: scope, policy: "must-revalidate, max-age=60")
+    defer { fixture.close() }
+    fixture.clock.withLock { $0 = Date(timeIntervalSince1970: 1_744_170_000) }
+    let saved = try await fixture.save()
+    do {
+        let previous = try await fixture.cold()
+        defer { previous.close() }
+        await previous.restoreWindow(fixture.window)?.value
+        await previous.link.inspect()?.value
+        let item = try #require(previous.link.item)
+        await previous.link.change(.pin(true), for: item)?.value
+        // A window-only move must not become the position of a new Library open.
+        previous.checkFocus { false }
+        try await previous.display.go(to: 2)
+        try #require(await previous.finishWrites())
+    }
+    fixture.clock.withLock { $0?.addTimeInterval(60) }
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    let row = try #require(reader.library.pinnedLinks.first)
+    let open = try #require(reader.openEntry(row, from: token))
+    await open.value
+    try #require(fixture.server.requests.count == 1)
+    #expect(reader.libraryID == nil && reader.display.reading == nil)
+    #expect(reader.problem == .publisher(.restricted) && reader.reconnectHost == "manuals.example.com")
+    let reconnect = try #require(reader.retry())
+    await reconnect.value
+    #expect(reader.problem == .publisher(.missing) && reader.reconnectHost == "manuals.example.com")
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+    let retry = try #require(reader.retry())
+    await retry.value
+    await reader.link.inspect()?.value
+    #expect(reader.problem == nil && reader.reconnectHost == nil && reader.link.item?.isPinned == true)
+    #expect(
+        reader.display.reading?.revision == saved.revision && reader.display.reading?.anchor == saved.anchor)
+    #expect(fixture.server.requests.count == 3)
+    #expect(await reader.finishWrites())
+}
+
+@Test(arguments: [true, false]) @MainActor
+func continueReadingAsksBeforeRetrievingMissingOrRestrictedBytes(missing: Bool) async throws {
+    let fixture = try await SavedReader([.init(404)], policy: missing ? "public" : "no-cache")
+    defer { fixture.close() }
+    _ = try await fixture.save()
+    if missing {
+        let files = FileManager.default
+        let folder = fixture.root.appending(component: "Ordinary.noindex")
+        let items = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        try files.removeItem(at: #require(items.first { $0.pathExtension == "body" }))
+    }
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    await reader.checkLibrary()
+    let row = try #require(reader.library.linkedItems.first)
+    let open = try #require(reader.openEntry(row))
+    await open.value
+    #expect(reader.problem == .publisher(.restricted) && reader.reconnectHost == "manuals.example.com")
+    #expect(reader.display.reading == nil && reader.canRetry && fixture.server.requests.count == 1)
+    reader.dismissProblem()
+    #expect(reader.retry() == nil && fixture.server.requests.count == 1)
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
 func readerReconnectDoesNotContactThePublisherUntilTheReaderRequestsIt(scope: Protection) async throws {
     let fixture = try await SavedReader([.init(404), .init(304)], scope: scope)
     defer { fixture.close() }

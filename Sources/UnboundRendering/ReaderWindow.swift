@@ -336,7 +336,9 @@ public final class ReaderWindow: ReadingSurface {
         } else if display.reading != nil {
             return nil
         }
-        return reopenLinked(entry.id)
+        // Resume the default passage locally. If validation is required,
+        // show the host and wait for an explicit Reconnect.
+        return open(.linked(entry.id, restoring: false, access: .restore))
     }
 
     public private(set) var reconnectHost: String?
