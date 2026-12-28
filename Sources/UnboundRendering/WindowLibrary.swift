@@ -86,6 +86,7 @@ public final class WindowLibrary {
                 try self.session.validate(grant)
                 self.linkedItems = items
                 self.linksUnavailable = false
+                self.reconcileSelection()
             } catch {
                 guard !Task.isCancelled, let self, self.linksTicket == ticket,
                     (try? self.session.validate(grant)) != nil
@@ -210,6 +211,7 @@ public final class WindowLibrary {
             filesUnavailable = files == nil
         }
         isLoading = false
+        reconcileSelection()
     }
 
     func refreshFiles() async throws {
@@ -223,6 +225,7 @@ public final class WindowLibrary {
         if listing == ticket {
             localItems = items
             filesUnavailable = false
+            reconcileSelection()
         }
     }
 
@@ -231,11 +234,13 @@ public final class WindowLibrary {
         linksTask = nil
         linksTicket = UUID()
         linkedItems.removeAll { $0.id == document }
+        reconcileSelection()
     }
 
     func forgotFile(_ document: UUID) {
         listing = UUID()
         localItems.removeAll { $0.id == document }
+        reconcileSelection()
     }
 
     func clear() {

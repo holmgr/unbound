@@ -74,6 +74,10 @@ func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws
     await reader.checkLibrary()
     let library = reader.library
     let saved = try #require(library.localItems.first)
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    try #require(reader.browse(.select(saved.id), from: token))
+    try #require(reader.dismissLibrary(token))
     let files = await p.store.files
     let grant = try reader.session.permit()
     let fault = UUID()
@@ -84,6 +88,7 @@ func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws
     #expect(reader.recovery.state == .clear)
     #expect(library.filesUnavailable && !library.linksUnavailable)
     #expect(library.recents.map(\.id) == [linked])
+    #expect(library.selected(in: library.results) == linked)
     #expect(reader.menuRecents.map(\.id) == [linked])
     #expect(reader.openRecent(.file(saved)) == nil)
 
@@ -108,6 +113,7 @@ func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws
     await reader.checkLibrary()
     await cold.checkLibrary()
     #expect(!library.filesUnavailable && !library.linksUnavailable)
+    #expect(library.selected(in: library.results) == saved.id)
     #expect(cold.recovery.state == .clear && cold.library.recents.count == 2)
     #expect(library.recents.count == 2 && p.server.requests.count == 1)
 }
@@ -789,8 +795,10 @@ func librarySearchUsesOnlyAuthorizedNamesAndHostsAndStaysInItsWindow() async thr
     #expect(list.query.isEmpty && p.server.requests.count == 2)
 }
 
-@Test @MainActor
-func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations() async throws {
+@Test(arguments: [false, true]) @MainActor
+func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
+    removeReturnedDocument: Bool
+) async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
     let reader = p.welcome
@@ -834,6 +842,14 @@ func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     #expect(list.selected(in: list.results) == ids[1])
     #expect(list.query == "log" && list.source == .local && list.order == .lastRead)
     #expect(reader.openDocument(chosen, from: token) == nil)
+    if removeReturnedDocument {
+        #expect(list.results.map(\.id) == [ids[1], ids[3], ids[2], ids[0]])
+        try await p.reader.session.forgetLocal(ids[1], in: p.store)
+        try await p.waitForList { list.results.count == 3 }
+        #expect(list.selected(in: list.results) == ids[3])
+        #expect(reader.libraryID == fresh && p.server.requests.isEmpty)
+        return
+    }
     #expect(reader.browse(.select(ids[3]), from: fresh))
     #expect(reader.dismissLibrary(fresh))
     try await p.reader.session.forgetLocal(ids[3], in: p.store)

@@ -422,3 +422,22 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTes
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
 ```
+
+## 28 December 2026 · M4 · selection after a move
+
+At `a670dda` the new reading-order removal variant selected the last PDF
+after the first was forgotten. Refresh the identity ordering when a complete
+listing changes. Do not treat a failed half of a listing as a deletion.
+A second case verifies that the original selection returns after retry.
+The old explicit reselection and empty-list path still runs.
+
+All 36 checks (12 + 24), both focused cases on the final tests, strict
+formatting and five scenarios passed. Covered the 14-row keyboard round
+trip and the duplicate-title rank change in a hosted window. The separate
+native keyboard case remains pending automation access.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests|LibraryBrowsingTests|LibraryKeyboardTests|ordinarySceneLibraryReturnsToTheSame|ordinarySceneLibraryToolbarHides|ordinarySceneLibraryRestoresTheScrolled|LibraryAvailabilityTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'linkedListFailuresKeepOnly|librarySelectionFollowsIdentity'
+```

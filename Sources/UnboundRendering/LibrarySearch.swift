@@ -108,6 +108,18 @@ extension WindowLibrary {
 
     public func selected(in rows: [RecentDocument]) -> UUID? { selection?.resolve(in: rows) }
 
+    /// Remember the order the reader returned to, including a focused move
+    /// that promoted their PDF. An incomplete listing is not a removal.
+    func reconcileSelection() {
+        guard let selection, count(source) != nil else { return }
+        let rows = results
+        guard let id = selection.resolve(in: rows) else { return }
+        let order = rows.map(\.id)
+        if selection.document != id || selection.neighbors != order {
+            self.selection = LibrarySelection(document: id, neighbors: order)
+        }
+    }
+
     fileprivate func select(_ id: UUID, in rows: [RecentDocument]) -> Bool {
         guard rows.contains(where: { $0.id == id }) else { return false }
         selection = LibrarySelection(document: id, neighbors: rows.map(\.id))
