@@ -850,6 +850,70 @@ func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthenticatio
     #expect(reader.storage.id != nil && p.server.requests.count == 2)
 }
 
+@Test @MainActor
+func libraryReportsFailureWhenLocalRefreshSupersedesAColdListing() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let linked = try await p.link(0)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: p.client)
+    defer { reader.close() }
+    let list = reader.library
+    let files = await p.store.files
+    let grant = try reader.session.permit()
+    let fault = UUID()
+    try await list.loadRecentFiles {
+        try CatalogDatabase.transaction(files, .write, permit: grant) {
+            try $0.put(Data([0]), id: fault, kind: .local)
+        }
+        await #expect(throws: StorageFailure.corrupt) { try await list.refreshFiles() }
+    }
+    #expect(!list.isLoading && list.filesUnavailable)
+    #expect(list.count(.local) == nil && list.count(.all) == nil)
+    #expect(list.results.map(\.id) == [linked])
+    try CatalogDatabase.transaction(files, .write, permit: grant) { try $0.remove(fault, kind: .local) }
+    try await list.refreshFiles()
+    #expect(list.count(.all) == 1 && !list.filesUnavailable)
+    #expect(p.server.requests.count == 1)
+}
+
+@Test(arguments: [LibrarySource.all, .local, .linked]) @MainActor
+func libraryWaitsForTheWinningColdListings(first: LibrarySource) async throws {
+    let p = try await ListProfile(.protected)
+    defer { p.close() }
+    let linked = try await p.link(0)
+    let file = p.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await p.reader.openFile(file).value
+    await p.reader.remember()?.value
+    let local = try #require(p.reader.rememberedDocument)
+    try await p.welcome.session.unlock()
+    let list = p.welcome.library
+    var pending: Task<Void, any Error>?
+    var ready = false
+    var release = false
+    defer { release = true }
+    try await list.loadRecentFiles {
+        pending = Task {
+            try await list.loadRecentFiles(preservingInspections: true) {
+                ready = true
+                try await p.waitForList { release }
+            }
+        }
+        try await p.waitForList { ready }
+        // A separate read can also take over either half of the newer listing.
+        if first == .local { try await list.refreshFiles() }
+        if first == .linked { await list.reloadLinks()?.value }
+    }
+    #expect(list.isLoading)
+    for source in LibrarySource.allCases { #expect(list.count(source) == nil) }
+    release = true
+    try await pending?.value
+    #expect(!list.isLoading && list.count(.all) == 2)
+    #expect(list.localItems.map(\.id) == [local])
+    #expect(list.linkedItems.map(\.id) == [linked])
+    #expect(p.server.requests.count == 1)
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func libraryKeepsFocusedMovesThatFinishDuringAListing(local: Bool, explicit: Bool) async throws {
     let p = try await ListProfile(.protected)

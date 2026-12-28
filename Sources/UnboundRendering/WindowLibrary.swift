@@ -42,7 +42,11 @@ public final class WindowLibrary {
     let session: WindowSession
     let store: LibraryStore?
     private let recovery: WindowRecovery
-    public private(set) var isLoading: Bool
+    // Either source can be superseded independently during the first load.
+    // A discarded read cannot make missing results look like an empty catalog.
+    private var loadedFiles = false
+    private var loadedLinks = false
+    public var isLoading: Bool { store != nil && (!loadedFiles || !loadedLinks) }
     var countsAvailable: Bool { !isLoading && recovery.state != .unavailable }
     public internal(set) var query = ""
     public internal(set) var source = LibrarySource.all
@@ -80,6 +84,7 @@ public final class WindowLibrary {
         needsFreshInspections = false
         linkedItems = items ?? []
         linksUnavailable = items == nil
+        loadedLinks = true
     }
 
     @discardableResult
@@ -152,13 +157,13 @@ public final class WindowLibrary {
         // in-flight listing, including rows this window has never seen.
         if let items { localItems = items.filter(\.lifetime.isCurrent) }
         filesUnavailable = items == nil
+        loadedFiles = true
     }
 
     init(session: WindowSession, store: LibraryStore?, recovery: WindowRecovery) {
         self.session = session
         self.store = store
         self.recovery = recovery
-        isLoading = store != nil
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
@@ -246,7 +251,6 @@ public final class WindowLibrary {
         // A newer catalog read or publisher event owns its own list.
         if linksTicket == ticket { publishLinks(links) }
         if listing == ticket { publishFiles(files) }
-        isLoading = false
         reconcileSelection()
     }
 
@@ -257,7 +261,15 @@ public final class WindowLibrary {
         pendingListings.insert(ticket)
         defer { pendingListings.remove(ticket) }
         listing = ticket
-        let items = try await store.localItems(permit: grant)
+        let items: [RememberedFile]
+        do {
+            items = try await store.localItems(permit: grant)
+        } catch {
+            if listing == ticket, !Task.isCancelled, (try? session.validate(grant)) != nil {
+                publishFiles(nil)
+            }
+            throw error
+        }
         try session.validate(grant)
         try Task.checkCancellation()
         if listing == ticket {
@@ -280,7 +292,8 @@ public final class WindowLibrary {
     }
 
     func clear() {
-        isLoading = store != nil
+        loadedFiles = false
+        loadedLinks = false
         query = ""
         source = .all
         order = .lastRead
@@ -294,7 +307,9 @@ public final class WindowLibrary {
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()
-        publishLinks([])
+        needsFreshInspections = false
+        linkedItems = []
+        linksUnavailable = false
         filesUnavailable = false
         listing = UUID()
         localItems = []

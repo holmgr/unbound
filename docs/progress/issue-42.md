@@ -1003,3 +1003,19 @@ Correction to the preceding checkpoint — the original red renderer replay is i
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters|ordinarySceneLibraryKeepsRestoredAndBackgroundCountsQuiet|ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryRestoresTheScrolledSelection|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|privateLibraryManages|privateLinkedLibrary|LinkedListTests|LibraryChangesTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Initial results, integrated review and visual comparison
+
+At `4832579` the app lane passed Debug, DevRelease, Ordinary test build, the isolated UITest launch, raster build, local archive inspection and 4 + 3 + 10 checks. No Release launch. The synthetic review set `75335eb0-1e07-4616-a87e-c6d828857f99` passed 41 tests and produced 170 ordinary images. Independent visual review after the contrast and layout corrections found no new defects across Light, Dark, the compact recovery and keyboard return, narrow update labels, wide windows, RTL and Increase Contrast. Our window captures are inactive. The existing app minimum is 480 × 420 of content, with a 52 pt native toolbar above. Content-only captures also cover exactly 480 × 420. The Library and Welcome classes and unfiltered UI command each stopped at the display guard (75) after the app lane. Keep final native and spoken checks pending.
+
+A separate integration reviewer identified an older cold listing clearing the loading state while a newer one still owned one or both sources. Three overlaps reproduced 15 premature counts or loading transitions. A failing local refresh also gave a false zero. Each source now records its own publication or failure and resets on lock. Healthy links stay available after a failed local refresh. Both regressions and the affected suites passed 25 + 56 + 19 tests with seven replays. Next exercise the review findings on paused rows behind active rendering and announcements on return from a failed source.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|ordinarySceneCollectionLayout|ordinarySceneFeaturesTheSaved|ordinarySceneKeepsTheEntireMixedList|ordinarySceneExplainsOptIn|ordinarySceneContinueReading|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneSavedLinkNames|ordinarySceneLinkManagementSeparates|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests|LibraryAvailabilityTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClears|LocalReviewTests|FileRemovalTests|RelinkTests|LibraryBrowsingTests|LibraryKeyboardTests|ReaderRetentionTests|WindowProtectionTests|ReaderProgressTests|ResumeSceneTests|RememberedFileTests|WindowProgressTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+scripts/verify ui WelcomeTests
+scripts/verify app
+scripts/verify ui
+```
