@@ -592,3 +592,26 @@ test and a 47-test set (5 + 37 + 5), strict format and five replays passed.
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|LinkedListTests|LocalReviewTests|LibraryPreviewTests|FileRemovalTests|LibraryAvailabilityTests|privateLinkedLibrary|privateLibraryManages|privateLibrarySearch'
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · in-flight artwork
+
+Reviewed and integrated the isolated worker change `caf872d` unchanged
+at `32f530e`. The existing queue and retained-value checks did not pause
+an active render. Five new tests hold the utility worker after drawing
+and before publishing. The hold leaves the main actor and store free.
+Forget Link, activation of the longer version, private relock, cell reuse
+and reopening the identical local revision discard the pending result.
+The next authorized inspection succeeds. A payload-free checkpoint has
+no effect in production. No private captures.
+
+The worker recorded five failures at the bounded rendezvous before
+connecting the signal, then five passes, five repeat runs and 40 related
+passes. Its separate core run predated two cancellation assertions.
+Reviewed the patch, verified identical patch IDs and passed 54 tests
+(6 + 39 + 9) and seven scenarios in the combined checkout.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RejectsInFlightPreview|LibraryPreviewTests|LinkedListTests|LibraryChangesTests|RememberedLinkTests|privateLinkedLibrary|privateLibraryManages|LocalReviewTests|LibraryAvailabilityTests|ordinarySceneLibraryReadsOnlyBodies'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift --skip-build --filter 'RejectsInFlightPreview'
+```

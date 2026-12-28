@@ -40,7 +40,7 @@ extension LibraryStore {
             return (try record.status(at: now(), intact: false), nil)
         }
 
-        let preview = try await FirstPage.shared.render(data, permit: permit) {
+        let preview = try await FirstPage.shared.render(data, permit: permit, checkpoint: checkpoint) {
             [now, lifetime = entry.lifetime] in
             lifetime.isCurrent && policy.mayPin(at: now())
         }
@@ -69,7 +69,7 @@ extension WindowSession {
         let snapshot = ListingLifetime()
         try bind(snapshot, to: entry.revision)
         let preview = try await FirstPage.shared.render(
-            originalBytes(for: entry.revision), permit: entry.permit,
+            originalBytes(for: entry.revision), permit: entry.permit, checkpoint: store.checkpoint,
             available: { [lifetime = entry.lifetime] in lifetime.isCurrent && snapshot.isCurrent })
         try validate(entry.permit)
         try Task.checkCancellation()
@@ -91,9 +91,10 @@ private actor FirstPage {
     private let queue = DispatchSerialQueue(label: "com.holmgr.Unbound.covers", qos: .utility)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    func render(_ data: Data, permit: SessionPermit, available: @escaping @Sendable () -> Bool) throws
-        -> LibraryPreview?
-    {
+    func render(
+        _ data: Data, permit: SessionPermit, checkpoint: @Sendable (StorageCheckpoint) -> Void,
+        available: @escaping @Sendable () -> Bool
+    ) throws -> LibraryPreview? {
         try permit.check()
         try Task.checkCancellation()
         guard available(), let provider = CGDataProvider(data: data as CFData),
@@ -120,6 +121,7 @@ private actor FirstPage {
         try Task.checkCancellation()
         guard available() else { return nil }
         context.drawPDFPage(page)
+        checkpoint(.didDrawPreview)
         try permit.check()
         try Task.checkCancellation()
         guard available(), let bitmap = context.makeImage() else { return nil }

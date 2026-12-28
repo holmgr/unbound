@@ -5,10 +5,10 @@ public struct TransferTicket: Sendable {
     let permit: SessionPermit
 }
 
-/// Synchronous, payload-free observations of durability boundaries. The production
+/// Synchronous, payload-free observations of storage and rendering boundaries. The production
 /// store performs no work here. An observer cannot grant access or skip a check.
 package enum StorageCheckpoint: Sendable {
-    case willReadPreview
+    case willReadPreview, didDrawPreview
     case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
     case willCommitUpgrade
