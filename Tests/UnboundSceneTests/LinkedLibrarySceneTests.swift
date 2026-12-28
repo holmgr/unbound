@@ -36,8 +36,8 @@ extension OrdinaryScene {
         return nil
     }
 
-    func libraryValue(_ id: String) -> String? {
-        guard let item = libraryRow(id) else { return nil }
+    func libraryValue(_ id: String, whenOpen control: String = "library.done") -> String? {
+        guard let item = listRow(id, whenOpen: control) else { return nil }
         let value: Any? = item.accessibilityValue?()
         return value as? String
     }

@@ -740,3 +740,28 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectio
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
 ```
+
+## 28 December 2026 · M4 · window comparisons
+
+Kept the original inline tests. Also exercised the real, bridged
+toolbar while locating a missing local file and returning to the
+filtered duplicate manuals. Included a 1200 × 900 content area for
+both screens. Asserted the actual action frames, settled row heights,
+focused identity, saved pages and the paused pin in the wide list.
+The two compact paths still finish at four controlled publisher requests.
+
+Three preview tests and eight related checks passed. Inspected both
+appearances at all three widths and the two compact states. All 20
+final ordinary PNGs matched the inspected layouts. Strict format and
+five scenarios passed. The visible UITest fixture also confirmed that
+AppKit adds 52 pt above the 480 × 420 minimum content area on this
+system. A later diagnostic resize missed the requested width by a few
+points and one repeated diagnostic hit the one-minute XCTest limit.
+Neither is counted as a pass. These experiments are separate from
+the hidden synthetic window checks here.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLinkedLibrary|ordinarySceneLibraryToolbarHides|ordinarySceneLibrarySearchMatchesHosts'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

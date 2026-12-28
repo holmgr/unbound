@@ -52,18 +52,26 @@ extension OrdinaryScene {
 }
 
 extension FieldEditorTests {
-    @Test(.hostedScene)
-    func ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank() async throws {
+    @Test(.hostedScene, arguments: [false, true])
+    func ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank(toolbar: Bool) async throws {
         for dark in [false, true] {
             let fixture = try await PublisherScene.libraryCollection()
             defer { fixture.close() }
-            let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+            let scene = OrdinaryScene(
+                dark: dark, width: 480, height: 420, client: fixture.client, toolbar: toolbar)
             defer { scene.close() }
             let reader = scene.reader
             let library = reader.library
             try await scene.settle { library.results.count == 6 }
             reader.showLibrary()
-            try await scene.settle { scene.element("library.done")?.isAccessibilityFocused?() == true }
+            if toolbar {
+                try await scene.fitToolbar(actions: ["library.storage", "library.done"])
+                try await scene.settle {
+                    (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+                }
+            } else {
+                try await scene.settle { scene.element("library.done")?.isAccessibilityFocused?() == true }
+            }
             try #require(scene.element("library.filter.linked")?.accessibilityPerformPress?() == true)
             try await scene.editLibrary("station")
             try await scene.settle { scene.child(NSTableView.self)?.numberOfRows == 2 }
@@ -90,16 +98,24 @@ extension FieldEditorTests {
             try await scene.settle { library.results.first?.id == east }
             reader.showLibrary()
             try await scene.waitForSelectedRow(0)
+            if toolbar { try await scene.fitToolbar(actions: ["library.storage", "library.done"]) }
             try await scene.settle {
-                scene.libraryValue("library.link.0")?.contains("Page 3 of 4") == true
-                    && scene.libraryValue("library.pinned.1")?.contains("Page 2 of 4") == true
+                let control = toolbar ? "library.search" : "library.done"
+                return scene.libraryValue("library.link.0", whenOpen: control)?.contains("Page 3 of 4")
+                    == true
+                    && scene.libraryValue("library.pinned.1", whenOpen: control)?.contains("Page 2 of 4")
+                        == true
             }
             #expect(library.selected(in: library.results) == east)
             #expect(library.query == "station" && library.source == .linked && library.order == .lastRead)
             #expect(scene.child(NSSearchField.self)?.stringValue == "station")
             #expect(scene.documentValue("library.results") == "2 results")
             #expect(scene.element("reader.passage") == nil)
-            try scene.snapshot("return-480")
+            if toolbar {
+                try scene.snapshotWindow("window-return-480")
+            } else {
+                try scene.snapshot("return-480")
+            }
             try scene.pressLibraryKey(.escape)
             try await scene.settle { reader.libraryID == nil && scene.element("reader.passage") != nil }
             #expect(reader.display.reading?.document == east && reader.display.reading?.anchor.page == 2)

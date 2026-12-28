@@ -80,8 +80,8 @@ func ordinarySceneFeaturesTheSavedAlmanacAndDistinguishesIdenticalManuals() asyn
     }
 }
 
-@Test(.hostedScene) @MainActor
-func ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery(toolbar: Bool) async throws {
     for dark in [false, true] {
         let fixture = try await PublisherScene.libraryCollection()
         defer { fixture.close() }
@@ -89,17 +89,26 @@ func ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery() async throws 
         let replacement = fixture.root.appending(component: "A new location.pdf")
         try LibrarySample.survey.data.write(to: replacement, options: .withoutOverwriting)
         try FileManager.default.removeItem(at: source)
-        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        let scene = OrdinaryScene(
+            dark: dark, width: 480, height: 420, client: fixture.client, toolbar: toolbar)
         defer { scene.close() }
         try await scene.waitForRecentCovers()
+        if toolbar { try await scene.fitToolbar() }
         let reader = scene.reader
         let missing = try #require(reader.library.recents.dropFirst().first?.id)
         try #require(scene.element("resume.file.1")?.accessibilityPerformPress?() == true)
         try await scene.settle { scene.element("open.relink") != nil }
         #expect(reader.relinkTarget == missing)
         #expect(scene.view.bounds.size == NSSize(width: 480, height: 420))
-        try scene.checkVisibleButtons(recentActions + ["open.relink", "open.retry", "open.dismiss"])
-        try scene.snapshot("recover-480")
+        let recovery = ["open.relink", "open.retry", "open.dismiss"]
+        if toolbar {
+            try scene.checkVisibleButtons(Array(recentActions.dropFirst(2)) + recovery)
+            try await scene.fitToolbar(actions: Array(recentActions.prefix(2)))
+            try scene.snapshotWindow("window-recover-480")
+        } else {
+            try scene.checkVisibleButtons(recentActions + recovery)
+            try scene.snapshot("recover-480")
+        }
         try #require(scene.element("open.retry")?.accessibilityPerformPress?() == true)
         try await scene.settle { !reader.isOpening && reader.relinkTarget == missing }
         try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
