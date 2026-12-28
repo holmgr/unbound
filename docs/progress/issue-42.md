@@ -878,3 +878,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ContinueReadingTests|ResumeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryKeepsTheSavedCopy|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneOnlineWithdrawal|privateLinkedLibrary|privateLibraryManages|ReaderReconnectTests|SavedReviewTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Duplicate titles at the sidebar threshold
+
+The visual review highlighted a fixed-width date competing with publisher recognition. At 820 points the Station Manual pair with different middle host labels rendered identical text. A direct comparison of pixels on the two subtitle lines failed in both appearances. Ordinary tooltips also lacked the host on both surfaces. Drop the date in the visible subtitle when the complete pair no longer fits. Keep the date in the accessible description and add only the safe host below the ordinary document name in help. Private help stays disabled. Both hostnames now fit in the two threshold renders. Inspected mixed and compact screens too. The three preview tests, 17 + 27 + 5 related tests and seven scenarios passed.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeepsThePublisherAheadOfTheDateForIdenticalManuals|ordinarySceneLibraryDisplaysTheMixedCollection|ordinarySceneFeaturesTheSavedAlmanac'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryBrowsingTests|ordinarySceneLibraryKeepsThePublisher|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneCollectionLayout|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneContinuesLinked|ordinarySceneFeaturesTheSaved|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|ordinarySceneLibraryReadsOnlyBodiesInTheViewport|LinkedListTests|LibraryPreviewTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

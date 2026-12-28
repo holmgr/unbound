@@ -109,16 +109,9 @@ struct SavedPDFRow: View {
                 Text(verbatim: pdf.title)
                     .font(.system(size: compact ? 13 : 15, weight: .semibold))
                     .truncationMode(.middle)
-                HStack(spacing: 5) {
-                    Text(verbatim: subtitle)
-                        .truncationMode(.middle)
-                    if let suffix {
-                        Text("·")
-                        Text(verbatim: suffix).fixedSize()
-                    }
-                }
-                .font(.system(size: compact ? 12 : 13))
-                .foregroundStyle(secondary)
+                subtitle
+                    .font(.system(size: compact ? 12 : 13))
+                    .foregroundStyle(secondary)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,14 +159,24 @@ struct SavedPDFRow: View {
 
     private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
 
-    private var subtitle: String {
-        if !compact, case .file = pdf.document { return pdf.date ?? pdf.source }
-        return pdf.source
-    }
-
-    private var suffix: String? {
-        if compact { return pdf.page }
-        if !recent, case .link = pdf.document { return pdf.date }
-        return nil
+    @ViewBuilder private var subtitle: some View {
+        let source = Text(verbatim: pdf.source).truncationMode(.middle)
+        if compact, let page = pdf.page {
+            HStack(spacing: 5) {
+                source
+                Text("·")
+                Text(verbatim: page).fixedSize()
+            }
+        } else if !compact, case .file = pdf.document {
+            Text(verbatim: pdf.date ?? pdf.source)
+        } else if !compact, !recent, let date = pdf.date {
+            // A publisher may be the only distinction between two manuals.
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: pdf.source + " · " + date).fixedSize()
+                source
+            }
+        } else {
+            source
+        }
     }
 }

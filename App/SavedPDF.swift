@@ -13,6 +13,11 @@ struct SavedPDF {
 
     var name: String { document.displayName }
 
+    var help: String {
+        guard let host = document.host, host != name else { return name }
+        return name + "\n" + host
+    }
+
     var title: String {
         if case .file = document, name.count > 4, name.lowercased().hasSuffix(".pdf") {
             return String(name.dropLast(4))

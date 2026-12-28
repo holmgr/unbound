@@ -263,3 +263,63 @@ func ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling() async
     #expect(reads.withLock { $0 } < count)
     #expect(fixture.server.requests.count == count)
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryKeepsThePublisherAheadOfTheDateForIdenticalManuals() async throws {
+    let hosts = ["manuals.east.example.com", "manuals.west.example.com"]
+    let headers = ["Cache-Control": "max-age=3600"]
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: headers, body: try LibrarySample.west.data),
+                .init(200, headers: headers, body: try LibrarySample.east.data),
+            ])
+        defer { fixture.close() }
+        for host in hosts.reversed() {
+            try await fixture.open(host: host)
+            fixture.clock.withLock { $0.addTimeInterval(60) }
+        }
+        let scene = OrdinaryScene(dark: dark, width: 820, height: 720, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.documentValue("resume.link.1")?.contains("Offline ready") == true }
+        func checkHost(_ item: AnyObject?, _ host: String) throws {
+            let item = try #require(item)
+            #expect(item.accessibilityLabel?() == "Station Manual")
+            #expect(item.accessibilityHelp?() == "Station Manual\n\(host)")
+        }
+        for (index, host) in hosts.enumerated() {
+            try checkHost(scene.element("resume.link.\(index)"), host)
+        }
+        scene.reader.showLibrary()
+        try await scene.settle { scene.libraryValue("library.link.1")?.contains("Offline ready") == true }
+        for (index, host) in hosts.enumerated() {
+            let id = "library.link.\(index)"
+            try checkHost(scene.libraryRow(id), host)
+            let detail = try #require(scene.libraryValue(id))
+            #expect(detail.contains(host) && detail.contains("Last read") && !detail.contains("private="))
+        }
+        // The two rows have identical titles, art and dates. The publisher
+        // lines must still look different where the sidebar first appears.
+        let pixels = try scene.snapshot("library-hosts-820")
+        let scale = CGFloat(pixels.pixelsWide) / scene.view.bounds.width
+        func publisherOrigin(_ id: String) throws -> NSPoint {
+            let frame = try #require(scene.libraryRow(id)?.accessibilityFrame?())
+            let local = scene.view.convert(scene.window.convertFromScreen(frame), from: nil)
+            let y = scene.view.isFlipped ? local.midY : scene.view.bounds.height - local.midY
+            return NSPoint(x: (local.minX + 68) * scale, y: (y + 4) * scale)
+        }
+        let first = try publisherOrigin("library.link.0")
+        let second = try publisherOrigin("library.link.1")
+        var differences = 0
+        for dy in 0..<Int(16 * scale) {
+            for dx in 0..<Int(154 * scale) {
+                let a = pixels.colorAt(x: Int(first.x) + dx, y: Int(first.y) + dy)
+                let b = pixels.colorAt(x: Int(second.x) + dx, y: Int(second.y) + dy)
+                if a != b { differences += 1 }
+            }
+        }
+        #expect(differences > 10)
+        #expect(fixture.server.requests.count == 2)
+    }
+}

@@ -55,7 +55,7 @@ struct LibraryDocumentRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .documentHelp(pdf.name)
+                .documentHelp(pdf.help)
                 .accessibilityLabel(Text(verbatim: pdf.name))
                 .accessibilityValue(actionDescription(pdf))
                 .accessibilityIdentifier(identifier)

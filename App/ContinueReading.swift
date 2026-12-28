@@ -274,7 +274,7 @@ struct ContinueReading: View {
         } label: {
             label()
         }
-        .documentHelp(pdf.name)
+        .documentHelp(pdf.help)
         .accessibilityLabel(Text(verbatim: pdf.name))
         .accessibilityValue(actionDescription(pdf, featured: index == 0))
         switch pdf.document {
