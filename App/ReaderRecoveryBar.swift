@@ -52,7 +52,7 @@ struct ReaderRecoveryBar: View {
             }
             Spacer(minLength: 4)
             if let offer = reader.savedOnline {
-                Button("Open Online") { reader.acceptOnline(offer) }
+                publisherAction("Open Online") { reader.acceptOnline(offer) }
                     .focused(focus, equals: .recovery)
                     .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
                     .accessibilityIdentifier("open.online")
@@ -69,7 +69,7 @@ struct ReaderRecoveryBar: View {
                         .accessibilityIdentifier("open.storage")
                 }
                 let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
-                Button(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
+                publisherAction(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
                     .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
@@ -91,5 +91,21 @@ struct ReaderRecoveryBar: View {
         .padding(.horizontal, missingFile == nil ? 18 : 14)
         .padding(.vertical, missingFile == nil ? 14 : 11)
         .background(Color.libraryWarning.opacity(missingFile == nil ? 0 : 0.055))
+    }
+
+    @ViewBuilder private func publisherAction(_ title: LocalizedStringKey, perform: @escaping () -> Void)
+        -> some View
+    {
+        if reader.display.reading == nil, reader.publisherRecoveryDocument != nil {
+            Button(action: perform) {
+                Text(title)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 31)
+            }
+            .buttonStyle(ResumeStyle())
+        } else {
+            Button(title, action: perform)
+        }
     }
 }

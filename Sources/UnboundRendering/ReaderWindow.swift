@@ -355,6 +355,27 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var reconnectHost: String?
+
+    /// Identify the exact publisher decision in the recovery bar. Several
+    /// saved documents can have the same title, host or both.
+    public var publisherRecoveryDocument: UUID? {
+        guard reconnectHost != nil, problem != nil, savedChange == nil else { return nil }
+        if let savedOnline { return savedOnline.document }
+        switch retrySource {
+        case .linked(let id, _, .reconnect): return id
+        case .online(let offer, _): return offer.document
+        default: return nil
+        }
+    }
+
+    public func manageRecovery(_ entry: RememberedLink) {
+        guard libraryID == nil, display.reading == nil, entry.id == publisherRecoveryDocument,
+            library.contains(entry)
+        else { return }
+        showLibrary()
+        if let libraryID { manageLink(entry, from: libraryID) }
+    }
+
     @discardableResult
     public func reopenLinked(_ id: UUID) -> Task<Void, Never>? {
         guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,

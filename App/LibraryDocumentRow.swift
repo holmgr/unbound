@@ -55,10 +55,7 @@ struct LibraryDocumentRow: View {
                 .buttonStyle(.plain)
                 .documentHelp(pdf.name)
                 .accessibilityLabel(Text(verbatim: pdf.name))
-                .accessibilityValue(
-                    pdf.savedUpdate
-                        ? Text("Opens saved copy, \(pdf.details)") : Text(verbatim: pdf.details)
-                )
+                .accessibilityValue(actionDescription(pdf))
                 .accessibilityIdentifier(identifier)
                 actions(pdf)
             }
@@ -74,6 +71,12 @@ struct LibraryDocumentRow: View {
         } action: {
             visible = $0
         }
+    }
+
+    private func actionDescription(_ pdf: SavedPDF) -> Text {
+        if let action = pdf.publisherAction { return Text("\(action), \(pdf.details)") }
+        if pdf.savedUpdate { return Text("Opens saved copy, \(pdf.details)") }
+        return Text(verbatim: pdf.details)
     }
 
     @ViewBuilder private func actions(_ pdf: SavedPDF) -> some View {

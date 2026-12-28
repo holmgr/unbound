@@ -171,12 +171,28 @@ func ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry() async 
         #expect(name as? String == "manuals.example.com")
         let retry = try #require(scene.element("open.retry"))
         #expect(retry.accessibilityLabel?() == "Reconnect")
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Connection required") == true
+        }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
         try scene.snapshot("saved-reconnect")
+        try choose("resume.link.0", in: scene)
+        try await scene.settle { scene.element("manage.back") != nil }
+        #expect(scene.element("open.retry") == nil && fixture.server.requests.count == 1)
+        try choose("manage.back", in: scene)
+        try await scene.settle { scene.element("library.done") != nil }
+        try choose("library.done", in: scene)
+        try await scene.settle { scene.element("open.retry") != nil }
+        #expect(fixture.server.requests.count == 1)
         try choose("open.retry", in: scene)
         try await scene.settle { scene.reader.problem == .publisher(.missing) && !scene.reader.isOpening }
         #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
         let failed = try #require(scene.element("open.retry"))
         #expect(failed.accessibilityLabel?() == "Try Again" && scene.element("open.publisher") != nil)
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Connection required") == true
+        }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
         try scene.snapshot("saved-reconnect-failed")
         try choose("open.retry", in: scene)
         try await scene.settle {
@@ -251,6 +267,8 @@ func ordinarySceneOnlineWithdrawalExplainsTheLossOfOfflineStorageBeforeANewReque
         #expect(scene.reader.display.reading == nil && fixture.server.requests.count == 2)
         #expect(scene.element("open.onlineOnly") != nil && scene.element("open.retry") == nil)
         #expect(scene.element("open.publisher") != nil)
+        try await scene.settle { scene.documentValue("resume.link.0")?.contains("Online only") == true }
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Manage") == true)
         try scene.snapshot("online-withdrawal")
         try choose("open.online", in: scene)
         try await scene.settle { scene.reader.link.status == .temporary }

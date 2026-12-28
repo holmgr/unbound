@@ -467,3 +467,32 @@ set -e
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryRestoresTheScrolledSelection'
 for run in 2 3 4 5; do scripts/test-swift --skip-build --filter 'ordinarySceneLibraryRestoresTheScrolledSelection'; done
 ```
+
+## 28 December 2026 · M4 · publisher recovery
+
+The two reconnect findings at `994773e` reproduced. A blocked featured
+action, expired row and same-host recent entry all lacked a clear next
+step. Reconnect… and Open Online… now disclose the publisher locally. Only
+the existing banner action may make a request. While it is visible the
+matching blocked row offers Manage…, keyed by the specific document.
+Dismissing the banner restores the initial action. Management preserves
+the pending choice, and a different eligible PDF from the same host still
+resumes offline. Gave the two-link fixture distinct last-read times and
+waited for verified results in the mixed comparison.
+
+Inspected fresh Light and Dark previews, including Increase Contrast, RTL,
+no-cache, no-store, a paused pin, recovery with all four actions and retry
+after a 404. The six-row case kept the counter at four before consent,
+five on failure and six after retry, returning pinned on the original
+page 2. All 84 related checks (36 + 46 + 2), nine preview cases plus the
+two revised fixture cases, strict formatting and seven scenarios passed.
+The native runner timeout precedes any test. Xcode first launch status
+passed on 27.3 (27C47), macOS 27.3 (26C62). No desktop settings changed.
+The trusted TLS fixture is unconfigured.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkedLibraryRechecksExpiry|ordinarySceneContinuesLinked|ordinarySceneSavedLinkNames|ordinarySceneOnlineWithdrawal|ordinarySceneLibraryReconnectsAnExpiredPin|ordinarySceneLibraryDisplaysTheMixedCollection|ordinarySceneLinkedLibraryShowsPins|ordinarySceneKeepsTheEntireMixedList|ordinarySceneCollectionLayout'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|LinkedListTests|LibraryChangesTests|ordinarySceneLibrary|LinkedLibrarySceneTests|SavedLinkSceneTests|ContinueReadingTests|LinkManagementSceneTests|LinkStatusTests|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+xcodebuild -checkFirstLaunchStatus
+```

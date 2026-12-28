@@ -48,6 +48,7 @@ struct AvailabilityLabel: View {
     let status: SavedPDF.Availability
     var compact = false
     var update: String?
+    var action: String?
     let contrast: ColorSchemeContrast
 
     var body: some View {
@@ -60,10 +61,20 @@ struct AvailabilityLabel: View {
                     .font(.system(size: compact ? 12 : 13, weight: .medium))
             }
             .foregroundStyle(contrast == .increased ? .primary : status.color)
-            if let detail = status.detail {
-                Text(verbatim: detail)
-                    .font(.system(size: compact ? 11 : 12))
-                    .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+            if status.detail != nil || action != nil {
+                HStack(spacing: 4) {
+                    if let detail = status.detail {
+                        Text(verbatim: detail)
+                        if action != nil { Text("·") }
+                    }
+                    if let action {
+                        Text(verbatim: action)
+                            .fontWeight(.medium)
+                            .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
+                    }
+                }
+                .font(.system(size: compact ? 11 : 12))
+                .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
             }
             if let update {
                 HStack(spacing: 5) {
@@ -131,7 +142,8 @@ struct SavedPDFRow: View {
                     }
                 } else {
                     AvailabilityLabel(
-                        status: pdf.availability, compact: compact, update: pdf.update, contrast: contrast)
+                        status: pdf.availability, compact: compact, update: pdf.update,
+                        action: pdf.publisherAction, contrast: contrast)
                 }
             }
             .frame(width: compact ? nil : 160, alignment: compact ? .trailing : .leading)

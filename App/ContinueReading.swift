@@ -223,25 +223,40 @@ struct ContinueReading: View {
         }
     }
 
-    private func resume(_ pdf: SavedPDF, large: Bool) -> some View {
-        action(pdf, index: 0) {
-            Label {
-                if pdf.needsLocation {
-                    Text("Locate PDF…")
-                } else if pdf.savedUpdate {
-                    Text("Resume saved copy")
-                } else {
-                    Text("Resume")
-                }
-            } icon: {
-                Image(systemName: pdf.needsLocation ? "folder" : "book")
+    @ViewBuilder private func resume(_ pdf: SavedPDF, large: Bool) -> some View {
+        if pdf.managesRecovery {
+            action(pdf, index: 0) {
+                Label("Manage…", systemImage: "ellipsis.circle")
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
             }
-            .font(.system(size: large ? 14 : 13, weight: .semibold))
-            .padding(.horizontal, large ? 17 : 13)
-            .frame(minHeight: large ? 37 : 31)
+            .buttonStyle(.borderless)
+            .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
+            .fixedSize()
+        } else {
+            action(pdf, index: 0) {
+                Label {
+                    if pdf.needsLocation {
+                        Text("Locate PDF…")
+                    } else if let action = pdf.publisherAction {
+                        Text(verbatim: action)
+                    } else if pdf.savedUpdate {
+                        Text("Resume saved copy")
+                    } else {
+                        Text("Resume")
+                    }
+                } icon: {
+                    Image(
+                        systemName: pdf.needsLocation
+                            ? "folder" : pdf.publisherAction != nil ? "globe" : "book")
+                }
+                .font(.system(size: large ? 14 : 13, weight: .semibold))
+                .padding(.horizontal, large ? 17 : 13)
+                .frame(minHeight: large ? 37 : 31)
+            }
+            .buttonStyle(ResumeStyle())
+            .fixedSize()
         }
-        .buttonStyle(ResumeStyle())
-        .fixedSize()
     }
 
     @ViewBuilder private func action<Label: View>(
@@ -249,7 +264,9 @@ struct ContinueReading: View {
     ) -> some View {
         let button = Button {
             guard visible, reader.libraryID == nil else { return }
-            if pdf.needsLocation && reader.relinkTarget == pdf.document.id {
+            if pdf.managesRecovery, case .link(let entry) = pdf.document {
+                reader.manageRecovery(entry)
+            } else if pdf.needsLocation && reader.relinkTarget == pdf.document.id {
                 reader.choosePDF(relinking: pdf.document.id)
             } else {
                 reader.openDocument(pdf.document)
@@ -274,6 +291,7 @@ struct ContinueReading: View {
     }
 
     private func actionDescription(_ pdf: SavedPDF, featured: Bool) -> Text {
+        if let action = pdf.publisherAction { return Text("\(action), \(pdf.details)") }
         if pdf.savedUpdate { return Text("Resume saved copy, \(pdf.details)") }
         if featured && !pdf.needsLocation { return Text("Resume, \(pdf.details)") }
         return Text(verbatim: pdf.details)
@@ -285,7 +303,7 @@ struct ContinueReading: View {
     }
 }
 
-private struct ResumeStyle: ButtonStyle {
+struct ResumeStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
 

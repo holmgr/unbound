@@ -9,6 +9,7 @@ struct SavedPDF {
     let document: RecentDocument
     let download: LibraryDownload
     let needsLocation: Bool
+    let publisherRecovery: Bool
 
     var name: String { document.displayName }
 
@@ -86,6 +87,17 @@ struct SavedPDF {
     }
 
     var savedUpdate: Bool { update != nil && item?.canPin == true }
+
+    var managesRecovery: Bool { publisherRecovery && item?.canPin != true }
+
+    var publisherAction: String? {
+        if managesRecovery { return String(localized: "Manage…") }
+        switch item?.reuse {
+        case .connectionRequired: return String(localized: "Reconnect…")
+        case .onlineOnly: return String(localized: "Open Online…")
+        default: return nil
+        }
+    }
 
     struct Availability {
         var title: String
@@ -195,7 +207,8 @@ struct VisiblePDF<Content: View>: View {
         content(
             SavedPDF(
                 document: document, download: download,
-                needsLocation: reader.relinkTarget == document.id && reader.problem != nil)
+                needsLocation: reader.relinkTarget == document.id && reader.problem != nil,
+                publisherRecovery: reader.libraryID == nil && reader.publisherRecoveryDocument == document.id)
         )
         .task(id: request) {
             guard !Task.isCancelled else { return }

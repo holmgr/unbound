@@ -57,6 +57,7 @@ func ordinarySceneLinkedLibraryShowsPinsAndSavedStatusAndReopensWithoutARequest(
         try await fixture.open()
         let pinned = try #require(fixture.reader.display.reading?.document)
         _ = try await fixture.store.pin(pinned, enabled: true, permit: fixture.reader.session.permit())
+        fixture.clock.withLock { $0.addTimeInterval(60) }
         try await fixture.open(1)
         let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
         defer { scene.close() }
@@ -122,6 +123,15 @@ func ordinarySceneLinkedLibraryRechecksExpiryOnWakeAndKeepsThePinReachable() asy
         try scene.snapshot("linked-library-expired")
         #expect(scene.libraryValue("library.pinned.0")?.contains("Pinned offline") == false)
         #expect(scene.libraryValue("library.pinned.0")?.contains("Pin paused") == true)
+        #expect(scene.libraryValue("library.pinned.0")?.contains("Reconnect…") == true)
+        try #require(scene.element("library.done")?.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.hasPrefix("Reconnect…") == true
+        }
+        try scene.snapshot("continue-expired-480")
+        try #require(scene.element("resume.link.0")?.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.documentValue("open.publisher") == "manuals.example.com" }
+        #expect(scene.element("open.retry")?.accessibilityLabel?() == "Reconnect")
         #expect(fixture.server.requests.count == 1)
     }
 }
@@ -154,7 +164,11 @@ func ordinarySceneContinuesLinkedPDFsBesideLocalFilesAndNeverDisplaysTheQuery() 
         let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
         defer { scene.close() }
         try await scene.settle { scene.reader.library.recents.count == 4 }
-        try await scene.settle { scene.element("resume.link.0") != nil }
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Page 2 of 4") == true
+                && scene.documentValue("resume.link.1")?.contains("Connection required") == true
+                && scene.documentValue("resume.link.3")?.contains("Offline copy") == true
+        }
         let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
         for id in ["resume.link.0", "resume.link.1", "resume.file.2", "resume.link.3", "resume.all"] {
             let item = try #require(scene.element(id))
@@ -176,7 +190,21 @@ func ordinarySceneContinuesLinkedPDFsBesideLocalFilesAndNeverDisplaysTheQuery() 
         let pixels = try scene.snapshot("linked-continue")
         let frame = try #require(link.accessibilityFrame?())
         try scene.checkInk(in: frame, against: pixels, excludingLeading: 40, trailing: 28)
-        try #require(link.accessibilityPerformPress?() == true)
+        try #require(scene.element("resume.link.1")?.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("open.retry") != nil }
+        #expect(scene.documentValue("open.publisher") == "manuals.example.com")
+        #expect(fixture.server.requests.count == 3)
+        #expect(scene.documentValue("resume.link.0")?.hasPrefix("Resume") == true)
+        #expect(scene.documentValue("resume.link.1")?.hasPrefix("Manage") == true)
+        try scene.checkVisibleButtons([
+            "open.retry", "open.dismiss", "resume.link.0", "resume.link.1", "resume.file.2",
+            "resume.link.3", "resume.all", "welcome.open", "welcome.link",
+        ])
+        try scene.snapshot("continue-reconnect-480")
+        try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("open.retry") == nil }
+        #expect(scene.documentValue("resume.link.1")?.hasPrefix("Reconnect…") == true)
+        try #require(scene.element("resume.link.0")?.accessibilityPerformPress?() == true)
         try await scene.settle { scene.reader.display.reading?.document == active }
         #expect(scene.reader.display.reading?.anchor.page == 1)
         #expect(await scene.reader.finishWrites())
@@ -205,4 +233,52 @@ func ordinarySceneLinkedLibraryFindsTheActiveListAboveTheReadersOwnScrollView() 
     let link = try #require(scene.libraryRow("library.link.0"))
     #expect(link.accessibilityLabel?() == "A Field Guide to Tides" && link.accessibilityRole?() == .button)
     #expect(fixture.server.requests.count == 1)
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryReconnectsAnExpiredPinOnlyAfterHostDisclosure() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene.libraryCollection(additionalReplies: [
+            .init(404), .init(304, headers: ["Cache-Control": "must-revalidate, max-age=600"]),
+        ])
+        defer { fixture.close() }
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.waitForRecentCovers()
+        let pin = try #require(reader.library.pinnedLinks.last)
+        try #require(pin.host == "lab.example.com" && pin.position == nil)
+        reader.showLibrary()
+        try await scene.settle { scene.element("library.filter.pinned") != nil }
+        try #require(scene.element("library.filter.pinned")?.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            scene.libraryValue("library.pinned.2")?.contains("Pin paused") == true
+        }
+        let row = try #require(scene.libraryRow("library.pinned.2"))
+        #expect(scene.libraryValue("library.pinned.2")?.contains("Reconnect…") == true)
+        #expect(fixture.server.requests.count == 4)
+        try #require(row.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.documentValue("open.publisher") == "lab.example.com" }
+        #expect(reader.display.reading == nil && reader.libraryID == nil)
+        #expect(fixture.server.requests.count == 4)
+        try scene.checkVisibleButtons([
+            "open.retry", "open.dismiss", "resume.link.0", "resume.file.1", "resume.link.2",
+            "resume.link.3", "resume.all", "welcome.open", "welcome.link",
+        ])
+        try await scene.waitForRecentCovers()
+        try scene.snapshot("recover-pin-480")
+        try #require(scene.element("open.retry")?.accessibilityPerformPress?() == true)
+        try await scene.settle { reader.problem == .publisher(.missing) && !reader.isOpening }
+        #expect(scene.documentValue("open.publisher") == "lab.example.com")
+        #expect(reader.library.pinnedLinks.last?.id == pin.id && fixture.server.requests.count == 5)
+        try await scene.waitForRecentCovers()
+        try scene.snapshot("recover-pin-failed-480")
+        try #require(scene.element("open.retry")?.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            reader.display.reading?.document == pin.id && reader.link.item?.isPinned == true
+        }
+        #expect(reader.display.reading?.revision == pin.revision && reader.display.reading?.anchor.page == 1)
+        #expect(scene.element("open.publisher") == nil && fixture.server.requests.count == 6)
+        #expect(await reader.finishWrites())
+    }
 }
