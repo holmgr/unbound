@@ -868,3 +868,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryNamesAStaleOrFailedOfflinePin|ordinarySceneLibraryExplainsAFailedCheck|ordinarySceneLinkManagementSeparates|ordinarySceneLinkedLibrary|ordinarySceneContinuesLinked|ordinarySceneLibraryDropsAnOfflineClaim|libraryShowsTimeLimited|ordinarySceneFeaturesTheSaved|ordinarySceneLibraryReconnects|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneLibraryKeeps|privateLinkedLibrary|privateLibraryManages|LinkStatusTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Combined recovery and candidate at minimum height
+
+The second visual review identified a narrow status line with an older offline copy, an online-only update and inline recovery. The first 480 × 420 renders showed an ellipsis in both the timestamp and update label even though the accessible value was complete. A separate pixel assertion failed in Light and Dark. Reserve the line below Resume saved copy for the update when the available height is short. Both complete labels, host, saved page, four documents, open commands and recovery controls now fit. Resume reopened the correct copy at page two without another request. Inspected both appearances, including ordinary recovery and the same update without a banner. The three preview tests, 19 + 27 related tests and seven scenarios passed.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeepsTheSavedCopyAndOnlineUpdateLegibleDuringRecovery|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneKeepsTheEntireMixedList'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ContinueReadingTests|ResumeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryKeepsTheSavedCopy|ordinarySceneOnlineUpdateTakesNoAction|ordinarySceneOnlineWithdrawal|privateLinkedLibrary|privateLibraryManages|ReaderReconnectTests|SavedReviewTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

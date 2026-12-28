@@ -341,3 +341,57 @@ func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() as
         }
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryKeepsTheSavedCopyAndOnlineUpdateLegibleDuringRecovery() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
+            ])
+        defer { fixture.close() }
+        let reader = fixture.reader
+        reader.checkFocus { true }
+        for book in [LibrarySample.pier, .east, .survey] {
+            let url = fixture.root.appending(component: book.rawValue + ".pdf")
+            try book.data.write(to: url)
+            await reader.openFile(url).value
+            try await reader.display.go(to: 1, mode: .original)
+            try await #require(reader.remember()).value
+            try #require(await reader.finishWrites())
+            fixture.clock.withLock { $0.addTimeInterval(60) }
+        }
+        try await fixture.open()
+        try await reader.display.go(to: 1)
+        try #require(await reader.finishWrites())
+        let reading = try #require(reader.display.reading)
+        try await #require(reader.link.check()).value
+        try await fixture.scene.settle { reader.link.onlineUpdate != nil }
+        try FileManager.default.removeItem(at: fixture.root.appending(component: "Headland Survey.pdf"))
+        let welcome = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { welcome.close() }
+        let action = "resume.link.0"
+        try await welcome.settle { welcome.documentValue(action)?.contains("Page 2 of 4") == true }
+        try choose("resume.file.1", in: welcome)
+        try await welcome.settle { welcome.element("open.relink") != nil }
+        let value = try #require(welcome.documentValue(action))
+        #expect(value.contains("Resume saved copy") && value.contains("Online-only update"))
+        #expect(value.contains("Verified") && value.contains("manuals.example.com"))
+        try welcome.checkVisibleButtons([
+            "welcome.open", "welcome.link", action, "resume.file.1", "resume.file.2", "resume.file.3",
+            "resume.all", "open.relink", "open.retry", "open.dismiss",
+        ])
+        let pixels = try welcome.snapshot("continue-recover-update-480")
+        // Give the candidate its own line below the saved-copy action. Sharing
+        // one line with the verification date truncates both at minimum width.
+        let button = try #require(welcome.element(action)?.accessibilityFrame?())
+        let candidate = NSRect(x: button.minX, y: button.minY - 23, width: button.width, height: 18)
+        try welcome.checkInk(in: candidate, against: pixels, excludingLeading: 18, trailing: 18)
+        try choose(action, in: welcome)
+        try await welcome.settle { welcome.reader.display.reading?.document == reading.document }
+        #expect(welcome.reader.display.reading?.revision == reading.revision)
+        #expect(welcome.reader.display.reading?.anchor.page == 1 && fixture.server.requests.count == 2)
+    }
+}

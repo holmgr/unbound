@@ -174,12 +174,7 @@ struct ContinueReading: View {
                 }
                 HStack(spacing: wide ? 16 : 9) {
                     resume(pdf, large: wide)
-                    if let update = pdf.update {
-                        Label(update, systemImage: "arrow.triangle.2.circlepath")
-                            .font(wide ? .body.weight(.medium) : .callout.weight(.medium))
-                            .foregroundStyle(Color.libraryAction)
-                            .accessibilityHidden(true)
-                    }
+                    updateLabel(pdf, wide: wide)
                 }
                 .padding(.top, wide ? 22 : 10)
             }
@@ -205,21 +200,26 @@ struct ContinueReading: View {
                 .font(.callout)
                 .foregroundStyle(secondary)
                 if pdf.document.host != nil {
-                    HStack(spacing: 6) {
-                        AvailabilityLabel(status: pdf.availability, compact: true, contrast: contrast)
-                        if let update = pdf.update {
-                            Text(verbatim: update)
-                                .font(.callout.weight(.medium))
-                                .foregroundStyle(Color.libraryAction)
-                        }
-                    }
+                    AvailabilityLabel(status: pdf.availability, compact: true, contrast: contrast)
                 }
             }
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityHidden(true)
-            resume(pdf, large: false)
+            VStack(spacing: 6) {
+                resume(pdf, large: false)
+                updateLabel(pdf, wide: false)
+            }
+        }
+    }
+
+    @ViewBuilder private func updateLabel(_ pdf: SavedPDF, wide: Bool) -> some View {
+        if let update = pdf.update {
+            Label(update, systemImage: "arrow.triangle.2.circlepath")
+                .font(wide ? .body.weight(.medium) : .callout.weight(.medium))
+                .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
+                .accessibilityHidden(true)
         }
     }
 
