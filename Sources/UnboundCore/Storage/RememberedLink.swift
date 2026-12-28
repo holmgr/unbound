@@ -21,6 +21,17 @@ public struct RememberedLink: Identifiable, Sendable {
         return saved
     }
 
+    /// Only a verified, intact copy has a row timer for its reuse deadline.
+    /// Never leave time-limited coordinates in an unverified or unavailable row.
+    public func position(verifiedBy item: LibraryItem?) -> SavedPosition? {
+        guard let position else { return nil }
+        if policy.allowsQuotedAnchors { return position }
+        guard let item, item.id == id, item.revision == revision, item.canPin,
+            item.verifiedAt == policy.verifiedAt, item.freshUntil == policy.freshUntil
+        else { return nil }
+        return position
+    }
+
     let permit: SessionPermit
     package let lifetime: ListingLifetime
     fileprivate let name: String?

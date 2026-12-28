@@ -377,3 +377,25 @@ a body is missing are checked separately.
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|LinkedListTests|LibraryChangesTests|Remembered(File|Link)Tests|LinkRemovalTests|ForgetLocalTests|NetworkRefreshTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkManagementSceneTests|ContinueReadingTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|LibraryBrowsingTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · mounted expiry
+
+The reading reviewer’s missing-body case reproduced in a mounted Library.
+A synthetic link with a one-second revalidation interval kept announcing
+its page both before and after the clock advanced. A restricted position
+now needs a verified inspection of the same revision and deadline. This
+also covers failed inspections and pending work. A second intact row
+retains its position until its timer fires. Neither wake nor a clock
+notification drives the test. The two initial opens are the only requests.
+
+Atop `5adfbd5`, all 47 tests (16 + 20 + 11), three preview cases, strict
+formatting and seven scenarios passed. Inspected both appearances, including
+effective and paused pins and compact recovery. The desktop became available
+for the LibraryTests retry. Its native results follow separately.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkedLibraryRechecksExpiry|ordinarySceneKeepsTheEntireMixedList|ordinarySceneFeaturesTheSaved'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTests|LinkedLibrarySceneTests|RememberedLinkTests|LibraryPreviewTests|LinkedListTests|ContinueReadingTests|LinkStatusTests|LibraryRevisionTests|privateLinkedLibrary|privateLibraryManages'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+```

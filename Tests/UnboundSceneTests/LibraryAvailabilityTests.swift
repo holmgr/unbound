@@ -92,3 +92,46 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
         #expect(fixture.server.requests.count == 4)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func libraryShowsTimeLimitedCoordinatesOnlyWhileTheMountedCopyIsVerified() async throws {
+    let reply = LocalPublisher.Reply(
+        200, headers: ["Cache-Control": "must-revalidate, max-age=1"],
+        body: ReferenceManual.pdf(.original))
+    let fixture = try await PublisherScene(dark: false, replies: [reply, reply])
+    defer { fixture.close() }
+    fixture.reader.checkFocus { true }
+    try await fixture.open(host: "missing.example.com")
+    try await fixture.reader.display.go(to: 1)
+    #expect(await fixture.reader.finishWrites())
+    let directory = await fixture.store.files.directory
+    let bodies = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "body" }
+    try #require(bodies.count == 1)
+    try FileManager.default.removeItem(at: bodies[0])
+    try await fixture.open(1, host: "intact.example.com")
+    try await fixture.reader.display.go(to: 2)
+    #expect(await fixture.reader.finishWrites())
+
+    let scene = OrdinaryScene(dark: false, width: 480, height: 420, client: fixture.client)
+    defer { scene.close() }
+    try await scene.settle { scene.reader.library.linkedItems.count == 2 }
+    let entries = scene.reader.library.linkedItems
+    let missing = try #require(entries.firstIndex { $0.host == "missing.example.com" })
+    let intact = try #require(entries.firstIndex { $0.host == "intact.example.com" })
+    #expect(entries[missing].position?.page == 2 && entries[intact].position?.page == 3)
+    let absentRow = "library.link.\(missing)"
+    let readyRow = "library.link.\(intact)"
+    scene.reader.showLibrary()
+    try await scene.settle {
+        scene.libraryValue(absentRow)?.contains("Connection required") == true
+            && scene.libraryValue(readyRow)?.contains("Page 3 of 4") == true
+    }
+    #expect(scene.libraryValue(absentRow)?.contains("Page 2") == false)
+    fixture.clock.withLock { $0.addTimeInterval(1) }
+    // Leave the rows mounted. Neither a wake nor a clock change drives this refresh.
+    try await scene.settle { scene.libraryValue(readyRow)?.contains("Connection required") == true }
+    #expect(scene.libraryValue(absentRow)?.contains("Page 2") == false)
+    #expect(scene.libraryValue(readyRow)?.contains("Page 3") == false)
+    #expect(fixture.server.requests.count == 2)
+}

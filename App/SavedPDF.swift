@@ -25,8 +25,13 @@ struct SavedPDF {
         return host
     }
 
+    private var savedPosition: SavedPosition? {
+        if case .link(let entry) = document { return entry.position(verifiedBy: item) }
+        return document.position
+    }
+
     var section: String? {
-        guard let section = document.position?.section,
+        guard let section = savedPosition?.section,
             section.localizedCaseInsensitiveCompare(title) != .orderedSame,
             section.localizedCaseInsensitiveCompare(name) != .orderedSame
         else { return nil }
@@ -55,7 +60,7 @@ struct SavedPDF {
     }
 
     var position: String? {
-        guard let page = document.position?.page else { return nil }
+        guard let page = savedPosition?.page else { return nil }
         if let total = preview?.pageCount, total >= page {
             return String(localized: "Page \(page) of \(total)")
         }
@@ -63,11 +68,11 @@ struct SavedPDF {
     }
 
     var page: String? {
-        document.position.map { String(localized: "Page \($0.page)") }
+        savedPosition.map { String(localized: "Page \($0.page)") }
     }
 
     var progress: Double? {
-        guard let page = document.position?.page, let total = preview?.pageCount,
+        guard let page = savedPosition?.page, let total = preview?.pageCount,
             page <= total, total > 1
         else { return nil }
         return Double(page) / Double(total)
