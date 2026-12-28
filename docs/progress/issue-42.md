@@ -1098,3 +1098,59 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySe
 UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone|ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryShowsTheAuthorizedScanWithoutInventingASection'
 scripts/verify address
 ```
+
+## 28 December 2026 · M4 · Verification and handoff at `02f0a60`
+
+Thread Sanitizer passed 749 Swift tests (159 + 152 + 435 + 3) on the integrated
+code before the final test-only synchronization change. The five affected scene
+tests at `02f0a60` passed again under optimization, Address Sanitizer and Thread
+Sanitizer. The full core lane passed again with all 749 Swift tests, 24 driver
+tests and 41 supporting checks. Strict format, warnings as errors, redaction
+and 332 local links passed. The synthetic corpus reports are in
+`.build/Quality/20261228T184312Z-thread-no0flvze.txt` and
+`.build/Quality/20261228T184730Z-core-uv67nlxa.txt`.
+
+Reviewed the cumulative history and diff against `da01d08`. Since the verified
+app build at `faf21ba`, only three package scene test files and this log have
+changed. The five synthetic PDFs remain test resources only. No added dependency,
+persistent thumbnail store, schema change or relaxed gate. The renderer can
+cancel queued jobs before obtaining PDF bytes. An active synchronous Core Graphics
+draw must return before its result can be discarded. The post-draw checks for
+revocation, replacement and cancellation remain required.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/verify thread
+scripts/test-swift -c release -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone|ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryShowsTheAuthorizedScanWithoutInventingASection'
+scripts/test-swift --scratch-path .build/sanitizer-address --sanitize address --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone|ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryShowsTheAuthorizedScanWithoutInventingASection'
+scripts/test-swift --scratch-path .build/sanitizer-thread --sanitize thread --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone|ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryShowsTheAuthorizedScanWithoutInventingASection'
+scripts/verify core
+xcodebuild -checkFirstLaunchStatus
+scripts/verify ui LibraryTests
+scripts/verify ui WelcomeTests
+scripts/verify ui
+python3 scripts/check-markdown.py
+git diff --stat faf21ba..HEAD
+git diff --check da01d08..HEAD
+git log --reverse --oneline da01d08..HEAD
+```
+
+Xcode first-launch configuration passed. All three native attempts at
+`02f0a60` exited 75 before launch. The console was locked with the display
+asleep and inactive. No first audit marker, placement or occlusion evidence
+exists for these attempts. The earlier successful Welcome, Library keyboard
+and two populated accessibility runs predate the final contrast changes.
+On a free desktop rerun the two classes and full suite, including all four
+audits and active-window contrast. Keep those checks pending.
+
+The local `Unbound-Library-Review` gallery outside source control has 35 views.
+The gallery check decoded all 200 images in WebKit, including 12 baseline and
+12 target images, 170 final hosted renders and six earlier active-window images.
+Inspected the gallery at 1370, 930 and 390 points. The active captures are
+labeled separately. There are no private captures.
+
+Next review the visuals and finish native and manual gates. Live VoiceOver,
+Full Keyboard Access, physical Finder and Safari drops, desktop appearance and
+lock changes, hardware authorization, macOS 14 and provisioned TLS remain
+pending. No hosted CI, signing for distribution, personal profile access,
+installation, upgrade, push, publication or GitHub changes.
