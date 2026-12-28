@@ -328,18 +328,30 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func openEntry(_ entry: RememberedLink, from token: UUID? = nil) -> Task<Void, Never>? {
-        guard token == libraryID, library.contains(entry), !isOpening, !isRemembering,
-            linkDraft == nil, savedChange == nil, removal.prompt == nil,
+        openDocument(.link(entry), from: token)
+    }
+
+    @discardableResult
+    public func openDocument(_ document: RecentDocument, from token: UUID? = nil) -> Task<Void, Never>? {
+        guard token == libraryID, !isOpening, !isRemembering, linkDraft == nil,
+            savedChange == nil, removal.prompt == nil, token != nil || display.reading == nil,
             (try? session.permit()) != nil
         else { return nil }
-        if let token {
-            guard dismissLibrary(token) else { return nil }
-        } else if display.reading != nil {
-            return nil
+        let request: ReaderRequest
+        switch document {
+        case .file(let saved):
+            guard library.contains(saved) else { return nil }
+            request = .remembered(saved.id, restoring: false)
+        case .link(let entry):
+            guard library.contains(entry) else { return nil }
+            // Resume the default passage locally. If validation is required,
+            // show the host and wait for an explicit Reconnect.
+            request = .linked(entry.id, restoring: false, access: .restore)
         }
-        // Resume the default passage locally. If validation is required,
-        // show the host and wait for an explicit Reconnect.
-        return open(.linked(entry.id, restoring: false, access: .restore))
+        if let token {
+            guard browse(.select(document.id), from: token), dismissLibrary(token) else { return nil }
+        }
+        return open(request)
     }
 
     public private(set) var reconnectHost: String?

@@ -703,3 +703,120 @@ func recentMenuRejectsAnAuthorizedPrivateRowEvenWhileTheReaderIsUnlocked() async
     reader.session.lock()
     #expect(reader.menuRecents.isEmpty && reader.openRecent(item) == nil)
 }
+
+@Test @MainActor
+func librarySearchUsesOnlyAuthorizedNamesAndHostsAndStaysInItsWindow() async throws {
+    let p = try await ListProfile(.protected, count: 2)
+    defer { p.close() }
+    let one = try await p.link(1)
+    let two = try await p.link(2)
+    let reader = p.welcome
+    let list = reader.library
+    try await reader.session.unlock()
+    #expect(list.isLoading)
+    let url = p.root.appending(component: "Årets café 10.pdf")
+    try ReferenceManual.pdf(.original).write(to: url)
+    p.clock.withLock { $0.addTimeInterval(60) }
+    await p.reader.openFile(url).value
+    await p.reader.remember()?.value
+    let local = try #require(p.reader.rememberedDocument)
+    _ = try await p.store.pin(one, enabled: true, permit: p.reader.session.permit())
+    await reader.checkLibrary()
+    #expect(!list.isLoading && list.results.map(\.id) == [local, two, one])
+    #expect(list.count(.all) == 3 && list.count(.pinned) == 1)
+    #expect(list.count(.local) == 1 && list.count(.linked) == 2)
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    #expect(!reader.browse(.search("stale"), from: UUID()))
+    #expect(list.query.isEmpty && list.source == .all && list.order == .lastRead)
+    reader.browse(.search("   ÅRETS Café   "), from: panel)
+    #expect(list.results.map(\.id) == [local])
+    reader.browse(.search("v=2"), from: panel)
+    #expect(list.results.isEmpty)
+    reader.browse(.search("manuals.EXAMPLE"), from: panel)
+    #expect(list.results.map(\.id) == [two, one])
+    reader.browse(.filter(.local), from: panel)
+    #expect(list.results.isEmpty)
+    reader.browse(.filter(.pinned), from: panel)
+    #expect(list.results.map(\.id) == [one])
+    reader.browse(.search("Field Guide"), from: panel)
+    reader.browse(.filter(.linked), from: panel)
+    reader.browse(.sort(.title), from: panel)
+    #expect(list.results.map(\.id) == [two, one])
+    #expect(reader.browse(.select(one), from: panel))
+    #expect(!reader.browse(.select(local), from: panel))
+    #expect(list.selected(in: list.results) == one)
+    #expect(p.reader.library.query.isEmpty && p.reader.library.source == .all)
+    #expect(reader.dismissLibrary(panel))
+    reader.showLibrary()
+    #expect(!reader.browse(.search("stale"), from: panel))
+    #expect(list.query == "Field Guide" && list.source == .linked && list.order == .title)
+    #expect(list.selected(in: list.results) == one)
+    let last = try #require(reader.libraryID)
+    reader.session.lock()
+    #expect(list.query.isEmpty && list.source == .all && list.order == .lastRead)
+    #expect(!list.hasSelection && list.results.isEmpty)
+    try await reader.session.unlock()
+    reader.showLibrary()
+    #expect(!reader.browse(.search("stale"), from: last))
+    #expect(list.query.isEmpty && p.server.requests.count == 2)
+}
+
+@Test @MainActor
+func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let reader = p.welcome
+    let list = reader.library
+    await reader.checkLibrary()
+    #expect(!list.isLoading && list.results.isEmpty && list.count(.all) == 0)
+    var ids = [UUID]()
+    for name in ["Log 10", "Log 2", "Log 4", "Log 1"] {
+        p.clock.withLock { $0.addTimeInterval(60) }
+        let url = p.root.appending(component: name + ".pdf")
+        try ReferenceManual.pdf(.original).write(to: url)
+        await p.reader.openFile(url).value
+        await p.reader.remember()?.value
+        ids.append(try #require(p.reader.rememberedDocument))
+    }
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    reader.browse(.search("log"), from: token)
+    reader.browse(.filter(.local), from: token)
+    reader.browse(.sort(.title), from: token)
+    #expect(list.results.map(\.id) == [ids[3], ids[1], ids[2], ids[0]])
+    #expect(!list.hasSelection)
+    reader.browse(.next, from: token)
+    reader.browse(.previous, from: token)
+    #expect(list.selected(in: list.results) == ids[3])
+    reader.browse(.next, from: token)
+    #expect(list.selected(in: list.results) == ids[1])
+    reader.browse(.sort(.lastRead), from: token)
+    #expect(list.selected(in: list.results) == ids[1])
+    let chosen = try #require(list.results.last { $0.id == ids[1] })
+    try await #require(reader.openDocument(chosen, from: token)).value
+    #expect(reader.libraryID == nil && reader.rememberedDocument == ids[1])
+    reader.checkFocus { true }
+    p.clock.withLock { $0.addTimeInterval(60) }
+    try await reader.display.go(to: 2)
+    #expect(await reader.finishWrites())
+    try await p.waitForList { list.results.first?.id == ids[1] }
+    reader.showLibrary()
+    let fresh = try #require(reader.libraryID)
+    #expect(list.selected(in: list.results) == ids[1])
+    #expect(list.query == "log" && list.source == .local && list.order == .lastRead)
+    #expect(reader.openDocument(chosen, from: token) == nil)
+    #expect(reader.browse(.select(ids[3]), from: fresh))
+    #expect(reader.dismissLibrary(fresh))
+    try await p.reader.session.forgetLocal(ids[3], in: p.store)
+    reader.showLibrary()
+    try await p.waitForList { list.results.count == 3 }
+    #expect(list.selected(in: list.results) == ids[2])
+    for id in [ids[2], ids[1], ids[0]] {
+        try await p.reader.session.forgetLocal(id, in: p.store)
+    }
+    try await p.waitForList { list.results.isEmpty }
+    #expect(list.hasSelection && list.selected(in: list.results) == nil)
+    #expect(p.server.requests.isEmpty)
+}

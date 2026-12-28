@@ -35,6 +35,11 @@ public final class WindowLibrary {
     let session: WindowSession
     let store: LibraryStore?
     private let recovery: WindowRecovery
+    public private(set) var isLoading: Bool
+    public internal(set) var query = ""
+    public internal(set) var source = LibrarySource.all
+    public internal(set) var order = LibraryOrder.lastRead
+    var selection: LibrarySelection?
     public private(set) var linkedItems: [RememberedLink] = []
     public private(set) var linksUnavailable = false
     // Keep the last local snapshot for an existing reader's recovery controls.
@@ -52,9 +57,7 @@ public final class WindowLibrary {
     func recentDocuments(limit: Int) -> [RecentDocument] {
         let local = listedFiles.prefix(limit).map(RecentDocument.file)
         let linked = listedLinks.prefix(limit).map(RecentDocument.link)
-        let ordered = (local + linked).sorted {
-            $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
-        }
+        let ordered = (local + linked).sorted(by: RecentDocument.mostRecent)
         return Array(ordered.prefix(limit))
     }
 
@@ -127,6 +130,7 @@ public final class WindowLibrary {
         self.session = session
         self.store = store
         self.recovery = recovery
+        isLoading = store != nil
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
@@ -194,6 +198,7 @@ public final class WindowLibrary {
             if let files { localItems = files }
             filesUnavailable = files == nil
         }
+        isLoading = false
     }
 
     func refreshFiles() async throws {
@@ -223,6 +228,11 @@ public final class WindowLibrary {
     }
 
     func clear() {
+        isLoading = store != nil
+        query = ""
+        source = .all
+        order = .lastRead
+        selection = nil
         previewTail?.cancel()
         previewTail = nil
         recentWork?.cancel()

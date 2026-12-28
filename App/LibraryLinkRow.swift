@@ -2,13 +2,6 @@ import SwiftUI
 import UnboundCore
 import UnboundRendering
 
-extension RememberedLink {
-    var displayName: String {
-        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return title }
-        return host ?? String(localized: "Linked PDF")
-    }
-}
-
 struct LibraryLinkRow: View {
     let entry: RememberedLink
     let reader: ReaderWindow

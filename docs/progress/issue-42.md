@@ -121,3 +121,31 @@ for replay in local-restart linked-refresh linked-online linked-storage offline-
 
 Next verify transient search, sort, filtering and selection with independent
 window grants. Native and manual checks remain pending.
+
+## 28 December 2026 · M4 · listing and window context
+
+`79271b0` defers the storage inventory. In `7e8ede9`, a synthetic invalid
+local record after a successful startup reproduced a partial listing. Five
+assertions initially failed. Exclude stale files and menu actions, retain a
+healthy independent source, and suppress both sources when cold recovery
+fails. Reverse the fault to the link listing and retry both. The integrated
+check passed 34 tests (13 + 21). No catalog recovery safeguards changed.
+
+The commit with this entry adds authorized search, source counts, numeric
+title order, selection and guarded activation. Match only visible names and
+hosts. Keep prior row identities for nearest-neighbor restoration, never body
+data, and clear the query and identities on lock. The initial test build lacked
+the new APIs. The first local fixture needed to prepare its empty directory
+before writing. Both focused cases and all 63 related tests (11 + 49 + 3)
+passed, including protected isolation, a stale panel, duplicate names, an
+accented filename, hidden URL query, movement and removal. Strict formatting
+and all five scenarios passed.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|LinkedListTests|SaveRecoveryTests|ResumeSceneTests|LinkedLibrarySceneTests|privateLinkedLibrary|privateLibraryManages'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'librarySearchUses|librarySelectionFollows'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests|RememberedFileTests|ReaderReconnectTests|LibraryCollection|LinkedLibrarySceneTests|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|ReaderWindowTests'
+for replay in local-restart linked-refresh linked-online offline-version private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
+
+Next render both surfaces. Native focus, pixels and manual review pending.
