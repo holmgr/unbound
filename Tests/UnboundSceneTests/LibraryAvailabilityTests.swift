@@ -147,3 +147,60 @@ func libraryShowsTimeLimitedCoordinatesOnlyWhileTheMountedCopyIsVerified() async
     #expect(scene.libraryValue(readyRow)?.contains("Page 3") == false)
     #expect(fixture.server.requests.count == 2)
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneLibraryDropsAnOfflineClaimAfterResumeFindsAnUnusableBody(corrupt: Bool) async throws {
+    let reply = LocalPublisher.Reply(
+        200, headers: ["Cache-Control": "max-age=3600, must-revalidate"],
+        body: ReferenceManual.pdf(.original))
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(dark: dark, replies: [reply])
+        defer { fixture.close() }
+        fixture.reader.checkFocus { true }
+        try await fixture.open()
+        try await fixture.reader.display.go(to: 1)
+        try #require(await fixture.reader.finishWrites())
+        let document = try #require(fixture.reader.display.reading?.document)
+        _ = try await fixture.store.pin(document, enabled: true, permit: fixture.reader.session.permit())
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        let id = "resume.link.0"
+        try await scene.settle {
+            scene.documentValue(id)?.contains("Pinned offline") == true
+                && scene.documentValue(id)?.contains("Page 2 of 4") == true
+        }
+        try await fixture.scene.settle { fixture.value("link.status")?.contains("Pinned offline") == true }
+        let prior = try #require(scene.reader.library.linkedItems.first)
+        let artwork = try await fixture.store.inspectPreview(prior, permit: scene.reader.session.permit())
+        try #require(artwork.preview?.pageCount == 4)
+        let directory = await fixture.store.files.directory
+        let bodies = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        )
+        .filter { $0.pathExtension == "body" }
+        try #require(bodies.count == 1)
+        if corrupt {
+            try Data([0]).write(to: bodies[0])
+        } else {
+            try FileManager.default.removeItem(at: bodies[0])
+        }
+        try #require(scene.element(id)?.accessibilityPerformPress?() == true)
+        try await scene.settle {
+            scene.reader.publisherRecoveryDocument == document && scene.element("open.retry") != nil
+        }
+        #expect(artwork.preview?.image == nil && artwork.preview?.pageCount == nil)
+        try await scene.settle {
+            scene.documentValue(id)?.contains("Pin paused") == true
+                && scene.documentValue(id)?.contains("Connection required") == true
+        }
+        let value = try #require(scene.documentValue(id))
+        #expect(value.hasPrefix("Manage") && !value.contains("Pinned offline") && !value.contains("Page 2"))
+        #expect(scene.documentValue("open.publisher") == "manuals.example.com")
+        try await fixture.scene.settle { fixture.value("link.status") == "Connection required" }
+        #expect(fixture.reader.display.reading?.anchor.page == 1)
+        if !corrupt { try scene.snapshot("missing-offline-480") }
+        try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.documentValue(id)?.hasPrefix("Reconnect") == true }
+        #expect(fixture.server.requests.count == 1 && scene.reader.display.reading == nil)
+    }
+}

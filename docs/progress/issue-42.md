@@ -829,3 +829,13 @@ for replay in local-restart linked-refresh linked-storage private-lock reader-sm
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'continueReadingSupersedesASlowFileOpenWithoutContactingThePublisher'
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests|ReaderRequestTests|ReaderWindowTests|ReaderRestorationTests|ReaderRetentionTests|OpeningNavigationTests|ReaderLinkTests|ReaderReconnectTests|FileDropTests|LocalReviewTests|SavedReviewTests|continueReading|readerLibrary|readerRestore|abandonedOpens|libraryEntryDiscloses|stoppingAnOpeningTransfer'
 ```
+
+## 28 December 2026 · M4 · Missing downloads after inspection
+
+The second workflow review identified a stale offline claim after a previously verified body disappeared. Deleting and corrupting the synthetic download both reproduced retained artwork and a stale pinned label after Resume reached recovery. On a missing or corrupt reopen, invalidate the linked document under the current grant and let observers recheck it. Keep an already-open passage in place. Both hosted variants now show Connection required, Pin paused, the publisher and recovery controls, with no second publisher request or stale page coordinates. Inspected both 480 × 420 appearances. The affected 14 + 58 + 14 tests and seven replays passed.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryDropsAnOfflineClaim'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTests|ordinarySceneLibraryDropsAnOfflineClaim|libraryShowsTimeLimited|LibraryPreviewTests|LinkedListTests|LibraryChangesTests|RememberedLinkTests|privateLinkedLibrary|privateLibraryManages|ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ordinarySceneLibraryReconnects|opening.*Saved|OfflineTests|WindowLinkTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

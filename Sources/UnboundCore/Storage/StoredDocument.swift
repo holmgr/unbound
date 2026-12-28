@@ -341,7 +341,17 @@ extension WindowSession {
     {
         let grant = try permit()
         let ticket = try beginOpen()
-        let request = try await store.reopen(document, permit: grant, restoring: restoring ? id : nil)
+        let request: OpenPDF
+        do {
+            request = try await store.reopen(document, permit: grant, restoring: restoring ? id : nil)
+        } catch let failure as StorageFailure {
+            // The body can go missing after another window verified it. Retire
+            // that inspection before publishing recovery or accepting a retry.
+            if failure == .notFound || failure == .corrupt, (try? grant.require(store.scope)) != nil {
+                store.changes.changedLink(document, in: store)
+            }
+            throw failure
+        }
         try validate(grant)
         return try await open(request, ticket: ticket)
     }
