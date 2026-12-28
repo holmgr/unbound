@@ -42,9 +42,12 @@ case = os.environ['CASE']
 tests = ['WelcomeTests/testWelcome', 'ReaderTests/testA', 'ReaderTests/testB', 'LinkEntryTests/testAddressPanelAccessibility',
          'LibraryTests/testLibraryAndContinueReadingAccessibility',
          'WelcomeTests/testWelcomeAccessibility', 'WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen']
-tests += ['FileEventTests/testOpen', 'LocalReadingTests/testNewCase', 'LibraryTests/testNewCase',
+tests += ['FixtureTests/testSynthetic', 'PixelTests/testPixels',
+          'FileEventTests/testOpen', 'LocalReadingTests/testNewCase', 'LibraryTests/testNewCase',
           'BookmarkTests/testB', 'RememberedReadingTests/testR', 'ForgetFileTests/testF',
           'LinkEntryTests/testAddress', 'LocalUpdateTests/testUpdate']
+if case == 'missing-pixels':
+    tests.remove('PixelTests/testPixels')
 if case == 'missing-class':
     tests.remove('ForgetFileTests/testF')
 if 'build-for-testing' in args:
@@ -139,6 +142,11 @@ else:
             (self.root / "events").unlink()
         self.assertNotEqual(self.verify("library", case="missing-class").returncode, 0)
         self.assertNotEqual(self.verify("all,unknown").returncode, 0)
+
+    def test_full_selection_requires_the_classes_and_controls(self):
+        for selection in [(), ("all",), ("library,all",)]:
+            for case in ("missing-class", "missing-pixels"):
+                self.assertNotEqual(self.verify(*selection, case=case).returncode, 0)
 
     def test_all_wins_and_checks_launch_on_the_same_product(self):
         self.assertEqual(self.verify("links,all").returncode, 0)

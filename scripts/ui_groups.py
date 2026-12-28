@@ -16,14 +16,15 @@ GROUPS = set(CLASSES) | {"accessibility", "all"}
 
 
 def select(cases, selection):
-    if not selection:
-        return cases
     if selection.endswith("Tests"):
         return {case for case in cases if case.startswith(selection + "/")}
-    groups = set(selection.split(","))
+    groups = set(selection.split(",")) if selection else {"all"}
     if not groups <= GROUPS:
         raise SystemExit("Unknown UI group")
     if "all" in groups:
+        required = {"FixtureTests", "PixelTests"}.union(*CLASSES.values())
+        if not required <= {case.split("/")[0] for case in cases - AUDITS}:
+            raise SystemExit("Incomplete full Ordinary plan")
         return cases
     chosen = set()
     for group in groups:
