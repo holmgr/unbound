@@ -4,7 +4,8 @@ import Observation
 import Testing
 import UnboundCore
 import UnboundFixtures
-import UnboundRendering
+
+@testable import UnboundRendering
 
 @MainActor private final class ShelfOwner: SessionAuthenticating {
     let key = SymmetricKey(size: .bits256)
@@ -55,6 +56,59 @@ func readerLibraryChangesRefreshOtherReadersAndClearForgottenRetriesAndChoices()
     #expect(peer.finder.focus == nil && peer.finder.query.isEmpty && !peer.changes.isMonitoring)
     #expect(welcome.savedChange == nil && !welcome.canRetry && welcome.problem == nil)
     #expect(!peer.hasPendingWrites && !reader.hasPendingWrites)
+}
+
+@Test @MainActor
+func readerLibraryNeverPublishesSavedMetadataAcrossRemovalOrReauthorization() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root.appending(component: "library"), scope: .protected)
+    let owner = ShelfOwner()
+    let writer = ReaderWindow(session: WindowSession(scope: .protected, authenticator: owner), store: store)
+    let reader = ReaderWindow(session: WindowSession(scope: .protected, authenticator: owner), store: store)
+    defer {
+        writer.close()
+        reader.close()
+    }
+    try await writer.session.unlock()
+    for index in 1...2 {
+        let url = root.appending(component: "Survey \(index).pdf")
+        try ReferenceManual.pdf(.original).write(to: url)
+        await writer.openFile(url).value
+        await writer.remember()?.value
+    }
+    try await reader.session.unlock()
+    await reader.checkLibrary()
+    let library = reader.library
+    try #require(library.results.count == 2)
+    let removed = library.results[0]
+    let remaining = library.results[1]
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    try #require(reader.browse(.search("survey"), from: token))
+    try #require(reader.browse(.select(removed.id), from: token))
+
+    try await library.loadRecentFiles {
+        try await writer.session.forgetLocal(removed.id, in: store)
+        #expect(library.results.map(\.id) == [remaining.id])
+    }
+    #expect(library.results.map(\.id) == [remaining.id] && library.count(.local) == 1)
+    #expect(library.selected(in: library.results) == remaining.id)
+    #expect(reader.openDocument(removed, from: token) == nil)
+
+    try await library.loadRecentFiles {
+        reader.session.lock()
+        #expect(library.results.isEmpty && library.recents.isEmpty && library.query.isEmpty)
+        try await reader.session.unlock()
+    }
+    try #require(!reader.session.isLocked && reader.libraryID == nil)
+    #expect(!library.hasSelection && library.query.isEmpty && library.isLoading)
+    #expect(library.count(.all) == nil && library.recents.isEmpty && library.localItems.isEmpty)
+    #expect(remaining.displayName.isEmpty && remaining.position == nil)
+    await reader.checkLibrary()
+    #expect(library.results.map(\.id) == [remaining.id] && library.count(.all) == 1)
+    #expect(!library.hasSelection && reader.openDocument(remaining) == nil)
 }
 
 @Test @MainActor

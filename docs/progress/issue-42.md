@@ -576,3 +576,19 @@ tests (9 + 32 + 23), strict formatting and three driver scenarios passed.
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalReviewTests|SavedReviewTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|RememberedFileTests|LocalProgressTests|LibraryPreviewTests|LibraryChangesTests|LibraryKeyboardTests|LibraryBrowsingTests|ReaderRevisionTests|FileRemovalTests|ForgetLocalTests'
 for replay in local-restart private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · metadata arriving after revocation
+
+The workflow reviewer distinguished a concurrent refresh from a forced
+suspension between reading the catalog and publishing the rows. An
+internal optional observation at that boundary gets no payload. Tests
+now complete a real peer Forget after both reads, then lock and unlock
+during another read. The pending results do not restore a removed file,
+a search, a count or a selected row. A fresh read sees the survivor and
+rejects the old handle. No behavior change or private captures. The new
+test and a 47-test set (5 + 37 + 5), strict format and five replays passed.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|LinkedListTests|LocalReviewTests|LibraryPreviewTests|FileRemovalTests|LibraryAvailabilityTests|privateLinkedLibrary|privateLibraryManages|privateLibrarySearch'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

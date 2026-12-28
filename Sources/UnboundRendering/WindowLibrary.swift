@@ -189,7 +189,7 @@ public final class WindowLibrary {
         }
     }
 
-    func loadRecentFiles() async {
+    func loadRecentFiles(beforePublication: (@MainActor () async throws -> Void)? = nil) async rethrows {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
         listing = ticket
@@ -199,6 +199,9 @@ public final class WindowLibrary {
         let files = try? await store.localItems(permit: grant)
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
         let links = try? await store.linkedItems(permit: grant)
+        // A suspension here can race with removal or reauthorization.
+        // The observer receives no metadata and cannot skip validation.
+        try await beforePublication?()
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
         // Publish the completed listings in the same main-actor turn.
         // A more recent removal or publisher event owns its own list.
