@@ -68,6 +68,7 @@ public final class ReaderWindow: ReadingSurface {
             savedChange == nil, removal.prompt == nil, !pages.isPresented,
             (try? session.permit()) != nil
         else { return }
+        finder.dismiss()
         libraryID = UUID()
         storage.appear()
     }

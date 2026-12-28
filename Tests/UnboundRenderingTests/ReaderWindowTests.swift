@@ -6,6 +6,33 @@ import UnboundFixtures
 @testable import UnboundRendering
 
 @Test @MainActor
+func openingLibraryCancelsFindBeforeItCanMoveTheCoveredReader() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let reader = ReaderWindow(
+        session: WindowSession(scope: .ordinary), store: LibraryStore(root: root, scope: .ordinary))
+    defer { reader.close() }
+    let first = try await reader.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await reader.display.presentCurrent()
+    let focus = try #require(reader.display.focus)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    let pending = try reader.finder.search()
+    try #require(reader.finder.isSearching)
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    #expect(reader.finder.focus == nil && reader.finder.query.isEmpty && !reader.finder.isSearching)
+    await pending.value
+    #expect(reader.display.reading?.anchor == first.anchor && reader.display.focus?.id == focus.id)
+    #expect(reader.dismissLibrary(token))
+    #expect(try reader.session.perform(.inspect).anchor == first.anchor)
+    try reader.finder.begin()
+    try reader.finder.edit("Compare the two readings")
+    try await reader.finder.search().value
+    #expect(reader.display.reading?.anchor.page == 1)
+}
+
+@Test @MainActor
 func failedOpenCanBeRetriedWithoutDiscardingTheReadingOrAlteringTheSource() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
