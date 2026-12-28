@@ -37,7 +37,13 @@ class PolicyChecks(unittest.TestCase):
             with patch.dict(os.environ, GITHUB_SHA="candidate", GITHUB_EVENT_PATH=str(event),
                             GITHUB_OUTPUT=str(output), PLAN_RESULT="success", NATIVE_RESULT="skipped",
                             PLANNED_GROUPS="library,links"):
-                with patch.object(sys, "argv", ["pr_ui.py", "plan"]):
+                with patch.object(sys, "argv", ["pr_ui.py", "plan"]), patch.object(pr_ui, "api") as api:
+                    for current in (pull(), pull("ui: library"), dict(pull_request, merge_commit_sha="new")):
+                        api.return_value = current
+                        with self.assertRaises(SystemExit):
+                            pr_ui.main()
+                        self.assertFalse(output.exists())
+                    api.return_value = pull_request
                     pr_ui.main()
                 self.assertEqual(output.read_text(), "groups=library,links\nrequested=true\n")
                 with patch.object(sys, "argv", ["pr_ui.py", "check"]), patch.object(pr_ui, "api") as api:

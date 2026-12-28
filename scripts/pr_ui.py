@@ -22,9 +22,13 @@ def selection(pull):
     return "all" if "all" in groups else ",".join(sorted(groups))
 
 
-def require_current(sha, groups, result, current):
+def require_selection(sha, groups, current):
     if current["merge_commit_sha"] != sha or selection(current) != groups:
         sys.exit("Stale UI revision or selection")
+
+
+def require_current(sha, groups, result, current):
+    require_selection(sha, groups, current)
     if groups and result != "success":
         sys.exit("Missing successful native verification")
 
@@ -77,6 +81,9 @@ def main():
     requested = relevant(event["action"], event.get("label", {}).get("name"))
     print(f"Merge {sha}, UI groups {groups or 'none'}")
     if sys.argv[1:] == ["plan"]:
+        # A late plan (including a rerun) must not cancel newer native work.
+        if requested:
+            require_selection(sha, groups, api(f"pulls/{event['number']}"))
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"groups={groups}", file=output)
             print(f"requested={str(requested).lower()}", file=output)
