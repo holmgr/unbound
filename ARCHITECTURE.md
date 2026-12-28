@@ -21,6 +21,12 @@ Use SQLite for transactional metadata and immutable managed files for eligible l
 
 **Conflict order** Locked sessions deny access first. Storage and reuse restrictions outrank pinning, history and refresh preferences. Within permitted content, preserve the displayed revision until explicit acceptance. Keep the ordinary session independent of private activity.
 
+## Saved PDFs
+
+`WindowLibrary` keeps a query, source, ordering and selected document within one authorized window. Continue Reading uses the four most recently read documents across sources. Both surfaces use the focused saved position for the default revision. Browsing never changes that revision. Incomplete listings offer recovery without claiming a count for an unavailable source. A failed catalog recovery blocks both listings.
+
+`LibraryDownload` queues one visible inspection at a time per window. It renders a local cover only from the matching open snapshot. A linked cover uses the same eligible, verified bytes as the offline check. Browsing never resolves a file grant, contacts a publisher or writes a thumbnail. The store invalidates a document's listing on removal or policy and body changes. A reused cell, expired grant or changed revision must discard late results. Lock also clears the search editor and per-window choices.
+
 ## Review follow-through
 
 Both preimplementation reviews are incorporated in these rules. Multi-window closure and external replacement are covered by 001. Both renderer prototypes, private file staging and password fallback are gated by 002. Expiry and restricted revisions are covered by 003. Real relaunch tests are in 004. Extraction scores, controlled HTTPS, private evidence restrictions, conditional export checks and reference-work usability trials are in TESTING.md.

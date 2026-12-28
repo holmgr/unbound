@@ -919,3 +919,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 for replay in local-restart reader-smoke linked-refresh; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 for scene in library reader open-url find bookmarks; do scripts/ui preview "$scene" || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Reader and verification guidance
+
+Documented the Library shortcut and local consent, default revision and preview boundaries, and manual keyboard and accessibility checks. Updated the M4 scope without changing a release gate. All four Markdown controls and 332 local links passed. The ordinary review set at `fbe4ad1` passed 39 tests and emitted 170 images in a fresh directory, separate from private assertions. The independent review and broad integration lanes are in progress.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|ordinarySceneCollectionLayout|ordinarySceneFeaturesTheSaved|ordinarySceneKeepsTheEntireMixedList|ordinarySceneExplainsOptIn|ordinarySceneContinueReading|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneSavedLinkNames|ordinarySceneLinkManagementSeparates|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction'
+python3 Tests/Checks/markdown.py
+python3 scripts/check-markdown.py
+```
