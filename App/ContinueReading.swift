@@ -253,8 +253,7 @@ struct ContinueReading: View {
         }
         .documentHelp(pdf.name)
         .accessibilityLabel(Text(verbatim: pdf.name))
-        .accessibilityValue(
-            index == 0 && !pdf.needsLocation ? Text("Resume, \(pdf.details)") : Text(verbatim: pdf.details))
+        .accessibilityValue(actionDescription(pdf, featured: index == 0))
         switch pdf.document {
         case .file(let file):
             button
@@ -266,6 +265,12 @@ struct ContinueReading: View {
         case .link:
             button.accessibilityIdentifier("resume.link.\(index)")
         }
+    }
+
+    private func actionDescription(_ pdf: SavedPDF, featured: Bool) -> Text {
+        if pdf.savedUpdate { return Text("Resume saved copy, \(pdf.details)") }
+        if featured && !pdf.needsLocation { return Text("Resume, \(pdf.details)") }
+        return Text(verbatim: pdf.details)
     }
 
     private func forget(_ id: UUID) {

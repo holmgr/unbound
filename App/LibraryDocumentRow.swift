@@ -53,7 +53,10 @@ struct LibraryDocumentRow: View {
                 .buttonStyle(.plain)
                 .documentHelp(pdf.name)
                 .accessibilityLabel(Text(verbatim: pdf.name))
-                .accessibilityValue(Text(verbatim: pdf.details))
+                .accessibilityValue(
+                    pdf.savedUpdate
+                        ? Text("Opens saved copy, \(pdf.details)") : Text(verbatim: pdf.details)
+                )
                 .accessibilityIdentifier(identifier)
                 actions(pdf)
             }

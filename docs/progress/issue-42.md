@@ -264,3 +264,26 @@ for replay in local-restart linked-refresh linked-online linked-storage offline-
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
 scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
 ```
+
+## 28 December 2026 · M4 · Revision choice
+
+Following `97a4425`, exercised actual paired updates in two windows. Wait
+for pin verification before the fixture requests its manual check. Four
+assertions initially failed because accessibility values omitted which
+revision would open. The first 880-point render also truncated the guide
+title beside the update text. Move the update under availability. Identify
+the saved copy for VoiceOver only after it has been checked.
+
+In both appearances at 480 and 880 points the first guide shows page 2 of 4.
+Resume and Later keep the exact saved position through a new session and
+store. View Update alone moves the passage to page 3 of 5. The other window
+keeps the original, with two requests total. Inspected both sizes and the
+mixed collection again. Three focused and 88 related tests (23 + 52 + 13),
+strict formatting and seven replays passed. LibraryTests remains blocked (75).
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeepsTheDeferred|ordinarySceneFeaturesTheSaved|ordinarySceneLibraryDisplaysTheMixed'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeepsTheDeferred|ReaderRevisionTests|ReaderReconnectTests|LinkUpdateTests|SavedLinkSceneTests|LinkedLibrarySceneTests|ContinueReadingTests|LibraryPreviewTests|LinkedListTests|SavedUpdateTests|SavedActivationTests|privateLinkedLibrary'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+```

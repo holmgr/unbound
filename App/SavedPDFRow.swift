@@ -47,10 +47,11 @@ struct ReadingLine: View {
 struct AvailabilityLabel: View {
     let status: SavedPDF.Availability
     var compact = false
+    var update: String?
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: compact ? 1 : 3) {
             HStack(spacing: 5) {
                 Image(systemName: status.icon)
                     .font(.system(size: compact ? 11 : 12, weight: .medium))
@@ -63,6 +64,15 @@ struct AvailabilityLabel: View {
                 Text(verbatim: detail)
                     .font(.system(size: compact ? 11 : 12))
                     .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+            }
+            if let update {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .accessibilityHidden(true)
+                    Text(verbatim: update)
+                }
+                .font(.system(size: compact ? 11 : 12, weight: .medium))
+                .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
             }
         }
         .lineLimit(1)
@@ -80,17 +90,9 @@ struct SavedPDFRow: View {
         HStack(spacing: compact ? 11 : 16) {
             PDFCover(pdf: pdf, width: compact ? 34 : 50, height: compact ? (recent ? 39 : 44) : 54)
             VStack(alignment: .leading, spacing: compact ? 2 : 5) {
-                HStack(spacing: 6) {
-                    Text(verbatim: pdf.title)
-                        .font(.system(size: compact ? 13 : 15, weight: .semibold))
-                        .truncationMode(.middle)
-                    if let update = pdf.update {
-                        Label(update, systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.libraryAction)
-                            .fixedSize()
-                    }
-                }
+                Text(verbatim: pdf.title)
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                    .truncationMode(.middle)
                 HStack(spacing: 5) {
                     Text(verbatim: subtitle)
                         .truncationMode(.middle)
@@ -127,7 +129,7 @@ struct SavedPDFRow: View {
                             .foregroundStyle(secondary)
                     }
                 } else {
-                    AvailabilityLabel(status: pdf.availability, compact: compact)
+                    AvailabilityLabel(status: pdf.availability, compact: compact, update: pdf.update)
                 }
             }
             .frame(width: compact ? nil : 160, alignment: compact ? .trailing : .leading)
