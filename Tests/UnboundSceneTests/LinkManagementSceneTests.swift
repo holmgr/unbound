@@ -91,3 +91,55 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         #expect(fixture.server.requests.count == 1)
     }
 }
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "max-age=60", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(404),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        fixture.reader.checkFocus { true }
+        try await fixture.reader.display.go(to: 1)
+        #expect(await fixture.reader.finishWrites())
+        let reading = try #require(fixture.reader.display.reading)
+        let verified = fixture.now.formatted(date: .numeric, time: .shortened)
+        fixture.clock.withLock { $0.addTimeInterval(3600) }
+        let attempted = fixture.now.formatted(date: .abbreviated, time: .shortened)
+        try await #require(fixture.reader.link.check()).value
+        try await fixture.scene.settle { fixture.reader.link.item?.lastFailure == .notFound }
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle {
+            scene.documentValue("resume.link.0")?.contains("Page 2 of 4") == true
+        }
+        let resume = try #require(scene.documentValue("resume.link.0"))
+        #expect(resume.contains("Offline copy") && resume.contains(verified))
+        #expect(resume.contains("Last check failed") && resume.contains("PDF not found"))
+        try scene.snapshot("continue-failed-check-480")
+        scene.reader.showLibrary()
+        try await scene.settle { scene.libraryValue("library.link.0")?.contains("Page 2 of 4") == true }
+        let checked = try #require(scene.libraryValue("library.link.0"))
+        #expect(checked.contains("Last check failed") && checked.contains(verified))
+        #expect(!checked.contains("Connection required"))
+        try scene.snapshot("library-failed-check-480")
+        try await scene.chooseManagement("library.link.0.manage")
+        try await scene.settle { scene.documentValue("manage.offline")?.contains(verified) == true }
+        let problem = try #require(scene.documentValue("manage.lastFailure"))
+        #expect(problem.contains("PDF not found") && problem.contains(attempted))
+        try scene.checkVisibleButtons(["manage.back", "manage.forget", "manage.download"])
+        try scene.snapshot("manage-failed-check-480")
+        try await scene.chooseManagement("manage.back")
+        try await scene.chooseManagement("library.link.0")
+        try await scene.settle { scene.reader.display.reading?.document == reading.document }
+        #expect(scene.reader.display.reading?.revision == reading.revision)
+        #expect(scene.reader.display.reading?.anchor == reading.anchor && fixture.server.requests.count == 2)
+        #expect(await scene.reader.finishWrites())
+    }
+}

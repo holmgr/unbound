@@ -104,6 +104,7 @@ struct SavedPDF {
         var icon: String
         var color: Color
         var detail: String?
+        var checkFailed = false
     }
 
     var availability: Availability {
@@ -130,7 +131,8 @@ struct SavedPDF {
             let date = item.verifiedAt.formatted(date: .numeric, time: .shortened)
             return Availability(
                 title: String(localized: "Offline copy"), icon: summary.icon,
-                color: .libraryOffline, detail: String(localized: "Verified \(date)"))
+                color: .libraryOffline, detail: String(localized: "Verified \(date)"),
+                checkFailed: item.lastFailure != nil && update == nil)
         case .offline:
             return Availability(title: summary.title, icon: summary.icon, color: .libraryOffline)
         case .offlineUntil(let deadline):
@@ -138,7 +140,8 @@ struct SavedPDF {
             return Availability(
                 title: item.isPinned
                     ? String(localized: "Pinned offline until") : String(localized: "Offline until"),
-                icon: summary.icon, color: .libraryOffline, detail: time)
+                icon: summary.icon, color: .libraryOffline, detail: time,
+                checkFailed: item.lastFailure != nil && update == nil)
         case .connectionRequired, .onlineOnly:
             return Availability(
                 title: summary.title, icon: item.pinRequested ? "pin.slash" : summary.icon,
@@ -158,9 +161,10 @@ struct SavedPDF {
             if item?.pinRequested == true && item?.isPinned == false {
                 parts.append(String(localized: "Pin paused"))
             }
-            parts += [
-                full, update, String(localized: "Checked \(when)"), schedule, item?.lastFailure?.summary,
-            ]
+            parts += [full, update, String(localized: "Checked \(when)"), schedule]
+            if let failure = item?.lastFailure {
+                parts.append(String(localized: "Last check failed, \(failure.summary)"))
+            }
         } else if needsLocation {
             parts.append(status.title)
         }

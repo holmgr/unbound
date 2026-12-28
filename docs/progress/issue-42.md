@@ -513,3 +513,21 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OnlineCheckTests|OnlineOpeningTests|PolicyRevocationTests|RememberedLinkTests|SavedLinkSceneTests|ReaderReconnectTests|LibraryPreviewTests|LinkedLibrarySceneTests|LibraryRevisionTests|LinkedListTests|WindowLinkTests|ReturningPublisherTests'
 for replay in linked-refresh linked-online linked-storage offline-version private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · failed check versus ordinary staleness
+
+At `86f9b6c`, both surfaces omitted visible failure details and the new
+Manage assertion found no last attempt. Explicitly label the failed check
+when there is no competing update, retain the successful verification date
+or deadline, and include the reason and attempt time in Manage. The row
+description always includes any failure. A synthetic 404 an hour after
+verification left the prior PDF readable at page 2 without a third request.
+The four focused previews and 79 related tests (32 + 42 + 5), strict format
+and seven scenarios passed. Inspected both appearances, including removal,
+the open-document refusal and the separate Forget action at 480 × 420.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryExplainsAFailedCheck|ordinarySceneLinkManagementSeparates|ordinarySceneContinuesLinked|ordinarySceneLibraryReconnectsAnExpiredPin'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkManagementSceneTests|LinkStatusTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkUpdateTests|SavedLinkSceneTests|LibraryAvailabilityTests|ContinueReadingTests|LinkedListTests|NetworkRefreshTests|ReaderReconnectTests|privateLinkedLibrary|privateLibraryManages'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

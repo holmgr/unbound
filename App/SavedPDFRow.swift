@@ -76,6 +76,11 @@ struct AvailabilityLabel: View {
                 .font(.system(size: compact ? 11 : 12))
                 .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
             }
+            if status.checkFailed {
+                Label("Last check failed", systemImage: "exclamationmark.triangle")
+                    .font(.system(size: compact ? 11 : 12, weight: .medium))
+                    .foregroundStyle(contrast == .increased ? .primary : Color.libraryWarning)
+            }
             if let update {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.triangle.2.circlepath")
