@@ -229,3 +229,38 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryBrowsingTests|o
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · Keyboard return
+
+`fcdd810` introduced the new listing. In this step the hosted keyboard
+round trip initially failed at the first Down Arrow. A SwiftUI toolbar
+button also failed to take focus or activate with Space. A native NSButton
+now joins the window's responder chain. The first arrow moves focus from
+NSSearchField into the native table. Subsequent arrows, Return and Escape
+were delivered as key events to the window. Keep selection by document ID
+and scroll on a change of rank. The long-list test initially failed when Up
+Arrow targeted the last row outside the viewport. It now restores the 13th
+of 14 files in title order, follows the next neighbor on removal and focuses
+the field after removal of all results in another window.
+
+The five targeted cases passed. Compared both appearances with the focused
+return reference. East reopened at page 3 and moved above West after
+intentional navigation, with four requests throughout. Verified Space and
+Escape on Done, escape from a list and a populated editor, Storage return,
+toolbar accessibility and unobscured button frames at 480 points.
+
+A broad invocation exited 1 after reporting 65 passes without a location
+or second report. The remaining filter passed all 23 separately. The same
+combined invocation then passed all 88 (65 + 23). Cause unconfirmed. Keep
+watch through integration. Strict formatting, seven scenarios and the native
+test build passed. The native shortcut test below is pending (desktop guard
+75). The offscreen test exercises the same command directly for presentation.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryReturnsToTheSame|ordinarySceneLibraryToolbarHides|ordinarySceneLibraryRestoresTheScrolled|ordinarySceneLibraryDisplaysTheMixed|ordinarySceneLibraryReadsOnlyBodies'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryBrowsingTests|ordinarySceneLibraryDisplaysTheMixed|ordinarySceneLibraryReadsOnlyBodies|ordinarySceneLibrarySearchMatches|privateLibraryClearsTheNative|LinkedListTests|LibraryChangesTests|ResumeSceneTests|ContinueReadingTests|LinkedLibrarySceneTests|LibraryStorageSceneTests|LinkManagementSceneTests|PrivateReaderTests|SavedLinkSceneTests|ReaderControlsTests|RemovalSceneTests|ordinarySceneLibraryReturnsToTheSame|ordinarySceneLibraryToolbarHides|ordinarySceneLibraryRestoresTheScrolled|FindSceneTests|BookmarkSceneTests|PrivateWindowsTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+```

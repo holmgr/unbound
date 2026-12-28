@@ -6,6 +6,7 @@ import UnboundRendering
 struct LibrarySearchField: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
+    let focusList: () -> Void
 
     func makeNSView(context: Context) -> Field {
         let field = Field(frame: .zero)
@@ -33,6 +34,7 @@ struct LibrarySearchField: NSViewRepresentable {
         }
         field.reader = reader
         field.token = token
+        field.focusList = focusList
         if field.stringValue != reader.library.query { field.stringValue = reader.library.query }
     }
 
@@ -41,6 +43,7 @@ struct LibrarySearchField: NSViewRepresentable {
     final class Field: NSSearchField, NSSearchFieldDelegate, ReadingSurface {
         weak var reader: ReaderWindow?
         var token: UUID?
+        var focusList: (() -> Void)?
 
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
@@ -49,6 +52,27 @@ struct LibrarySearchField: NSViewRepresentable {
         }
 
         func controlTextDidChange(_ notification: Notification) { changed() }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard let reader, let token, reader.libraryID == token, !textView.hasMarkedText() else {
+                return false
+            }
+            switch command {
+            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+                let down = command == #selector(NSResponder.moveDown(_:))
+                if reader.browse(down ? .next : .previous, from: token) { focusList?() }
+            case #selector(NSResponder.insertNewline(_:)):
+                let rows = reader.library.results
+                let selected = reader.library.selected(in: rows)
+                if let row = rows.first(where: { $0.id == selected }) ?? rows.first {
+                    reader.activateLibraryDocument(row, from: token)
+                }
+            case #selector(NSResponder.cancelOperation(_:)):
+                reader.dismissLibrary(token)
+            default: return false
+            }
+            return true
+        }
 
         @objc func changed() {
             guard let token, let reader, reader.browse(.search(stringValue), from: token) else {
@@ -60,6 +84,7 @@ struct LibrarySearchField: NSViewRepresentable {
         func clearReading() {
             token = nil
             reader = nil
+            focusList = nil
             clearTransientEditor()
             recentSearches = []
         }

@@ -8,7 +8,8 @@ struct LibraryPanel: View {
     let token: UUID
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.usesWindowToolbar) private var toolbar
-    @FocusState private var done: Bool
+    private enum Focus { case done, list, search }
+    @FocusState private var focus: Focus?
     @AccessibilityFocusState private var heading: Bool
 
     private var library: WindowLibrary { reader.library }
@@ -55,6 +56,7 @@ struct LibraryPanel: View {
                         let rows = library.results
                         if rows.isEmpty {
                             empty
+                                .onAppear { if library.hasSelection { focus = .search } }
                         } else {
                             documents(rows, compact: compact)
                                 .padding(.horizontal, inset - 8)
@@ -72,12 +74,15 @@ struct LibraryPanel: View {
         .toolbar {
             if toolbar {
                 ToolbarItem(placement: .primaryAction) { storage }
-                ToolbarItem(placement: .confirmationAction) { doneButton }
+                ToolbarItem(placement: .confirmationAction) {
+                    LibraryDoneButton(reader: reader, token: token)
+                }
             }
         }
         .onAppear {
-            done = true
+            guard !library.hasSelection || unavailable else { return }
             heading = true
+            if !toolbar { focus = .done }
         }
     }
 
@@ -97,7 +102,8 @@ struct LibraryPanel: View {
     private var doneButton: some View {
         Button("Done") { reader.dismissLibrary(token) }
             .keyboardShortcut(.cancelAction)
-            .focused($done)
+            .focusable(true, interactions: .edit)
+            .focused($focus, equals: .done)
             .accessibilityIdentifier("library.done")
     }
 
@@ -110,8 +116,9 @@ struct LibraryPanel: View {
                     .accessibilityFocused($heading)
                     .accessibilityIdentifier("library.title")
                 Spacer(minLength: 0)
-                LibrarySearchField(reader: reader, token: token)
+                LibrarySearchField(reader: reader, token: token) { focus = .list }
                     .frame(minWidth: 125, maxWidth: compact ? 190 : 220)
+                    .focused($focus, equals: .search)
                 if !toolbar {
                     if compact {
                         storage.labelStyle(.iconOnly)
@@ -147,20 +154,61 @@ struct LibraryPanel: View {
     }
 
     private func documents(_ rows: [RecentDocument], compact: Bool) -> some View {
-        GeometryReader { proxy in
-            List(rows) { document in
-                LibraryDocumentRow(
-                    reader: reader, token: token, document: document, compact: compact,
-                    viewport: proxy.frame(in: .global)
-                )
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
+        let current = library.selected(in: rows)
+        let selection = Binding<UUID?>(
+            get: { library.selected(in: rows) },
+            set: { if let id = $0 { reader.browse(.select(id), from: token) } })
+        return ScrollViewReader { scroll in
+            GeometryReader { proxy in
+                List(rows, selection: selection) { document in
+                    LibraryDocumentRow(
+                        reader: reader, token: token, document: document, compact: compact,
+                        viewport: proxy.frame(in: .global)
+                    )
+                    .tag(document.id)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .background {
+                        if current == document.id {
+                            let shape = RoundedRectangle(cornerRadius: 8)
+                            shape.fill(Color.libraryFill.opacity(0.17))
+                                .overlay {
+                                    if focus == .list {
+                                        shape.strokeBorder(Color.libraryAction, lineWidth: 2)
+                                    }
+                                }
+                                .padding(.horizontal, 1)
+                                .background(.background, ignoresSafeAreaEdges: [])
+                                .padding(.horizontal, -8)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, compact ? 60 : 72)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel("Saved PDFs")
+                .accessibilityIdentifier("library.list")
+                .focused($focus, equals: .list)
+                .onKeyPress(.return) {
+                    let id = selection.wrappedValue
+                    guard let row = rows.first(where: { $0.id == id }) else {
+                        return .ignored
+                    }
+                    reader.activateLibraryDocument(row, from: token)
+                    return .handled
+                }
+                .task {
+                    // Let the toolbar and table join the window before directing focus.
+                    await Task.yield()
+                    guard !Task.isCancelled, reader.libraryID == token,
+                        selection.wrappedValue != nil
+                    else { return }
+                    focus = .list
+                }
+                .onChange(of: rows.firstIndex { $0.id == current }, initial: true) { _, index in
+                    if let index { scroll.scrollTo(rows[index].id) }
+                }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, compact ? 60 : 72)
-            .scrollContentBackground(.hidden)
-            .accessibilityLabel("Saved PDFs")
-            .accessibilityIdentifier("library.list")
         }
     }
 

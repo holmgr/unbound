@@ -2,6 +2,17 @@ import SwiftUI
 import UnboundCore
 import UnboundRendering
 
+extension ReaderWindow {
+    func activateLibraryDocument(_ document: RecentDocument, from token: UUID) {
+        if relinkTarget == document.id, problem != nil {
+            guard browse(.select(document.id), from: token), dismissLibrary(token) else { return }
+            choosePDF(relinking: document.id)
+        } else {
+            openDocument(document, from: token)
+        }
+    }
+}
+
 struct LibraryDocumentRow: View {
     let reader: ReaderWindow
     let token: UUID
@@ -33,14 +44,7 @@ struct LibraryDocumentRow: View {
         VisiblePDF(reader: reader, document: document, visible: visible) { pdf in
             HStack(spacing: compact ? 7 : 12) {
                 Button {
-                    if pdf.needsLocation, reader.relinkTarget == document.id {
-                        guard reader.browse(.select(document.id), from: token),
-                            reader.dismissLibrary(token)
-                        else { return }
-                        reader.choosePDF(relinking: document.id)
-                    } else {
-                        reader.openDocument(document, from: token)
-                    }
+                    reader.activateLibraryDocument(document, from: token)
                 } label: {
                     SavedPDFRow(pdf: pdf, compact: compact)
                         .frame(maxWidth: .infinity, minHeight: compact ? 60 : 72)
