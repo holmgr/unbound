@@ -50,6 +50,7 @@ extension OrdinaryScene {
             #expect(available.contains(frame))
         }
         #expect(element("library.sort")?.accessibilityRole?() == .popUpButton)
+        #expect(element("library.sort")?.accessibilityLabel?() == "Sort PDFs")
         #expect(element("library.search") != nil)
         #expect(element("library.title") != nil && element("resume.all") == nil)
     }

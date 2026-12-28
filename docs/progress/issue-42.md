@@ -710,3 +710,33 @@ scripts/verify ui WelcomeTests
 scripts/verify ui LibraryTests/testLibraryCoversCurrentReadingAndReopensTheSavedPDF
 scripts/verify ui WelcomeTests/testWelcomeInBothAppearances
 ```
+
+## 28 December 2026 · M4 · accessible sort menu
+
+The SwiftUI menu returned its name twice and failed the new exact
+label assertion at all six sizes and appearances. Removing the
+redundant label fixed the name, but a full native audit still reported
+a missing action for the pop-up in Light and Dark. An AppKit pop-up
+keeps the existing command and supplies the native menu actions.
+The audit now accepts the menu.
+
+An AppKit cell in a hidden window does not report focus as a SwiftUI
+element does. The hosted check requires that the exact cell in the
+accessibility tree belongs to the window's first responder in both
+directions. The native keyboard case now opens the menu with Space,
+closes it with Escape, returns to search using Shift-Tab and retains
+the existing mouse and reorder checks. Passed in 54.7 s at
+`tmptob44m6b/focused.xcresult`. Passed 50 related tests, seven
+scenarios, strict format and the ordinary toolbar previews. Inspected
+the menu in both appearances at 480 and 880 pt.
+
+The new populated-screen audit remains under investigation. Its
+Dark title and location-dependent text findings are separate from
+the sort action. No audit exceptions have been made.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectionLayout|LibraryKeyboardTests|ordinarySceneLibrary|LibraryActionTests|LibraryBrowsingTests|LibraryLayoutTests|LinkedListTests|LibraryChangesTests|privateLinkedLibrary|privateLibraryClears'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+```

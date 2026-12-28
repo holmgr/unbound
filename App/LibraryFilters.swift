@@ -139,22 +139,45 @@ struct LibrarySortMenu: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(Color.librarySecondary)
                 .accessibilityHidden(true)
-            Picker(
-                "Sort PDFs",
-                selection: Binding(
-                    get: { reader.library.order },
-                    set: { reader.browse(.sort($0), from: token) })
-            ) {
-                Text("Last read").tag(LibraryOrder.lastRead)
-                Text("Title").tag(LibraryOrder.title)
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .focused(focus, equals: .sort)
-            .accessibilityLabel("Sort PDFs")
-            .accessibilityIdentifier("library.sort")
+            SortButton(reader: reader, token: token)
+                .fixedSize()
+                .focused(focus, equals: .sort)
         }
         .frame(minHeight: 24)
+    }
+}
+
+/// Keep AppKit's built-in accessibility actions for the pop-up menu.
+private struct SortButton: NSViewRepresentable {
+    let reader: ReaderWindow
+    let token: UUID
+
+    func makeNSView(context: Context) -> Button {
+        let button = Button(frame: .zero, pullsDown: false)
+        button.addItems(withTitles: [String(localized: "Last read"), String(localized: "Title")])
+        button.setAccessibilityLabel(String(localized: "Sort PDFs"))
+        button.setAccessibilityIdentifier("library.sort")
+        button.cell?.setAccessibilityIdentifier("library.sort")
+        button.cell?.setAccessibilityLabel(String(localized: "Sort PDFs"))
+        button.target = button
+        button.action = #selector(Button.chooseOrder)
+        return button
+    }
+
+    func updateNSView(_ button: Button, context: Context) {
+        button.reader = reader
+        button.token = token
+        button.selectItem(at: reader.library.order == .lastRead ? 0 : 1)
+    }
+
+    final class Button: NSPopUpButton {
+        weak var reader: ReaderWindow?
+        var token: UUID?
+        override var acceptsFirstResponder: Bool { true }
+
+        @objc func chooseOrder() {
+            guard let token else { return }
+            reader?.browse(.sort(indexOfSelectedItem == 0 ? .lastRead : .title), from: token)
+        }
     }
 }

@@ -244,6 +244,15 @@ extension FieldEditorTests {
                 async throws
             {
                 try scene.pressLibraryKey(.tab, shift: back)
+                if control == "sort" {
+                    // A native cell does not report AX focus outside a key window.
+                    let button = try #require(scene.child(NSPopUpButton.self))
+                    try await scene.settle(at: line) {
+                        scene.window.firstResponder === button
+                            && scene.element("library.sort") === button.cell
+                    }
+                    return
+                }
                 try await scene.settle(at: line) {
                     scene.element("library." + control)?.isAccessibilityFocused?() == true
                 }
