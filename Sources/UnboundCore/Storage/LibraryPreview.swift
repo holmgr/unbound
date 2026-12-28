@@ -21,7 +21,8 @@ extension LibraryStore {
         -> (item: LibraryItem, preview: LibraryPreview?)
     {
         try Task.checkCancellation()
-        guard entry.permit === permit else { throw ReadingError.stale }
+        guard entry.permit === permit, changes.owns(entry.lifetime, for: entry.id)
+        else { throw ReadingError.stale }
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(entry.id)
         }
@@ -39,15 +40,16 @@ extension LibraryStore {
             return (try record.status(at: now(), intact: false), nil)
         }
 
-        let preview = try await FirstPage.shared.render(data, permit: permit) { [now] in
-            policy.mayPin(at: now())
+        let preview = try await FirstPage.shared.render(data, permit: permit) {
+            [now, lifetime = entry.lifetime] in
+            lifetime.isCurrent && policy.mayPin(at: now())
         }
         try Task.checkCancellation()
         let latest = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(entry.id)
         }
         let revision = try latest.revision(latest.defaultRevision)
-        guard revision.id == current.id, revision.body == current.body,
+        guard entry.lifetime.isCurrent, revision.id == current.id, revision.body == current.body,
             latest.downloadGeneration == record.downloadGeneration,
             revision.response.policy == policy
         else { throw ReadingError.stale }
@@ -61,13 +63,17 @@ extension WindowSession {
     /// Reuse an already-authorized snapshot. Browsing never resolves a
     /// security bookmark, prompts for a grant or reads a file from Finder.
     package func preview(_ entry: RememberedFile, in store: LibraryStore) async throws -> LibraryPreview? {
-        guard try permit() === entry.permit, let opening = previewOpening(for: entry, in: store)
+        guard try permit() === entry.permit, store.changes.owns(entry.lifetime, for: entry.id),
+            let opening = previewOpening(for: entry, in: store)
         else { return nil }
+        let snapshot = ListingLifetime()
+        try bind(snapshot, to: entry.revision)
         let preview = try await FirstPage.shared.render(
-            originalBytes(for: entry.revision), permit: entry.permit, available: { true })
+            originalBytes(for: entry.revision), permit: entry.permit,
+            available: { [lifetime = entry.lifetime] in lifetime.isCurrent && snapshot.isCurrent })
         try validate(entry.permit)
         try Task.checkCancellation()
-        guard previewOpening(for: entry, in: store) == opening else { return nil }
+        guard entry.lifetime.isCurrent, previewOpening(for: entry, in: store) == opening else { return nil }
         return preview
     }
 

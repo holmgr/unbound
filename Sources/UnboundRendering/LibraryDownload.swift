@@ -7,8 +7,11 @@ import UnboundCore
 @MainActor @Observable
 public final class LibraryDownload: ReadingSurface {
     public private(set) var failed = false
-    public private(set) var item: LibraryItem?
-    public private(set) var preview: LibraryPreview?
+    public var item: LibraryItem? { lifetime?.isCurrent == true ? checkedItem : nil }
+    public var preview: LibraryPreview? { lifetime?.isCurrent == true ? artwork : nil }
+    private var lifetime: ListingLifetime?
+    private var checkedItem: LibraryItem?
+    private var artwork: LibraryPreview?
     private let wait: @Sendable (TimeInterval) async throws -> Void
 
     public convenience init() {
@@ -30,6 +33,7 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
+        lifetime = document.lifetime
         inspection = document.inspection
         let task = library.schedulePreview { [weak self, weak library] in
             guard let self, self.request == token, let library,
@@ -44,7 +48,7 @@ public final class LibraryDownload: ReadingSurface {
                 guard self.request == token, !Task.isCancelled, library.contains(entry),
                     (try? library.session.validate(grant)) != nil
                 else { return }
-                self.preview = result
+                self.artwork = result
             }
         }
         work = task
@@ -67,6 +71,7 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
+        lifetime = entry.lifetime
         inspection = entry.inspection
         do {
             let checked: LibraryItem
@@ -80,8 +85,8 @@ public final class LibraryDownload: ReadingSurface {
             guard request == token, !Task.isCancelled, library.contains(entry),
                 (try? library.session.validate(grant)) != nil
             else { return }
-            item = checked
-            preview = artwork
+            checkedItem = checked
+            self.artwork = artwork
             guard let deadline = checked.freshUntil else { return }
             let delay = store.delayUntilRefresh(deadline)
             expiry = Task { [weak self, weak library, wait] in
@@ -111,8 +116,9 @@ public final class LibraryDownload: ReadingSurface {
         expiry?.cancel()
         expiry = nil
         inspection = nil
-        item = nil
-        preview = nil
+        lifetime = nil
+        checkedItem = nil
+        artwork = nil
         failed = false
     }
 

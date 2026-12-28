@@ -335,3 +335,45 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneCollectio
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui LibraryTests
 ```
+
+## 28 December 2026 · M4 · independent review of 994773e
+
+At `994773e`, 25 ordinary preview cases produced 47 Light and Dark pairs.
+Three independent agents received the issue, references, implementation
+and captures. They reviewed visual design, accessibility and keyboard
+navigation, and reading workflows and authorization separately.
+Findings to retest include ambiguous Resume during reconnect, missing
+visible refresh failure, false zero counts, stale neighbor selection,
+resizing, keyboard traversal and two authorization lifetime cases.
+
+The first integration run passed core (714 Swift cases across four runs,
+24 driver contract tests and 40 support checks) and app (Debug, DevRelease,
+test build, profile and isolated launch checks, raster fallback and Release
+archive inspection). Full native UI stopped at the desktop guard (75).
+
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|ordinarySceneCollectionLayout|ordinarySceneFeaturesTheSaved|ordinarySceneKeepsTheEntireMixedList|ordinarySceneExplainsOptIn|ordinarySceneContinueReading|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneSavedLinkNames|ordinarySceneLinkManagementSeparates'
+scripts/verify core
+scripts/verify app
+scripts/verify ui
+```
+
+## 28 December 2026 · M4 · revoke existing previews
+
+Reproduced the reading review finding with both matching 304 policies
+(no-cache and no-store), replacement, Remove Download, Forget and a visible
+row before reload. Also reproduced a cross-store lookup and a retained
+local cover after switching to another PDF. The database is still checked
+before and after work. A store-scoped, data-free generation now withdraws
+old results immediately on the change signal. Local previews also bind
+to the exact opening. The unrelated open local PDF survives removal of
+a different download. Forget still clears that matching reader as before.
+All 64 related tests (16 + 24 + 24), strict formatting and seven scenarios
+passed. New private coverage is capture-free. Timed coordinates when
+a body is missing are checked separately.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|LinkedListTests|LibraryChangesTests|Remembered(File|Link)Tests|LinkRemovalTests|ForgetLocalTests|NetworkRefreshTests|LibraryRevisionTests|LinkedLibrarySceneTests|LinkManagementSceneTests|ContinueReadingTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|LibraryBrowsingTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

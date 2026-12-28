@@ -27,6 +27,8 @@ func libraryPreviewUsesTheDefaultBodyOnceAndLeavesNoDerivativeOnDisk() async thr
     try #require(entry.hasUpdate)
     let files = Set(space.files)
     #expect(reads.withLock { $0 } == 0)
+    let other = LibraryStore(root: space.root, scope: .ordinary)
+    await #expect(throws: ReadingError.stale) { try await other.inspectPreview(entry, permit: permit) }
     let (item, preview) = try await store.inspectPreview(entry, permit: permit)
     #expect(item.revision == saved.item.revision && item.canPin)
     #expect(preview?.pageCount == 4)
@@ -38,9 +40,78 @@ func libraryPreviewUsesTheDefaultBodyOnceAndLeavesNoDerivativeOnDisk() async thr
     #expect(choice.revision == saved.item.revision)
     let update = try #require(try await owner.revisionChoices(in: store).first)
     _ = try await owner.activate(update, in: store, resolution: .beginning)
+    #expect(preview?.image == nil && preview?.pageCount == nil)
     await #expect(throws: ReadingError.stale) { try await store.inspectPreview(entry, permit: permit) }
     #expect(reads.withLock { $0 } == 1)
     #expect(server.requests.count == 1)
+}
+
+@Test(.libraryFixture, arguments: ["no-cache", "no-store"]) @MainActor
+func libraryPreviewWithdrawsPublishedArtworkWhenRevalidationChangesReuse(_ policy: String) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let server = try await LocalPublisher.start([
+        .manual(.original, policy: "max-age=600", etag: "\"a\""),
+        .init(304, headers: ["Cache-Control": policy]),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let permit = try owner.permit()
+    _ = try await owner.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+    try await store.save(owner.captureProgress(.focusedNavigation))
+    let entry = try #require(try await store.linkedItems(permit: permit).first)
+    let result = try await store.inspectPreview(entry, permit: permit)
+    let cover = try #require(result.preview)
+    try #require(cover.image != nil && cover.pageCount == 4 && entry.title != nil && entry.position != nil)
+    _ = try await client.check(entry.id, permit: permit)
+    #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"a\"")
+    #expect(cover.image == nil && cover.pageCount == nil)
+    #expect(entry.title == nil && entry.position == nil)
+    let refreshed = try #require(try await store.linkedItems(permit: permit).first)
+    #expect(refreshed.host == entry.host && refreshed.title == nil && refreshed.position == nil)
+    #expect(try await store.inspectPreview(refreshed, permit: permit).preview == nil)
+}
+
+@Test(.libraryFixture) @MainActor
+func libraryPreviewEndsOnlyTheRemovedDocumentsAuthorization() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let file = space.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let files = LocalFiles()
+    try await owner.openFile(file, using: files)
+    try await owner.rememberLocal(in: store, using: files)
+    let other = LibraryStore(root: space.root, scope: .ordinary)
+    let foreign = try #require(try await other.localItems(permit: permit).first)
+    #expect(try await owner.preview(foreign, in: store) == nil)
+    let temporary = try #require(try await store.localItems(permit: permit).first)
+    let previous = try #require(try await owner.preview(temporary, in: store))
+    _ = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.inserted)))
+    #expect(previous.image == nil && previous.pageCount == nil)
+    _ = try await owner.reopenLocal(temporary.id, from: store, using: files)
+    #expect(previous.image == nil && previous.pageCount == nil)
+    let local = try #require(try await store.localItems(permit: permit).first)
+    let open = try #require(try await owner.preview(local, in: store))
+    let dates = TestDates()
+    _ = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+    let link = try #require(try await store.linkedItems(permit: permit).first)
+    let result = try await store.inspectPreview(link, permit: permit)
+    let downloaded = try #require(result.preview)
+    try #require(open.pageCount == 4 && downloaded.pageCount == 4)
+    try await owner.confirmRemoval(owner.reviewRemoval(.download, of: link, in: store))
+    #expect(downloaded.image == nil && downloaded.pageCount == nil)
+    #expect(open.image != nil && open.pageCount == 4)
+    #expect(try owner.perform(.inspect).document == local.id)
+    try await owner.forgetLocal(local.id, in: store)
+    #expect(open.image == nil && open.pageCount == nil)
+    #expect(throws: ReadingError.empty) { try owner.perform(.inspect) }
 }
 
 @Test(.libraryFixture, arguments: ["no-cache", "max-age=60, must-revalidate", "public"]) @MainActor

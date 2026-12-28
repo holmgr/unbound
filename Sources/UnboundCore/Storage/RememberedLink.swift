@@ -14,14 +14,15 @@ public struct RememberedLink: Identifiable, Sendable {
     public let hasOnlineUpdate: Bool
     public var hasDownloads: Bool { (try? permit.check()) != nil && downloaded }
     fileprivate let downloaded: Bool
-    public var title: String? { (try? permit.check()) == nil ? nil : name }
+    public var title: String? { lifetime.isCurrent && (try? permit.check()) != nil ? name : nil }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     public var position: SavedPosition? {
-        guard (try? permit.check()) != nil, policy.mayPin(at: now()) else { return nil }
+        guard lifetime.isCurrent, (try? permit.check()) != nil, policy.mayPin(at: now()) else { return nil }
         return saved
     }
 
     let permit: SessionPermit
+    package let lifetime: ListingLifetime
     fileprivate let name: String?
     fileprivate let publisher: String
     fileprivate let policy: CachePolicy
@@ -65,7 +66,7 @@ extension LibraryStore {
                     pinRequested: record.pinned, updates: record.updates,
                     hasUpdate: !online && current.id != publisher.id, hasOnlineUpdate: online,
                     downloaded: record.revisions.values.contains { $0.body != nil },
-                    permit: permit,
+                    permit: permit, lifetime: changes.lifetime(for: id),
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
                     publisher: record.source.host, policy: current.response.policy, now: now,
                     saved: record.history?.position(

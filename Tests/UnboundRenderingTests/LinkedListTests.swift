@@ -267,6 +267,33 @@ func linkedListPreviewFollowsTheVisibleDefaultAndExpiresWithIt() async throws {
 }
 
 @Test @MainActor
+func linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload() async throws {
+    let p = try await ListProfile(.protected, count: 2)
+    defer { p.close() }
+    _ = try await p.link(0)
+    _ = try await p.link(1)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let first = try #require(list.linkedItems.first)
+    let last = try #require(list.linkedItems.last)
+    let affected = LibraryDownload()
+    let unrelated = LibraryDownload()
+    await affected.inspectVisible(.link(first), in: list)
+    await unrelated.inspectVisible(.link(last), in: list)
+    try #require(affected.preview?.image != nil && affected.item?.canPin == true)
+    p.store.changes.changedLink(first.id, in: p.store)
+    #expect(affected.preview == nil && affected.item == nil)
+    #expect(unrelated.preview?.image != nil && unrelated.item?.canPin == true)
+    #expect(!list.contains(first) && list.contains(last))
+    try await p.waitForList { list.linkedItems.first?.inspection != first.inspection }
+    let fresh = try #require(list.linkedItems.first)
+    await affected.inspectVisible(.link(fresh), in: list)
+    #expect(affected.preview?.image != nil && affected.item?.canPin == true)
+    #expect(p.server.requests.count == 2)
+}
+
+@Test @MainActor
 func linkedListRejectsQueuedArtworkAfterReuseRemovalAndLock() async throws {
     let p = try await ListProfile(.protected, count: 2)
     defer { p.close() }

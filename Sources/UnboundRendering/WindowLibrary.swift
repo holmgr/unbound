@@ -15,8 +15,15 @@ public enum RecentDocument: Identifiable, Sendable {
 
     public var inspection: UUID {
         switch self {
-        case .file(let entry): entry.revision
+        case .file(let entry): entry.lifetime.id
         case .link(let entry): entry.inspection
+        }
+    }
+
+    var lifetime: ListingLifetime {
+        switch self {
+        case .file(let entry): entry.lifetime
+        case .link(let entry): entry.lifetime
         }
     }
 
@@ -91,11 +98,14 @@ public final class WindowLibrary {
     }
 
     func contains(_ entry: RememberedLink) -> Bool {
-        listedLinks.contains { $0.inspection == entry.inspection }
+        entry.lifetime.isCurrent && listedLinks.contains { $0.inspection == entry.inspection }
     }
 
     func contains(_ file: RememberedFile) -> Bool {
-        listedFiles.contains { $0.id == file.id && $0.revision == file.revision && $0.name == file.name }
+        file.lifetime.isCurrent
+            && listedFiles.contains {
+                $0.lifetime === file.lifetime && $0.revision == file.revision && $0.name == file.name
+            }
     }
 
     // Queue identities, never PDF buffers. Only one visible row per window
