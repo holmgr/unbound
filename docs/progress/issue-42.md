@@ -47,3 +47,47 @@ for replay in local-restart cold-restart offline-version linked-refresh private-
 
 Next verify live leading-row progress and bounded inspection. UI and manual
 checks remain pending.
+
+## 28 December 2026 · M4 · live positions and the mixed collection
+
+`ce1a1c3` supplies the default locations. `b7bce4c` refreshes the leading
+document without replacing its inspection identity. The extended cross-window
+test timed out under both protection scopes before the change. The focused
+replay then passed, as did these 52 tests and three driver scenarios.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RememberedLinkTests|RememberedFileTests|LinkedListTests|LibraryChangesTests|WindowProgressTests|ReaderReconnectTests'
+for replay in local-restart linked-refresh private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
+
+`2f8dd5d` integrates the separately tested scene fixture. Before the host
+parameter the duplicate-title case failed its host assertion. The production URL
+gate rejects .example, so the synthetic host labels end in .example.com and only
+the controlled loopback route receives requests. All five supplied resources
+belong to the test target alone. The fixture branch based on the original
+baseline passed all 685 Swift tests. The integrated checkout passed the following
+six including exact passage restoration and the unchanged request count.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'libraryCollectionReopens|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneOfflineStatus'
+```
+
+Next inspect only authorized, visible copies. Native and manual checks pending.
+
+## 28 December 2026 · M4 · first-page authority
+
+The commit carrying this entry adds an in-memory, aspect-preserving Core Graphics
+render on a serial utility queue. The maximum edge is 512 pixels. A local row
+must match the current remembered opening and permit. No bookmark resolution
+occurs. A link reuses a single authenticated read of its eligible default, then
+rechecks the catalog, policy and body identity after rendering. No new files,
+publisher contact or persisted image. A missing or corrupt body cannot qualify.
+
+The fallback implementation failed six assertions. All 27 tests and six
+scenarios below passed after the change. Private checks were capture-free.
+Next bind inspection to visible rows, cancellation and expiry.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|RememberedLinkTests|OfflineLibraryTests|PolicyRevocationTests|RememberedReplacementTests|LibraryChangesTests'
+for replay in local-restart cold-restart policy-restart offline-version linked-refresh private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
