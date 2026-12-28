@@ -160,7 +160,23 @@ struct ReaderScene: View {
                     visit: { chapter in move { try await reader.display.visit(chapter) } })
             }
         }
+        .toolbar(removing: replacedWindowTitle)
         .toolbar {
+            if #available(macOS 26, *), replacedWindowTitle != nil {
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 6) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                        Text("Unbound")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible, placement: .navigation)
+            }
             if let reading = reader.display.reading, !isCovered {
                 ReaderToolbar(
                     reader: reader, reading: reading, showingAppearance: $showingAppearance, jump: jump)
@@ -192,6 +208,16 @@ struct ReaderScene: View {
             guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
         }
+    }
+
+    // The title stays in the Window menu. Put its visible label next to the
+    // app icon, leaving only the text itself in the accessibility frame.
+    private var replacedWindowTitle: ToolbarDefaultItemKind? {
+        guard #available(macOS 26, *), usesWindowToolbar, reader.session.scope == .ordinary,
+            reader.libraryID != nil
+                || (!isCovered && reader.display.reading == nil && !reader.library.recents.isEmpty)
+        else { return nil }
+        return .title
     }
 
     @ViewBuilder private func openAction(_ action: some View, hint: LocalizedStringKey) -> some View {

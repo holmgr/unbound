@@ -178,10 +178,12 @@ struct LibraryPanel: View {
                     if sidebar {
                         Spacer(minLength: 6)
                         HStack(spacing: 16) {
-                            Text("Position").frame(width: 112, alignment: .leading)
-                            Text("Availability").frame(width: 160, alignment: .leading)
+                            Text("Position").accessibilityAddTraits(.isHeader).frame(
+                                width: 112, alignment: .leading)
+                            Text("Availability").accessibilityAddTraits(.isHeader).frame(
+                                width: 160, alignment: .leading)
                         }
-                        .font(.callout.weight(.medium))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(secondary)
                         .padding(.trailing, 39)
                     }

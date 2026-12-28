@@ -4,6 +4,76 @@ import XCTest
 
 @MainActor
 final class LibraryTests: XCTestCase {
+    func testLibraryAndContinueReadingAccessibility() throws {
+        let names = ["Pier log.pdf", "Harbor tables.pdf"]
+        let folder = try ordinaryFolder([
+            names[0]: ReferenceManual.pdf(.original), names[1]: ReferenceManual.pdf(.inserted),
+        ])
+        let app = XCUIApplication()
+        app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = folder.path
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        defer { if app.state != .notRunning { app.terminate() } }
+        for name in names {
+            app.open(folder.appending(component: name))
+            guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
+                return XCTFail("No reader")
+            }
+            guard app.buttons["file.remember"].waitForExistence(timeout: 8) else {
+                return XCTFail("No retention control")
+            }
+            app.typeKey("s", modifierFlags: .command)
+            guard app.buttons["Remember PDF"].waitForExistence(timeout: 4) else {
+                return XCTFail("Missing consent")
+            }
+            app.typeKey(.return, modifierFlags: [])
+            guard app.buttons["file.saved"].waitForExistence(timeout: 6) else {
+                return XCTFail("PDF not saved")
+            }
+            app.terminate()
+        }
+        func audit(_ name: String) throws {
+            let window = app.windows.firstMatch
+            try window.requirePrimaryDisplay()
+            // Keep the pointer over blank space so hover help can't cover a result.
+            window.coordinate(withNormalizedOffset: .init(dx: 0.94, dy: 0.92)).hover()
+            XCTAssertEqual(window.staticTexts.matching(identifier: "Unbound").count, 1)
+            let capture = try XCTAttachment(screenshot: window.ordinaryScreenshot())
+            capture.name = name
+            capture.lifetime = .keepAlways
+            add(capture)
+            try window.requirePrimaryDisplay()
+            try app.performAccessibilityAudit()
+        }
+        for mode in ["light", "dark"] {
+            app.launchArguments = ["-appearance", mode, "-ApplePersistenceIgnoreState", "YES"]
+            app.launch()
+            let recent = app.buttons["resume.file.0"]
+            guard app.buttons["resume.file.1"].waitForExistence(timeout: 8) else {
+                return XCTFail("Missing recent PDFs")
+            }
+            XCTAssertEqual(recent.label, names[1])
+            XCTAssertTrue((recent.value as? String)?.contains("Resume") == true)
+            XCTAssertTrue(app.buttons["resume.all"].isEnabled)
+            let window = app.windows.firstMatch
+            try window.requirePrimaryDisplay()
+            try assertTextContrast(window.staticTexts["Unbound"])
+            try assertTextContrast(window.staticTexts["resume.drop"])
+            try audit("Continue-\(mode)")
+            app.typeKey("l", modifierFlags: [.command, .option])
+            guard app.buttons["library.open.1"].waitForExistence(timeout: 5) else {
+                return XCTFail("Missing saved PDFs")
+            }
+            XCTAssertFalse(recent.exists)
+            XCTAssertEqual(app.popUpButtons["library.sort"].label, "Sort PDFs")
+            XCTAssertEqual(app.buttons["library.open.0"].label, names[1])
+            XCTAssertTrue(app.buttons["library.storage"].isEnabled)
+            try assertTextContrast(window.staticTexts["Unbound"])
+            try assertTextContrast(window.staticTexts["Availability"])
+            try audit("Library-\(mode)")
+            app.terminate()
+        }
+    }
+
     func testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting() throws {
         let east = "B Station East.pdf"
         let west = "A Station West.pdf"

@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 AUDITS = {
+    "LibraryTests/testLibraryAndContinueReadingAccessibility",
     "LinkEntryTests/testAddressPanelAccessibility",
     "WelcomeTests/testWelcomeAccessibility",
     "WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen",

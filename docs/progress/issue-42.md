@@ -765,3 +765,44 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLinkedLibrary|ordinarySceneLibraryToolbarHides|ordinarySceneLibrarySearchMatchesHosts'
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · populated native accessibility audits
+
+The new runner control first caught the missing audit stage. The
+new audit used a real ordinary window, consent for two disposable
+PDFs, a cold launch, both appearances and both populated screens.
+It initially identified the sort action recorded above, transient
+hover help, the Availability heading and the native toolbar title.
+Moving only the UITest window changed some findings. The title still
+failed at minimum and ordinary widths even though a tight sample
+on the initial Dark screenshots measured at least 9.78:1. Alternate
+AppKit toolbar styles and backgrounds did not fix that. The exact
+cause of the mismatch is unconfirmed. Recorded the failed results
+locally, including `tmpszcdmk3m`, `tmp69z3dx36` and `tmpfw18ohwt`.
+
+On macOS 26+ the ordinary toolbar now groups the actual app icon
+and a semibold text label, keeping one accessible title and its
+window name. Use native spacing and retain the standard title on
+earlier systems, private windows and in the Reader. Use body-size
+column headings with header traits. The hosted runner's icon is a
+placeholder. Inspected both appearances in the running app and
+in compact ordinary previews.
+
+Full audits passed twice (`tmpjy7ge23_`, then `tmpb8fsit79`
+after removing diagnostic code, 32.1 s). No exclusions, audit
+handlers, launch flags or placement changes were added to the app.
+The test moves the pointer over blank space before auditing, checks
+for one title and measures title, instruction and column contrast
+directly. The separate hover audit stays in the inventory.
+Passed 58 tests, three preview cases, five driver runs, five runner
+controls, strict formatting and Markdown checks.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryWindowTests|LibraryKeyboardTests|ReaderControlsTests|ContinueReadingTests|LibraryBrowsingTests|PrivateSceneTests|privateLibraryClears|privateLibraryManages|privateLinkedLibrary|ReaderSceneTests|ReaderWindowTests|WindowDestinationTests|ResumeSceneTests|privateReader|PrivateWindowsTests|ordinarySceneCollectionLayout|LibraryAvailabilityTests|ordinarySceneLibrary|LinkEntrySceneTests'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests/testLibraryAndContinueReadingAccessibility
+scripts/verify ui WelcomeTests/testWelcomeAccessibility
+python3 Tests/Checks/window_tests.py
+python3 scripts/check-markdown.py
+```
