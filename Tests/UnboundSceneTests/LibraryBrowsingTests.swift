@@ -32,12 +32,15 @@ extension OrdinaryScene {
         return editor
     }
 
-    func waitForLibraryCollection() async throws {
-        try await settle {
-            self.libraryValue("library.pinned.0")?.contains("Page 412 of 700") == true
-                && self.libraryValue("library.pinned.1")?.contains("Page 2 of 4") == true
-                && self.libraryValue("library.link.0")?.contains("Page 3 of 4") == true
-                && self.libraryValue("library.pinned.2")?.contains("Pin paused") == true
+    // Paused status can settle before any authorized artwork finishes.
+    func waitForLibraryCollection(
+        whenOpen control: String = "library.done", at location: SourceLocation = #_sourceLocation
+    ) async throws {
+        try await settle(at: location) {
+            self.libraryValue("library.pinned.0", whenOpen: control)?.contains("Page 412 of 700") == true
+                && self.libraryValue("library.pinned.1", whenOpen: control)?.contains("Page 2 of 4") == true
+                && self.libraryValue("library.link.0", whenOpen: control)?.contains("Page 3 of 4") == true
+                && self.libraryValue("library.pinned.2", whenOpen: control)?.contains("Pin paused") == true
         }
     }
 

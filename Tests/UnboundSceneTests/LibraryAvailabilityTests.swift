@@ -59,6 +59,8 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
         try await scene.settle {
             scene.element("library.retry") != nil
                 && scene.documentValue("resume.link.0")?.contains("Page 412 of 700") == true
+                && scene.documentValue("resume.link.1")?.contains("Page 2 of 4") == true
+                && scene.documentValue("resume.link.2")?.contains("Page 3 of 4") == true
                 && scene.documentValue("resume.link.3")?.contains("Pin paused") == true
         }
         #expect(scene.element("resume.file.1") == nil)
@@ -68,12 +70,12 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
         ])
         try scene.snapshot("continue-partial-480")
         reader.showLibrary()
-        try await scene.settle {
-            scene.element("library.retry") != nil
-                && scene.libraryValue("library.pinned.2")?.contains("Pin paused") == true
-        }
+        try await scene.settle { scene.element("library.retry") != nil }
+        try await scene.waitForLibraryCollection()
         #expect(scene.libraryRow("library.open.0") == nil)
         #expect(scene.documentValue("library.results") == "4 PDFs shown")
+        #expect(scene.libraryValue("library.pinned.1")?.contains("Pinned offline") == true)
+        #expect(scene.libraryValue("library.link.0")?.contains("Offline ready") == true)
         try scene.snapshot("library-partial-480")
         try #require(scene.element("library.filter.local")?.accessibilityPerformPress?() == true)
         try await scene.settle { reader.library.source == .local && scene.child(NSTableView.self) == nil }

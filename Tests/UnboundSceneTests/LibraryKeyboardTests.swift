@@ -291,11 +291,7 @@ extension FieldEditorTests {
             try scene.pressLibraryKey(.space)
             try await scene.settle { reader.library.source == .linked }
             try await tab(to: "filter.local")
-            try await scene.settle {
-                let row = scene.listRow("library.pinned.2", whenOpen: "library.search")
-                let value: Any? = row?.accessibilityValue?()
-                return (value as? String)?.contains("Pin paused") == true
-            }
+            try await scene.waitForLibraryCollection(whenOpen: "library.search")
             try scene.snapshot("library-filter-\(Int(width))")
             try await tab(to: "sort")
             try scene.pressLibraryKey(.tab)

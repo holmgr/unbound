@@ -1083,3 +1083,18 @@ scripts/verify ui LibraryTests
 scripts/verify ui WelcomeTests
 scripts/verify ui
 ```
+
+## 28 December 2026 · M4 · Reproduce all review images in a fresh checkout
+
+Address Sanitizer passed all 749 tests (159 + 152 + 435 + 3) on the integrated code. In a separate detached checkout of `ae8ad9e` with no existing build products, the five test PDFs matched the handoff byte for byte. The 12 current and 12 target PNGs also matched the review packet. Strict lint and 332 local links passed.
+
+The first clean set passed 42 tests. Of 170 ordinary captures, the two partial-Library images showed the Station Manuals still checking. A paused pin now resolves independently of artwork. Checking the page totals at the capture point failed four times, once for each manual and appearance. Wait for the actual status of all four visible links in both partial layouts and the filtered keyboard capture. Reuse the same collection check for native and embedded toolbar hosts. No sleep, weakened assertion or application change.
+
+The complete corrected replay in `45b52f66-ed98-40af-b44d-d6d9e34fb2c8` passed 42 tests. All 170 images matched the independently reviewed set at `4832579` byte for byte. The five affected tests on the issue branch passed and their 38 ordinary images in `98f7c1b7-52cd-404f-9a1e-c92eb0f7f48a` matched those files. Inspected both appearances again, including partial recovery and keyboard focus. The isolated temporary checkout can now be removed.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|ordinarySceneCollectionLayout|ordinarySceneFeaturesTheSaved|ordinarySceneKeepsTheEntireMixedList|ordinarySceneExplainsOptIn|ordinarySceneContinueReading|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneSavedLinkNames|ordinarySceneLinkManagementSeparates|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries'
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone|ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover|ordinarySceneCollectionLayoutInBothDirectionsAndIncreasedContrast|ordinarySceneLibraryShowsTheAuthorizedScanWithoutInventingASection'
+scripts/verify address
+```
