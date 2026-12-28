@@ -391,7 +391,7 @@ func linkedListRejectsQueuedArtworkAfterReuseRemovalAndLock() async throws {
     try #require(row.preview != nil)
     let gate = AsyncStream<Void>.makeStream()
     defer { gate.continuation.finish() }
-    let blocker = list.schedulePreview { for await _ in gate.stream { return } }
+    let blocker = list.schedulePreview(for: .link(first)) { for await _ in gate.stream { return } }
     let pending = Task { await row.inspectVisible(.link(last), in: list) }
     try await p.waitForList { row.inspection == last.inspection }
     #expect(row.preview == nil && row.item == nil)
@@ -408,7 +408,7 @@ func linkedListRejectsQueuedArtworkAfterReuseRemovalAndLock() async throws {
     #expect(cancelled.preview == nil && cancelled.item == nil && !cancelled.failed)
     let wait = AsyncStream<Void>.makeStream()
     defer { wait.continuation.finish() }
-    let held = list.schedulePreview { for await _ in wait.stream { return } }
+    let held = list.schedulePreview(for: .link(first)) { for await _ in wait.stream { return } }
     let stale = Task { await row.inspectVisible(.link(first), in: list) }
     try await p.waitForList { row.inspection == first.inspection }
     p.welcome.session.lock()
@@ -455,6 +455,44 @@ private final class PreviewGate: Sendable {
         await pending
         return row
     }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func linkedListReportsExpiredPinsWithoutWaitingForArtwork(sameWindow: Bool) async throws {
+    let gate = PreviewGate()
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let p = try await ListProfile(
+        .ordinary, policy: "max-age=120, must-revalidate",
+        additionalReplies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.original))
+        ],
+        checkpoint: { event in
+            if event == .willReadPreview || event == .queuedPreview { reads.withLock { $0 += 1 } }
+            gate.observe(event)
+        })
+    defer { p.close() }
+    let limited = try await p.link(0)
+    _ = try await p.store.pin(limited, enabled: true, permit: p.reader.session.permit())
+    let eligible = try await p.link(1)
+    await p.welcome.checkLibrary()
+    await p.reader.checkLibrary()
+    let listing = sameWindow ? p.welcome.library : p.reader.library
+    let pin = try #require(listing.pinnedLinks.first)
+    let active = try #require(p.welcome.library.otherLinks.first)
+    try #require(pin.id == limited && active.id == eligible)
+    let drawn = try await gate.inspect(.link(active), in: p.welcome.library) { _ in
+        let prior = reads.withLock { $0 }
+        p.clock.withLock { $0.addTimeInterval(120) }
+        let paused = LibraryDownload()
+        let inspect = Task { await paused.inspectVisible(.link(pin), in: listing) }
+        defer { inspect.cancel() }
+        try await p.waitForList { paused.item?.reuse == .connectionRequired }
+        await inspect.value
+        #expect(paused.item?.pinRequested == true && paused.item?.isPinned == false)
+        #expect(paused.preview == nil && !paused.failed)
+        #expect(reads.withLock { $0 } == prior)
+    }
+    #expect(drawn.preview?.image != nil && p.server.requests.count == 2)
 }
 
 @Test @MainActor

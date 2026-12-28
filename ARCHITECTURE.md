@@ -25,7 +25,9 @@ Use SQLite for transactional metadata and immutable managed files for eligible l
 
 `WindowLibrary` keeps a query, source, ordering and selected document within one authorized window. Continue Reading uses the four most recently read documents across sources. Both surfaces use the focused saved position for the default revision. Browsing never changes that revision. Incomplete listings offer recovery without claiming a count for an unavailable source. A failed catalog recovery blocks both listings.
 
-`LibraryDownload` queues one visible inspection at a time per window. It renders a local cover only from the matching open snapshot. A linked cover uses the same eligible, verified bytes as the offline check. Browsing never resolves a file grant, contacts a publisher or writes a thumbnail. The store invalidates a document's listing on removal or policy and body changes. A reused cell, expired grant or changed revision must discard late results. Lock also clears the search editor and per-window choices.
+`LibraryDownload` queues visible covers within each window. A single renderer admits one request before it takes PDF bytes. Lock or cancellation withdraws waiting requests. Rows without eligible bytes can report their verified catalog status without waiting for artwork. A local cover comes only from the matching open snapshot. A linked cover uses the same eligible, verified bytes as the offline check.
+
+Browsing never resolves a file grant, contacts a publisher or writes a thumbnail. The store invalidates a document's listing on removal or policy and body changes. A reused cell, expired grant or changed revision must discard late results. Lock also clears the search editor and per-window choices.
 
 ## Review follow-through
 

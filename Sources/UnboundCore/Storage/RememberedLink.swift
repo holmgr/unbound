@@ -42,6 +42,10 @@ public struct RememberedLink: Identifiable, Sendable {
     fileprivate let now: @Sendable () -> Date
     fileprivate var saved: SavedPosition?
 
+    /// Scheduling hint only. The store verifies the current default and
+    /// publisher policy again before reporting its status or opening bytes.
+    package var mayNeedPreview: Bool { body != nil && policy.mayPin(at: now()) }
+
     /// Keep a visible row's work only within the same window grant and live
     /// store generation. Position and reading order come from the new listing.
     fileprivate mutating func preserveInspection(from previous: Self?) {

@@ -1019,3 +1019,15 @@ scripts/verify ui WelcomeTests
 scripts/verify app
 scripts/verify ui
 ```
+
+## 28 December 2026 · M4 · Paused pins during artwork rendering
+
+The integration review identified a processing delay for a row that was never going to produce artwork. Holding an unrelated cover at the post-draw checkpoint first timed out both the same-window and second-window expired-pin checks. The listing can now suggest a status-only check outside both drawing queues. The store verifies the permit, current default and reuse policy as before. If the record is eligible at inspection, it still waits and rechecks before reading the body. Updated the architecture notes.
+
+Passed 23 + 46 + 16 tests, including no queued draw or byte read for the paused row, and seven replays. The synthetic publishers recorded only the two authorized opens. The last command was the initial red replay.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryPreviewTests|RememberedLinkTests|LibraryChangesTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClears|LocalReviewTests|LibraryAvailabilityTests|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling|LibraryRevisionTests|LinkedLibrarySceneTests|ContinueReadingTests|SessionPermitTests|WindowProtectionTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter linkedListReportsExpiredPinsWithoutWaitingForArtwork
+```

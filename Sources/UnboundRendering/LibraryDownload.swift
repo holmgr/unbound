@@ -35,7 +35,7 @@ public final class LibraryDownload: ReadingSurface {
         let token = request
         lifetime = document.lifetime
         inspection = document.inspection
-        let task = library.schedulePreview { [weak self, weak library] in
+        let task = library.schedulePreview(for: document) { [weak self, weak library] in
             guard let self, self.request == token, let library,
                 (try? library.session.validate(grant)) != nil
             else { return }

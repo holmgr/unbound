@@ -128,7 +128,11 @@ public final class WindowLibrary {
     // may hold a newly authenticated body while its first page renders.
     @ObservationIgnored private var previewTail: Task<Void, Never>?
 
-    func schedulePreview(_ load: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    func schedulePreview(for document: RecentDocument, _ load: @escaping @MainActor () async -> Void)
+        -> Task<Void, Never>
+    {
+        // A paused pin needs only its status. Never put that check behind a draw.
+        if case .link(let entry) = document, !entry.mayNeedPreview { return Task { await load() } }
         let previous = previewTail
         let work = Task {
             await previous?.value

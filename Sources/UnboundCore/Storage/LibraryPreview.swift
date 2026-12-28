@@ -16,22 +16,33 @@ public struct LibraryPreview: Sendable {
 }
 
 extension LibraryStore {
+    private func previewSource(_ entry: RememberedLink) throws -> (StoredDocument, StoredRevision) {
+        try entry.permit.check()
+        try Task.checkCancellation()
+        guard changes.owns(entry.lifetime, for: entry.id) else { throw ReadingError.stale }
+        let record = try CatalogDatabase.transaction(files, .read, permit: entry.permit) {
+            try $0.document(entry.id)
+        }
+        guard record.defaultRevision == entry.revision else { throw ReadingError.stale }
+        return (record, try record.revision(entry.revision))
+    }
+
     /// Called only for a visible entry. Verify the default once and use
     /// that same read for its cover. An ineligible body is never opened.
     package func inspectPreview(_ entry: RememberedLink, permit: SessionPermit) async throws
         -> (item: LibraryItem, preview: LibraryPreview?)
     {
         guard entry.permit === permit else { throw ReadingError.stale }
+        if !entry.mayNeedPreview {
+            let (record, current) = try previewSource(entry)
+            let date = now()
+            if current.body == nil || !current.response.policy.mayPin(at: date) {
+                return (try record.status(at: date, intact: false), nil)
+            }
+        }
         try await PreviewSlot.acquire(permit, checkpoint: checkpoint)
         defer { PreviewSlot.release() }
-        try permit.check()
-        try Task.checkCancellation()
-        guard changes.owns(entry.lifetime, for: entry.id) else { throw ReadingError.stale }
-        let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
-            try $0.document(entry.id)
-        }
-        guard record.defaultRevision == entry.revision else { throw ReadingError.stale }
-        let current = try record.revision(entry.revision)
+        let (record, current) = try previewSource(entry)
         let policy = current.response.policy
         guard current.body != nil, policy.mayPin(at: now()) else {
             return (try record.status(at: now(), intact: false), nil)
