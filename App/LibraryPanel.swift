@@ -215,6 +215,15 @@ struct LibraryPanel: View {
                 .onChange(of: rows.firstIndex { $0.id == current }, initial: true) { _, index in
                     if let index { scroll.scrollTo(rows[index].id) }
                 }
+                .task(id: proxy.size) {
+                    // The table updates row heights after the enclosing window resizes.
+                    // Keep the focused row in view without replacing the list or its cells.
+                    await Task.yield()
+                    guard !Task.isCancelled, reader.libraryID == token, focus == .list,
+                        let current = selection.wrappedValue
+                    else { return }
+                    scroll.scrollTo(current)
+                }
             }
         }
     }

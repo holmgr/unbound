@@ -9,6 +9,19 @@ import os
 @testable import UnboundViews
 
 extension OrdinaryScene {
+    func waitForLibraryRowHeight(_ height: CGFloat, at location: SourceLocation = #_sourceLocation)
+        async throws
+    {
+        try await settle(at: location) {
+            guard let table = self.child(NSTableView.self), table.numberOfRows > 0 else { return false }
+            let rows = table.rows(in: table.visibleRect)
+            return rows.length > 0
+                && (rows.location..<NSMaxRange(rows)).allSatisfy {
+                    abs(table.rect(ofRow: $0).height - height) < 1
+                }
+        }
+    }
+
     @discardableResult
     func editLibrary(_ query: String) async throws -> NSTextView {
         let field = try #require(child(NSSearchField.self))
@@ -84,6 +97,7 @@ func ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover() as
             #expect(frame.midY < top)
             top = frame.midY
         }
+        try await scene.waitForLibraryRowHeight(72)
         try scene.snapshot("library-880")
         for (width, height) in [(480, 420), (1200, 900)] {
             let size = NSSize(width: width, height: height)
@@ -92,6 +106,7 @@ func ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover() as
                 scene.view.bounds.size == size
                     && scene.libraryValue("library.link.0")?.contains("Page 3 of 4") == true
             }
+            try await scene.waitForLibraryRowHeight(width == 480 ? 60 : 72)
             if width > 480 { try await scene.waitForLibraryCollection() }
             try scene.checkLibraryControls()
             try scene.snapshot("library-\(width)")

@@ -203,6 +203,12 @@ extension FieldEditorTests {
         try await scene.waitForSelectedRow(12)
         #expect(library.selected(in: library.results) == files[12])
         #expect(library.results.map(\.id) == files)
+        for size in [NSSize(width: 880, height: 720), NSSize(width: 480, height: 420)] {
+            scene.window.setContentSize(size)
+            try await scene.waitForLibraryRowHeight(size.width == 480 ? 60 : 72)
+            try await scene.waitForSelectedRow(12)
+            #expect(library.selected(in: library.results) == files[12])
+        }
         try await writer.session.forgetLocal(files[12], in: store)
         try await scene.settle { library.results.count == 13 }
         try await scene.waitForSelectedRow(12)

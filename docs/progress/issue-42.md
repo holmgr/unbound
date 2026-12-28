@@ -441,3 +441,29 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|Librar
 for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'linkedListFailuresKeepOnly|librarySelectionFollowsIdentity'
 ```
+
+## 28 December 2026 · M4 · resize and scroll
+
+The visual review discrepancy was visible in the first frame after resize.
+Asserting the measured native table rows before capture confirmed that
+they settle at 60 and 72 points, in both directions. Re-inspected the
+Light and Dark images at 480, 880 and 1200 points and the pending update
+at both smaller sizes. The compact mixed list shows five rows.
+
+Extending this test to a long list found a separate defect at `7baa595`.
+The keyboard-selected thirteenth PDF stayed selected and focused but slipped
+under the footer. Synchronous scrolling ran before row measurement. A
+cancellable resize task now yields to layout before minimally scrolling
+a focused selection into view. Retained the native list and cell lifecycle.
+The 14-row check passed five consecutive runs. All 42 related checks
+(18 + 24), strict formatting and five scenarios passed. Live keyboard
+automation remains pending.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryDisplaysTheMixedCollection|ordinarySceneLibraryKeepsTheDeferredPassage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|LibraryAvailabilityTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|LibraryLayoutTests|LinkedListTests|LibraryChangesTests'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+set -e
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryRestoresTheScrolledSelection'
+for run in 2 3 4 5; do scripts/test-swift --skip-build --filter 'ordinarySceneLibraryRestoresTheScrolledSelection'; done
+```

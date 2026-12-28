@@ -55,9 +55,11 @@ func ordinarySceneLibraryKeepsTheDeferredPassageUntilTheReaderChoosesViewUpdate(
         let listing = try #require(scene.libraryValue("library.pinned.0"))
         #expect(listing.contains("Pinned offline") && listing.contains("Update available"))
         #expect(listing.contains("Opens saved copy"))
+        try await scene.waitForLibraryRowHeight(60)
         try scene.snapshot("library-update-480")
         scene.window.setContentSize(NSSize(width: 880, height: 720))
         try await scene.settle { scene.view.bounds.size == NSSize(width: 880, height: 720) }
+        try await scene.waitForLibraryRowHeight(72)
         try scene.snapshot("library-update-880")
         try #require(scene.element("library.done")?.accessibilityPerformPress?() == true)
         try await scene.settle { scene.documentValue("resume.link.0")?.contains("Page 2 of 4") == true }
