@@ -26,7 +26,7 @@ struct DocumentCommands: Commands {
             Button("Open URL in Private Window…") {
                 openWindow(id: "private", value: privateWindows.requests.reserve(.enterAddress))
             }
-            Button("Show Library") { reader?.showLibrary() }
+            Button("View Library") { reader?.showLibrary() }
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .disabled(reader == nil || reader?.isOpening == true || reader?.isRemembering == true)
             Menu("Open Recent") {

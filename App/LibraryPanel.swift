@@ -12,7 +12,7 @@ struct LibraryPanel: View {
     enum Focus: Hashable {
         case done, list, search
         case filter(LibrarySource)
-        case sort, retry, reset
+        case sort, retry, reset, openPDF, openURL
         case action(UUID)
     }
     @FocusState private var focus: Focus?
@@ -109,6 +109,9 @@ struct LibraryPanel: View {
         if sidebar || sortable { stops += LibrarySource.allCases.map(Focus.filter) }
         if sortable { stops.append(.sort) }
         if needsRetry { stops.append(.retry) }
+        if !unavailable && !library.isLoading && library.count(.all) == 0 {
+            stops += [.openPDF, .openURL]
+        }
         if sortable {
             let rows = library.results
             if rows.isEmpty {
@@ -331,7 +334,20 @@ struct LibraryPanel: View {
                 Text("Try a different title, filename, host or source.").foregroundStyle(secondary)
             }
         } actions: {
-            if library.count(.all) != 0 {
+            if library.count(.all) == 0 {
+                HStack(spacing: 12) {
+                    LibraryRecoveryButton(title: "Open PDF…", focus: $focus, target: .openPDF) {
+                        guard reader.dismissLibrary(token) else { return }
+                        reader.choosePDF()
+                    }
+                    .accessibilityIdentifier("library.open")
+                    LibraryRecoveryButton(title: "Open URL…", focus: $focus, target: .openURL) {
+                        guard reader.dismissLibrary(token) else { return }
+                        reader.enterLink()
+                    }
+                    .accessibilityIdentifier("library.link")
+                }
+            } else {
                 LibraryRecoveryButton(title: "Show All PDFs", focus: $focus, target: .reset) {
                     guard reader.browse(.filter(.all), from: token),
                         reader.browse(.search(""), from: token)

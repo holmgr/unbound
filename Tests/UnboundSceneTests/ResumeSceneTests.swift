@@ -170,6 +170,7 @@ func ordinarySceneLibraryRetriesStorageAndKeepsItsHeaderFixed() async throws {
         try await scene.settle { !scene.reader.filesUnavailable && scene.element("library.retry") == nil }
         #expect(scene.element("library.empty") != nil)
         #expect(scene.element("library.title")?.accessibilityFrame?() == heading)
+        try scene.checkVisibleButtons(["library.open", "library.link"])
         try scene.snapshot("library-empty")
         let done = try #require(scene.element("library.done"))
         try #require(done.accessibilityPerformPress?() == true)

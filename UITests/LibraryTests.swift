@@ -217,6 +217,18 @@ final class LibraryTests: XCTestCase {
             try assertTextContrast(detail)
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 4))
+            app.menuBars.menuBarItems["File"].click()
+            app.menuItems["View Library"].click()
+            guard heading.waitForExistence(timeout: 5) else { return XCTFail("Missing empty state") }
+            app.buttons["library.open"].click()
+            XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 4))
+            app.typeKey("l", modifierFlags: [.command, .option])
+            app.buttons["library.link"].click()
+            XCTAssertTrue(app.textFields["link.address"].waitForExistence(timeout: 4))
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 4))
         }
     }
 

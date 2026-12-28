@@ -93,6 +93,10 @@ struct WelcomeView: View {
             HStack(spacing: 12) { OpenPDFControls(reader: reader, prominent: true) }
                 .controlSize(.large)
                 .padding(.top, 14)
+            Text("Drop a PDF or link here, or paste a link (⌘V).")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                .accessibilityIdentifier("welcome.drop")
             if !reader.filesUnavailable && !reader.library.linksUnavailable
                 && reader.recovery.state != .unavailable
             {
