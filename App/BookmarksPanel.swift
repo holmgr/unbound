@@ -8,6 +8,7 @@ struct BookmarksPanel: View {
     private var model: WindowBookmarks { reader.bookmarks }
     @AccessibilityFocusState private var heading: Bool
     @FocusState private var listFocus: Bool
+    @FocusState private var removeFocus: Bool
     @State private var selection: UUID?
 
     var body: some View {
@@ -44,8 +45,8 @@ struct BookmarksPanel: View {
                 if !model.entries.contains(where: { $0.id == selection }) {
                     selection = model.entries.first?.id
                 }
-                listFocus = true
             } else {
+                listFocus = false
                 heading = true
             }
         }
@@ -53,7 +54,8 @@ struct BookmarksPanel: View {
 
     @ViewBuilder private var dismissal: some View {
         switch model.state {
-        case .confirmRemoval, .choose:
+        case .confirmRemoval: EmptyView()
+        case .choose:
             Button("Cancel") { model.back(from: token) }
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("bookmarks.cancel")
@@ -109,12 +111,31 @@ struct BookmarksPanel: View {
                     .accessibilityIdentifier("bookmarks.restricted")
             }
         case .confirmRemoval(let question):
-            if let point = model.target?.position {
-                Text("Remove the bookmark on page \(point.page + 1)?").font(.title3.bold())
+            if let entry = model.target {
+                Text("Remove this bookmark?").font(.title3.bold())
+                Text(verbatim: location(entry)).accessibilityIdentifier("bookmarks.target")
                 Text("This removes the bookmark from all windows. Your reading position will stay the same.")
-                Button("Remove Bookmark", role: .destructive) { model.confirmRemoval(question, from: token) }
-                    .keyboardShortcut(.defaultAction)
+                HStack {
+                    Spacer()
+                    CancelRemoval { model.back(from: token) }
+                        .onKeyPress(.tab, phases: .down) { key in
+                            guard key.modifiers.isEmpty else { return .ignored }
+                            removeFocus = true
+                            return .handled
+                        }
+                        .accessibilityIdentifier("bookmarks.cancel")
+                    Button("Remove Bookmark", role: .destructive) {
+                        model.confirmRemoval(question, from: token)
+                    }
+                    .focusable(true, interactions: .edit)
+                    .focused($removeFocus)
+                    .onKeyPress(.space, phases: .down) { key in
+                        guard key.modifiers.isEmpty else { return .ignored }
+                        model.confirmRemoval(question, from: token)
+                        return .handled
+                    }
                     .accessibilityIdentifier("bookmarks.confirm")
+                }
             }
         case .choose(let match):
             if let entry = model.target {
@@ -183,6 +204,15 @@ struct BookmarksPanel: View {
         }
     }
 
+    private func location(_ entry: PersonalBookmark) -> String {
+        guard let point = entry.position, let date = entry.savedAt else { return "" }
+        let version =
+            entry.isCurrentVersion ? String(localized: "Current version") : String(localized: "Other version")
+        let time = date.formatted(date: .abbreviated, time: .shortened)
+        return String(
+            localized: "Page \(point.page + 1) · Position \(point.offset + 1) · \(version) · \(time)")
+    }
+
     private var bookmarks: some View {
         List(selection: $selection) {
             ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
@@ -211,7 +241,7 @@ struct BookmarksPanel: View {
                             selection = entry.id
                             model.requestRemoval(entry, from: token)
                         } label: {
-                            Label("Remove bookmark on page \(point.page + 1)…", systemImage: "trash")
+                            Label("Remove bookmark at \(location(entry))…", systemImage: "trash")
                         }
                         .labelStyle(.iconOnly)
                         .help("Remove Bookmark…")
@@ -226,6 +256,12 @@ struct BookmarksPanel: View {
         .scrollContentBackground(.hidden)
         .frame(maxWidth: 580)
         .focused($listFocus)
+        .task {
+            // Let the new table join the window before taking focus back from Cancel.
+            await Task.yield()
+            guard !Task.isCancelled, model.id == token, model.state == .ready else { return }
+            listFocus = true
+        }
         .onKeyPress(.return) {
             guard let entry = model.entries.first(where: { $0.id == selection }) else { return .ignored }
             model.visit(entry, from: token)

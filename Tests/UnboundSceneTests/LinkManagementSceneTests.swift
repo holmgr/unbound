@@ -31,6 +31,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
             ])
         defer { fixture.close() }
         try await fixture.open(updates: .automatic)
+        await fixture.reader.addBookmark()?.value
         let id = try #require(fixture.reader.display.reading?.document)
         _ = try await fixture.store.pin(id, enabled: true, permit: fixture.reader.session.permit())
         let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
@@ -62,11 +63,13 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         let text: Any? = explanation.accessibilityValue?()
         let detail = try #require(text as? String)
         #expect(detail.contains("manually") && detail.contains("place") && !detail.contains("private="))
+        #expect(detail.contains("Keep the link, bookmarks") && detail.contains("connection"))
         let confirmation = try scene.snapshot("link-remove-download")
         try scene.checkInk(
             in: #require(explanation.accessibilityFrame?()), against: confirmation, excludingLeading: 0,
             trailing: 0)
         try await scene.chooseManagement("remove.cancel")
+        #expect(try await fixture.reader.session.bookmarks(in: fixture.store).count == 1)
         try await scene.chooseManagement("manage.download")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("manage.error") != nil }
@@ -85,6 +88,8 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         try await scene.chooseManagement("manage.forget")
         try await scene.settle { scene.element("remove.confirm") != nil }
         #expect(scene.element("remove.confirm")?.accessibilityLabel?() == "Forget Link")
+        let warning: String? = scene.element("remove.explanation")?.accessibilityValue?()
+        #expect(warning?.contains("bookmarks") == true && warning?.contains("delete") == true)
         try scene.snapshot("link-forget")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("library.empty") != nil }

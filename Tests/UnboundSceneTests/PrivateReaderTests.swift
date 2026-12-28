@@ -544,6 +544,12 @@ func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands() async throws 
     let token = try #require(reader.bookmarks.id)
     let entry = try #require(reader.bookmarks.entries.first)
     #expect(!host.exposes(profile.marker) && host.fits("bookmarks.remove.0"))
+    try #require(host.press("bookmarks.remove.0"))
+    try await host.settle { host.element("bookmarks.confirm") != nil }
+    guard case .confirmRemoval(let question) = reader.bookmarks.state else {
+        Issue.record("Expected a removal question")
+        return
+    }
     book.protection.lock()
     #expect(host.view.isHidden && reader.bookmarks.entries.isEmpty && reader.bookmarks.id == nil)
     #expect(entry.position == nil && !reader.canShowBookmarks && !reader.canAddBookmark)
@@ -554,6 +560,7 @@ func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands() async throws 
             $0.accessibilityIdentifier?()?.hasPrefix("bookmarks.") == true
         })
     #expect(reader.bookmarks.visit(entry, from: token) == nil)
+    #expect(reader.bookmarks.target == nil && reader.bookmarks.confirmRemoval(question, from: token) == nil)
 }
 
 @Test(.hostedScene) @MainActor

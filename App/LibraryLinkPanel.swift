@@ -206,7 +206,6 @@ extension LibraryManagement.Problem {
 private struct RemoveLinkPanel: View {
     let management: LibraryManagement
     let prompt: LinkRemoval
-    @FocusState private var cancel: Bool
     @AccessibilityFocusState private var heading: Bool
 
     private var download: Bool { prompt.action == .download }
@@ -214,12 +213,12 @@ private struct RemoveLinkPanel: View {
         if download {
             return String(
                 localized:
-                    "Remove all downloaded versions and unpin this PDF. Keep the link and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
+                    "Remove all downloaded versions and unpin this PDF. Keep the link, bookmarks and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
             )
         }
         return String(
             localized:
-                "Remove this link, all its downloads and saved reading positions from this library. This can’t be undone."
+                "Unbound will delete this link, its downloads, bookmarks and saved reading positions from this library. This can’t be undone."
         )
     }
 
@@ -254,9 +253,7 @@ private struct RemoveLinkPanel: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Removing")
                 }
                 Spacer()
-                Button("Cancel") { management.cancel(prompt.id) }
-                    .keyboardShortcut(.cancelAction)
-                    .focused($cancel)
+                CancelRemoval { management.cancel(prompt.id) }
                     .accessibilityIdentifier("remove.cancel")
                 Button(role: .destructive) {
                     management.confirm(prompt.id)
@@ -271,7 +268,6 @@ private struct RemoveLinkPanel: View {
         .padding(28)
         .frame(maxWidth: 444)
         .onAppear {
-            cancel = true
             heading = true
         }
     }

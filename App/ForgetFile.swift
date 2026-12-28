@@ -27,7 +27,7 @@ struct ForgetFile: View {
                     }
                 }
                 Text(
-                    "Unbound will close this PDF in every window using this library and remove its saved positions, preferences and file access. The PDF in Finder will stay where it is."
+                    "Unbound will close this PDF in every window using this library and delete its bookmarks, saved positions, preferences and file access from this library. The PDF in Finder will stay where it is."
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
@@ -45,8 +45,7 @@ struct ForgetFile: View {
                         ProgressView().controlSize(.small).accessibilityLabel("Forgetting PDF")
                     }
                     Spacer()
-                    Button("Cancel") { removal.cancel() }
-                        .keyboardShortcut(.cancelAction)
+                    CancelRemoval { removal.cancel() }
                         .accessibilityIdentifier("forget.cancel")
                     Button(role: .destructive) {
                         removal.confirm(token)
