@@ -80,7 +80,7 @@ import UnboundFixtures
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerRevisionLaterSurvivesRestartOnlyInTheWindowThatChoseIt(scope: Protection) async throws {
     let pair = try await ReadingPair(
         [
@@ -124,7 +124,7 @@ func readerRevisionLaterSurvivesRestartOnlyInTheWindowThatChoseIt(scope: Protect
     #expect(reopened.display.reading?.revision == before.revision && pair.server.requests.count == 3)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerRevisionRetriesTheSameDeferralWhenStorageReturnsDuringClose() async throws {
     let pair = try await ReadingPair([
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
@@ -153,7 +153,7 @@ func readerRevisionRetriesTheSameDeferralWhenStorageReturnsDuringClose() async t
     #expect(restored.isDeferred && restored.id == choice.id && pair.server.requests.count == 2)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRevisionHoldsAnUnsavedLinkChoiceAcrossAnotherOpen(pin: Bool) async throws {
     let pair = try await ReadingPair([
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
@@ -192,7 +192,7 @@ func readerRevisionHoldsAnUnsavedLinkChoiceAcrossAnotherOpen(pin: Bool) async th
     #expect(pair.server.requests.count == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerRevisionViewUpdateMapsOnlyTheConsentingWindowAndRestoresBoth(scope: Protection) async throws {
     let pair = try await ReadingPair(
         [
@@ -238,7 +238,7 @@ func readerRevisionViewUpdateMapsOnlyTheConsentingWindowAndRestoresBoth(scope: P
     #expect(old.versions.update?.id == offer.id && pair.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerRevisionViewUpdateRequiresANewDecisionAfterTheReaderMoves() async throws {
     let pair = try await ReadingPair([
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
@@ -270,7 +270,7 @@ func readerRevisionViewUpdateRequiresANewDecisionAfterTheReaderMoves() async thr
     #expect(reader.versions.match == nil && pair.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerRevisionViewUpdateRejectsAReplacementDuringValidation() async throws {
     let pair = try await ReadingPair(
         [
@@ -309,7 +309,7 @@ func readerRevisionViewUpdateRejectsAReplacementDuringValidation() async throws 
     #expect(reader.acceptUpdate(current) == nil)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerRevisionViewUpdateRetriesOnlyTheRequestedCopyAfterAnOutage() async throws {
     let pair = try await ReadingPair([
         .init(
@@ -333,7 +333,7 @@ func readerRevisionViewUpdateRetriesOnlyTheRequestedCopyAfterAnOutage() async th
     #expect(pair.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization(scope: Protection) async throws {
     let pair = try await ReadingPair(
         [
@@ -368,7 +368,7 @@ func readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization(scope: 
     #expect(pair.server.requests.count == 3)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func pendingFindCannotMoveThePageUnderContentsOrPreviousVersions(contents: Bool) async throws {
     let pair = try await ReadingPair(
         [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))])
@@ -407,7 +407,7 @@ func pendingFindCannotMoveThePageUnderContentsOrPreviousVersions(contents: Bool)
     #expect(reader.display.reading?.anchor.page == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerPreviousVersionsNeedFreshConsentAndRestoreOnlyTheChoosingWindow(scope: Protection) async throws {
     let pair = try await ReadingPair(
         [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))], scope: scope)
@@ -474,7 +474,7 @@ func readerPreviousVersionsNeedFreshConsentAndRestoreOnlyTheChoosingWindow(scope
     #expect(pair.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerPreviousVersionsKeepAnUnresolvedPassageUntilTheReaderChooses() async throws {
     let pair = try await ReadingPair([
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
@@ -512,7 +512,7 @@ func readerPreviousVersionsKeepAnUnresolvedPassageUntilTheReaderChooses() async 
     #expect(pair.server.requests.count == 2)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRevisionWaitsForABookmarkBeforeUpdatingOrRollingBack(rollback: Bool) async throws {
     let pair = try await ReadingPair([
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))

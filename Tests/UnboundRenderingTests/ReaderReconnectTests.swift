@@ -68,7 +68,7 @@ import os
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func libraryEntryDisclosesTheHostBeforeRetryingAnExpiredPin(scope: Protection) async throws {
     let fixture = try await SavedReader(
         [.init(404), .init(304, headers: ["Cache-Control": "must-revalidate, max-age=600"])],
@@ -114,7 +114,7 @@ func libraryEntryDisclosesTheHostBeforeRetryingAnExpiredPin(scope: Protection) a
     #expect(await reader.finishWrites())
 }
 
-@Test(arguments: [true, false]) @MainActor
+@Test(.readerFixture, arguments: [true, false]) @MainActor
 func continueReadingAsksBeforeRetrievingMissingOrRestrictedBytes(missing: Bool) async throws {
     let fixture = try await SavedReader([.init(404)], policy: missing ? "public" : "no-cache")
     defer { fixture.close() }
@@ -137,7 +137,7 @@ func continueReadingAsksBeforeRetrievingMissingOrRestrictedBytes(missing: Bool) 
     #expect(reader.retry() == nil && fixture.server.requests.count == 1)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerReconnectDoesNotContactThePublisherUntilTheReaderRequestsIt(scope: Protection) async throws {
     let fixture = try await SavedReader([.init(404), .init(304)], scope: scope)
     defer { fixture.close() }
@@ -162,7 +162,7 @@ func readerReconnectDoesNotContactThePublisherUntilTheReaderRequestsIt(scope: Pr
     #expect(await reader.finishWrites())
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerReconnectRequiresTheSameGrantAndARecordedSource() async throws {
     let fixture = try await SavedReader([.init(304)], scope: .protected)
     defer { fixture.close() }
@@ -188,7 +188,7 @@ func readerReconnectRequiresTheSameGrantAndARecordedSource() async throws {
     #expect(fixture.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerReconnectNeverRequestsAnEligibleOfflineCopy() async throws {
     let fixture = try await SavedReader([], policy: "public")
     defer { fixture.close() }
@@ -201,7 +201,7 @@ func readerReconnectNeverRequestsAnEligibleOfflineCopy() async throws {
     #expect(reader.problem == nil && reader.reconnectHost == nil && fixture.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerReconnectDoesNotPromoteABackgroundWindowsPosition() async throws {
     let fixture = try await SavedReader([], policy: "public")
     defer { fixture.close() }
@@ -218,7 +218,7 @@ func readerReconnectDoesNotPromoteABackgroundWindowsPosition() async throws {
     #expect(previous.display.reading?.anchor == a.anchor && fixture.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerReconnectDistinguishesEntryFailuresAndForgetsTheRetryOnDismissal() async throws {
     let fixture = try await SavedReader(
         [
@@ -244,7 +244,7 @@ func readerReconnectDistinguishesEntryFailuresAndForgetsTheRetryOnDismissal() as
     #expect(reader.problem == nil && reader.retry() == nil && fixture.server.requests.count == 3)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerSavedUpdateOffersTheVerifiedReplacementWithoutOpeningOrValidatingARestrictedBody(scope: Protection)
     async throws
 {
@@ -285,7 +285,7 @@ func readerSavedUpdateOffersTheVerifiedReplacementWithoutOpeningOrValidatingARes
     #expect(fixture.server.requests.count == 2)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF(entered: Bool) async throws {
     let fixture = try await SavedReader([
         .init(
@@ -329,7 +329,7 @@ func readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF(entered: Bool) a
     #expect(fixture.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerSavedUpdateClearsReviewAndHostOnLockAndRejectsRetainedActions() async throws {
     let fixture = try await SavedReader(
         [
@@ -349,7 +349,7 @@ func readerSavedUpdateClearsReviewAndHostOnLockAndRejectsRetainedActions() async
     #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerSavedUpdateLaterRetainsTheOriginalPositionAndWaitsForAWritableLibrary(scope: Protection)
     async throws
 {
@@ -390,7 +390,7 @@ func readerSavedUpdateLaterRetainsTheOriginalPositionAndWaitsForAWritableLibrary
     #expect(fixture.server.requests.count == 2 && fresh.display.reading == nil)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerSavedUpdateLaterDoesNotOutliveAuthorizationOrCancelTheNextReview() async throws {
     let fixture = try await SavedReader(
         [
@@ -416,7 +416,7 @@ func readerSavedUpdateLaterDoesNotOutliveAuthorizationOrCancelTheNextReview() as
     #expect(reader.savedUpdate == nil && reader.reconnectHost == nil && fixture.server.requests.count == 2)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerOnlineUpdateKeepsTheOldPinnedCopyAndNeverOffersTheBodyOfTheCheck(scope: Protection) async throws {
     let fixture = try await SavedReader(
         [
@@ -461,7 +461,7 @@ func readerOnlineUpdateKeepsTheOldPinnedCopyAndNeverOffersTheBodyOfTheCheck(scop
     #expect(previous.display.reading?.revision == a.revision && previous.display.reading?.anchor == a.anchor)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal(entered: Bool) async throws {
     let fixture = try await SavedReader(
         [
@@ -493,7 +493,7 @@ func readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal(entered: Bo
     #expect(reader.problem == nil && reader.savedOnline == nil && fixture.server.requests.count == 3)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerOnlineUpdateRequiresConsentAgainIfThePublisherOffersASavedCandidate() async throws {
     let fixture = try await SavedReader(
         [
@@ -518,7 +518,7 @@ func readerOnlineUpdateRequiresConsentAgainIfThePublisherOffersASavedCandidate()
     #expect(reader.versions.problem == nil && reader.versions.update == nil)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerOnlineUpdateRemembersLaterOnlyForTheChoosingWindowAndOnlyForThisCheck(scope: Protection)
     async throws
 {
@@ -569,7 +569,7 @@ extension SavedReader {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
 @MainActor
 func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
     scope: Protection, action: LinkRemoval.Action
@@ -601,7 +601,7 @@ func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
     #expect(fixture.server.requests.count == 2)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bool) async throws {
     let fixture = try await SavedReader([.init(404)])
     defer { fixture.close() }
@@ -631,7 +631,7 @@ func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bo
     #expect(fixture.server.requests.count == (repeatedAddress ? 2 : 1))
 }
 
-@Test
+@Test(.readerFixture)
 func publisherOpeningReportsTheLibraryLimitSeparatelyFromDiskPressure() {
     #expect(PublisherProblem(StorageFailure.downloadLimit) == .downloadLimit)
     #expect(PublisherProblem(StorageFailure.downloadLimit) != .outOfSpace)
@@ -664,7 +664,7 @@ extension SavedReader {
     }
 }
 
-@Test(arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func readerReconnectOffersAnOfflineRollbackWithoutLosingAnOnlineUpdate(scope: Protection, online: Bool)
     async throws
 {
@@ -713,7 +713,7 @@ func readerReconnectOffersAnOfflineRollbackWithoutLosingAnOnlineUpdate(scope: Pr
     #expect(fixture.server.requests.count == (online ? 3 : 2))
 }
 
-@Test(arguments: [true, false]) @MainActor
+@Test(.readerFixture, arguments: [true, false]) @MainActor
 func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool) async throws {
     var replies: [LocalPublisher.Reply] = [
         .init(
@@ -753,7 +753,7 @@ func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool)
     #expect(fixture.server.requests.count == (online ? 4 : 3))
 }
 
-@Test(arguments: [true, false]) @MainActor
+@Test(.readerFixture, arguments: [true, false]) @MainActor
 func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bool) async throws {
     var replies: [LocalPublisher.Reply] = [
         .init(
