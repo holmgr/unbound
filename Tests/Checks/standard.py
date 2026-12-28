@@ -2,6 +2,8 @@
 from pathlib import Path
 import runpy
 import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +24,21 @@ class StandardChecks(unittest.TestCase):
             partial.pop(index)
             with self.assertRaises(SystemExit):
                 self.runner["expected"](partial)
+
+    def test_discovery_cannot_silently_skip_and_does_not_forward_output(self):
+        with tempfile.TemporaryDirectory() as work:
+            fake = Path(work) / "driver.py"
+            for result, status, passed in [("OK", 0, True), ("OK (skipped=1)", 0, False),
+                                            ("", 0, False), ("OK", 1, False)]:
+                report = f"Ran 1 test in 0.1s\n\n{result}" if result else ""
+                fake.write_text(f"import sys\nprint('PRIVATE-SENTINEL')\nprint({report!r}, file=sys.stderr)\n"
+                                f"sys.exit({status})\n")
+                if passed:
+                    self.runner["discovery"]([sys.executable, fake])
+                else:
+                    with self.assertRaises(SystemExit) as failure:
+                        self.runner["discovery"]([sys.executable, fake])
+                    self.assertNotIn("PRIVATE-SENTINEL", str(failure.exception))
 
     def test_incomplete_or_failed_modules_and_interruption_fail_closed(self):
         check = self.runner["check_results"]

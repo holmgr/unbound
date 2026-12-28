@@ -36,6 +36,12 @@ def quiet(command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
 
 
+def discovery(command):
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode or not re.search(rb"(?m)^Ran 1 test in [0-9.]+s\n\nOK\n?$", result.stderr):
+        sys.exit("Driver discovery failed or did not complete (details withheld)")
+
+
 def main():
     inventory = quiet(["swift", "test", "-Xswiftc", "-warnings-as-errors", "list"])
     counts = expected(inventory.splitlines())
@@ -45,8 +51,8 @@ def main():
     if result.returncode:
         sys.exit(result.returncode)
     check_results(counts, result.stdout)
-    quiet(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
-           "DriverContract.test_discovery_and_locked_access"])
+    discovery(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
+               "DriverContract.test_discovery_and_locked_access"])
     print("Driver discovery and scenario replay passed.")
 
 
