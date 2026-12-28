@@ -11,7 +11,7 @@ struct LibraryPanel: View {
     enum Focus: Hashable {
         case done, list, search
         case filter(LibrarySource)
-        case sort
+        case sort, retry
         case action(UUID)
     }
     @FocusState private var focus: Focus?
@@ -23,6 +23,7 @@ struct LibraryPanel: View {
         reader.recovery.state == .unavailable || (library.filesUnavailable && library.linksUnavailable)
     }
     private var showsSort: Bool { !unavailable && !library.isLoading && library.count(.all) != 0 }
+    private var needsRetry: Bool { library.filesUnavailable || library.linksUnavailable }
 
     var body: some View {
         if let selection = reader.management.id {
@@ -66,6 +67,10 @@ struct LibraryPanel: View {
         .background(.background)
         // AppKit can encode Shift-Tab as NSBackTabCharacter.
         .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], action: moveFocus)
+        .onChange(of: needsRetry) { _, needed in
+            guard !needed, focus == .retry else { return }
+            focus = library.results.isEmpty ? .search : .list
+        }
         .toolbar {
             if toolbar {
                 ToolbarItem(placement: .primaryAction) { storage.labelStyle(.titleAndIcon) }
@@ -90,6 +95,7 @@ struct LibraryPanel: View {
         var stops: [Focus] = [.search] + LibrarySource.allCases.map(Focus.filter)
         if showsSort {
             stops.append(.sort)
+            if needsRetry { stops.append(.retry) }
             let rows = library.results
             if !rows.isEmpty { stops.append(.list) }
             if let id = library.selected(in: rows) { stops.append(.action(id)) }
@@ -105,10 +111,10 @@ struct LibraryPanel: View {
     @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
         let incomplete = library.count(library.source) == nil
         if rows.isEmpty && incomplete {
-            ListingProblem(reader: reader, token: token, centered: true)
+            ListingProblem(reader: reader, token: token, centered: true, focus: $focus)
         } else {
-            if library.filesUnavailable || library.linksUnavailable {
-                ListingProblem(reader: reader, token: token)
+            if needsRetry {
+                ListingProblem(reader: reader, token: token, focus: $focus)
             }
             if rows.isEmpty {
                 empty.onAppear { if library.hasSelection { focus = .search } }

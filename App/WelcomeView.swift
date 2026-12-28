@@ -127,6 +127,7 @@ struct ListingProblem: View {
     let reader: ReaderWindow
     let token: UUID?
     var centered = false
+    var focus: FocusState<LibraryPanel.Focus?>.Binding?
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -173,13 +174,35 @@ struct ListingProblem: View {
         }
     }
 
-    private var retry: some View {
-        Button("Try Again") {
-            Task {
-                guard reader.libraryID == token else { return }
-                await reader.checkLibrary()
-            }
+    @ViewBuilder private var retry: some View {
+        let button = Button("Try Again", action: retryListing)
+            .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
+        if let focus {
+            button
+                .focusable(true, interactions: .edit)
+                .focused(focus, equals: .retry)
+                .focusEffectDisabled()
+                .overlay {
+                    if focus.wrappedValue == .retry {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(Color.libraryAction, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onKeyPress(.space, phases: .down) { key in
+                    guard key.modifiers.isEmpty else { return .ignored }
+                    retryListing()
+                    return .handled
+                }
+        } else {
+            button
         }
-        .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
+    }
+
+    private func retryListing() {
+        Task {
+            guard reader.libraryID == token else { return }
+            await reader.checkLibrary()
+        }
     }
 }

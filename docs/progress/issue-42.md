@@ -839,3 +839,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTests|ordinarySceneLibraryDropsAnOfflineClaim|libraryShowsTimeLimited|LibraryPreviewTests|LinkedListTests|LibraryChangesTests|RememberedLinkTests|privateLinkedLibrary|privateLibraryManages|ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ordinarySceneLibraryReconnects|opening.*Saved|OfflineTests|WindowLinkTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Keyboard retry
+
+The second accessibility review found that keyboard traversal bypassed Try Again when one source failed. The isolated regression in `d5c52af` first showed skipped Tab and Shift-Tab stops, then missing Space activation and finally inadequate focus indication. The native hosted field and table now traverse Sort, Try Again and the remaining PDFs in order. Space restores the list and the previously selected local document after reordering, or the unchanged query in search if there are no matches. Checked all three focused states in Light and Dark at 480 and 880 points. The worker's broader 33 ordinary tests passed. The integrated branch passed both fresh preview tests, 13 affected hosted tests and seven replays. Native keyboard and full integration runs follow.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboardRetriesPartialListingsAndRefocusesResults|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryKeyboardTests|LibraryAvailabilityTests|privateLibraryClearsTheNative|ordinarySceneLibraryKeeps|ordinarySceneLibraryKeyboard|ordinarySceneLibrarySeparatesPartial|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryDropsAnOfflineClaim'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
