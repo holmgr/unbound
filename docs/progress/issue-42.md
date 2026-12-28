@@ -26,3 +26,24 @@ were byte-identical to the inspected before images. Preserved a separate
 ordinary copy outside the checkout for comparison. No protected captures.
 Native, integration, manual and independent checks pending. Next verify
 the saved page and preview authority against the default revision.
+
+## 28 December 2026 · M4 · default revision positions
+
+The commit containing this entry derives one-based pages and optional sections
+from the same focused record as a fresh open. It adds no stored fields or body
+reads. A newer window restoration, deferred candidate or old open revision is
+independent. The row drops names and locations when a permit expires. Permission
+to retain coordinates alone never supplies a chapter.
+
+The new declarations first failed to compile, then a nil-only implementation
+failed seven location checks. A separate deadline case failed at the fresh
+position. Corrected the expected heading at offset 334 using the existing
+passage fixture. The following passed, including 40 focused tests.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RememberedLinkTests|RememberedFileTests|RememberedReplacementTests|LinkedListTests|LibraryChangesTests|WindowProgressTests|RevisionActivationTests'
+for replay in local-restart cold-restart offline-version linked-refresh private-lock; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
+
+Next verify live leading-row progress and bounded inspection. UI and manual
+checks remain pending.

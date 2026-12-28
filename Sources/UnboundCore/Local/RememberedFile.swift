@@ -4,8 +4,13 @@ import Foundation
 /// A catalog entry grants no direct access to either a source URL or bookmark bytes.
 public struct RememberedFile: Identifiable, Sendable {
     public let id: UUID
-    public let name: String
+    public let revision: UUID
     public let lastRead: Date
+    public var name: String { (try? permit.check()) == nil ? "" : filename }
+    public var position: SavedPosition? { (try? permit.check()) == nil ? nil : saved }
+    let permit: SessionPermit
+    fileprivate let filename: String
+    fileprivate let saved: SavedPosition?
 }
 
 struct LocalAccess: Sendable {
@@ -78,7 +83,10 @@ extension LibraryStore {
         try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             try db.ids(.local).map { id in
                 let stored = try db.local(id)
-                return RememberedFile(id: id, name: stored.name, lastRead: stored.lastRead)
+                try Task.checkCancellation()
+                return RememberedFile(
+                    id: id, revision: stored.current, lastRead: stored.lastRead, permit: permit,
+                    filename: stored.name, saved: stored.history.position(for: stored.current))
             }.sorted {
                 $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
             }

@@ -16,10 +16,17 @@ public struct RememberedLink: Identifiable, Sendable {
     fileprivate let downloaded: Bool
     public var title: String? { (try? permit.check()) == nil ? nil : name }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
+    public var position: SavedPosition? {
+        guard (try? permit.check()) != nil, policy.mayPin(at: now()) else { return nil }
+        return saved
+    }
 
     let permit: SessionPermit
     fileprivate let name: String?
     fileprivate let publisher: String
+    fileprivate let policy: CachePolicy
+    fileprivate let now: @Sendable () -> Date
+    fileprivate let saved: SavedPosition?
 }
 
 extension LibraryStore {
@@ -43,7 +50,9 @@ extension LibraryStore {
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit,
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
-                    publisher: record.source.host)
+                    publisher: record.source.host, policy: current.response.policy, now: now,
+                    saved: record.history?.position(
+                        for: current.id, allowingText: current.response.policy.allowsQuotedAnchors))
             }.sorted {
                 $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
             }
