@@ -67,6 +67,44 @@ import os
 }
 
 @Test @MainActor
+func libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen() async throws {
+    let p = try await ListProfile(.ordinary)
+    defer { p.close() }
+    let linked = try await p.link(0)
+    let file = p.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await p.reader.openFile(file).value
+    await p.reader.remember()?.value
+    let local = try #require(p.reader.rememberedDocument)
+
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: p.client)
+    defer { reader.close() }
+    // The global catalog check succeeds before the local listing fails.
+    await reader.recovery.check()
+    let files = await p.store.files
+    let permit = try reader.session.permit()
+    let fault = UUID()
+    try CatalogDatabase.transaction(files, .write, permit: permit) {
+        try $0.put(Data([0]), id: fault, kind: .local)
+    }
+    await reader.loadRecentFiles()
+    let library = reader.library
+    try #require(library.filesUnavailable && library.results.map(\.id) == [linked])
+    try CatalogDatabase.transaction(files, .write, permit: permit) { try $0.remove(fault, kind: .local) }
+
+    let other = p.root.appending(component: "Other.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    await reader.openFile(other).value
+    try #require(reader.canRemember && reader.display.reading != nil)
+    #expect(library.filesUnavailable && library.count(.local) == nil)
+    #expect(library.count(.all) == nil && library.results.map(\.id) == [linked])
+    await reader.checkLibrary()
+    #expect(!library.filesUnavailable && library.count(.local) == 1)
+    #expect(library.localItems.map(\.id) == [local] && library.count(.all) == 2)
+    #expect(p.server.requests.count == 1)
+}
+
+@Test @MainActor
 func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }

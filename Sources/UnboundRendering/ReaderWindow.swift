@@ -641,7 +641,9 @@ public final class ReaderWindow: ReadingSurface {
         switch outcome {
         case .choose(let match): return match
         case .displayed(let retention):
-            if case .file = source { library.filesUnavailable = retention == .unavailable }
+            // A direct open can discover a storage failure. Only a fresh
+            // listing can restore the other files and clear their retry.
+            if case .file = source, retention == .unavailable { library.filesUnavailable = true }
             if retention == .remembered, let store { try display.progress.begin(in: store) }
             return nil
         }
