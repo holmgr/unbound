@@ -31,8 +31,10 @@ import os
         try? FileManager.default.removeItem(at: root)
     }
 
-    func open(_ index: Int = 0, updates: UpdatePreference = .manualOnly) async throws {
-        let address = "https://manuals.example.com/book?private=\(index)"
+    func open(
+        _ index: Int = 0, host: String = "manuals.example.com", updates: UpdatePreference = .manualOnly
+    ) async throws {
+        let address = "https://\(host)/book?private=\(index)"
         let draft = try #require(reader.enterLink(address))
         try draft.choose(updates)
         let task = try #require(reader.submitLink(draft))

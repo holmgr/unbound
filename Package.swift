@@ -35,7 +35,8 @@ let package = Package(
         ),
         .testTarget(
             name: "UnboundSceneTests",
-            dependencies: ["UnboundViews", "UnboundRendering", "UnboundCore", "UnboundFixtures"]
+            dependencies: ["UnboundViews", "UnboundRendering", "UnboundCore", "UnboundFixtures"],
+            resources: [.copy("LibrarySamples")]
         ),
         .testTarget(
             name: "RenderComparisonTests",
