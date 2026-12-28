@@ -22,6 +22,7 @@ case "${1:-}" in
     standard)
         unset UNBOUND_ORDINARY_PREVIEWS UNBOUND_PREVIEW_RUN
         python3 scripts/check-markdown.py
+        python3 Tests/Checks/pr_ui.py
         python3 Tests/Checks/standard.py
         python3 Tests/Checks/test_output.py
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
@@ -50,6 +51,7 @@ case "${1:-}" in
         ;;
     core)
         python3 Tests/Checks/nightly.py
+        python3 Tests/Checks/pr_ui.py
         python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
