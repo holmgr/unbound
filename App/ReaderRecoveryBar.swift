@@ -63,6 +63,10 @@ struct ReaderRecoveryBar: View {
                 Button("Try Again") { reader.retry() }
                     .accessibilityIdentifier("open.retry")
             } else if reader.canRetry {
+                if problem == .missing || problem == .permission {
+                    Button("Open PDF…", action: reader.choosePDF)
+                        .accessibilityIdentifier("open.choose")
+                }
                 if let storage = reader.openingStorageAction {
                     Button("Storage…", action: storage)
                         .accessibilityLabel("Download Storage…")

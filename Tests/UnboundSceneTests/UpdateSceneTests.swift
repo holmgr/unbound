@@ -42,6 +42,9 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
         try await scene.settle { scene.element("change.view") == nil }
         #expect(scene.reader.display.reading?.revision == first)
         #expect(scene.reader.changes.notice == .later)
+        try scene.checkVisibleButtons(["change.deferred"])
+        #expect(scene.child(NativeReader.self)?.visiblePosition == visible)
+        try scene.snapshot("update-deferred")
         try ReferenceManual.pdf(.duplicated).write(to: file, options: .atomic)
         await scene.reader.changes.check()?.value
         try await scene.settle { scene.element("change.view") != nil }

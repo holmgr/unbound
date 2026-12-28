@@ -5,7 +5,7 @@ import UnboundRendering
 extension CheckFailure {
     var summary: String {
         switch self {
-        case .notFound: String(localized: "PDF not found")
+        case .notFound: String(localized: "Publisher couldn’t find PDF")
         case .invalidPDF: String(localized: "Invalid PDF")
         case .interrupted: String(localized: "Interrupted")
         case .timedOut: String(localized: "Timed out")
@@ -67,11 +67,13 @@ struct PublisherCheckButton: View {
                     .accessibilityIdentifier("link.cancelCheck")
             } else if let failure = link.failure, link.canCheck {
                 Text(verbatim: failure.summary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Last check")
                     .accessibilityValue(Text(verbatim: failure.summary))
                     .accessibilityHint(Text(verbatim: failure.explanation))
                     .accessibilityIdentifier("link.failure")
                 Button("Try Again", action: reader.checkForChanges)
+                    .fixedSize()
                     .disabled(!reader.canCheckForChanges)
                     .accessibilityHint("Check the publisher again.")
                     .accessibilityIdentifier("link.tryAgain")

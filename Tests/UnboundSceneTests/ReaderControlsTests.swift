@@ -7,8 +7,8 @@ import UnboundRendering
 
 @testable import UnboundViews
 
-@Test(.hostedScene) @MainActor
-func readingControlsStayVisibleWhenTheWindowNarrows() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func readingControlsStayVisibleWhenTheWindowNarrows(increasedRTL: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -16,7 +16,9 @@ func readingControlsStayVisibleWhenTheWindowNarrows() async throws {
     try ReferenceManual.pdf(.original).write(to: file)
     let store = LibraryStore(root: root.appending(component: "library"), scope: .ordinary)
     for dark in [false, true] {
-        let scene = OrdinaryScene(dark: dark, width: 880, store: store, toolbar: true)
+        let scene = OrdinaryScene(
+            dark: dark, width: 880, store: store, increased: increasedRTL, toolbar: true,
+            rightToLeft: increasedRTL)
         defer { scene.close() }
         scene.window.styleMask.formUnion([.closable, .miniaturizable])
         await scene.reader.openFile(file).value
@@ -36,7 +38,8 @@ func readingControlsStayVisibleWhenTheWindowNarrows() async throws {
                     #expect(picker.segmentCount == 2 && picker.selectedSegment == (mode == .reader ? 0 : 1))
                     #expect(!picker.visibleRect.isEmpty)
                 }
-                try scene.snapshotWindow("controls-\(mode)-\(width)")
+                let prefix = increasedRTL ? "rtl-increased" : "controls"
+                try scene.snapshotWindow("\(prefix)-\(mode)-\(width)")
                 for id in [
                     "page.previous", "page.current", "page.next", "toolbar.find", "toolbar.typography",
                 ] {
@@ -116,6 +119,7 @@ func ordinarySceneRecoveryMovesFocusToRetryAndBackToThePassage() async throws {
     try #require(reader.problem == .missing && reader.canRetry)
     try await scene.settle { scene.element("open.retry")?.isAccessibilityEnabled?() == true }
     try await scene.settle { scene.element("open.retry")?.isAccessibilityFocused?() == true }
+    #expect(scene.element("open.choose")?.accessibilityLabel?() == "Open PDF…")
     #expect(scene.window.firstResponder !== passage)
     try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
     try await scene.settle { scene.window.firstResponder === passage && reader.problem == nil }

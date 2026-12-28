@@ -52,7 +52,9 @@ func ordinaryScenePublisherCheckAllowsCancelAndRetryAtTheMinimumWidth() async th
         let retry = try button("link.tryAgain")
         try #require(retry.accessibilityPerformPress?() == true)
         try await scene.settle { !reader.link.isChecking && reader.link.failure == .notFound }
-        #expect(fixture.value("link.failure") == "PDF not found")
+        #expect(fixture.value("link.failure") == "Publisher couldn’t find PDF")
+        let reason = try #require(scene.element("link.failure")?.accessibilityFrame?())
+        #expect(bounds.contains(reason) && reason.height > 0)
         let time = fixture.now.formatted(date: .abbreviated, time: .shortened)
         let details = ShieldedHost(dark: dark) { LinkDetails(link: reader.link) }
         defer { details.window.close() }

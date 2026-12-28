@@ -55,7 +55,7 @@ struct LibraryLinkPanel: View {
     }
 
     private var information: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if let entry = management.entry {
                 VStack(alignment: .leading, spacing: 5) {
                     if let host = entry.host {
@@ -70,7 +70,7 @@ struct LibraryLinkPanel: View {
                         .accessibilityIdentifier("manage.host")
                     }
                     Text(verbatim: entry.displayName)
-                        .font(.system(size: 23, weight: .semibold, design: .serif))
+                        .font(.title2.weight(.semibold))
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .documentHelp(entry.displayName)
@@ -80,7 +80,7 @@ struct LibraryLinkPanel: View {
                         .accessibilityFocused($focus, equals: .name)
                         .accessibilityIdentifier("manage.name")
                 }
-                VStack(spacing: 11) {
+                VStack(spacing: 8) {
                     let item = download.inspection == entry.inspection ? download.item : nil
                     detail(
                         item?.lastFailure == nil ? "Last checked" : "Last verified",
@@ -103,6 +103,12 @@ struct LibraryLinkPanel: View {
                     }
                     detail("Offline access", value: offlineStatus(entry), id: "manage.offline")
                 }
+                Text(
+                    "For pinning and automatic checks, open the PDF and select its status at the bottom to see Link Details."
+                )
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("manage.hint")
                 Divider()
             }
             if let problem = management.problem {
@@ -122,7 +128,7 @@ struct LibraryLinkPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 20)
+        .padding(.vertical, 12)
     }
 
     private var details: some View {

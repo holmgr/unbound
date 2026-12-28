@@ -52,6 +52,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         }
         #expect(scene.element("manage.offline")?.accessibilityLabel?() == "Offline access")
         #expect(scene.element("manage.offline")?.accessibilityRole?() == .staticText)
+        #expect(scene.documentValue("manage.hint")?.contains("Link Details") == true)
         let pixels = try scene.snapshot("link-management")
         try scene.checkInk(
             in: #require(name.accessibilityFrame?()), against: pixels, excludingLeading: 0, trailing: 0)
@@ -126,7 +127,7 @@ func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() as
         }
         let resume = try #require(scene.documentValue("resume.link.0"))
         #expect(resume.contains("Offline copy") && resume.contains(verified))
-        #expect(resume.contains("Last check failed") && resume.contains("PDF not found"))
+        #expect(resume.contains("Last check failed") && resume.contains("Publisher couldn’t find PDF"))
         try scene.snapshot("continue-failed-check-480")
         scene.reader.showLibrary()
         try await scene.settle { scene.libraryValue("library.link.0")?.contains("Page 2 of 4") == true }
@@ -137,7 +138,7 @@ func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() as
         try await scene.chooseManagement("library.link.0.manage")
         try await scene.settle { scene.documentValue("manage.offline")?.contains(verified) == true }
         let problem = try #require(scene.documentValue("manage.lastFailure"))
-        #expect(problem.contains("PDF not found") && problem.contains(attempted))
+        #expect(problem.contains("Publisher couldn’t find PDF") && problem.contains(attempted))
         try scene.checkVisibleButtons(["manage.back", "manage.forget", "manage.download"])
         try scene.snapshot("manage-failed-check-480")
         try await scene.chooseManagement("manage.back")
