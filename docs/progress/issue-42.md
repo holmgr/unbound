@@ -558,3 +558,21 @@ for replay in local-restart linked-refresh linked-online linked-storage offline-
 scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
 xcodebuild -project Unbound.xcodeproj -scheme Unbound -destination platform=macOS,arch=arm64 -derivedDataPath .build/DerivedData build-for-testing -testPlan Ordinary
 ```
+
+## 28 December 2026 · M4 · live local replacement
+
+The second independent workflow review found an invalidated local row
+after accepting an external replacement at `853b095`. Reproduced three
+failures before another page turn. The accepting window still listed
+the old revision, could not show the replacement preview and rejected
+activation. Since the store omits the writer from peer notifications,
+refresh that window after a live replacement of a remembered file, as
+after an open-time review. Leave unremembered files temporary. The
+new test rejected the old handle and reopened page 3 of 5 immediately.
+The other window kept page 2 of the original. The regression, 64 related
+tests (9 + 32 + 23), strict formatting and three driver scenarios passed.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalReviewTests|SavedReviewTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|RememberedFileTests|LocalProgressTests|LibraryPreviewTests|LibraryChangesTests|LibraryKeyboardTests|LibraryBrowsingTests|ReaderRevisionTests|FileRemovalTests|ForgetLocalTests'
+for replay in local-restart private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

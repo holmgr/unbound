@@ -800,8 +800,14 @@ public final class ReaderWindow: ReadingSurface {
     /// nearby pages. The installed document still needs its monitoring.
     private func monitorOpened(_ source: ReaderRequest) -> Task<Void, Never> {
         link.attach(temporaryHost: openingHost, afterOpen: true)
-        let changesLibrary =
-            source.accepting || source.selection != nil && display.progress.document != nil
+        // The writer is excluded from retained-file notifications. Refresh
+        // its row after either an open-time review or a live replacement.
+        let changesFile =
+            switch source {
+            case .accepting, .replacement: true
+            default: source.selection != nil
+            }
+        let changesLibrary = changesFile && display.progress.document != nil
         return Task { [weak self] in
             await self?.changes.attach()
             if changesLibrary { await self?.loadRecentFiles() }
