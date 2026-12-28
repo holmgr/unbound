@@ -41,6 +41,14 @@ final class BookmarkTests: XCTestCase {
         XCTAssertTrue(older.label.contains("Page 1"))
         XCTAssertTrue(app.buttons["bookmarks.visit.0"].label.contains("Page 2"))
         app.typeKey(.downArrow, modifierFlags: [])
+        for key in [XCUIKeyboardKey.return, .escape] {
+            app.typeKey(.delete, modifierFlags: [])
+            let target = app.staticTexts["bookmarks.target"]
+            guard target.waitForExistence(timeout: 4) else { return XCTFail("No removal target") }
+            XCTAssertTrue((target.value as? String)?.contains("Page 1") == true)
+            app.typeKey(key, modifierFlags: [])
+            guard older.waitForExistence(timeout: 4) else { return XCTFail("Lost the selected bookmark") }
+        }
         app.typeKey(.return, modifierFlags: [])
         let first = app.staticTexts.matching(
             NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "1 of 4")
