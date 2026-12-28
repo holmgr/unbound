@@ -58,6 +58,49 @@ func readerLibraryChangesRefreshOtherReadersAndClearForgottenRetriesAndChoices()
     #expect(!peer.hasPendingWrites && !reader.hasPendingWrites)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func readerLibraryKeepsFirstAndRelinkedListingsWhenAPeerForgetsAnotherFile(relink: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root.appending(component: "library"), scope: .ordinary)
+    let writer = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { writer.close() }
+    for index in 1...2 {
+        let url = root.appending(component: "Survey \(index).pdf")
+        try ReferenceManual.pdf(.original).write(to: url)
+        await writer.openFile(url).value
+        await writer.remember()?.value
+    }
+    try #require(writer.localItems.count == 2)
+    let removed = writer.localItems[0].id
+    let survivor = writer.localItems[1].id
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { reader.close() }
+    let library = reader.library
+    let renamed = root.appending(component: "Renamed.pdf")
+    if relink {
+        await reader.loadRecentFiles()
+        let prior = try #require(reader.localItems.first { $0.id == survivor })
+        try ReferenceManual.pdf(.original).write(to: renamed)
+        // The relinking window is excluded from notifications and reloads after opening.
+        try await reader.session.relinkLocal(survivor, to: renamed, in: store, using: LocalFiles())
+        #expect(!library.contains(prior))
+    }
+    reader.showLibrary()
+    try await library.loadRecentFiles {
+        if !relink { try #require(library.isLoading && library.results.isEmpty) }
+        try await writer.session.forgetLocal(removed, in: store)
+        if !relink { #expect(library.count(.local) == nil) }
+    }
+    #expect(!library.isLoading && !library.filesUnavailable)
+    #expect(library.results.map(\.id) == [survivor] && library.count(.local) == 1)
+    #expect(reader.menuRecents.map(\.id) == [survivor])
+    let current = try #require(reader.localItems.first)
+    #expect(library.contains(current))
+    if relink { #expect(current.name == renamed.lastPathComponent) }
+}
+
 @Test @MainActor
 func readerLibraryNeverPublishesSavedMetadataAcrossRemovalOrReauthorization() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

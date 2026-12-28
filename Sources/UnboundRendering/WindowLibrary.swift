@@ -147,6 +147,13 @@ public final class WindowLibrary {
     public internal(set) var filesUnavailable = false
     @ObservationIgnored private var listing = UUID()
 
+    private func publishFiles(_ items: [RememberedFile]?) {
+        // Forget revokes only the affected lifetime. Keep the rest of an
+        // in-flight listing, including rows this window has never seen.
+        if let items { localItems = items.filter(\.lifetime.isCurrent) }
+        filesUnavailable = items == nil
+    }
+
     init(session: WindowSession, store: LibraryStore?, recovery: WindowRecovery) {
         self.session = session
         self.store = store
@@ -217,12 +224,9 @@ public final class WindowLibrary {
         try await beforePublication?()
         guard !Task.isCancelled, (try? session.validate(grant)) != nil else { return }
         // Publish the completed listings in the same main-actor turn.
-        // A more recent removal or publisher event owns its own list.
+        // A newer catalog read or publisher event owns its own list.
         if linksTicket == ticket { publishLinks(links) }
-        if listing == ticket {
-            if let files { localItems = files }
-            filesUnavailable = files == nil
-        }
+        if listing == ticket { publishFiles(files) }
         isLoading = false
         reconcileSelection()
     }
@@ -236,8 +240,7 @@ public final class WindowLibrary {
         try session.validate(grant)
         try Task.checkCancellation()
         if listing == ticket {
-            localItems = items
-            filesUnavailable = false
+            publishFiles(items)
             reconcileSelection()
         }
     }
@@ -251,7 +254,6 @@ public final class WindowLibrary {
     }
 
     func forgotFile(_ document: UUID) {
-        listing = UUID()
         localItems.removeAll { $0.id == document }
         reconcileSelection()
     }

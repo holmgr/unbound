@@ -962,3 +962,12 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RollbackTests|Remember
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke linked-schedule; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'rollbackAfterAnIdenticalWithdrawalKeepsTheListingInSyncWithReaderChoices'
 ```
+
+## 28 December 2026 · M4 · Removal during a listing
+
+The final workflow review identified loss of all local results on a concurrent removal. Reproduced under the existing publication pause with a real second window. The cold listing discarded both files and the renewed grant case retained an unusable old name. The isolated patch `5506e59` retains valid rows from the pending listing after Forget revokes the single affected lifetime. Superseding loads and session revocation still discard the entire stale result. The integrated patch passed 3 + 53 + 8 tests and seven replays including protected controls without capture.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryChangesTests|ReaderRetentionTests|LocalReviewTests|FileRemovalTests|RelinkTests|LibraryPreviewTests|LinkedListTests|libraryWaitsForBothListings|ordinarySceneLibrarySeparatesPartialListings|ordinarySceneLibraryReadsOnlyBodiesInTheViewportAndFollowsScrolling'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```
