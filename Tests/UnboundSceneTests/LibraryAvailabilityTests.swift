@@ -106,6 +106,47 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneLibraryAnnouncesARequestedCountWhenResultsAppear(loading: Bool) async throws {
+    let fixture = try await PublisherScene.libraryCollection()
+    defer { fixture.close() }
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
+    defer { reader.close() }
+    if !loading {
+        await reader.checkLibrary()
+        let files = await fixture.store.files
+        let permit = try reader.session.permit()
+        try CatalogDatabase.transaction(files, .write, permit: permit) {
+            try $0.put(Data([0]), id: UUID(), kind: .local)
+        }
+        await reader.checkLibrary()
+    }
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    var counts: [String] = []
+    let host = ShieldedHost(dark: false) {
+        LibraryPanel(reader: reader, token: token, announceResults: { counts.append($0) })
+    }
+    defer { host.window.close() }
+    if loading {
+        try await host.settle { host.element("library.loading") != nil }
+        try #require(reader.browse(.search("station"), from: token))
+        try await host.settle { host.child(NSSearchField.self)?.stringValue == "station" }
+        #expect(host.element("library.results") == nil && counts.isEmpty)
+        await reader.checkLibrary()
+    } else {
+        try await host.settle { host.element("library.results") != nil }
+        try #require(reader.browse(.filter(.local), from: token))
+        try await host.settle { host.element("library.partial") != nil }
+        #expect(host.element("library.results") == nil && counts.isEmpty)
+        try #require(reader.browse(.filter(.linked), from: token))
+    }
+    let total = loading ? 2 : 4
+    try await host.settle { host.child(NSTableView.self)?.numberOfRows == total }
+    try await host.settle { counts == ["\(total) results"] }
+    #expect(fixture.server.requests.count == 4)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
 func ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters(showAll: Bool) async throws {
     let fixture = try await PublisherScene.libraryCollection()
     defer { fixture.close() }

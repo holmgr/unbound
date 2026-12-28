@@ -17,7 +17,7 @@ struct LibraryPanel: View {
     }
     @FocusState private var focus: Focus?
     @AccessibilityFocusState private var heading: Bool
-    @State private var resultAnnouncement: String?
+    @State private var countRequest: UUID?
 
     private var library: WindowLibrary { reader.library }
     private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
@@ -77,6 +77,11 @@ struct LibraryPanel: View {
             }
         }
         .background(.background)
+        // The footer is absent during loading and for an unavailable source.
+        // Keep the user's request until an actual count can be announced.
+        .onChange(of: library.query) { countRequest = UUID() }
+        .onChange(of: library.source) { countRequest = UUID() }
+        .onDisappear { countRequest = nil }
         .onChange(of: needsRetry) { _, needed in
             guard !needed, focus == .retry else { return }
             focusResults()
@@ -339,6 +344,11 @@ struct LibraryPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private struct ResultFeedback: Equatable {
+        let request: UUID?
+        let text: String
+    }
+
     private func footer(count: Int, compact: Bool, incomplete: Bool) -> some View {
         let filtered = !library.query.isEmpty || library.source != .all
         let text: String
@@ -354,17 +364,11 @@ struct LibraryPanel: View {
             .foregroundStyle(secondary)
             .frame(height: compact ? 32 : 46)
             .accessibilityIdentifier("library.results")
-            // Only a search or source change requests feedback, including a return to All PDFs.
-            .onChange(of: library.query) { resultAnnouncement = text }
-            .onChange(of: library.source) { resultAnnouncement = text }
-            .onChange(of: text) {
-                if resultAnnouncement != text { resultAnnouncement = nil }
-            }
-            .onDisappear { resultAnnouncement = nil }
-            .task(id: resultAnnouncement) {
-                guard resultAnnouncement == text else { return }
+            .task(id: ResultFeedback(request: countRequest, text: text)) {
+                guard let request = countRequest else { return }
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                guard !Task.isCancelled, reader.libraryID == token, resultAnnouncement == text else { return }
+                guard !Task.isCancelled, reader.libraryID == token, countRequest == request else { return }
+                countRequest = nil
                 announceResults(text)
             }
     }

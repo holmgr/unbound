@@ -1031,3 +1031,16 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|Librar
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter linkedListReportsExpiredPinsWithoutWaitingForArtwork
 ```
+
+## 28 December 2026 · M4 · Return to a count after loading or failure
+
+The integration reviewer found that observing filters only while the footer was visible lost requests. Reproduced both missing announcements after typing during cold loading and returning from an unavailable source. Listen on the persistent listing, debounce the pending request and actual result text together, then consume the request. The transient ID contains no search or document text. Initial and passive changes remain quiet.
+
+The hosted callback now receives “2 results” and “4 results” once in the respective cases. Passed 23 + 37 tests, seven replays and three focused scenes. Inspected all 20 new Light and Dark previews in `93c1b9aa-d0eb-46d9-a6b7-86b0bb3128da`. All 20 matched the independent visual review byte for byte. LibraryTests again stopped at the display guard (75). Live VoiceOver and the final native suite remain pending.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryAvailabilityTests|LibraryKeyboardTests|LibraryBrowsingTests|LibraryWindowTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClears|LinkedListTests|LibraryChangesTests|ordinarySceneLibrarySearchMatches|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryRestoresTheScrolledSelection'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+scripts/ui preview library
+```
