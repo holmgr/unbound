@@ -1206,3 +1206,63 @@ scripts/verify core
 scripts/verify ui
 gh workflow run mac.yml --repo holmgr/unbound-pages --ref work/issue-42 -f ui=true -f extended=false
 ```
+
+## 28 December 2026 · M4 · Integration for [PR 43](https://github.com/holmgr/unbound-pages/pull/43)
+
+The PR head `d3e0847` contains the production and test code from `44bbc60`
+plus the review log. GitHub's proposed merge `5db54bd` against `da01d08`
+had the identical tree `baaea6a`. The two standard jobs in the
+[automatic run](https://github.com/holmgr/unbound-pages/actions/runs/52364702659)
+reported the same billing restriction as the earlier manual dispatch.
+Both stopped before runner assignment and recorded zero steps.
+
+On macOS 27.3 (26C62), arm64, Xcode 27.3 (27C47), the separate core run
+on the corrected code passed 751 Swift tests (160 + 153 + 435 + 3),
+24 driver tests and 41 supporting checks with strict lint, warnings as errors
+and 332 local links. See `.build/Quality/20261228T190747Z-core-us82m92l.txt`.
+The app lane passed the Debug, DevRelease, Ordinary test and raster builds,
+the isolated UITest launch, the Release archive checks and 17 supporting tests.
+Repeated the five-file and marker exclusion check recorded at `faf21ba`.
+No test PDF or fixture marker appeared in the archive.
+
+Seven focused tests including the new regressions and the synthetic
+private-removal case passed under optimization and both sanitizers (3 + 3 + 1
+in each configuration). The earlier concurrent failure did not reproduce.
+Its cause remains unconfirmed. No production authorization or deletion change.
+
+The full optimized, Address Sanitizer and Thread Sanitizer lanes each passed
+all 751 tests. The optimized driver passed 24 checks. The ordinary reader-smoke
+allocation check reported zero leaks. Reports are in `.build/Quality/` as
+`20261228T192039Z-release-p7pgogv3.txt`, `20261228T192546Z-address-xh2mr4w_.txt`
+and `20261228T193131Z-thread-4appalyu.txt`.
+
+The 43-test ordinary replay in
+`.build/OrdinaryScene/f60fcce9-46a8-433c-abc3-de80721d4055`
+generated 170 PNGs. Compared the complete filename sets and file bytes against
+the independently reviewed gallery. All matched. Reinspected both appearances
+for the partial local listing and keyboard return to the east manual.
+No protected window was captured.
+
+Xcode first-launch configuration passed. After the app lane and again after
+Thread Sanitizer, the unfiltered local UI command exited 75 before launch on
+the locked console with the primary display asleep. No native test started.
+There was no audit marker or placement evidence. The full native suite,
+including all four audits, remains pending on an awake, unlocked test Mac.
+The manual checks listed above remain open. No release gate has changed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/verify core
+scripts/verify app
+scripts/test-swift -c release -Xswiftc -warnings-as-errors --filter 'libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen|ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading|libraryWaitsForTheWinningColdListings|privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion|readerRetentionDoesNotRequireWorkingStorageForAnOrdinarySelection|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank'
+scripts/test-swift --scratch-path .build/sanitizer-address --sanitize address --filter 'libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen|ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading|libraryWaitsForTheWinningColdListings|privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion|readerRetentionDoesNotRequireWorkingStorageForAnOrdinarySelection|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank'
+scripts/test-swift --scratch-path .build/sanitizer-thread --sanitize thread --filter 'libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen|ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading|libraryWaitsForTheWinningColdListings|privateRemovalFinishesCommittedCleanupWhenLockedDuringKeyDeletion|readerRetentionDoesNotRequireWorkingStorageForAnOrdinarySelection|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank'
+UNBOUND_ORDINARY_PREVIEWS=1 UNBOUND_PREVIEW_RUN=f60fcce9-46a8-433c-abc3-de80721d4055 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibrary|ordinarySceneCollectionLayout|ordinarySceneFeaturesTheSaved|ordinarySceneKeepsTheEntireMixedList|ordinarySceneExplainsOptIn|ordinarySceneContinueReading|ordinarySceneContinuesLinked|ordinarySceneLinkedLibrary|ordinarySceneSavedLinkNames|ordinarySceneLinkManagementSeparates|ordinarySceneOnlineWithdrawal|ordinarySceneOnlineUpdateTakesNoAction'
+scripts/verify release
+scripts/verify address
+scripts/verify thread
+xcodebuild -checkFirstLaunchStatus
+scripts/verify ui
+python3 scripts/check-markdown.py
+git diff --check da01d08..HEAD
+```
