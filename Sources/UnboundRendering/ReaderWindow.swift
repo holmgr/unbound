@@ -333,7 +333,9 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func openDocument(_ document: RecentDocument, from token: UUID? = nil) -> Task<Void, Never>? {
-        guard token == libraryID, !isOpening, !isRemembering, linkDraft == nil,
+        // Continue Reading stays visible during an open. Let open(_:) supersede
+        // a pending read or defer the choice until a committed view is installed.
+        guard token == libraryID, !isRemembering, linkDraft == nil,
             savedChange == nil, removal.prompt == nil, token != nil || display.reading == nil,
             (try? session.permit()) != nil
         else { return nil }
@@ -349,7 +351,9 @@ public final class ReaderWindow: ReadingSurface {
             request = .linked(entry.id, restoring: false, access: .restore)
         }
         if let token {
-            guard browse(.select(document.id), from: token), dismissLibrary(token) else { return nil }
+            guard !isOpening, browse(.select(document.id), from: token), dismissLibrary(token) else {
+                return nil
+            }
         }
         return open(request)
     }

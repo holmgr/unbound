@@ -123,6 +123,46 @@ func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws
     #expect(library.recents.count == 2 && p.server.requests.count == 1)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func continueReadingSupersedesASlowFileOpenWithoutContactingThePublisher(resumeLink: Bool) async throws {
+    let p = try await ListProfile(.ordinary, policy: "no-cache")
+    defer { p.close() }
+    let link = try await p.link(0)
+    let file = p.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    await p.reader.openFile(file).value
+    try await p.reader.display.go(to: 1)
+    await p.reader.remember()?.value
+    let local = try #require(p.reader.rememberedDocument)
+    let reader = p.welcome
+    await reader.checkLibrary()
+    let chosen = try #require(reader.library.recents.first { $0.id == (resumeLink ? link : local) })
+
+    let slow = p.root.appending(component: "Other.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: slow)
+    let gate = BlockedDocument(slow)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let pending = reader.openFile(slow)
+    try await gate.waitForRead()
+    try #require(reader.isOpening && reader.display.reading == nil)
+    let resume = reader.openDocument(chosen)
+    gate.releaseRead()
+    await pending.value
+    await resume?.value
+    #expect(!reader.isOpening && p.server.requests.count == 1)
+    if resumeLink {
+        #expect(reader.display.reading == nil && reader.publisherRecoveryDocument == link)
+        #expect(reader.problem == .publisher(.restricted) && reader.reconnectHost == "manuals.example.com")
+    } else {
+        #expect(reader.problem == nil && reader.rememberedDocument == local)
+        #expect(reader.display.reading?.anchor.page == 1)
+    }
+}
+
 @Test @MainActor
 func linkedListCombinesFourRecentsAndKeepsAllPinsReachableWithoutFetching() async throws {
     let p = try await ListProfile(.ordinary, count: 4)

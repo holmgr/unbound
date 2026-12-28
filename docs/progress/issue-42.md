@@ -806,3 +806,26 @@ scripts/verify ui WelcomeTests/testWelcomeAccessibility
 python3 Tests/Checks/window_tests.py
 python3 scripts/check-markdown.py
 ```
+
+## 28 December 2026 · M4 · superseding a slow open
+
+The second keyboard review raised a retained interaction regression.
+The Resume worker reproduced it for both a local choice and a
+restricted link while an unrelated coordinated file read was held.
+All four outcome assertions failed before the change. Route current,
+authorized Welcome choices through the existing cancellation or
+deferral logic in open. Preserve the Library guard. The protected
+publisher decision remains explicit and the request count stays one.
+
+Reviewed and integrated the isolated step `88d9e64`. Both arguments
+and 101 affected tests passed in isolation with strict format and four
+scenarios. Restricted sandbox runs of SwiftPM and local-restart needed
+the isolated rerun. Passed 74 tests (4 + 70) and five scenarios on
+this branch.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'continueReadingSupersedesASlowFileOpen|LinkedListTests|OpeningNavigationTests|ReaderWindowTests|ReaderReconnectTests|ReaderLinkTests|FileDropTests|ResumeSceneTests'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'continueReadingSupersedesASlowFileOpenWithoutContactingThePublisher'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LibraryChangesTests|ReaderRequestTests|ReaderWindowTests|ReaderRestorationTests|ReaderRetentionTests|OpeningNavigationTests|ReaderLinkTests|ReaderReconnectTests|FileDropTests|LocalReviewTests|SavedReviewTests|continueReading|readerLibrary|readerRestore|abandonedOpens|libraryEntryDiscloses|stoppingAnOpeningTransfer'
+```
