@@ -128,16 +128,7 @@ extension FieldEditorTests {
                 try $0.put(Data([0]), id: fault, kind: kind)
             }
             await reader.checkLibrary()
-            reader.showLibrary()
-            try await scene.fitToolbar(
-                width: width, height: width == 480 ? 420 : 720, actions: ["library.storage", "library.done"])
-            try await scene.settle {
-                (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
-                    && scene.element(retry) != nil
-            }
-            let search = try #require(scene.child(NSSearchField.self))
-            try scene.pressLibraryKey(.tab)
-            try await scene.settle { search.currentEditor() != nil }
+            let search = try await scene.openLibraryAtSearch(width: width, showing: retry)
             let sort = try #require(scene.child(NSPopUpButton.self))
             if source != .all {
                 if source == .linked {
@@ -147,10 +138,7 @@ extension FieldEditorTests {
                     try await scene.settle { reader.library.query == "headland" }
                 }
                 for filter in ["all", "pinned", "linked", "local"] {
-                    try scene.pressLibraryKey(.tab)
-                    try await scene.settle {
-                        scene.element("library.filter.\(filter)")?.isAccessibilityFocused?() == true
-                    }
+                    try await scene.tabToLibraryButton("library.filter.\(filter)")
                     if filter == source.rawValue {
                         try scene.pressLibraryKey(.space)
                         try await scene.settle {
@@ -162,23 +150,16 @@ extension FieldEditorTests {
             } else {
                 try scene.pressLibraryKey(.down)
                 try await scene.waitForSelectedRow(0)
-                try scene.pressLibraryKey(.tab, shift: true)
-                try await scene.settle { scene.element(retry)?.isAccessibilityFocused?() == true }
+                try await scene.tabToLibraryButton(retry, back: true)
                 try scene.pressLibraryKey(.tab, shift: true)
             }
             try await scene.settle { scene.window.firstResponder === sort }
-            try scene.pressLibraryKey(.tab)
-            try await scene.settle { scene.element(retry)?.isAccessibilityFocused?() == true }
-            let frame = try #require(scene.element(retry)?.accessibilityFrame?())
-            let bitmap = try scene.snapshot("library-retry-\(source.rawValue)-\(width)")
-            // Check the focus outline at the leading edge, outside the button title.
-            try scene.checkInk(
-                in: frame, against: bitmap, excludingLeading: 0, trailing: frame.width - 6, minimum: 3)
+            try await scene.tabToLibraryButton(retry)
+            try scene.checkLibraryButtonFocus(retry, preview: "library-retry-\(source.rawValue)-\(width)")
             if source == .all {
                 try scene.pressLibraryKey(.tab)
                 try await scene.waitForSelectedRow(0)
-                try scene.pressLibraryKey(.tab, shift: true)
-                try await scene.settle { scene.element(retry)?.isAccessibilityFocused?() == true }
+                try await scene.tabToLibraryButton(retry, back: true)
             }
             try CatalogDatabase.transaction(files, .write, permit: permit) {
                 try $0.remove(fault, kind: kind)
@@ -303,5 +284,149 @@ func ordinarySceneLibraryDropsAnOfflineClaimAfterResumeFindsAnUnusableBody(corru
         try #require(scene.element("open.dismiss")?.accessibilityPerformPress?() == true)
         try await scene.settle { scene.documentValue(id)?.hasPrefix("Reconnect") == true }
         #expect(fixture.server.requests.count == 1 && scene.reader.display.reading == nil)
+    }
+}
+
+extension OrdinaryScene {
+    fileprivate func openLibraryAtSearch(width: Int, showing control: String) async throws -> NSSearchField {
+        reader.showLibrary()
+        try await fitToolbar(
+            width: width, height: width == 480 ? 420 : 720, actions: ["library.storage", "library.done"])
+        try await settle {
+            (self.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+                && self.element(control) != nil
+        }
+        let search = try #require(child(NSSearchField.self))
+        try pressLibraryKey(.tab)
+        try await settle {
+            search.currentEditor() != nil && self.window.firstResponder === search.currentEditor()
+        }
+        return search
+    }
+
+    fileprivate func tabToLibraryButton(
+        _ id: String, back: Bool = false, at line: SourceLocation = #_sourceLocation
+    ) async throws {
+        try pressLibraryKey(.tab, shift: back)
+        try await settle(at: line) { self.element(id)?.isAccessibilityFocused?() == true }
+    }
+
+    fileprivate func checkLibraryButtonFocus(_ id: String, preview: String) throws {
+        let frame = try #require(element(id)?.accessibilityFrame?())
+        let bitmap = try snapshot(preview)
+        // Check the focus outline at the leading edge, outside the button title.
+        try checkInk(in: frame, against: bitmap, excludingLeading: 0, trailing: frame.width - 6, minimum: 3)
+    }
+}
+
+extension FieldEditorTests {
+    @Test(.hostedScene, arguments: [480, 880])
+    func ordinarySceneLibraryKeyboardRetriesUnavailableStorage(width: Int) async throws {
+        for dark in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            try Data([1]).write(to: root)
+            let store = LibraryStore(root: root, scope: .ordinary)
+            let scene = OrdinaryScene(dark: dark, store: store, toolbar: true)
+            defer { scene.close() }
+            try await scene.settle { scene.element("save.retry") != nil && scene.reader.filesUnavailable }
+            let search = try await scene.openLibraryAtSearch(width: width, showing: "library.retry")
+            try #require(scene.element("library.sort") == nil)
+            if width == 880 {
+                for filter in ["all", "pinned", "linked", "local"] {
+                    let id = "library.filter.\(filter)"
+                    #expect(scene.documentValue(id) == "Unavailable")
+                    try await scene.tabToLibraryButton(id)
+                }
+            }
+            try await scene.tabToLibraryButton("library.retry")
+            if width == 880 {
+                try await scene.tabToLibraryButton("library.filter.local", back: true)
+            } else {
+                try scene.pressLibraryKey(.tab, shift: true)
+                try await scene.settle { search.currentEditor() != nil }
+            }
+            try await scene.tabToLibraryButton("library.retry")
+            try scene.checkLibraryButtonFocus("library.retry", preview: "library-retry-storage-\(width)")
+            try FileManager.default.removeItem(at: root)
+            try scene.pressLibraryKey(.space)
+            try await scene.settle {
+                scene.element("library.empty") != nil && scene.element("library.retry") == nil
+            }
+            try await scene.settle {
+                search.currentEditor() != nil && scene.window.firstResponder === search.currentEditor()
+            }
+            if width == 880 {
+                for filter in ["all", "pinned", "linked", "local"] {
+                    #expect(scene.documentValue("library.filter.\(filter)") == "0")
+                }
+            }
+            try scene.pressLibraryKey(.escape)
+            try await scene.settle { scene.reader.libraryID == nil }
+        }
+    }
+
+    @Test(.hostedScene, arguments: [480, 880], [false, true])
+    func ordinarySceneLibraryKeyboardShowsAllPDFsAfterNoMatches(width: Int, partial: Bool) async throws {
+        let fixture = try await PublisherScene.libraryCollection()
+        defer { fixture.close() }
+        let files = await fixture.store.files
+        for dark in [false, true] {
+            let scene = OrdinaryScene(dark: dark, client: fixture.client, toolbar: true)
+            defer { scene.close() }
+            try await scene.waitForRecentCovers()
+            let search = try await scene.openLibraryAtSearch(width: width, showing: "library.sort")
+            let editor = try #require(search.currentEditor() as? NSTextView)
+            editor.insertText("station", replacementRange: NSRange(location: 0, length: 0))
+            try await scene.settle { scene.child(NSTableView.self)?.numberOfRows == 2 }
+            for filter in ["all", "pinned", "linked", "local"] {
+                try await scene.tabToLibraryButton("library.filter.\(filter)")
+            }
+            try scene.pressLibraryKey(.space)
+            try await scene.settle {
+                scene.element("library.reset") != nil && scene.element("library.noMatches") != nil
+            }
+            if partial {
+                // The selected local source is valid. Only the other listing fails.
+                let permit = try scene.reader.session.permit()
+                let fault = UUID()
+                try CatalogDatabase.transaction(files, .write, permit: permit) {
+                    try $0.put(Data([0]), id: fault)
+                }
+                await scene.reader.checkLibrary()
+                try await scene.settle { scene.element("library.retryLinks") != nil }
+                try CatalogDatabase.transaction(files, .write, permit: permit) { try $0.remove(fault) }
+            }
+            let sort = try #require(scene.child(NSPopUpButton.self))
+            try scene.pressLibraryKey(.tab)
+            try await scene.settle { scene.window.firstResponder === sort }
+            if width == 880 {
+                let all = partial ? "Some sources unavailable" : "6"
+                #expect(scene.documentValue("library.filter.all") == all)
+                #expect(scene.documentValue("library.filter.pinned") == (partial ? "Unavailable" : "3"))
+                #expect(scene.documentValue("library.filter.linked") == (partial ? "Unavailable" : "4"))
+                #expect(scene.documentValue("library.filter.local") == "2")
+            }
+            if partial { try await scene.tabToLibraryButton("library.retryLinks") }
+            try await scene.tabToLibraryButton("library.reset")
+            if partial { try await scene.tabToLibraryButton("library.retryLinks", back: true) }
+            try scene.pressLibraryKey(.tab, shift: true)
+            try await scene.settle { scene.window.firstResponder === sort }
+            if partial { try await scene.tabToLibraryButton("library.retryLinks") }
+            try await scene.tabToLibraryButton("library.reset")
+            let prefix = partial ? "library-reset-partial" : "library-reset"
+            try scene.checkLibraryButtonFocus("library.reset", preview: "\(prefix)-\(width)")
+            try scene.pressLibraryKey(.space)
+            try await scene.settle { scene.child(NSTableView.self)?.numberOfRows == (partial ? 2 : 6) }
+            try await scene.settle { scene.window.firstResponder === scene.child(NSTableView.self) }
+            #expect(scene.reader.library.source == .all && search.stringValue.isEmpty)
+            #expect(scene.element("library.reset") == nil && scene.element("library.retry") == nil)
+            #expect((scene.element("library.retryLinks") != nil) == partial)
+            try scene.pressLibraryKey(.down)
+            try await scene.waitForSelectedRow(0)
+            try scene.pressLibraryKey(.escape)
+            try await scene.settle { scene.reader.libraryID == nil }
+            #expect(fixture.server.requests.count == 4)
+        }
     }
 }

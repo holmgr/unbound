@@ -11,7 +11,7 @@ struct LibraryPanel: View {
     enum Focus: Hashable {
         case done, list, search
         case filter(LibrarySource)
-        case sort, retry
+        case sort, retry, reset
         case action(UUID)
     }
     @FocusState private var focus: Focus?
@@ -23,7 +23,9 @@ struct LibraryPanel: View {
         reader.recovery.state == .unavailable || (library.filesUnavailable && library.linksUnavailable)
     }
     private var showsSort: Bool { !unavailable && !library.isLoading && library.count(.all) != 0 }
-    private var needsRetry: Bool { library.filesUnavailable || library.linksUnavailable }
+    private var needsRetry: Bool {
+        unavailable || (!library.isLoading && (library.filesUnavailable || library.linksUnavailable))
+    }
 
     var body: some View {
         if let selection = reader.management.id {
@@ -63,13 +65,19 @@ struct LibraryPanel: View {
                 .frame(maxWidth: 1020, maxHeight: .infinity)
                 .frame(maxWidth: .infinity)
             }
+            // AppKit can encode Shift-Tab as NSBackTabCharacter.
+            .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { key in
+                guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
+                    return .ignored
+                }
+                let back = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
+                return moveFocus(from: focus, sidebar: sidebar, back: back) ? .handled : .ignored
+            }
         }
         .background(.background)
-        // AppKit can encode Shift-Tab as NSBackTabCharacter.
-        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], action: moveFocus)
         .onChange(of: needsRetry) { _, needed in
             guard !needed, focus == .retry else { return }
-            focus = library.results.isEmpty ? .search : .list
+            focusResults()
         }
         .toolbar {
             if toolbar {
@@ -88,24 +96,31 @@ struct LibraryPanel: View {
 
     // Keep a single reading order across the sidebar and inline layouts. The
     // native toolbar and field editor handle entry. Leave the ends to AppKit.
-    private func moveFocus(_ key: KeyPress) -> KeyPress.Result {
-        guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
-            return .ignored
-        }
-        var stops: [Focus] = [.search] + LibrarySource.allCases.map(Focus.filter)
-        if showsSort {
-            stops.append(.sort)
-            if needsRetry { stops.append(.retry) }
+    private func moveFocus(from current: Focus, sidebar: Bool, back: Bool = false) -> Bool {
+        var stops: [Focus] = [.search]
+        let sortable = showsSort
+        if sidebar || sortable { stops += LibrarySource.allCases.map(Focus.filter) }
+        if sortable { stops.append(.sort) }
+        if needsRetry { stops.append(.retry) }
+        if sortable {
             let rows = library.results
-            if !rows.isEmpty { stops.append(.list) }
-            if let id = library.selected(in: rows) { stops.append(.action(id)) }
+            if rows.isEmpty {
+                // Show All PDFs appears only for empty results from an available source.
+                if library.count(library.source) != nil { stops.append(.reset) }
+            } else {
+                stops.append(.list)
+                if let id = library.selected(in: rows) { stops.append(.action(id)) }
+            }
         }
-        guard let index = stops.firstIndex(of: focus) else { return .ignored }
-        let backward = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
-        let next = index + (backward ? -1 : 1)
-        guard stops.indices.contains(next) else { return .ignored }
-        self.focus = stops[next]
-        return .handled
+        guard let index = stops.firstIndex(of: current) else { return false }
+        let next = index + (back ? -1 : 1)
+        guard stops.indices.contains(next) else { return false }
+        focus = stops[next]
+        return true
+    }
+
+    private func focusResults() {
+        focus = library.results.isEmpty ? .search : .list
     }
 
     @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
@@ -159,9 +174,7 @@ struct LibraryPanel: View {
                     .accessibilityIdentifier("library.title")
                 Spacer(minLength: 0)
                 LibrarySearchField(reader: reader, token: token, focusList: { focus = .list }) {
-                    guard sidebar || showsSort else { return false }
-                    focus = .filter(.all)
-                    return true
+                    moveFocus(from: .search, sidebar: sidebar)
                 }
                 .frame(minWidth: 125, maxWidth: compact ? 190 : 220)
                 .focused($focus, equals: .search)
@@ -280,13 +293,8 @@ struct LibraryPanel: View {
         } description: {
             Text("Check available storage and try again.").foregroundStyle(secondary)
         } actions: {
-            Button("Try Again") {
-                Task {
-                    guard reader.libraryID == token else { return }
-                    await reader.checkLibrary()
-                }
-            }
-            .accessibilityIdentifier("library.retry")
+            LibraryRecoveryButton.retry(reader: reader, token: token, focus: $focus)
+                .accessibilityIdentifier("library.retry")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -317,9 +325,11 @@ struct LibraryPanel: View {
             }
         } actions: {
             if library.count(.all) != 0 {
-                Button("Show All PDFs") {
-                    reader.browse(.filter(.all), from: token)
-                    reader.browse(.search(""), from: token)
+                LibraryRecoveryButton(title: "Show All PDFs", focus: $focus, target: .reset) {
+                    guard reader.browse(.filter(.all), from: token),
+                        reader.browse(.search(""), from: token)
+                    else { return }
+                    focusResults()
                 }
                 .accessibilityIdentifier("library.reset")
             }
@@ -348,5 +358,47 @@ struct LibraryPanel: View {
                 guard reader.libraryID == token else { return }
                 AccessibilityNotification.Announcement(text).post()
             }
+    }
+}
+
+struct LibraryRecoveryButton: View {
+    let title: LocalizedStringKey
+    let focus: FocusState<LibraryPanel.Focus?>.Binding?
+    let target: LibraryPanel.Focus
+    let action: () -> Void
+
+    static func retry(
+        reader: ReaderWindow, token: UUID?, focus: FocusState<LibraryPanel.Focus?>.Binding?
+    ) -> Self {
+        Self(title: "Try Again", focus: focus, target: .retry) {
+            Task {
+                guard reader.libraryID == token else { return }
+                await reader.checkLibrary()
+            }
+        }
+    }
+
+    var body: some View {
+        let button = Button(title, action: action)
+        if let focus {
+            button
+                .focusable(true, interactions: .edit)
+                .focused(focus, equals: target)
+                .focusEffectDisabled()
+                .overlay {
+                    if focus.wrappedValue == target {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(Color.libraryAction, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onKeyPress(.space, phases: .down) { key in
+                    guard key.modifiers.isEmpty else { return .ignored }
+                    action()
+                    return .handled
+                }
+        } else {
+            button
+        }
     }
 }

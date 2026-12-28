@@ -888,3 +888,13 @@ UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --fi
 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryBrowsingTests|ordinarySceneLibraryKeepsThePublisher|ordinarySceneLibraryAndContinueInTheWindow|ordinarySceneCollectionLayout|ordinarySceneKeepsTheEntireMixedList|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneContinuesLinked|ordinarySceneFeaturesTheSaved|ResumeSceneTests|privateLinkedLibrary|privateLibraryManages|privateLibraryClearsTheNative|ordinarySceneLibraryReadsOnlyBodiesInTheViewport|LinkedListTests|LibraryPreviewTests'
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 ```
+
+## 28 December 2026 · M4 · Keyboard recovery for every listing state
+
+Further checks reproduced missed Shift-Tab from the unavailable state at 480 points, a missed forward stop from the sidebar at 880 points and skipped Show All PDFs at both widths. The follow-up in `db42be5` shares a focus and Space activation implementation across retry and reset. Only currently displayed actions take a stop. A successful retry focuses the remaining results or search. Reset clears the query and filter and leaves a concurrent listing warning intact. Combined both independently appended regression cases in LibraryAvailabilityTests. All six fresh hosted previews passed. Inspected both appearances, including storage unavailable and zero matches alongside partial recovery. The worker's broader run passed 35 tests. The integrated branch passed 13 + 32 tests and seven replays.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboardRetriesUnavailableStorage|ordinarySceneLibraryKeyboardShowsAllPDFsAfterNoMatches|ordinarySceneLibraryKeyboardRetriesPartialListingsAndRefocusesResults|ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries|ordinarySceneLibraryRetriesStorageAndKeepsItsHeaderFixed|ordinarySceneLibrarySearchMatchesHostsAndKeepsNoMatchesDistinctFromEmpty'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboard|ordinarySceneLibraryReturnsToTheSameManual|ordinarySceneLibraryKeepsThePublisher|ordinarySceneLibraryDropsAnOfflineClaim|libraryWaitsForBothListings|ordinarySceneLibraryAndContinueInTheWindow|privateLibraryClearsTheNative|privateLibraryManages|privateLinkedLibrary|LibrarySearchTests|LinkedListTests|LibraryChangesTests'
+for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+```

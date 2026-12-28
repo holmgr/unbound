@@ -174,35 +174,8 @@ struct ListingProblem: View {
         }
     }
 
-    @ViewBuilder private var retry: some View {
-        let button = Button("Try Again", action: retryListing)
+    private var retry: some View {
+        LibraryRecoveryButton.retry(reader: reader, token: token, focus: focus)
             .accessibilityIdentifier(reader.filesUnavailable ? "library.retry" : "library.retryLinks")
-        if let focus {
-            button
-                .focusable(true, interactions: .edit)
-                .focused(focus, equals: .retry)
-                .focusEffectDisabled()
-                .overlay {
-                    if focus.wrappedValue == .retry {
-                        RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(Color.libraryAction, lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .onKeyPress(.space, phases: .down) { key in
-                    guard key.modifiers.isEmpty else { return .ignored }
-                    retryListing()
-                    return .handled
-                }
-        } else {
-            button
-        }
-    }
-
-    private func retryListing() {
-        Task {
-            guard reader.libraryID == token else { return }
-            await reader.checkLibrary()
-        }
     }
 }
