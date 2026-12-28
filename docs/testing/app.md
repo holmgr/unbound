@@ -116,6 +116,8 @@ The Ordinary cases `LocalReadingTests/testGoToPageByKeyboard` and `LocalReadingT
 
 In `LocalReadingTests/testKeyboardSwitchesBetweenTheDiagramAndReading`, press ⌥⌘↓ twice, ⌘2, ⌘1 and ⌥⌘↑. Require the page values 2, 3, 3, 3 and 2, including the switch to PDFKit. Inspect the ordinary Keyboard-Original capture for the diagram. Try the corresponding View and Go menu items with a document open, at the ends, and with an empty window.
 
+Check `scripts/verify ui LocalReadingTests/testReadingAppearanceFromTheViewMenu` and the toolbar popover. In View → Reading Appearance, App follows Settings. Verify that switching palettes preserves the page and Original colors. With long titles, compare the mode and page controls at 480, 880 and 1200 pt using `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter readingControlsStayVisible`. Inspect both appearances and the right-to-left previews with increased contrast. Check Lock Now separately without recording private windows.
+
 The two `LocalReadingTests/testReadingAppearanceIn…Mode` cases start from a known typography baseline. Inspect the Appearance attachments after ⌘= and Sepia. Check the point-size value, Reset and the restored canvas in both app appearances. In the shared scene tests, change every palette and the typeface, line width and spacing with a selected match. Verify the same source position and text range. Dim and restore the original diagram without replacing PDFKit's document or changing any bytes. Exercise the stored style in a disposable defaults domain and require private changes to leave that domain alone.
 
 ## Archive inspection
@@ -133,7 +135,7 @@ The check inspects entitlements, deployment floor, runtime flags, signature, res
 
 ## Personal bookmarks
 
-Use Go → Add Bookmark (⌘D) or Show Bookmarks (⇧⌘B). The toolbar also opens the list. A temporary file must ask permission before storing a bookmark. Cancel once and check that the PDF remains temporary. After consent, add a second bookmark while reading. Confirm the brief announcement, then use the arrow keys and Return to revisit a location. Delete asks for confirmation. Escape backs out of confirmation or closes the list and restores reading focus. Check that rows show page, position, version and date without quoting the PDF.
+Use Go → Add Bookmark (⌘D) or Show Bookmarks (⇧⌘B). The toolbar also opens the list. A temporary file must ask permission before storing a bookmark. Cancel once and check that the PDF remains temporary. After consent, add a second bookmark while reading. Confirm the brief announcement, then use the arrow keys and Return to revisit a location. Delete asks for confirmation. Return and Escape should both cancel and restore the initiating row. Press Delete again, then Tab and Space to remove only that bookmark. Escape from the list restores reading focus. Check that rows show page, position, version and date without quoting the PDF.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'BookmarkSceneTests|privateReaderBookmarks'`. For ordinary previews only, run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneBookmarks`. Inspect the `bookmarks*` images in `.build/OrdinaryScene` at 480 × 420 in Light, Dark and Increase Contrast. Check ambiguous and missing passages, failed saves, Retry and Discard. Keep private lock checks assertion-only.
 
