@@ -26,11 +26,17 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 - Never launch Release during development or verification on a personal login, including copies in build folders. Never inspect, copy, migrate or reset the personal sandbox, preferences or Keychain. Use a disposable login for signed installation and upgrade trials.
 - Stop only processes started by the current task, using their process handles. Never quit apps by name. Leave installation, replacement, signing credentials and default document associations to the owner unless explicitly authorized.
 
+## Standard verification
+
+Run `scripts/test` locally and on each PR. It builds Debug without launching it and uses checkout-local products, offscreen Swift tests and the isolated driver. Keep this path free of desktop leases and live input. Follow [CI lanes](TESTING.md#ci-lanes) for the temporary hosted migration gates, requested native coverage and `scripts/verify nightly`. Keep full release and personal-build checks separate.
+
+For user-visible work, try the intended journey and plausible failures, cancellation and recovery. Use the driver, disposable probes and focused previews. Record observations and gaps. Turn confirmed defects into deterministic tests at the lowest reliable level.
+
 ## Fast UI feedback
 
 Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
-Use `scripts/verify ui ClassTests/testMethod` for the affected native tests when editing keyboard delivery, menus, panels, window behavior or displayed pixels. A busy or blocked desktop leaves the native check pending. Continue independent work and retry on a free desktop. Reserve the complete `scripts/verify ui` for integration before merging app changes. Keep the full PR, accessibility and release checks.
+Request the [matching UI labels](TESTING.md#requested-native-coverage) for keyboard delivery, menus, panels, window behavior, accessibility or displayed pixels. Request `ui: all` for startup, app identity or build-profile changes. Require current results before merge. Replay locally on a free desktop with `scripts/verify ui ClassTests/testMethod` or the matching groups. Exit 75 means pending. Continue independent work. Keep complete native coverage and all audits in nightly and release verification.
 
 ## Work in small, verified steps
 

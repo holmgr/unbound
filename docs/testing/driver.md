@@ -4,6 +4,8 @@ Run commands from the repository root after [bootstrap](../../TESTING.md#bootstr
 
 ## Scenario commands
 
+`scripts/test` runs `DriverContract.test_discovery_and_locked_access`. It matches the declared scenarios to the JSON fixtures, runs each once and checks the locked trace. Use the commands below for exploration. Full Debug and optimized driver contracts run during [nightly verification](../../TESTING.md#ci-lanes).
+
 ```sh
 swift run unbound-driver list --json
 swift run unbound-driver schema --json
