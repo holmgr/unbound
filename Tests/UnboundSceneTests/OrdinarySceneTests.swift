@@ -42,7 +42,7 @@ final class OrdinaryScene {
                     #expect(values.colorSchemeContrast == .increased)
                 }
             }.frame(minWidth: 480, minHeight: 420))
-        if toolbar { host.sceneBridgingOptions = .toolbars }
+        if toolbar { host.sceneBridgingOptions = [.toolbars, .title] }
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
         window = NSWindow(
             contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)

@@ -124,11 +124,7 @@ struct ReaderScene: View {
             }
         }
         .onDrop(of: [UTType.fileURL, .url], isTargeted: $reader.showsDropTarget) { reader.acceptFileDrop($0) }
-        .navigationTitle(
-            reader.session.scope == .protected
-                ? Text("Private Window")
-                : Text(verbatim: reader.savedChange == nil ? reader.display.fileName ?? "Unbound" : "Unbound")
-        )
+        .navigationTitle(windowTitle)
         .onAppear {
             windows?.attach(reader)
             events?.attach(reader, request: request)
@@ -204,6 +200,14 @@ struct ReaderScene: View {
             guard reader.session.scope == .ordinary else { return }
             if let windows { windows.close(reader) } else { reader.close() }
         }
+    }
+
+    private var windowTitle: Text {
+        if reader.session.scope == .protected { return Text("Private Window") }
+        if reader.libraryID == nil, reader.savedChange == nil, let filename = reader.display.fileName {
+            return Text(verbatim: filename)
+        }
+        return Text(verbatim: "Unbound")
     }
 
     private func jump(_ destination: ReadingJump) {

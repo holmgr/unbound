@@ -632,3 +632,30 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ResumeSceneTests|Conti
 for replay in local-restart linked-refresh linked-online linked-storage offline-version private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
 scripts/verify ui WelcomeTests
 ```
+
+## 28 December 2026 · M4 · window title and toolbar
+
+Added full offscreen frame previews restricted to the owned, hidden
+ordinary fixture window. They include AppKit’s inactive toolbar and
+window decoration. Sizes refer to the content below it. The bridge now
+observes the SwiftUI title. All four title assertions failed on
+`f1c6afa` with the previous PDF still named in Library. The ordinary
+window now shows Unbound and restores the name when Library is dismissed.
+Private windows keep their fixed title. Inspected both sizes and
+appearances. The frame scene, 29 related tests (22 + 4 + 3), strict
+formatting and five replays passed.
+
+The desktop became available. At
+`.build/WindowTests/Runs/tmpwvq1xe0g/ordinary.xcresult` the build,
+inventory, empty-state contrast, File menu and covered-document tests
+passed. The new keyboard case failed before reaching its second Library
+presentation. The local source was selected but the search field was
+empty after reverse traversal, so Return did not reopen the intended
+row. Native keyboard behavior remains unverified pending correction.
+
+```sh
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryAndContinueInTheWindow'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryWindowTests|LibraryKeyboardTests|ReaderControlsTests|ContinueReadingTests|LibraryBrowsingTests|PrivateSceneTests|privateLibraryClears|privateLibraryManages|privateLinkedLibrary|ReaderSceneTests|ReaderWindowTests|WindowDestinationTests|ResumeSceneTests'
+for replay in local-restart linked-refresh linked-storage private-lock reader-smoke; do .build/debug/unbound-driver run "$replay" --json >/dev/null || exit 1; done
+scripts/verify ui LibraryTests
+```

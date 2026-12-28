@@ -68,6 +68,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(app.windows.count, 1)
         XCTAssertTrue(local.isSelected)
         XCTAssertEqual(search.value as? String, "station")
+        XCTAssertTrue(app.windows["Unbound"].exists)
+        XCTAssertFalse(app.textViews["reader.passage"].exists)
         XCTAssertFalse(passage.exists)
         let selected = app.tableRows.matching(NSPredicate(format: "selected == YES"))
             .containing(.button, identifier: "library.open.0").firstMatch
