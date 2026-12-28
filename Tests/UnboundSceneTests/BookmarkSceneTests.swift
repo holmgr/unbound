@@ -151,6 +151,12 @@ func ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage(duplicate: Bool)
     await reader.showBookmarks()?.value
     try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
     #expect(reader.bookmarks.entries.first?.isCurrentVersion == false)
+    try press("remove.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    let old: String? = scene.element("bookmarks.target")?.accessibilityValue?()
+    #expect(old?.contains("Other version") == true && old?.contains("Position 335") == true)
+    try press("cancel", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.visit.0", whenOpen: "bookmarks.done") != nil }
     try press("visit.0", in: scene)
     try await scene.settle { scene.element("bookmarks.choice") != nil }
     #expect(reader.display.reading?.anchor == before)
@@ -293,4 +299,40 @@ func ordinarySceneBookmarksRecheckOnlyTheDisplayedVersionsStoragePermission(with
         #expect(try await reader.session.bookmarks(in: fixture.store).count == 1)
     }
     #expect(fixture.server.requests.count == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneBookmarksDistinguishRemovalOnTheSamePage() async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    await reader.remember()?.value
+    await reader.addBookmark()?.value
+    let focus = try #require(reader.display.focus)
+    try await reader.display.follow(SourcePosition(page: 1, offset: 334), from: focus)
+    await reader.addBookmark()?.value
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.remove.1", whenOpen: "bookmarks.done") != nil }
+    let entries = reader.bookmarks.entries
+    for (index, entry) in entries.enumerated() {
+        let point = try #require(entry.position)
+        let id = "remove.\(index)"
+        let row = try #require(scene.listRow("bookmarks." + id, whenOpen: "bookmarks.done"))
+        let label = try #require(row.accessibilityLabel?())
+        let whereSaved = "Page 2 · Position \(point.offset + 1)"
+        #expect(label.contains(whereSaved) && label.contains("Current version"))
+        try press(id, in: scene)
+        try await scene.settle { scene.element("bookmarks.confirm") != nil }
+        let target: String? = scene.element("bookmarks.target")?.accessibilityValue?()
+        #expect(target?.contains(whereSaved) == true && target?.contains("Current version") == true)
+        if index == 0 {
+            try press("cancel", in: scene)
+            try await scene.settle { scene.listRow("bookmarks.remove.1", whenOpen: "bookmarks.done") != nil }
+        } else {
+            try press("confirm", in: scene)
+            try await scene.settle { reader.bookmarks.state == .ready }
+        }
+    }
+    #expect(reader.bookmarks.entries.map(\.id) == [entries[0].id])
 }

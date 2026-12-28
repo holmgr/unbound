@@ -58,6 +58,7 @@ func ordinarySceneLibraryAndContinueInTheWindow() async throws {
         let survey = try #require(reader.localItems.first)
         await reader.reopenLocal(survey.id).value
         try await scene.settle { scene.window.title == survey.name }
+        #expect(reader.display.reading?.anchor.page == 2)
         reader.showLibrary()
         try await scene.settle { scene.element("library.search") != nil }
         for (width, height) in [(480, 420), (880, 720), (1200, 900)] {
@@ -75,11 +76,15 @@ func ordinarySceneLibraryAndContinueInTheWindow() async throws {
                             == true)
             }
             #expect(scene.window.title == "Unbound")
-            #expect(scene.element("reader.passage", windowRoot: true) == nil)
+            for id in ["reader.passage", "page.current", "toolbar.find", "toolbar.typography"] {
+                #expect(scene.element(id, windowRoot: true) == nil)
+            }
+            #expect(reader.display.reading?.anchor.page == 2)
             try scene.snapshotWindow("window-library-\(width)")
         }
         try scene.pressLibraryKey(.escape)
         try await scene.settle { reader.libraryID == nil && scene.window.title == survey.name }
-        #expect(reader.display.reading?.anchor.page == 2 && fixture.server.requests.count == 4)
+        #expect(reader.display.reading?.anchor.page == 2)
+        #expect(fixture.server.requests.count == 4)
     }
 }

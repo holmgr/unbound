@@ -16,7 +16,7 @@ struct SavedLinkPanel: View {
                 .accessibilityHidden(true)
                 .padding(.bottom, 16)
             Text(title)
-                .font(.system(size: 24, weight: .semibold, design: .serif))
+                .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(update.isDeferred ? "saved.deferred" : "saved.title")
             if let host = reader.reconnectHost {
@@ -59,6 +59,13 @@ struct SavedLinkPanel: View {
             } else {
                 choices.padding(.top, 22)
             }
+            if !update.isDeferred && !update.isPreviousVersion && !reader.savedLaterFailed {
+                Text("Later saves your choice for this window. Cancel leaves it undecided.")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("saved.laterHint")
+            }
             HStack(spacing: 12) {
                 Button("Cancel") { reader.cancelSavedUpdate(update) }
                     .keyboardShortcut(.cancelAction)
@@ -79,8 +86,7 @@ struct SavedLinkPanel: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: 384)
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .scrollablePrompt()
     }
 
     @ViewBuilder private var choices: some View {

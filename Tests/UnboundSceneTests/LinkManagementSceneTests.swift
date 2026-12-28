@@ -31,6 +31,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
             ])
         defer { fixture.close() }
         try await fixture.open(updates: .automatic)
+        await fixture.reader.addBookmark()?.value
         let id = try #require(fixture.reader.display.reading?.document)
         _ = try await fixture.store.pin(id, enabled: true, permit: fixture.reader.session.permit())
         let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
@@ -51,6 +52,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         }
         #expect(scene.element("manage.offline")?.accessibilityLabel?() == "Offline access")
         #expect(scene.element("manage.offline")?.accessibilityRole?() == .staticText)
+        #expect(scene.documentValue("manage.hint")?.contains("Link Details") == true)
         let pixels = try scene.snapshot("link-management")
         try scene.checkInk(
             in: #require(name.accessibilityFrame?()), against: pixels, excludingLeading: 0, trailing: 0)
@@ -62,11 +64,13 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         let text: Any? = explanation.accessibilityValue?()
         let detail = try #require(text as? String)
         #expect(detail.contains("manually") && detail.contains("place") && !detail.contains("private="))
+        #expect(detail.contains("Keep the link, bookmarks") && detail.contains("connection"))
         let confirmation = try scene.snapshot("link-remove-download")
         try scene.checkInk(
             in: #require(explanation.accessibilityFrame?()), against: confirmation, excludingLeading: 0,
             trailing: 0)
         try await scene.chooseManagement("remove.cancel")
+        #expect(try await fixture.reader.session.bookmarks(in: fixture.store).count == 1)
         try await scene.chooseManagement("manage.download")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("manage.error") != nil }
@@ -85,6 +89,8 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         try await scene.chooseManagement("manage.forget")
         try await scene.settle { scene.element("remove.confirm") != nil }
         #expect(scene.element("remove.confirm")?.accessibilityLabel?() == "Forget Link")
+        let warning: String? = scene.element("remove.explanation")?.accessibilityValue?()
+        #expect(warning?.contains("bookmarks") == true && warning?.contains("delete") == true)
         try scene.snapshot("link-forget")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("library.empty") != nil }
@@ -121,7 +127,7 @@ func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() as
         }
         let resume = try #require(scene.documentValue("resume.link.0"))
         #expect(resume.contains("Offline copy") && resume.contains(verified))
-        #expect(resume.contains("Last check failed") && resume.contains("PDF not found"))
+        #expect(resume.contains("Last check failed") && resume.contains("Publisher couldn’t find PDF"))
         try scene.snapshot("continue-failed-check-480")
         scene.reader.showLibrary()
         try await scene.settle { scene.libraryValue("library.link.0")?.contains("Page 2 of 4") == true }
@@ -132,7 +138,7 @@ func ordinarySceneLibraryExplainsAFailedCheckAndStillResumesTheVerifiedCopy() as
         try await scene.chooseManagement("library.link.0.manage")
         try await scene.settle { scene.documentValue("manage.offline")?.contains(verified) == true }
         let problem = try #require(scene.documentValue("manage.lastFailure"))
-        #expect(problem.contains("PDF not found") && problem.contains(attempted))
+        #expect(problem.contains("Publisher couldn’t find PDF") && problem.contains(attempted))
         try scene.checkVisibleButtons(["manage.back", "manage.forget", "manage.download"])
         try scene.snapshot("manage-failed-check-480")
         try await scene.chooseManagement("manage.back")

@@ -128,6 +128,8 @@ func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async 
         defer { scene.close() }
         try await scene.settle { scene.element("saved.viewUpdate") != nil }
         try scene.snapshot("saved-link-online")
+        let hint = try #require(scene.documentValue("saved.laterHint"))
+        #expect(hint.contains("this window") && hint.contains("Cancel"))
         try choose("saved.later", in: scene)
         try await scene.settle { scene.reader.savedChange == nil && scene.element("welcome.link") != nil }
         #expect(scene.reader.display.reading == nil && !scene.reader.hasPendingWrites)
@@ -136,7 +138,7 @@ func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async 
         defer { restored.close() }
         try await restored.settle { restored.element("saved.viewUpdate") != nil }
         #expect(restored.reader.savedUpdate?.isDeferred == true && restored.element("saved.later") == nil)
-        #expect(restored.element("saved.deferred") != nil)
+        #expect(restored.element("saved.deferred") != nil && restored.element("saved.laterHint") == nil)
         #expect(fixture.server.requests.count == 2)
         try restored.snapshot("saved-link-deferred")
         try choose("saved.cancel", in: restored)

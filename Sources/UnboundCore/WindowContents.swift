@@ -4,6 +4,7 @@ import Observation
 @MainActor @Observable
 public final class WindowContents: ReadingSurface {
     private let display: ReadingPresentation
+    private let finder: WindowFind?
     public private(set) var isPresented = false
     public private(set) var count = 0
     public private(set) var input = ""
@@ -15,7 +16,10 @@ public final class WindowContents: ReadingSurface {
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    public init(display: ReadingPresentation) { self.display = display }
+    public init(display: ReadingPresentation, finder: WindowFind? = nil) {
+        self.display = display
+        self.finder = finder
+    }
 
     @discardableResult
     public func show() throws(ReadingError) -> Task<Void, Never> {
@@ -23,6 +27,7 @@ public final class WindowContents: ReadingSurface {
         let current = try session.perform(.inspect)
         guard display.reading?.revision == current.revision else { throw .stale }
         try session.bind(self, to: current.revision)
+        finder?.dismiss()
         dismiss()
         count = current.summary.pageCount
         isPresented = true

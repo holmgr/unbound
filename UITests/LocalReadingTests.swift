@@ -107,6 +107,22 @@ final class LocalReadingTests: XCTestCase {
         XCTAssertTrue(open.isEnabled)
     }
 
+    func testReadingAppearanceFromTheViewMenu() throws {
+        let app = try launch("dark", openGuide: true)
+        XCTAssertTrue(app.textViews["reader.passage"].waitForExistence(timeout: 8))
+        let view = app.menuBars.menuBarItems["View"]
+        view.click()
+        view.menuItems["Reading Appearance…"].click()
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(sheet.sliders["type.width"].exists)
+        XCTAssertTrue(sheet.sliders["type.spacing"].exists)
+        sheet.buttons["palette.paper"].click()
+        sheet.buttons["type.done"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["reader.passage"].exists)
+    }
+
     func testReadingAppearanceInDarkMode() throws { try checkAppearance("dark") }
     func testReadingAppearanceInLightMode() throws { try checkAppearance("light") }
 

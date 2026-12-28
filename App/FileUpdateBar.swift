@@ -7,7 +7,18 @@ struct FileUpdateBar: View {
 
     var body: some View {
         let changes = reader.changes
-        if changes.showsNotice && !reader.isOpening && reader.problem == nil {
+        if changes.notice == .later && !reader.isOpening && reader.problem == nil {
+            Divider()
+            HStack {
+                Spacer()
+                Button("View Update", action: reader.viewUpdate)
+                    .disabled(!reader.canViewUpdate)
+                    .help("View the updated PDF (⇧⌘R)")
+                    .accessibilityIdentifier("change.deferred")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        } else if changes.showsNotice && !reader.isOpening && reader.problem == nil {
             Divider()
             Group {
                 switch changes.notice {

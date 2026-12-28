@@ -52,6 +52,7 @@ func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() a
         try ReferenceManual.pdf(.original).write(to: file)
         await reader.openFile(file).value
         await reader.remember()?.value
+        await reader.addBookmark()?.value
         let document = try #require(reader.rememberedDocument)
         let token = try #require(reader.requestRemoval(document))
         let sheet = NSHostingView(
@@ -74,6 +75,10 @@ func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() a
         let label = try #require(element("forget.name"))
         let fullName: String? = label.accessibilityValue?()
         #expect(fullName == name)
+        let warning: String? = element("forget.explanation")?.accessibilityValue?()
+        let explanation = try #require(warning)
+        #expect(explanation.contains("bookmarks") && explanation.contains("delete"))
+        #expect(explanation.contains("every window") && explanation.contains("Finder"))
         let initial = try scene.snapshot("forget", of: sheet)
         try FileManager.default.moveItem(at: root, to: moved)
         try Data([1]).write(to: root)

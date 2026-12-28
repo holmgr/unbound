@@ -110,7 +110,7 @@ struct ContinueReading: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(contrast == .increased ? .primary : Color.libraryAction)
-            .help("Show Library (⌥⌘L)")
+            .help("View Library (⌥⌘L)")
             .accessibilityLabel("View Library")
             .accessibilityIdentifier("resume.all")
         }

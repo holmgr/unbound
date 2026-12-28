@@ -157,6 +157,9 @@ struct LinkStatusBar: View {
                     Image(systemName: summary.icon)
                     ViewThatFits(in: .horizontal) {
                         Text(verbatim: summary.title).fixedSize()
+                        if let item = link.item, item.reuse == .offline, item.lastFailure != nil {
+                            Text(verbatim: summary.compact(item)).font(.caption).fixedSize()
+                        }
                         Text(verbatim: summary.compact(link.item))
                             .fixedSize(horizontal: false, vertical: true)
                     }

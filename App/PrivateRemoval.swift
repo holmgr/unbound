@@ -118,7 +118,6 @@ struct PrivateRemovalView: View {
     let reading: PrivateReading
     private var protection: WindowProtection { reading.protection }
     let step: PrivateRemovalPanel.Step
-    @FocusState private var focus: Bool
     @AccessibilityFocusState private var announcement: Bool
 
     var body: some View {
@@ -169,7 +168,6 @@ struct PrivateRemovalView: View {
         .lineSpacing(3)
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: step, initial: true) { _, step in
-            focus = step == .confirm || step == .failed
             announcement = true
         }
     }
@@ -183,11 +181,25 @@ struct PrivateRemovalView: View {
     }
 
     private var cancel: some View {
-        Button("Cancel", role: .cancel) { panel.dismiss(protection) }
-            .keyboardShortcut(.defaultAction)
-            .background(RemovalEscape { panel.dismiss(protection) })
-            .focused($focus)
+        CancelRemoval { panel.dismiss(protection) }
             .accessibilityIdentifier("private.remove.cancel")
+    }
+}
+
+struct CancelRemoval: View {
+    let dismiss: @MainActor () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button("Cancel", role: .cancel, action: dismiss)
+            .keyboardShortcut(.defaultAction)
+            .background(RemovalEscape(dismiss: dismiss))
+            .focusable(true, interactions: .edit)
+            .focused($focused)
+            .task {
+                await Task.yield()
+                if !Task.isCancelled { focused = true }
+            }
     }
 }
 
@@ -197,10 +209,11 @@ private struct RemovalEscape: NSViewRepresentable {
     let dismiss: @MainActor () -> Void
 
     final class Target: NSView {
+        var isEnabled = true
         var dismiss: (@MainActor () -> Void)?
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            guard event.charactersIgnoringModifiers == "\u{1B}",
+            guard isEnabled, event.charactersIgnoringModifiers == "\u{1B}",
                 event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
             else { return false }
             dismiss?()
@@ -214,5 +227,8 @@ private struct RemovalEscape: NSViewRepresentable {
         return target
     }
 
-    func updateNSView(_ view: Target, context: Context) { view.dismiss = dismiss }
+    func updateNSView(_ view: Target, context: Context) {
+        view.dismiss = dismiss
+        view.isEnabled = context.environment.isEnabled
+    }
 }

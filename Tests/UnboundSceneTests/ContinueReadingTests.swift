@@ -143,6 +143,8 @@ func ordinarySceneExplainsOptInBeforeSavingAnything() async throws {
         defer { scene.close() }
         try await scene.settle { !scene.reader.library.isLoading }
         try scene.checkVisibleButtons(["welcome.open", "welcome.link"])
+        let hint = try #require(scene.documentValue("welcome.drop"))
+        #expect(hint.contains("Drop") && hint.contains("⌘V"))
         #expect(scene.documentValue("welcome.remember")?.contains("Remember This PDF") == true)
         #expect(scene.element("resume.file.0") == nil)
         try scene.snapshot("continue-empty")
