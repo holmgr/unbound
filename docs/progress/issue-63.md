@@ -241,3 +241,36 @@ scripts/ui preview reader
 ```
 
 Local filtered results in ignored `.build/M4/` include `r1-throwing-match.log`, `r4-paragraph.log`, `r5-active-red.log`, `r5-core-final.log`, `r5-driver-contract.log`, `r5-monitor-green.log`, `r5-expanded-scenes.log`, `r5-observer-red.log`, `r5-observer-green.log` and `r5-repeat.log`. Ordinary images under `.build/OrdinaryScene/`. Strict Swift lint and staged checks passed. Independent rechecks requested at `6eebdfd`. Integrated suites, live authentication, VoiceOver and signed recovery remain pending.
+
+## 29 December 2026 · M4 peer actions, cancellation and quoted passages
+
+Independent follow-up to the Library, refresh and passage reviews. Same Mac and isolated profiles as the baseline.
+
+- **R2** A peer could remove a link during passage mapping, reinspection could clear unrelated Library decisions or disable selection, and a hidden retry could dismiss Storage. An expired offer could still take the reader away from the Library. The isolated implementation reproduced 16 failures, 16 more and two blocked selections, then two and three failures respectively. `69dcd3f`, `991138a`, `0c7f48f` and `5ee6d99` withdraw only the affected choices, keep unrelated controls and confirmations live and recheck expiry before leaving the Library. Matching patch IDs. Integrated runs passed 39, 40, 42 and 244 tests respectively, plus the same seven driver scenarios after each step.
+- **R5** Review at `6eebdfd` cleared revocation during activity lookup. Cancelling one subscriber from the publication callback still replaced a committed result with an interruption. Held 304 and 404 responses both failed before `e424ed6`. Use the freshly inspected state for this cancellation while preserving reservation errors. Passed 89 tests, four scenarios and five repeats of four timing cases.
+- **R4** Review at `6eebdfd` found a third way a heading could corroborate itself. Extra words outside the 96-character neighbor excerpt changed the full label. Both directions and label lengths 96 and 103 failed. `49502f7` compares the stored excerpt. The focused 15 passed. Strengthened with distinct leading and trailing letters. **Two wider parallel runs failed** at a loopback admission checkpoint. [Exact commands, counts and controls](issue-31.md#29-december-2026--m4-client-path-without-admission) include 44 local cases, 83 serial tests and six driver scenarios that passed. Cause and hosted confirmation remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|ReaderRecheckTests|SavedReviewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|SavedLinkSceneTests|ReaderWindowTests|RevisionChoiceTests|DownloadRetentionTests|LinkRemovalTests|LinkedListTests|OnlineCheckTests|LinkManagementSceneTests|RollbackTests|CatalogPressureTests|ReadingHistoryTests|RevisionMappingTests|PolicyRestartTests|ReaderRecheckTests|LinkManagementTests|ReaderRetentionTests|ReaderRestorationTests|WindowRecoveryTests|LibraryStorageTests|ReaderLibraryTests|LibraryChangesTests|LibraryAvailabilityTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter cancellingASubscriberAtPublicationKeepsThePublisherResult
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowLinkTests|PublisherCheckTests|ScheduledPassTests|WindowProtectionTests|ReaderRecheckTests|LinkCheckTests|LinkStatusTests|LinkUpdateTests|RefreshScheduleTests|WindowRecoveryTests|DownloadRetentionTests|CatalogPressureTests|PublisherRouteTests|PolicyRevocationTests|LinkManagementSceneTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'cancellingASubscriberAtPublicationKeepsThePublisherResult|windowLinkRejectsLateChecksAfterCancellationOrLock|leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted|privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup'
+done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter aRestyledHeadingMatchingOnlyTheStoredNeighborCannotConfirmThePassage
+scripts/test-swift -Xswiftc -warnings-as-errors --filter PassageContextTests
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version policy-restart cold-restart private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+for scenario in linked-refresh linked-schedule policy-restart private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+Local filtered logs under ignored `.build/M4/` include `r2-mapping.log`, `r2-library-prompts.log`, `r2-library-controls.log`, `r2-library-expiry.log`, `r5-completion-red.log`, `r5-completion-green.log`, `r5-finish-repeat.log`, `r4-snippet-red.log` and `r4-snippet-simple.log`. Strict lint and staged checks passed. Further review, integrated gates and live multiwindow and assistive technology observation remain pending.
