@@ -666,7 +666,9 @@ public final class ReaderWindow: ReadingSurface {
         return open(source)
     }
 
-    private func load(_ source: ReaderRequest) async throws -> PassageMatch? {
+    private func load(_ source: ReaderRequest, identified: @MainActor (UUID) -> Void) async throws
+        -> PassageMatch?
+    {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
         if case .publisher(let input) = source { openingHost = input.host }
@@ -682,7 +684,8 @@ public final class ReaderWindow: ReadingSurface {
             if choice.reuse == .connectionRequired { openingHost = link.host }
         }
         let outcome = try await source.load(
-            in: session, files: files, client: client, tracking: display.progress.document != nil
+            in: session, files: files, client: client, tracking: display.progress.document != nil,
+            identified: identified
         ) { [weak self] value in
             await self?.receive(value, for: id, grant: grant)
         }
@@ -783,10 +786,10 @@ public final class ReaderWindow: ReadingSurface {
                 await self.recover(ReadingError.stale, from: selection, request: id, grant: grant)
                 return
             }
-            var source = selection
+            var destination = selection
             do {
-                if source == nil { source = try await self.previousSource() }
-                guard let source, self.request == id else { return }
+                if destination == nil { destination = try await self.previousSource() }
+                guard let source = destination, self.request == id else { return }
                 self.pendingLocalDocument = source.localDocument
                 await self.registration?.value
                 guard self.request == id else { return }
@@ -822,7 +825,11 @@ public final class ReaderWindow: ReadingSurface {
                     self.retrySource = source.original
                     return
                 }
-                let match = try await self.load(source)
+                let match = try await self.load(source) { document in
+                    guard self.request == id else { return }
+                    self.pendingLocalDocument = document
+                    destination = source.reviewed(as: document)
+                }
                 guard self.request == id else { return }
                 if let match {
                     switch source {
@@ -854,11 +861,11 @@ public final class ReaderWindow: ReadingSurface {
                 }
                 await monitoring.value
             } catch {
-                guard self.request == id, self.pendingLocalDocument == source?.localDocument,
+                guard self.request == id, self.pendingLocalDocument == destination?.localDocument,
                     (try? self.session.validate(grant)) != nil,
                     !(error is CancellationError)
                 else { return }
-                await self.recover(error, from: source, request: id, grant: grant)
+                await self.recover(error, from: destination, request: id, grant: grant)
             }
         }
         job = work
@@ -887,8 +894,7 @@ public final class ReaderWindow: ReadingSurface {
     {
         savedOffer = offer
         savedChange = notice
-        // A direct selection acquires a saved identity only at review. Keep
-        // it if acceptance is later blocked by an edit in this window.
+        // Keep the reviewed file's identity if an edit later blocks acceptance.
         retrySource = source.reviewed(as: offer.document)
         problem = .changed
     }

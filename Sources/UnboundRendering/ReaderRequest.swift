@@ -28,6 +28,7 @@ enum ReaderRequest {
 
     @MainActor func load(
         in session: WindowSession, files: LocalFiles, client: LinkedLibrary?, tracking: Bool,
+        identified: @MainActor (UUID) -> Void,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> Outcome {
         let store = client?.store
@@ -63,7 +64,8 @@ enum ReaderRequest {
             case .displayed: return .displayed(.remembered)
             }
         case .file(let url, _):
-            let selection = try await session.openSelection(url, using: files, matching: store)
+            let selection = try await session.openSelection(
+                url, using: files, matching: store, identified: identified)
             return .displayed(selection.retention)
         case .online(let offer, _):
             guard let client else { throw StorageFailure.unavailable }

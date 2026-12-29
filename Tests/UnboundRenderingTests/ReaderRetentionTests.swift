@@ -446,6 +446,62 @@ final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
     func releaseRead() { resume.signal() }
 }
 
+private enum DirectSelection: CaseIterable, Sendable {
+    case retained, forgottenBeforeMatch, forgottenBeforeRetry
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], DirectSelection.allCases) @MainActor
+private func readerRetentionRetriesADirectSelectionOnlyWhileItsSavedDestinationSurvives(
+    scope: Protection, selection: DirectSelection
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    reader.display.isFocused = { true }
+    await reader.openFile(pair.other).value
+    await reader.remember()?.value
+    let current = try #require(reader.rememberedDocument)
+
+    let gate = BlockedDocument(pair.file)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let opening = reader.openFile(pair.file)
+    try await gate.waitForRead()
+    try pair.blockStorage()
+    try await reader.display.go(to: 2)
+    try #require(await reader.display.progress.flush() == .failed)
+    let before = try #require(reader.display.reading?.anchor)
+    let focus = try #require(reader.display.focus?.id)
+    // The catalog must be readable when the direct open checks the file.
+    try pair.restoreStorage()
+    if selection == .forgottenBeforeMatch { try await pair.forget() }
+    gate.releaseRead()
+    await opening.value
+    try #require(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
+    if selection == .forgottenBeforeRetry { try await pair.forget() }
+    let retry = try #require(reader.retry())
+    let reopening = reader.isOpening
+    if selection == .forgottenBeforeRetry { #expect(!reopening) }
+    await retry.value
+    #expect(reader.problem == nil && !reader.canRetry && !reader.hasPendingWrites)
+    #expect(reader.relinkTarget == nil && reader.savedChange == nil && !reader.removedDestination)
+    switch selection {
+    case .forgottenBeforeRetry:
+        #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == before)
+        #expect(reader.display.focus?.id == focus && reader.changes.isMonitoring)
+    case .forgottenBeforeMatch:
+        // A fresh file grant with no matching record still permits a temporary open.
+        #expect(reader.canRemember && reader.display.reading?.document != current)
+    case .retained:
+        #expect(reader.rememberedDocument == pair.document)
+    }
+    let reopened = try await pair.owner.reopenLocal(current, from: pair.store, using: LocalFiles())
+    #expect(reopened.anchor == before)
+}
+
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func readerRetentionForgettingDuringDirectReplacementReviewWithdrawsOnlyTheOldOffer(
     scope: Protection, superseded: Bool

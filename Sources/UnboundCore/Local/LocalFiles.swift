@@ -255,29 +255,37 @@ extension WindowSession {
 
     /// Use the grant the reader just provided. Only a known path and matching
     /// revision can resume an existing record. An identical copy is independent.
-    package func openSelection(_ file: URL, using files: LocalFiles, matching store: LibraryStore?)
-        async throws -> (reading: ReadingSnapshot, retention: FileRetention)
-    {
+    package func openSelection(
+        _ file: URL, using files: LocalFiles, matching store: LibraryStore?,
+        identified: @MainActor (UUID) -> Void = { _ in }
+    ) async throws -> (reading: ReadingSnapshot, retention: FileRetention) {
         let grant = try permit()
         if let store { try grant.require(store.scope) }
         let ticket = try beginOpen()
-        let (request, retention) = try await duringOpen(ticket) {
-            () async throws -> (OpenPDF, FileRetention) in
+        let (request, retention, lifetime) = try await duringOpen(ticket) {
+            () async throws -> (OpenPDF, FileRetention, ListingLifetime?) in
             let snapshot = try await files.read(file, permit: grant)
             var request = OpenPDF(data: snapshot.bytes)
             request.local = snapshot.source
-            guard let store else { return (request, .temporary) }
-            let saved: StoredFile?
+            guard let store else { return (request, .temporary, nil) }
+            let match: (StoredFile, ListingLifetime)?
             do {
-                saved = try await store.localFile(at: snapshot.source.url, permit: grant)
+                match = try await store.replacementSource(nil, file: snapshot.source.url, permit: grant)
             } catch is StorageFailure where store.scope == .ordinary {
                 // Storage trouble must not require a reader to import a local PDF.
-                return (request, .unavailable)
+                return (request, .unavailable, nil)
             }
-            guard let saved else { return (request, .temporary) }
-            return (try saved.opening(snapshot, in: store, restoring: nil), .remembered)
+            guard let (saved, lifetime) = match else { return (request, .temporary, nil) }
+            return (try saved.opening(snapshot, in: store, restoring: nil), .remembered, lifetime)
         }
         try validate(grant)
+        if let lifetime {
+            try requirePending(ticket)
+            try Task.checkCancellation()
+            guard lifetime.isCurrent else { throw ReadingError.stale }
+            // Installation can still fail while draining edits on the old page.
+            identified(request.document)
+        }
         return (try await open(request, ticket: ticket), retention)
     }
 }

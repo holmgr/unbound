@@ -35,7 +35,7 @@ extension StoredFile {
 extension LibraryStore {
     /// Capture the listing lifetime in the same store turn as the lookup.
     /// Forgetting or relinking before the window learns the ID invalidates it.
-    fileprivate func replacementSource(_ document: UUID?, file: URL?, permit: SessionPermit) throws
+    func replacementSource(_ document: UUID?, file: URL?, permit: SessionPermit) throws
         -> (StoredFile, ListingLifetime)?
     {
         let saved: StoredFile
