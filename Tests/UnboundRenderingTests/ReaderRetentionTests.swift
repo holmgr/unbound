@@ -189,7 +189,7 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
 }
 
 private enum BlockedSelection: CaseIterable, Sendable {
-    case progress, bookmark, acceptingChange
+    case progress, bookmark, bothEdits, discardBookmark, acceptingChange
 }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], BlockedSelection.allCases) @MainActor
@@ -211,32 +211,39 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
     if selection == .bookmark {
         try await reader.display.go(to: 2)
         try #require(await reader.finishWrites())
-        try pair.blockStorage()
-        await reader.addBookmark()?.value
-        try #require(reader.bookmarks.state == .failed(.save))
-    } else {
-        try pair.blockStorage()
+    }
+    try pair.blockStorage()
+    if selection != .bookmark {
         try await reader.display.go(to: 2)
         try #require(await reader.display.progress.flush() == .failed)
     }
+    let bookmarking = [.bookmark, .bothEdits, .discardBookmark].contains(selection)
+    if bookmarking {
+        await reader.addBookmark()?.value
+        try #require(reader.bookmarks.state == .failed(.save))
+    }
     let before = try #require(reader.display.reading?.anchor)
+    let focus = try #require(reader.display.focus?.id)
     if selection == .acceptingChange {
         await reader.acceptSavedChange()?.value
     } else {
         await reader.reopenLocal(pair.document).value
     }
-    let problem: ReaderProblem = selection == .bookmark ? .bookmark : .progress
+    let problem: ReaderProblem = bookmarking ? .bookmark : .progress
     try #require(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
     try pair.restoreStorage()
     try await pair.forget()
     #expect(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
     #expect(reader.relinkTarget == nil && !reader.removedDestination)
-    if selection == .progress {
-        try pair.blockStorage()
-        await reader.retry()?.value
-        #expect(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
-        try pair.restoreStorage()
+    if selection == .discardBookmark {
+        let token = try #require(reader.bookmarks.id)
+        try #require(reader.bookmarks.dismiss(token, discardFailedEdit: true))
     }
+    try pair.blockStorage()
+    await reader.retry()?.value
+    let stillBlocked: ReaderProblem = selection == .discardBookmark ? .progress : problem
+    #expect(reader.problem == stillBlocked && reader.canRetry && reader.hasPendingWrites)
+    try pair.restoreStorage()
     let retry = try #require(reader.retry())
     let opening = reader.isOpening
     #expect(!opening)
@@ -245,12 +252,19 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
     #expect(clear)
     #expect(!reader.hasPendingWrites && reader.bookmarks.id == nil)
     #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == before)
+    #expect(reader.display.focus?.id == focus && reader.display.progress.status == .saved)
     #expect(try await pair.store.localItems(permit: reader.session.permit()).map(\.id) == [current])
+    let reopened = try await pair.owner.reopenLocal(current, from: pair.store, using: LocalFiles())
+    #expect(reopened.anchor == before)
     await reader.reopenLocal(current).value
-    #expect(reader.display.reading?.anchor == before)
-    if selection == .bookmark {
+    #expect(reader.problem == nil && reader.display.reading?.anchor == before)
+    if bookmarking {
         let saved = try await reader.session.bookmarks(in: pair.store)
-        #expect(saved.count == 1 && saved.first?.position == before)
+        if selection == .discardBookmark {
+            #expect(saved.isEmpty)
+        } else {
+            #expect(saved.count == 1 && saved.first?.position == before)
+        }
     }
 }
 

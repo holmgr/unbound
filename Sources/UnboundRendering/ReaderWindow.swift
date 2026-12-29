@@ -1043,6 +1043,11 @@ public final class ReaderWindow: ReadingSurface {
             if problem == .progress { display.progress.retry() }
             return acceptUpdate(current, resolution: resolution)
         }
+        // After saving or discarding a bookmark, a forgotten destination
+        // leaves no open request to surface a failed page turn.
+        if retrySource == nil, problem == .bookmark, display.progress.status == .failed {
+            problem = .progress
+        }
         if problem == .progress { display.progress.retry() }
         if problem == .linkSettings { retryWrite() }
         if let retrySource { return open(retrySource) }
