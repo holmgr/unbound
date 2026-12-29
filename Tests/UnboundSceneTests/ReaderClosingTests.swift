@@ -341,6 +341,74 @@ func readerClosingRevokesUnmappedPrivateInputBeforeCloseOrQuit(closing: Bool) as
     #expect(restored.anchor == diagram.position)
 }
 
+@Test(.hostedScene, arguments: [Protection.ordinary, .protected]) @MainActor
+func fileButtonWithholdsSavedConfirmationUntilOriginalInputSettles(scope: Protection) async throws {
+    let fixture = try await ClosingFixture(scope: scope)
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let display = reader.display
+    let diagram = try await fixture.rememberDiagram()
+    let text = try #require(try await reader.session.find("station log")).position
+    try #require(text.page != diagram.position.page && text.offset > 0)
+    let host = ShieldedHost(dark: scope == .protected) { FileAccessButton(reader: reader) }
+    defer { host.window.close() }
+    try await host.settle { host.element("file.saved") != nil }
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        let page = SourcePosition(page: text.page, offset: 0)
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+        try #require(display.hasPendingOriginalPosition && display.progress.status == .saved)
+        try await host.settle { host.element("file.saving") != nil && host.element("file.saved") == nil }
+        display.observeOriginalPage(diagram.position, from: diagram) { Issue.record("Return failed") }
+        try await host.settle { host.element("file.saved") != nil }
+        #expect(!display.hasPendingOriginalPosition && display.reading?.anchor == diagram.position)
+
+        try display.selectInOriginal(text, from: diagram) { _ in #expect(scope == .ordinary) }
+        try await host.settle { host.element("file.saving") != nil && host.element("file.saved") == nil }
+        try #require(display.hasPendingOriginalPosition && display.progress.status == .saved)
+        if scope == .protected {
+            #expect(!reader.hasPendingWrites)
+            reader.session.lock()
+            #expect(reader.session.isLocked && display.reading == nil && !display.hasPendingOriginalPosition)
+            try await host.settle { host.element("file.saving") == nil && host.element("file.saved") == nil }
+            return
+        }
+    }
+    try #require(await reader.finishWrites())
+    try await host.settle { host.element("file.saved") != nil }
+    #expect(try await fixture.savedReading().anchor == text)
+}
+
+@Test(.hostedScene) @MainActor
+func fileButtonKeepsRetryAvailableWhileOriginalInputIsPending() async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let display = reader.display
+    let diagram = try await fixture.rememberDiagram()
+    let page = SourcePosition(page: 3, offset: 0)
+    try fixture.blockStorage()
+    var style = ReaderStyle()
+    style.pointSize = 23
+    try display.setStyle(style)
+    try #require(await display.progress.flush() == .failed)
+    try fixture.restoreStorage()
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+        let host = ShieldedHost(dark: true) { FileAccessButton(reader: reader) }
+        defer { host.window.close() }
+        try await host.settle { host.element("file.retry") != nil }
+        try #require(host.press("file.retry"))
+        try #require(await display.progress.flush() == .saved && display.hasPendingOriginalPosition)
+        try await host.settle { host.element("file.saving") != nil && host.element("file.saved") == nil }
+    }
+    try #require(await reader.finishWrites())
+    #expect(try await fixture.savedReading().anchor == page)
+}
+
 @Test(arguments: [false, true]) @MainActor
 func readerClosingDoesNotWaitForTemporaryOrCancelledOriginalInput(remembered: Bool) async throws {
     let fixture = try await ClosingFixture()

@@ -114,6 +114,14 @@ public final class ReaderWindow: ReadingSurface {
             && display.progress.status == .inactive
             && !isRemembering && !isOpening
     }
+
+    /// Original can already show a new passage while progress still describes
+    /// the previous save. Keep failures actionable even during that mapping.
+    public var filePositionStatus: WindowProgress.Status {
+        let status = display.progress.status
+        return status == .saved && display.hasPendingOriginalPosition ? .saving : status
+    }
+
     @ObservationIgnored private let store: LibraryStore?
     @ObservationIgnored private var registration: Task<Void, Never>?
 

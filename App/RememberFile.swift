@@ -8,12 +8,13 @@ struct FileAccessButton: View {
 
     @ViewBuilder
     var body: some View {
-        if reader.isRemembering || reader.display.progress.status == .saving {
+        let status = reader.filePositionStatus
+        if reader.isRemembering || status == .saving {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel("Saving reading position")
                 .accessibilityIdentifier("file.saving")
-        } else if reader.display.progress.status == .failed {
+        } else if status == .failed {
             Button {
                 reader.display.progress.retry()
             } label: {
@@ -21,7 +22,7 @@ struct FileAccessButton: View {
             }
             .help("Couldn’t save your position. Try again.")
             .accessibilityIdentifier("file.retry")
-        } else if reader.display.progress.status == .saved {
+        } else if status == .saved {
             Button {
                 showsStatus.toggle()
             } label: {
