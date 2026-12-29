@@ -6,12 +6,12 @@ import Testing
 
 private func quay(
     _ heading: String?, before: String? = "Inspect the dial.", after: String? = "Close the cover.",
-    includeQuote: Bool = true
+    includeQuote: Bool = true, quote: String = "Record the water level at noon."
 ) -> ProofPage {
     var page = ProofPage()
     if let heading { page.line(heading, y: 680, size: 24, face: .heading) }
     if let before { page.line(before, y: 620) }
-    if includeQuote { page.line("Record the water level at noon.", y: 560) }
+    if includeQuote { page.line(quote, y: 560) }
     if let after { page.line(after, y: 500) }
     return page
 }
@@ -25,11 +25,12 @@ private func beforeNextHeading(_ instruction: String, section: String? = nil) ->
 // Equal-length headings and paragraphs keep the quote at the same offset.
 private enum Conflict: CaseIterable, Sendable {
     case heading, neighbors, repeatedHeading, removedSection, precedingHeading, followingHeading
-    case restyledFollowing, restyledInSection, beforeOnly, afterOnly
+    case restyledFollowing, restyledInSection, beforeOnly, afterOnly, longerValue
 
     var intended: ProofPage {
         switch self {
         case .heading, .neighbors: quay("North quay")
+        case .longerValue: quay(nil, quote: "Target pressure 10")
         case .repeatedHeading, .removedSection: quay("North quay", after: nil)
         case .precedingHeading: quay("North quay", before: nil)
         case .followingHeading, .restyledFollowing: beforeNextHeading("Inspect the dial.")
@@ -42,6 +43,7 @@ private enum Conflict: CaseIterable, Sendable {
     var survivor: ProofPage {
         switch self {
         case .heading: quay("South quay")
+        case .longerValue: quay(nil, quote: "Target pressure 100")
         case .neighbors: quay("North quay", before: "Inspect the mast.", after: "Secure the line.")
         case .repeatedHeading, .removedSection: quay("North quay", before: "Inspect the mast.", after: nil)
         case .precedingHeading: quay("North quay", before: nil, after: "Secure the line.")
@@ -56,7 +58,8 @@ private enum Conflict: CaseIterable, Sendable {
         switch self {
         case .heading, .neighbors, .repeatedHeading, .removedSection, .restyledInSection: firstPoint
         case .precedingHeading: SourcePosition(page: 0, offset: 18)
-        case .beforeOnly, .followingHeading, .restyledFollowing: SourcePosition(page: 0, offset: 25)
+        case .beforeOnly, .followingHeading, .restyledFollowing, .longerValue:
+            SourcePosition(page: 0, offset: 25)
         case .afterOnly: SourcePosition(page: 0, offset: 7)
         }
     }
@@ -93,12 +96,16 @@ private func aSoleSurvivingQuoteMustNotContradictTheSavedPassage(conflict: Confl
     let saved = try await original.readingPage(at: 0).passage(at: conflict.point)
     let second = SourcePosition(page: 1, offset: conflict.point.offset)
     let other = try await original.readingPage(at: 1).passage(at: second)
-    try #require(saved.quote == "Record the water level at noon." && saved.quote == other.quote)
+    if conflict == .longerValue {
+        try #require(saved.quote == "Target pressure 10" && other.quote == "Target pressure 100")
+    } else {
+        try #require(saved.quote == "Record the water level at noon." && saved.quote == other.quote)
+    }
     switch conflict {
     case .heading: try #require(saved.section == "North quay" && other.section == "South quay")
     case .neighbors, .repeatedHeading, .removedSection, .precedingHeading, .restyledInSection:
         try #require(saved.section == "North quay" && other.section == saved.section)
-    case .beforeOnly, .afterOnly, .followingHeading, .restyledFollowing:
+    case .beforeOnly, .afterOnly, .followingHeading, .restyledFollowing, .longerValue:
         try #require(saved.section == nil && other.section == nil)
     }
     #expect(try await original.resolve(saved) == .exact(conflict.point))
@@ -673,4 +680,89 @@ func aSharedClosingParagraphCannotOverrideConflictingSectionEndings() async thro
     #expect(try await original.resolve(fromNorth) == .exact(position))
     #expect(try await updated.resolve(fromNorth) == .missing(section: nil))
     #expect(try await updated.resolve(fromSouth) == .exact(position))
+}
+
+@Test(arguments: [
+    ("Target pressure 10", "Target pressure 10.5"),
+    ("10 at the northern quay", "110 at the northern quay"),
+    ("10 at the northern quay", "-10 at the northern quay"),
+    ("Check the meter", "Check the meters"),
+    ("10 bar at noon", "110 bar at noon"),
+]) @MainActor
+func aCompleteQuoteCannotInheritALongerValue(original: String, changed: String) async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    func page(_ text: String) -> ProofPage {
+        var page = ProofPage()
+        page.line("Read the instrument.", y: 680)
+        page.line(text, y: 600)
+        page.line("Close the cover.", y: 500)
+        return page
+    }
+    let both = SourcePDF(data: SyntheticPDF.render([page(original), page(changed)]), permit: permit)
+    let remaining = SourcePDF(data: SyntheticPDF.render([page(changed)]), permit: permit)
+    let first = try await both.readingPage(at: 0)
+    let second = try await both.readingPage(at: 1)
+    let start = try #require(first.blocks.first { $0.text == original }?.id)
+    let other = try #require(second.blocks.first { $0.text == changed }?.id)
+    let saved = try first.passage(at: start)
+    let survivor = try second.passage(at: other)
+    #expect(try await both.resolve(saved) == .exact(start))
+    #expect(try await remaining.resolve(saved) == .missing(section: nil))
+    #expect(try await remaining.resolve(survivor) == .exact(start))
+}
+
+@Test @MainActor
+func longPassagesOnlyRequireBoundariesOnTheEdgesWeSaved() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    func source(_ value: String) -> SourcePDF {
+        var page = ProofPage()
+        page.line(value, y: 640, size: 4)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let exact = "10" + String(repeating: "i", count: 380) + "10"
+    let page = try await source(exact).readingPage(at: 0)
+    let center = SourcePosition(page: 0, offset: 192)
+    let saved = try page.passage(at: center)
+    try #require(saved.quote == exact)
+    #expect(try await source(exact).resolve(saved) == .exact(center))
+    #expect(try await source(exact + "0").resolve(saved) == .missing(section: nil))
+    #expect(try await source("1" + exact).resolve(saved) == .missing(section: nil))
+
+    let long = "1" + exact + "0"
+    let original = source(long)
+    let whole = try await original.readingPage(at: 0)
+    for offset in [0, 193, 385] {
+        let point = SourcePosition(page: 0, offset: offset)
+        let clipped = try whole.passage(at: point)
+        try #require(clipped.quote?.utf16.count == 384)
+        let restored = try JSONDecoder().decode(Passage.self, from: JSONEncoder().encode(clipped))
+        #expect(try await original.resolve(restored) == .exact(point))
+        if offset == 0 {
+            #expect(try await source("0" + long).resolve(restored) == .missing(section: nil))
+        } else if offset == 385 {
+            #expect(try await source(long + "0").resolve(restored) == .missing(section: nil))
+        }
+    }
+}
+
+@Test @MainActor
+func aLegacyQuoteAtTheLimitDoesNotProveItWasClipped() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let quote = "10" + String(repeating: "i", count: 380) + "10"
+    let data = Data(
+        """
+        {"position":{"page":0,"offset":192},"block":{"page":0,"offset":0},
+         "context":{"quote":"\(quote)","offset":192}}
+        """.utf8)
+    let legacy = try JSONDecoder().decode(Passage.self, from: data)
+    var page = ProofPage()
+    page.line(quote + "0", y: 640, size: 4)
+    let extended = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    #expect(try await extended.resolve(legacy) == .missing(section: nil))
 }

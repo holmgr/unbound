@@ -31,12 +31,33 @@ public struct Passage: Codable, Equatable, Sendable {
     fileprivate struct TextContext: Codable, Equatable, Sendable {
         let quote: String
         let offset: Int
+        let clipping: Clipping?
         let section: String?
         let before: String?
         let after: String?
         // Legacy excerpts do not record whether their text was a heading.
         let beforeIsHeading: Bool?
         let afterIsHeading: Bool?
+
+        enum Clipping: String, Codable, Sendable {
+            case leading, trailing, both
+
+            init?(_ window: NSRange, length: Int) {
+                switch (window.location > 0, NSMaxRange(window) < length) {
+                case (true, true): self = .both
+                case (true, false): self = .leading
+                case (false, true): self = .trailing
+                case (false, false): return nil
+                }
+            }
+        }
+
+        // Only a deliberately clipped edge can lie inside the new block.
+        // The size limit alone cannot distinguish “10” from the start of “100”.
+        func accepts(_ range: NSRange, length: Int) -> Bool {
+            (range.location == 0 || clipping == .leading || clipping == .both)
+                && (NSMaxRange(range) == length || clipping == .trailing || clipping == .both)
+        }
 
         enum Agreement {
             case contextual, compatible, conflict
@@ -114,6 +135,7 @@ extension ReadingPage {
             for: NSRange(location: start, length: min(384, value.length)))
         let context = Passage.TextContext(
             quote: value.substring(with: window), offset: offset - window.location,
+            clipping: .init(window, length: value.length),
             section: blocks[...i].last(where: \.isHeading)?.sectionLabel,
             before: i > 0 ? Neighbor.before.excerpt(blocks[i - 1].text) : nil,
             after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil,
@@ -152,9 +174,15 @@ extension SourcePDF {
                         range: NSRange(location: start, length: text.length - start))
                     if range.location == NSNotFound { break }
                     let position = block.position(atUTF16: range.location + context.offset)
-                    let other = try page.passage(at: position).context
-                    let agreement = context.compare(
-                        with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first)
+                    let agreement: Passage.TextContext.Agreement
+                    if context.accepts(range, length: text.length) {
+                        let other = try page.passage(at: position).context
+                        agreement = context.compare(
+                            with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first
+                        )
+                    } else {
+                        agreement = .conflict
+                    }
                     // Rejected copies still count toward the search bound and quote uniqueness.
                     candidates.append((position, agreement))
                     if candidates.count == limit { break pages }
