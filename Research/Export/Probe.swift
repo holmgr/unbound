@@ -88,10 +88,12 @@ private func readBack(_ fd: Int32) throws -> (Data, stat) {
     return (copy.prefix(count), status)
 }
 
-private func verify(_ fd: Int32, against bytes: Data) throws -> stat {
-    let (copy, status) = try readBack(fd)
-    try require(copy == bytes)
-    return status
+private func compare(_ path: String, against bytes: Data) throws -> (FileHandle, stat) {
+    let output = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
+    guard output >= 0 else { throw Stop.unconfirmed }
+    let file = FileHandle(fileDescriptor: output, closeOnDealloc: true)
+    guard let (copy, status) = try? readBack(output), copy == bytes else { throw Stop.unconfirmed }
+    return (file, status)
 }
 
 private func prepare(_ source: Int32, revision: Int, key: SymmetricKey?) throws {
@@ -109,8 +111,7 @@ private func prepare(_ source: Int32, revision: Int, key: SymmetricKey?) throws 
 struct Probe {
     static func main() {
         do {
-            try run()
-            print("verified")
+            print(try run())
         } catch let reason as Stop {
             print(reason.rawValue)
         } catch {
@@ -118,12 +119,17 @@ struct Probe {
         }
     }
 
-    private static func run() throws {
+    private static func run() throws -> String {
         try require(CommandLine.arguments.count == 2)
         let test = CommandLine.arguments[1]
         // Fail closed outside the runner's restrictive profile.
         try require(open("selected", O_RDONLY | O_DIRECTORY) < 0 && errno == EPERM)
         try require(open("selected/sibling", O_CREAT | O_EXCL | O_WRONLY, 0o600) < 0 && errno == EPERM)
+        if test == "compare" || test == "compareDenied" {
+            let (file, _) = try compare("selected/Copy.pdf", against: readEdition())
+            try file.close()
+            return "matches"
+        }
 
         let request = Request(
             revision: ["current", "privateCurrent"].contains(test) ? 1 : 0,
@@ -193,6 +199,7 @@ struct Probe {
             checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
             checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
         else { throw Stop.unconfirmed }
+        return "verified"
     }
 
     private static func publish(_ fd: Int32, to path: String, bytes: Data, authority: inout Authority) throws
@@ -211,11 +218,8 @@ struct Probe {
         authority.published = true
         try authority.check("published")
         try authority.check("verifyCopy")
-        let output = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
-        guard output >= 0 else { throw Stop.unconfirmed }
-        let file = FileHandle(fileDescriptor: output, closeOnDealloc: true)
-        guard let checked = try? verify(output, against: bytes) else { throw Stop.unconfirmed }
+        let checked = try compare(path, against: bytes)
         try authority.check("copyVerified")
-        return (file, checked)
+        return checked
     }
 }

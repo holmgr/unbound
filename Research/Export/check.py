@@ -76,14 +76,19 @@ def worker(tool, case, root, target, source, a, b):
     for key, value in params.items():
         args.extend(["-D", f"{key}={value}"])
     policy = POLICY
-    if case != "privateOffline":
+    if case == "compareDenied":
+        policy = SYSTEM
+    elif case == "compare":
+        policy = SYSTEM + '\n(allow file-read* (literal (param "FILE")))'
+    elif case != "privateOffline":
         policy += '\n(allow mach-lookup (global-name "com.apple.FileCoordination"))'
     args.extend(["-p", policy, tool, case])
     with subprocess.Popen(args, cwd=root, env={"HOME": str(root), "TMPDIR": str(root)},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, bufsize=0) as child:
         try:
-            child.stdin.write(base64.b64encode(a) + b"\n" + base64.b64encode(b) + b"\n")
+            editions = (a,) if case.startswith("compare") else (a, b)
+            child.stdin.write(b"".join(base64.b64encode(pdf) + b"\n" for pdf in editions))
             yield child
             require(child.stdout.read(1) == b"", "unexpected diagnostic")
         finally:
@@ -190,6 +195,16 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
                             "decision " + case + " " + action)
                     break
         require(inspect(root, markers, copies) == sealed, "recovery changed source")
+        if (action == "kill" and stop in ("publish", "published")) or case in (
+                "privateMoved", "privateReplaced", "privateSwapped"):
+            # The harness represents a freshly authorized owner supplying the expected fixture.
+            # A matching file today does not prove which actor created it.
+            for mode in ("compareDenied", "compare"):
+                with worker(tool, mode, root, target, source, displayed, b) as reader:
+                    same = mode == "compare" and copies.get(target) == displayed
+                    require(receive(reader) == (b"matches" if same else b"unconfirmed")
+                            and reader.wait(timeout=5) == 0, "fresh comparison " + mode)
+            require(inspect(root, markers, copies) == sealed, "comparison changed fixture")
 
 
 def interruptions(tool):
@@ -267,6 +282,7 @@ def run():
         disclosure_controls()
         interruptions(tool)
         failures(tool)
+        print("PASS 10 fresh comparisons with no destination access or read-only access")
 
 
 if __name__ == "__main__":
