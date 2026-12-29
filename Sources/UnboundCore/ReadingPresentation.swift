@@ -41,7 +41,8 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    @ObservationIgnored private var pendingSelection: Task<UUID?, Never>?
+    private var pendingSelection: Task<UUID?, Never>?
+    package var hasPendingOriginalPosition: Bool { pendingSelection != nil }
 
     public func clearReading() {
         cancelOriginalSelection()

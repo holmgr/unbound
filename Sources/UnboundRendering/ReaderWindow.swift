@@ -457,7 +457,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     private var acceptsBookmarkCommand: Bool {
-        guard store != nil, allowsBookmarksOnDisplayedVersion,
+        // Both the shortcut and the panel can capture the current anchor.
+        guard store != nil, allowsBookmarksOnDisplayedVersion, !display.hasPendingOriginalPosition,
             bookmarks.id == nil, !bookmarks.hasPendingWrites, !isRemembering,
             !needsLinkRetry, problem == nil, versions.previousID == nil, libraryID == nil,
             savedChange == nil, linkDraft == nil, !pages.isPresented, !confirmRemember,

@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import Testing
 import UnboundCore
 import UnboundFixtures
@@ -291,6 +292,43 @@ func ordinarySceneBookmarksKeepFindFromMovingThePageUnderConsent(adding: Bool) a
     try press("done", in: scene)
     let text = try #require(scene.child(NSTextView.self))
     try await scene.settle { scene.window.firstResponder === text }
+}
+
+@Test(.hostedScene) @MainActor
+func bookmarkShortcutWaitsForTheSelectedPassageOnANeighboringPage() async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    scene.window.setContentSize(NSSize(width: 480, height: 1180))
+    await reader.remember()?.value
+    try await reader.display.inspectOriginal(on: 2, from: #require(reader.display.focus))
+    try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 2 }
+    let pdf = try #require(scene.child(PDFView.self))
+    let page = try #require(pdf.document?.page(at: 3))
+    let range = (try #require(page.string) as NSString).range(of: "station log")
+    let selection = try #require(page.selection(for: range))
+    try #require(pdf.visibleRect.contains(pdf.convert(selection.bounds(for: page), from: page)))
+    let diagram = try #require(reader.display.reading?.anchor)
+    try #require(reader.canAddBookmark && reader.canShowBookmarks)
+    pdf.currentSelection = selection
+    try #require(diagram.page == 2 && pdf.currentSelection?.string == "station log")
+
+    // Validate and invoke the shortcut in the same main-actor turn as the selection.
+    let canAdd = reader.canAddBookmark
+    let canShow = reader.canShowBookmarks
+    #expect(!canAdd && !canShow)
+    let early = reader.addBookmark()
+    #expect(early == nil)
+    await early?.value
+    let chosen = SourcePosition(page: 3, offset: range.location)
+    try await scene.settle { reader.display.reading?.anchor == chosen }
+    let entries = try await reader.session.bookmarks(in: fixture.store)
+    #expect(!entries.contains { $0.position == diagram })
+    try #require(reader.canAddBookmark && reader.canShowBookmarks)
+    await reader.addBookmark()?.value
+    let saved = try await reader.session.bookmarks(in: fixture.store)
+    #expect(saved.count == 1 && saved.first?.position == chosen)
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
