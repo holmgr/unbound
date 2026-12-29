@@ -100,11 +100,14 @@ private actor FirstOpenPause {
         for await _ in gate.stream { break }
     }
 
-    func observe() async throws {
+    func observe(at location: SourceLocation = #_sourceLocation) async throws {
         let end = ContinuousClock.now.advanced(by: .seconds(3))
         while !waiting {
             try Task.checkCancellation()
-            guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
+            guard ContinuousClock.now < end else {
+                Issue.record("Approved opening did not reach the expected state", sourceLocation: location)
+                throw TransportFailure.timedOut
+            }
             try await Task.sleep(for: .milliseconds(5))
         }
     }

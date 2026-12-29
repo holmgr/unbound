@@ -19,11 +19,16 @@ private final class CheckPause: Sendable {
     func resume() { gate.continuation.finish() }
 }
 
-private func observeCheck(_ ready: @Sendable () async -> Bool) async throws {
+private func observeCheck(
+    at location: SourceLocation = #_sourceLocation, _ ready: @Sendable () async -> Bool
+) async throws {
     let end = ContinuousClock.now.advanced(by: .seconds(3))
     while !(await ready()) {
         try Task.checkCancellation()
-        guard ContinuousClock.now < end else { throw TransportFailure.timedOut }
+        guard ContinuousClock.now < end else {
+            Issue.record("Publisher check did not reach the expected state", sourceLocation: location)
+            throw TransportFailure.timedOut
+        }
         try await Task.sleep(for: .milliseconds(5))
     }
 }
