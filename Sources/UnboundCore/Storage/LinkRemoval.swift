@@ -104,8 +104,9 @@ extension LibraryStore {
         var cleanupPending = false
         var withdrawal: LinkApproval.Removal?
         defer { if cleanupPending { needsCleanup() } }
-        let finish = { [files, checkpoint] in
+        let finish = { [files, checkpoint, changes] in
             withdrawal?.commit()
+            changes.removedDownloads(for: id)
             didCommit()
             checkpoint(.committedRemoval)
             // Cleanup uses only the authorized deletion list. No key or

@@ -10,11 +10,14 @@ public struct RememberedLink: Identifiable, Sendable {
     public let lastChecked: Date
     public let pinRequested: Bool
     public let updates: UpdatePreference
-    public let hasUpdate: Bool
-    public let hasOnlineUpdate: Bool
-    public var hasDownloads: Bool { (try? permit.check()) != nil && downloaded }
+    private var isCurrent: Bool { (try? permit.check()) != nil && lifetime.isCurrent }
+    public var hasUpdate: Bool { isCurrent && savedUpdate }
+    public var hasOnlineUpdate: Bool { isCurrent && onlineUpdate }
+    public var hasDownloads: Bool { isCurrent && downloaded }
+    fileprivate let savedUpdate: Bool
+    fileprivate let onlineUpdate: Bool
     fileprivate let downloaded: Bool
-    public var title: String? { (try? permit.check()) != nil && lifetime.isCurrent ? name : nil }
+    public var title: String? { isCurrent ? name : nil }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     public var position: SavedPosition? {
         guard (try? permit.permitsReuse({ policy.mayPin(at: now()) })) == true, lifetime.isCurrent else {
@@ -55,7 +58,7 @@ public struct RememberedLink: Identifiable, Sendable {
             revision == previous.revision, body == previous.body, policy == previous.policy,
             wasFresh == previous.wasFresh, pinRequested == previous.pinRequested,
             updates == previous.updates, lastChecked == previous.lastChecked,
-            hasUpdate == previous.hasUpdate, hasOnlineUpdate == previous.hasOnlineUpdate,
+            savedUpdate == previous.savedUpdate, onlineUpdate == previous.onlineUpdate,
             downloaded == previous.downloaded
         else { return }
         inspection = previous.inspection
@@ -105,8 +108,8 @@ extension LibraryStore {
                     id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
                     lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
                     pinRequested: record.pinned, updates: record.updates,
-                    hasUpdate: try record.canOfferUpdate(from: current.id),
-                    hasOnlineUpdate: record.onlineChange != nil,
+                    savedUpdate: try record.canOfferUpdate(from: current.id),
+                    onlineUpdate: record.onlineChange != nil,
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,

@@ -89,19 +89,31 @@ extension ListingLifetime: ReadingSurface {
     /// cleanup finish. Withdraw access synchronously, without calling a UI
     /// observer from the store or holding the registry lock across a callback.
     nonisolated func restrictReuse(of revisions: [UUID], in record: StoredDocument) {
+        withdraw(record.id, includingListing: revisions.contains(record.defaultRevision)) {
+            revisions.contains($0)
+        }
+    }
+
+    /// Both removal actions retire every saved copy, even when some
+    /// revisions no longer have a body in the catalog.
+    nonisolated func removedDownloads(for document: UUID) {
+        withdraw(document, includingListing: true) { _ in true }
+    }
+
+    private nonisolated func withdraw(
+        _ document: UUID, includingListing: Bool, matching: @Sendable (UUID) -> Bool
+    ) {
         var prior = readings.withLock { entries in
             var affected: [ListingLifetime] = []
             entries.removeAll { entry in
                 guard let lifetime = entry.lifetime else { return true }
-                guard entry.document == record.id, revisions.contains(entry.revision) else { return false }
+                guard entry.document == document, matching(entry.revision) else { return false }
                 affected.append(lifetime)
                 return true
             }
             return affected
         }
-        if revisions.contains(record.defaultRevision),
-            let listing = listings.withLock({ $0.removeValue(forKey: record.id) })
-        {
+        if includingListing, let listing = listings.withLock({ $0.removeValue(forKey: document) }) {
             prior.append(listing)
         }
         guard !prior.isEmpty else { return }

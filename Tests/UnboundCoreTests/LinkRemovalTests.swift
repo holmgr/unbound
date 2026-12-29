@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UnboundFixtures
+import os
 
 @testable import UnboundCore
 
@@ -49,6 +50,7 @@ func linkRemovalPersistsOnlyTheRequestedStateAndNeverTouchesAnotherDocument(
     #expect(review.host == source.host)
     #expect(review.document == item.id)
     await #expect(throws: LinkRemovalFailure.inUse) { try await manager.confirmRemoval(review) }
+    #expect(entry.hasDownloads && entry.hasUpdate)
     #expect(space.files.filter { $0.pathExtension == "body" }.count == 3)
     #expect(try reader.perform(.read).anchor == target)
     reader.close()
@@ -150,8 +152,11 @@ func linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock(stop: St
     let approved = try LinkDraft(in: peer, text: "https://manuals.example.com/current?id=\(marker)").submit()
     let entry = try #require(try await store.linkedItems(permit: grant).first)
     let removal = try await first.reviewRemoval(.link, of: entry, in: store)
+    let observed = try #require(try await store.linkedItems(permit: peer.permit()).first)
     await #expect(throws: ReadingError.stale) { try await first.confirmRemoval(removal) }
     let committed = stop == .committedRemoval
+    #expect(observed.lifetime.isCurrent == !committed)
+    #expect(observed.hasDownloads == !committed)
     #expect(try await store.documentIDs(permit: peer.permit()).isEmpty == committed)
     #expect(space.files.contains { $0.pathExtension == "body" } == !committed)
     let server = try await LocalPublisher.start([])
@@ -238,4 +243,61 @@ func linkRemovalDoesNotRecreateAndHoldAFileDescriptorForEachRetiredRevision() as
     try await p.manager.confirmRemoval(removal)
     #expect(try await p.store.linkedItems(permit: p.permit).isEmpty)
     #expect(!p.space.files.contains { $0.pathExtension == "view" || $0.pathExtension == "body" })
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@MainActor
+func committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let owner = StorageOwner()
+    let peer = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        peer.close()
+        manager.close()
+    }
+    if scope == .protected {
+        try await peer.unlock()
+        try await manager.unlock()
+    }
+    let probe = OSAllocatedUnfairLock(initialState: (RememberedLink, SavedUpdate, RememberedLink)?.none)
+    let observed = OSAllocatedUnfairLock(initialState: [StorageCheckpoint]())
+    let store = LibraryStore(
+        root: space.root, scope: scope, now: { dates.now },
+        checkpoint: { point in
+            guard point == .willCommitRemoval || point == .committedRemoval,
+                let (row, review, other) = probe.withLock({ $0 })
+            else { return }
+            let before = point == .willCommitRemoval
+            #expect(row.lifetime.isCurrent == before)
+            #expect(row.hasDownloads == before)
+            #expect(row.hasUpdate == before)
+            #expect(review.isCurrent == before)
+            #expect(other.lifetime.isCurrent && other.hasDownloads)
+            observed.withLock { $0.append(point) }
+        })
+    let grant = try manager.permit()
+    let item = try await store.saveTestManual(
+        .original, response: dates.response("public"), permit: grant, sentinel: UUID()
+    ).item
+    _ = try await store.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    _ = try await store.pin(item.id, enabled: true, permit: grant)
+    _ = try await store.refreshManual(item.id, .inserted, response: dates.response("public"), permit: grant)
+    let rows = try await store.linkedItems(permit: peer.permit())
+    let row = try #require(rows.first { $0.id == item.id })
+    let other = try #require(rows.first { $0.id != item.id })
+    let review = try #require(try await peer.reviewSavedUpdate(item.id, in: store, restoring: false))
+    try #require(row.pinRequested && row.hasUpdate && review.reuse == .offline)
+    probe.withLock { $0 = (row, review, other) }
+    defer { probe.withLock { $0 = nil } }
+
+    let target = try #require(try await store.linkedItems(permit: grant).first { $0.id == item.id })
+    try await manager.confirmRemoval(manager.reviewRemoval(action, of: target, in: store))
+    #expect(observed.withLock { $0 } == [.willCommitRemoval, .committedRemoval])
+    #expect(!review.isCurrent && !row.hasDownloads && !row.hasUpdate)
+    #expect(other.lifetime.isCurrent && other.hasDownloads)
 }
