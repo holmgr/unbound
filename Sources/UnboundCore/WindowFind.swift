@@ -69,6 +69,7 @@ public final class WindowFind: ReadingSurface {
         let id = UUID()
         let needle = query
         let anchor = reading.anchor
+        let navigation = display.session.navigation
         let prior = last?.position == anchor ? last : nil
         request = id
         state = .searching(checked: 0, total: reading.summary.pageCount)
@@ -89,8 +90,8 @@ public final class WindowFind: ReadingSurface {
                     }
                 }
                 try Task.checkCancellation()
-                guard self.request == id, self.display.focus?.id == start,
-                    self.display.reading?.anchor == anchor
+                guard self.request == id, self.display.session.navigation == navigation,
+                    self.display.focus?.id == start, self.display.reading?.anchor == anchor
                 else { throw ReadingError.stale }
                 guard let match else {
                     self.last = nil

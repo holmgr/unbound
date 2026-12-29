@@ -33,7 +33,8 @@ public final class WindowSession {
     private var stopPending: (@Sendable () -> Void)?
     private var installing: UUID?
     private var openedFrom: (document: UUID, revision: UUID, anchor: SourcePosition)?
-    private var navigation: UUID?
+    // Explicit jumps and selections reserve navigation before the anchor changes.
+    private(set) var navigation: UUID?
     private var committingRevision = false
     private var installingLocal: (document: UUID, store: LibraryStore)?
     private var registering: (opening: UUID, store: LibraryStore)?

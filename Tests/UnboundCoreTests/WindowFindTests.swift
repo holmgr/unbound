@@ -47,6 +47,39 @@ func findUsesTheCurrentAnchorAndReportsDirectionWrappingAndNoMatches() async thr
 }
 
 @Test @MainActor
+func anEarlierFindCannotTakeOverANeighboringOriginalSelection() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    try #require(notebook.position.page == 3 && diagram.position.page == 2)
+
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("painted scale")
+    let earlier = try find.search()
+    // The result is on the extracted diagram. The new selection still needs
+    // its page, so neither the focus nor the anchor has changed yet.
+    var selected: ReadingFocus?
+    try display.selectInOriginal(notebook.position, from: diagram) { selected = $0 }
+    try #require(display.focus?.id == diagram.id && display.reading?.anchor == diagram.position)
+    await earlier.value
+    #expect(find.state == .ready)
+    try await display.setMode(.reader)
+    #expect(selected?.position == notebook.position)
+    #expect(try owner.perform(.read).anchor == notebook.position)
+    #expect(display.focus?.position == notebook.position && display.focus?.selectionLength == 0)
+
+    try await find.search().value
+    #expect(find.state == .found(page: 2, wrapped: true))
+    #expect(display.focus?.selectionLength == "painted scale".utf16.count)
+}
+
+@Test @MainActor
 func newFindInputAndLockCancelWorkBeforeAnyLateMatchCanNavigate() async throws {
     let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
     defer { owner.close() }
