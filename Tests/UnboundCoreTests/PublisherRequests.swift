@@ -37,7 +37,36 @@ struct PublisherRequests {
         } else if activity.unsatisfiedPaths > 0 {
             Issue.record("Missing admission with an unsatisfied initial client path by \(ms) ms")
         } else {
-            Issue.record("Client path observed without admission by \(ms) ms")
+            switch activity.clientEvidence {
+            case .waitingAddressInUse:
+                Issue.record("Missing admission with an address-in-use wait observed by \(ms) ms")
+            case .failedAddressInUse:
+                Issue.record("Missing admission with an address-in-use failure observed by \(ms) ms")
+            case .waitingOther:
+                Issue.record("Missing admission with a client waiting for another reason by \(ms) ms")
+            case .failedOther:
+                Issue.record("Missing admission with a client failure for another reason by \(ms) ms")
+            case .ready:
+                Issue.record("More ready clients than admissions by \(ms) ms")
+            case .cancelled:
+                Issue.record("Missing admission with a client cancellation observed by \(ms) ms")
+            case .preparing:
+                Issue.record("Missing admission with a client still preparing by \(ms) ms")
+            case nil:
+                Issue.record("Client paths exceed admissions without another observed state by \(ms) ms")
+            }
         }
+    }
+}
+
+extension LocalPublisher.Activity {
+    // Overlapping clients cannot be paired with admissions. Report one observation,
+    // preferring specific errors and counting ready only when it exceeds admissions.
+    var clientEvidence: FixtureRoute.ClientState? {
+        let priority: [FixtureRoute.ClientState] = [
+            .waitingAddressInUse, .failedAddressInUse, .waitingOther, .failedOther,
+            .ready, .cancelled, .preparing,
+        ]
+        return priority.first { clients[$0, default: 0] > ($0 == .ready ? admitted : 0) }
     }
 }
