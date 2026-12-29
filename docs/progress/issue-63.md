@@ -463,3 +463,41 @@ done
 ```
 
 Local sanitized logs under ignored `.build/M4/` use the prefixes `r5-withdrawal-`, `r5-row-expiry-`, `r5-status-expiry-`, `r5-worker-final-`, `r5-terminal-integrated-` and `r5-terminal-expiry-`. The isolated terminal controls used the same focused filter with `--jobs 3`. Strict changed-file lint and staged whitespace checks passed. Independent recheck and candidate-wide verification remain separate.
+
+## 29 December 2026 · M4 stale opens and passage choices
+
+Independent review at `0f4a18d` identified three R2 cases and one R4 case. Same Mac, isolated synthetic PDFs and controlled publisher. The expanded selections below include the focused regressions.
+
+- `46e9aaa` · **Passed** 6 focused and 297 expanded. Forget during first-page extraction failed 24 assertions across repeat Open URL, Library and restoration in ordinary and private windows. Try Again could contact the publisher and register the forgotten link. Bind the open to the saved document as soon as it is known, including concurrent installation, and withdraw the retry on removal. An intermediate choice of recovery action broke the Manage route. The corrected reconnect route passed that control. The six cases passed five additional runs.
+- `26cacbd` · **Passed** 7 focused and 303 expanded. The isolated regression failed six assertions. Roll back to A in a peer while reconnecting to B, then deliver a no-cache 304. A fresh Library open offers a local retry of A. A restored window still follows its explicit choice of B. Both paths preserve the Library default and the three requests.
+- `6c6faa9` · **Passed** 4 focused and 307 expanded. The isolated worktree reproduced ten failures on a public 304, four with a retained control and three with a missing page. Refresh the action on the same open ticket after validation. A reusable result permits an offline choice with three requests. No-cache retains the fourth validation. A stale selection cannot overwrite a newer position, and the 30-second renewed deadline is enforced. Ten timing tests passed five times in each checkout.
+- `b7e50ce` · **Passed** 19 passage tests and 171 expanded. A 161-character restyled heading silently confirmed a conflicting quote before the fix. Removing the guard reproduced two failures including a 256-character historical heading with nonoverlapping excerpts. Do not treat a 96-character suffix as independent corroboration when a section may be clipped to 160 characters. Independent neighboring text still permits exact recovery. No field or migration changed.
+
+The isolated reconnect and passage-offer changes passed 261 and 265 tests with the expanded selection from the decisions during revalidation checkpoint and `--jobs 3`. The heading worker passed 168 with the #31 incident selection and the same job limit. All seven link scenarios passed before each R2 commit here and all six passage scenarios before the R4 commit. The #31 investigation remains open. On the combined revision three ordinary recovery scene tests passed. Inspected all ten Light and Dark previews. The host, missing page, reconnect, failed retry, offline alternative and effects on new windows were legible. These offscreen checks leave live window behavior pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerForgettingACachedLinkDuringOpeningWithdrawsTheRetry|readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice|readerRemovalWithdrawsTheReconnectOfferForAForgottenURL|readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF|readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal|publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget|readerForgettingACachedLinkDuringOpeningWithdrawsTheRetry|readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice|readerRemovalWithdrawsTheReconnectOfferForAForgottenURL|readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF|readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal|publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'savedPassageChoiceUsesThePolicyReturnedByValidation|validatedPassageChoiceRejectsANewerPositionOnTheSamePage|missingSavedPageUsesTheRenewedPolicyBeforeOfferingTheBeginning|validatedPassageChoiceExpiresAtTheRenewedDeadline'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|SavedLinkSceneTests|ReaderWindowTests|RevisionChoiceTests|DownloadRetentionTests|LinkRemovalTests|LinkedListTests|OnlineCheckTests|LinkManagementSceneTests|RollbackTests|CatalogPressureTests|ReadingHistoryTests|RevisionMappingTests|PolicyRestartTests|ReaderRecheckTests|LinkManagementTests|ReaderRetentionTests|ReaderRestorationTests|WindowRecoveryTests|LibraryStorageTests|ReaderLibraryTests|LibraryChangesTests|LibraryAvailabilityTests|SupersededLinkTests|PolicyExpiryTests|LibraryPreviewTests|OnlineConsentTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|ReaderOpeningTests|LinkDraftTests|FirstLinkTests|ReaderStorageTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'readerForgettingACachedLinkDuringOpeningWithdrawsTheRetry|readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice|readerRemovalWithdrawsTheReconnectOfferForAForgottenURL|readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF|readerOnlineUpdateOffersExplicitConsentAfterACompleteWithdrawal|publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest'
+  scripts/test-swift --skip-build --filter 'SupersededLinkTests|readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice|libraryRecoveryOffersLocalRetryAfterAPeerRollsBackDespiteAPendingUpdate'
+done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|DetachedRevisionTests|RevisionLeaseTests|SavedUpdateTests|SavedReviewTests|SavedChangeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|LocalReviewTests|LocalBookmarkTests|BookmarkSceneTests|ReaderReconnectTests'
+UNBOUND_PREVIEW_RUN="$(uuidgen | tr '[:upper:]' '[:lower:]')" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneSavedLinkDoesNotOfferAMissingPageTwiceOrSilentlyStartElsewhere|ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry|ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version policy-restart cold-restart private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart reader-smoke
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+Local sanitized logs under ignored `.build/M4/` use `r2-approval-removal-`, `r2-rollback-reconnect-`, `r2-renew-reconnect-`, `r4-clipped-` and `r2-final-recovery-preview.log`. Strict changed-file lint and staged whitespace checks passed. Requested a new review at the combined revision.
