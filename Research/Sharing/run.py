@@ -35,8 +35,12 @@ CASES = {
 def check(directory):
     source = Path(__file__).resolve().with_name("Probe.swift")
     executable = directory / "probe"
-    env = dict(os.environ, TMPDIR=str(directory) + "/")
-    env.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    env = {
+        "HOME": str(directory),
+        "TMPDIR": str(directory) + "/",
+        "PATH": os.defpath,
+        "DEVELOPER_DIR": os.getenv("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer"),
+    }
     build = subprocess.run([
         "xcrun", "swiftc", "-j", "1", "-swift-version", "6", "-strict-concurrency=complete",
         "-warnings-as-errors", "-target", platform.machine() + "-apple-macosx14.0",
