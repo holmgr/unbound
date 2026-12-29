@@ -15,6 +15,14 @@ public struct Passage: Codable, Equatable, Sendable {
         let section: String?
         let before: String?
         let after: String?
+
+        func conflicts(with other: Self?) -> Bool {
+            if let section, let found = other?.section, section != found { return true }
+            // A page break can hide context and an insertion can change one neighbor.
+            guard let before, let after, let previous = other?.before, let next = other?.after
+            else { return false }
+            return before != previous && after != next
+        }
     }
 
     public func coordinatesOnly() -> Self {
@@ -58,8 +66,8 @@ extension SourcePDF {
         guard summary.allowsCopy, let context = passage.context, !context.quote.isEmpty,
             (0...context.quote.utf16.count).contains(context.offset)
         else { return .missing(section: nil) }
+        var literalCount = 0
         var matches: [SourcePosition] = []
-        var firstMatchSection: String?
         var contextual: [SourcePosition] = []
         var headings: [SourcePosition] = []
         for index in 0..<summary.pageCount {
@@ -79,36 +87,33 @@ extension SourcePDF {
                         range: NSRange(location: start, length: text.length - start))
                     if range.location == NSNotFound { break }
                     let position = block.position(atUTF16: range.location + context.offset)
-                    matches.append(position)
+                    // Rejected copies still count toward the search bound and quote uniqueness.
+                    literalCount += 1
                     let other = try page.passage(at: position).context
-                    if matches.count == 1 { firstMatchSection = other?.section }
-                    if let other,
-                        context.section == other.section, context.before == other.before,
-                        context.after == other.after,
-                        context.before != nil || context.after != nil
-                    {
-                        contextual.append(position)
+                    if !context.conflicts(with: other) {
+                        matches.append(position)
+                        if let other,
+                            context.section == other.section, context.before == other.before,
+                            context.after == other.after,
+                            context.before != nil || context.after != nil
+                        {
+                            contextual.append(position)
+                        }
                     }
-                    if matches.count == 64 {
+                    if literalCount == 64 {
                         _ = try await inspect()
-                        return .ambiguous(matches)
+                        return matches.isEmpty ? .missing(section: nil) : .ambiguous(matches)
                     }
                     start = range.location + 1
                 }
             }
         }
         _ = try await inspect()
-        let missing = PassageMatch.missing(section: headings.count == 1 ? headings.first : nil)
-        if matches.count == 1, let first = matches.first, context.quote.count >= 12 {
-            // Deleting one section can make another copy unique. A page break
-            // can hide a heading, so require two known sections to conflict.
-            if let saved = context.section, let firstMatchSection, saved != firstMatchSection {
-                return missing
-            }
+        if literalCount == 1, let first = matches.first, context.quote.count >= 12 {
             return .exact(first)
         }
         if contextual.count == 1, let first = contextual.first { return .exact(first) }
         if !matches.isEmpty { return .ambiguous(matches) }
-        return missing
+        return .missing(section: headings.count == 1 ? headings.first : nil)
     }
 }
