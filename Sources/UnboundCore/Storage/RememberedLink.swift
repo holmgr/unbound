@@ -37,6 +37,18 @@ public struct RememberedLink: Identifiable, Sendable {
         return position
     }
 
+    /// The window can go idle or the listing can retire before the view
+    /// receives its invalidation. Check both on each read of a cached row.
+    package func visibleStatus(_ item: LibraryItem) -> LibraryItem? {
+        guard item.id == id, item.revision == revision else { return nil }
+        var visible: LibraryItem?
+        let allowed = try? permit.permitsReuse {
+            visible = item.forDisplay(at: now())
+            return visible != nil
+        }
+        return allowed == true && lifetime.isCurrent ? visible : nil
+    }
+
     let permit: SessionPermit
     package let lifetime: ListingLifetime
     package let downloadGeneration: UUID

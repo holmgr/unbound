@@ -7,10 +7,12 @@ import UnboundCore
 @MainActor @Observable
 public final class LibraryDownload: ReadingSurface {
     public private(set) var failed = false
-    public var item: LibraryItem? { lifetime?.isCurrent == true ? checkedItem : nil }
-    public var preview: LibraryPreview? { lifetime?.isCurrent == true ? artwork : nil }
-    private var lifetime: ListingLifetime?
-    private var checkedItem: LibraryItem?
+    public var item: LibraryItem? {
+        guard let checkedItem else { return nil }
+        return checkedItem.entry.visibleStatus(checkedItem.value)
+    }
+    public var preview: LibraryPreview? { artwork?.allowed == true ? artwork : nil }
+    private var checkedItem: (entry: RememberedLink, value: LibraryItem)?
     private var artwork: LibraryPreview?
     private let wait: @Sendable (TimeInterval) async throws -> Void
 
@@ -33,7 +35,6 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
-        lifetime = document.lifetime
         inspection = document.inspection
         let task = library.schedulePreview(for: document) { [weak self, weak library] in
             guard let self, self.request == token, let library,
@@ -71,7 +72,6 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
-        lifetime = entry.lifetime
         inspection = entry.inspection
         do {
             let checked: LibraryItem
@@ -85,7 +85,7 @@ public final class LibraryDownload: ReadingSurface {
             guard request == token, !Task.isCancelled, library.contains(entry),
                 (try? library.session.validate(grant)) != nil
             else { return }
-            checkedItem = checked
+            checkedItem = (entry, checked)
             self.artwork = artwork
             guard let deadline = checked.freshUntil else { return }
             let delay = store.delayUntilRefresh(deadline)
@@ -116,7 +116,6 @@ public final class LibraryDownload: ReadingSurface {
         expiry?.cancel()
         expiry = nil
         inspection = nil
-        lifetime = nil
         checkedItem = nil
         artwork = nil
         failed = false

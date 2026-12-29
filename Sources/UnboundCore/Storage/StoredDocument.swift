@@ -15,11 +15,11 @@ public struct LibraryItem: Identifiable, Sendable {
     public let host: String?
     public let revision: UUID
     public let defaultRevision: UUID
-    public let freshUntil: Date?
+    public fileprivate(set) var freshUntil: Date?
     public let publisher: UUID
     public let updates: UpdatePreference
     public let reuse: Reuse
-    public let isFresh: Bool
+    public var isFresh: Bool { freshUntil != nil }
     /// Remember the reader's preference through expiry or a missing body.
     public let pinRequested: Bool
     /// An effective pin requires the current representation to be readable offline.
@@ -31,6 +31,16 @@ public struct LibraryItem: Identifiable, Sendable {
     public let lastAttempt: Date
     public let isCheckingPublisher: Bool
     public let lastFailure: CheckFailure?
+
+    /// A delayed timer cannot extend a publisher's grant. An ordinary
+    /// offline copy may still be read, but must lose its freshness claim.
+    func forDisplay(at date: Date) -> Self? {
+        guard let freshUntil, date < verifiedAt || date >= freshUntil else { return self }
+        if case .offlineUntil = reuse { return nil }
+        var stale = self
+        stale.freshUntil = nil
+        return stale
+    }
 }
 
 package struct LinkTransfer: Sendable {
@@ -114,7 +124,7 @@ struct StoredDocument: Codable, Sendable {
             freshUntil: intact && policy.isFresh(at: date) ? policy.freshUntil : nil,
             publisher: publisher, updates: updates,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
-            isFresh: intact && policy.isFresh(at: date), pinRequested: requested,
+            pinRequested: requested,
             isPinned: requested && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
             hasOnlineUpdate: onlineChange != nil,

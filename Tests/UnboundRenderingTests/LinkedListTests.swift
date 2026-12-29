@@ -417,6 +417,205 @@ func linkedListFollowsOnlyCommittedSettingsAfterTheWriterLocks(stop: StorageChec
     #expect(p.server.requests.count == 1)
 }
 
+/// Install an already received synthetic response without creating a publisher or opening a reader.
+@MainActor private struct DownloadProfile {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let date = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_744_170_000))
+    let store: LibraryStore
+
+    init(_ scope: Protection) {
+        store = LibraryStore(root: root, scope: scope, now: { [date] in date.withLock { $0 } })
+    }
+
+    func pin(_ policy: String, using session: WindowSession) async throws {
+        let grant = try session.permit()
+        let source = try PublisherURL("https://manuals.example.com/current")
+        let now = date.withLock { $0 }
+        let response = Representation(
+            effective: source, headers: ["Cache-Control": policy], requested: now, received: now)
+        let transfer = try await store.startLink(
+            source, response: response, permit: grant, updates: .manualOnly)
+        try await store.append(ReferenceManual.pdf(.original), to: transfer.ticket)
+        let id = try await store.finishLink(transfer).item.id
+        _ = try await store.pin(id, enabled: true, permit: grant)
+    }
+
+    func library(for session: WindowSession) async -> WindowLibrary {
+        let recovery = WindowRecovery(session: session, store: store)
+        let list = WindowLibrary(session: session, store: store, recovery: recovery)
+        await list.loadRecentFiles()
+        return list
+    }
+
+    func wait(until ready: () -> Bool, at location: SourceLocation = #_sourceLocation) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(3))
+        while !ready() {
+            try #require(ContinuousClock.now < end, sourceLocation: location)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+}
+
+// Each getter must be safe as the first read after expiry, even if a read triggers cleanup.
+private enum DownloadRead: CaseIterable, Sendable {
+    case status, visibleStatus, preview
+
+    @MainActor func inspect(_ row: LibraryDownload, _ entry: RememberedLink, in list: WindowLibrary) async {
+        if self == .status {
+            await row.inspect(entry, in: list)
+        } else {
+            await row.inspectVisible(.link(entry), in: list)
+        }
+    }
+
+    @MainActor func cachedValues(_ row: LibraryDownload) -> (LibraryItem?, Bool) {
+        if self == .preview {
+            let hasPreview = row.preview != nil
+            return (row.item, hasPreview)
+        }
+        return (row.item, row.preview != nil)
+    }
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases) @MainActor
+private func linkedListHidesCachedDownloadsBeforeTheIdleAlarm(_ read: DownloadRead) async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let owner = ListOwner()
+    let clock = FixtureWindowClock()
+    let idle = WindowSession(scope: .protected, authenticator: owner)
+    let active = WindowSession(scope: .protected, authenticator: owner)
+    defer {
+        idle.close()
+        active.close()
+    }
+    let first = WindowProtection(session: idle, clock: clock, visible: { true }, cover: {})
+    let second = WindowProtection(session: active, clock: clock, visible: { true }, cover: {})
+    let sleeping = try #require(first)
+    let awake = try #require(second)
+    await sleeping.unlock()?.value
+    await awake.unlock()?.value
+    try await profile.pin("public", using: idle)
+    let list = await profile.library(for: idle)
+    let other = await profile.library(for: active)
+    let entry = try #require(list.pinnedLinks.first)
+    let peer = try #require(other.pinnedLinks.first)
+    let row = LibraryDownload()
+    let control = LibraryDownload()
+    await read.inspect(row, entry, in: list)
+    await control.inspectVisible(.link(peer), in: other)
+    try await profile.wait { clock.count == 2 }
+    clock.advance(.seconds(299), deliver: false)
+    awake.recordActivity()
+    try #require(row.item?.isPinned == true && row.item?.title != nil && row.item?.host != nil)
+    let cover = row.preview
+    try #require((cover?.image != nil) == (read != .status))
+    try #require(control.item?.id == entry.id && control.preview?.image != nil)
+
+    clock.advance(.seconds(1), deliver: false)
+    try #require(sleeping.state == .unlocked && awake.state == .unlocked)
+    let (cached, exposedPreview) = read.cachedValues(row)
+    let exposedStatus = cached != nil
+    let exposedTitle = cached?.title != nil
+    let exposedHost = cached?.host != nil
+    #expect(!exposedPreview)
+    #expect(!exposedStatus)
+    #expect(!exposedTitle)
+    #expect(!exposedHost)
+    #expect(cover?.image == nil && cover?.pageCount == nil)
+    #expect(entry.title == nil && entry.host == nil && !row.failed)
+    #expect(control.item?.isPinned == true && control.item?.title != nil && control.item?.host != nil)
+    #expect(control.preview?.image != nil && control.preview?.pageCount == 4)
+
+    clock.advance(.zero)
+    try await profile.wait { sleeping.state == .locked() && clock.count == 1 }
+    #expect(row.item == nil && row.preview == nil && !row.failed)
+    #expect(awake.state == .unlocked && control.item?.isPinned == true && control.preview?.image != nil)
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases, [Protection.ordinary, .protected]) @MainActor
+private func linkedListWithdrawsExpiredDownloadsBeforeTheRowTimer(_ read: DownloadRead, scope: Protection)
+    async throws
+{
+    try await checkDownloadTimer(read, scope: scope, mustRevalidate: true)
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases) @MainActor
+private func linkedListKeepsReusableStaleDownloadsOffline(_ read: DownloadRead) async throws {
+    try await checkDownloadTimer(read, scope: .ordinary, mustRevalidate: false)
+}
+
+@MainActor private func checkDownloadTimer(_ read: DownloadRead, scope: Protection, mustRevalidate: Bool)
+    async throws
+{
+    let profile = DownloadProfile(scope)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: scope, authenticator: ListOwner())
+    defer { session.close() }
+    if scope == .protected { try await session.unlock() }
+    try await profile.pin(mustRevalidate ? "max-age=120, must-revalidate" : "max-age=120", using: session)
+    let list = await profile.library(for: session)
+    let entry = try #require(list.pinnedLinks.first)
+    let timer = FixtureWindowClock()
+    let row = LibraryDownload { seconds in
+        try await timer.sleep(until: timer.now.advanced(by: .seconds(seconds)))
+    }
+    await read.inspect(row, entry, in: list)
+    try await profile.wait { timer.count == 1 }
+    let deadline = profile.date.withLock { $0.addingTimeInterval(120) }
+    profile.date.withLock { $0.addTimeInterval(119) }
+    timer.advance(.seconds(119), deliver: false)
+    let before = try #require(row.item)
+    let cover = row.preview
+    try #require(before.isFresh && before.isPinned && before.pinRequested)
+    try #require(before.reuse == (mustRevalidate ? .offlineUntil(deadline) : .offline))
+    try #require((cover?.image != nil) == (read != .status))
+
+    // A wall clock correction can invalidate freshness before the monotonic timer fires.
+    profile.date.withLock { $0.addTimeInterval(-120) }
+    let (earlier, previousPreview) = read.cachedValues(row)
+    if mustRevalidate {
+        #expect(earlier?.canPin != true && !previousPreview)
+    } else {
+        #expect(earlier?.canPin == true && earlier?.isFresh == false)
+    }
+    profile.date.withLock { $0.addTimeInterval(120) }
+    #expect(row.item?.isFresh == true && row.item?.inspection == before.inspection)
+
+    profile.date.withLock { $0.addTimeInterval(1) }
+    timer.advance(.seconds(1), deliver: false)
+    let (cached, hasPreview) = read.cachedValues(row)
+    if mustRevalidate {
+        // The row may withhold status while it waits for the scheduled reinspection.
+        if let cached {
+            #expect(cached.reuse == .connectionRequired)
+            #expect(cached.pinRequested && !cached.isPinned)
+            #expect(!cached.canPin && !cached.isFresh)
+        }
+        #expect(!hasPreview)
+        #expect(cover?.image == nil && cover?.pageCount == nil)
+    } else {
+        #expect(cached?.reuse == .offline && cached?.isPinned == true && cached?.pinRequested == true)
+        #expect(cached?.isFresh == false && cached?.freshUntil == nil)
+        #expect(hasPreview == (read != .status))
+        #expect((cover?.image != nil) == (read != .status))
+    }
+    #expect(entry.pinRequested && !row.failed)
+
+    timer.advance(.zero)
+    try await profile.wait {
+        guard let current = row.item else { return false }
+        return timer.count == 0 && current.inspection != before.inspection
+    }
+    let refreshed = try #require(row.item)
+    #expect(refreshed.id == entry.id && refreshed.revision == entry.revision && !row.failed)
+    #expect(!refreshed.isFresh && refreshed.pinRequested && refreshed.isPinned == !mustRevalidate)
+    #expect(refreshed.reuse == (mustRevalidate ? .connectionRequired : .offline))
+    #expect(refreshed.canPin == !mustRevalidate)
+    #expect((row.preview != nil) == (!mustRevalidate && read != .status))
+    #expect((row.preview?.image != nil) == (!mustRevalidate && read != .status))
+}
+
 @Test(.readerFixture) @MainActor
 func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
     let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")

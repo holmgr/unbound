@@ -9,7 +9,7 @@ public struct LibraryPreview: Sendable {
     fileprivate let count: Int
     fileprivate let access: PreviewAccess
 
-    private var allowed: Bool { (try? access.check()) == true }
+    package var allowed: Bool { (try? access.check()) == true }
     public var image: CGImage? { allowed ? bitmap : nil }
     public var pageCount: Int? { allowed ? count : nil }
 }
