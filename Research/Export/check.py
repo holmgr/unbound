@@ -6,6 +6,7 @@ from pathlib import Path
 import resource
 import secrets
 import select
+import signal
 import stat
 import subprocess
 import sys
@@ -38,7 +39,7 @@ def manual(marker):
         b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    pdf = b"%PDF-1.4\n%\xff\xfe\xfd\xfc\n"
+    pdf = b"%PDF-1.4\n%\xff\xfe\xfd\xfc\n%" + marker + b"\n"
     xref = b"xref\n0 6\n0000000000 65535 f \n"
     for number, body in enumerate(objects, 1):
         xref += b"%010d 00000 n \n" % len(pdf)
@@ -118,6 +119,68 @@ def trial(tool, case, expected):
                     "changed competing file")
 
 
+# Boundaries in order, independently of the worker. SIGKILL never runs a Swift defer.
+BEFORE = ("selection", "review", "openBody", "opened", "firstWrite", "firstWritten",
+          "secondWrite", "secondWritten", "verifyStage", "stageVerified", "publish")
+AFTER = ("published", "verifyCopy", "copyVerified", "complete")
+
+
+def inspect(root, markers, displayed, published):
+    target = root / "selected" / "Copy.pdf"
+    files = set(root.rglob("*"))
+    allowed = {root / "selected", root / "body"} | ({target} if published else set())
+    require(files == allowed and not any(p.is_symlink() for p in files), "unexpected path")
+    data = (root / "body").read_bytes()
+    require(data and all(token not in data for token in (*markers, b"%PDF-")), "plaintext")
+    if published:
+        require(target.read_bytes() == displayed, "partial or wrong output")
+    return data
+
+
+def private_trial(tool, stop=None, action="go", case="private"):
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name).resolve()
+        target, source = root / "selected" / "Copy.pdf", root / "body"
+        target.parent.mkdir()
+        markers = [secrets.token_hex(16).encode() for _ in range(2)]
+        a, b = map(manual, markers)
+        displayed = b if case == "privateCurrent" else a
+        sealed = None
+        with worker(tool, case, root, target, source, a, b) as child:
+            for step in BEFORE + AFTER:
+                require(receive(child) == step.encode(), "missing boundary " + step)
+                published = step in AFTER
+                body = inspect(root, markers, displayed, published)
+                if sealed is None:
+                    sealed = body
+                require(body == sealed, "body changed")
+                if step == stop and action == "kill":
+                    child.kill()
+                    require(child.wait(timeout=5) == -signal.SIGKILL, "expected termination")
+                    break
+                reply = action if step == stop else ("approve" if step == "review" else "go")
+                child.stdin.write(reply.encode() + b"\n")
+                if step == stop or step == "complete":
+                    expected = b"verified" if not stop else (b"unconfirmed" if published else b"stopped")
+                    require(receive(child) == expected and child.wait(timeout=5) == 0, "decision " + action)
+                    break
+        require(inspect(root, markers, displayed, published) == sealed, "recovery changed source")
+
+
+def interruptions(tool):
+    private_trial(tool)
+    private_trial(tool, case="privateCurrent")
+    for step in BEFORE + AFTER:
+        for action in ("lock", "kill", "cancel"):
+            private_trial(tool, step, action)
+    private_trial(tool, "review", "go")  # A Save click is not disclosure consent.
+    private_trial(tool, "selection", "provider")
+    for step in ("firstWrite", "publish"):
+        for action in ("reauthorized", "otherWindow", "changedRevision", "restricted", "redirected"):
+            private_trial(tool, step, action)
+    print("PASS private editions, consent, grant binding and 15 lock, termination and cancellation points")
+
+
 def run():
     require(len(sys.argv) == 1, "no arguments accepted")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -133,6 +196,7 @@ def run():
         trial(tool, "symlink", b"link")
         trial(tool, "denied", b"denied")
         print("PASS 9 ordinary publication trials")
+        interruptions(tool)
 
 
 if __name__ == "__main__":
