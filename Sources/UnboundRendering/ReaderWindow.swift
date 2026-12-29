@@ -543,12 +543,14 @@ public final class ReaderWindow: ReadingSurface {
             (try? session.permit()) != nil
         else { return nil }
         if review.inspection != update.inspection {
-            guard review.previousVersion?.inspection == update.inspection, case .automatic = resolution,
+            guard review.previousVersion?.inspection == update.inspection,
                 savedChange == .available || savedChange == .superseded
             else { return nil }
         }
         switch (savedChange, resolution) {
         case (.available, .automatic), (.superseded, .automatic), (.choose, .beginning): break
+        case (.some, .previousPosition):
+            guard update.isPreviousVersion, update.hasPreviousPosition else { return nil }
         case (.choose, .samePage)
         where !update.hasTextContext && update.savedPage != nil && !savedPageUnavailable: break
         case (.choose(.ambiguous(let points)), .match(let point)) where points.contains(point): break

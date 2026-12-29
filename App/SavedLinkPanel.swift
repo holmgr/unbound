@@ -62,7 +62,19 @@ struct SavedLinkPanel: View {
                     .padding(.top, 12)
                     .accessibilityIdentifier("saved.retryReason")
             } else {
-                choices.padding(.top, 22)
+                VStack(spacing: 8) {
+                    choices
+                    if let offlineCopy, offlineCopy.hasPreviousPosition {
+                        Button("Return to Last Position in Previous Version") {
+                            reader.acceptSavedUpdate(offlineCopy, resolution: .previousPosition)
+                        }
+                        .accessibilityHint(
+                            "Resume where you left this version in this window. Use it for future opens."
+                        )
+                        .accessibilityIdentifier("saved.resume")
+                    }
+                }
+                .padding(.top, 16)
             }
             if !update.isDeferred && !update.isPreviousVersion && !reader.savedLaterFailed {
                 Text("Later saves your choice for this window. Cancel leaves it undecided.")

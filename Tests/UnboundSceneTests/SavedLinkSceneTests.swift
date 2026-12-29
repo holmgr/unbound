@@ -326,17 +326,27 @@ func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() as
                 try #require(writer.link.onlineUpdate != nil)
             }
             fixture.clock.withLock { $0.addTimeInterval(60) }
+            if !online {
+                let peer = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+                defer { peer.close() }
+                let document = try #require(writer.display.reading?.document)
+                await peer.reader.reopenLinked(document)?.value
+                try await peer.settle { peer.element("saved.previous") != nil }
+                #expect(peer.element("saved.resume") == nil)
+            }
             let scene = fixture.restoredScene()
             defer { scene.close() }
             try await scene.settle { scene.reader.problem != nil && !scene.reader.isOpening }
             let alternative = online ? "open.online" : "open.retry"
             try #require(scene.element("saved.previous") != nil)
+            #expect(scene.element("saved.resume") != nil)
             #expect(scene.element(alternative) != nil && scene.element("saved.later") == nil)
             #expect(scene.element("saved.viewUpdate") == nil && scene.element("welcome.link") == nil)
             try scene.snapshot(online ? "previous-online" : "previous-reconnect")
             try choose("saved.previous", in: scene)
             try await scene.settle { scene.element("change.beginning") != nil }
             #expect(scene.reader.display.reading == nil && scene.element(alternative) == nil)
+            #expect(scene.element("saved.resume") != nil)
             try choose("change.beginning", in: scene)
             try await scene.settle { scene.reader.display.reading?.revision == first }
             #expect(fixture.server.requests.count == (online ? 3 : 2))
@@ -387,6 +397,10 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
         try await fixture.open()
         let writer = fixture.reader
         let first = try #require(writer.display.reading)
+        try await writer.display.go(to: 1)
+        let departure = SourcePosition(page: 1, offset: 334)
+        try await writer.display.follow(departure, from: #require(writer.display.focus))
+        try #require(await writer.finishWrites())
         await writer.link.check()?.value
         let second = try #require(writer.versions.update)
         await writer.acceptUpdate(second)?.value
@@ -408,6 +422,8 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
         try await scene.settle { reader.savedUpdate != nil && !reader.isOpening }
         let offer = try #require(reader.savedUpdate)
         let fallback = try #require(offer.previousVersion)
+        #expect(fallback.hasPreviousPosition && scene.element("saved.resume") != nil)
+        #expect(reader.acceptSavedUpdate(offer, resolution: .previousPosition) == nil)
         #expect(offer.id == publisher.id && offer.reuse == .connectionRequired)
         #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
         try #require(scene.element("saved.previous") != nil)
@@ -417,6 +433,8 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
         try await scene.settle { scene.element("change.beginning") != nil }
         #expect(fixture.server.requests.count == 3)
         #expect(reader.acceptSavedUpdate(fallback) == nil)
+        #expect(reader.acceptSavedUpdate(fallback, resolution: .previousPosition) == nil)
+        #expect(scene.element("saved.resume") == nil)
         try choose("change.beginning", in: scene)
         guard let problem = verification.problem else {
             try await scene.settle { reader.display.reading?.revision == publisher.id }
@@ -430,10 +448,15 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
         #expect(reader.acceptSavedUpdate(offer) == nil && reader.acceptSavedUpdate(fallback) == nil)
         #expect(scene.element("saved.publisherFailure") != nil && scene.element("saved.viewUpdate") != nil)
         try scene.snapshot("previous-update-\(verification.rawValue)")
-        try choose("saved.previous", in: scene)
-        try await scene.settle { scene.element("change.beginning") != nil }
-        try choose("change.beginning", in: scene)
+        if verification == .malformed {
+            try choose("saved.resume", in: scene)
+        } else {
+            try choose("saved.previous", in: scene)
+            try await scene.settle { scene.element("change.beginning") != nil }
+            try choose("change.beginning", in: scene)
+        }
         try await scene.settle { reader.display.reading?.revision == first.revision }
+        if verification == .malformed { #expect(reader.display.reading?.anchor == departure) }
         let status = try await fixture.store.item(first.document, permit: reader.session.permit())
         #expect(status.revision == first.revision && status.publisher == publisher.id)
         #expect(fixture.server.requests.count == 4)

@@ -176,3 +176,52 @@ func savedReviewRejectsAnExpiredRollbackBeforeOpeningOrReconnecting() async thro
     #expect(reader.problem == .publisher(.restricted) && reader.savedUpdate == nil)
     #expect(fixture.server.requests.count == 2)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func offlineReviewResumesOnlyThisWindowsDepartureWithoutConnecting(
+    scope: Protection, choosing: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted))
+        ],
+        scope: scope, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let original = try #require(reader.savedUpdate)
+    try #require(original.isPreviousVersion && original.hasPreviousPosition)
+    let peer = try await fixture.cold(UUID())
+    defer { peer.close() }
+    await peer.reopenLinked(first.document)?.value
+    let other = try #require(peer.savedUpdate)
+    #expect(other.id == original.id && !other.hasPreviousPosition)
+    #expect(peer.acceptSavedUpdate(other, resolution: .previousPosition) == nil)
+    #expect(peer.acceptSavedUpdate(original, resolution: .previousPosition) == nil)
+    if scope == .protected {
+        reader.session.lock()
+        try await reader.session.unlock()
+    } else {
+        reader.cancelSavedUpdate(original)
+    }
+    await reader.restoreWindow(fixture.window)?.value
+    #expect(reader.acceptSavedUpdate(original, resolution: .previousPosition) == nil)
+    let current = try #require(reader.savedUpdate)
+    if choosing {
+        await reader.acceptSavedUpdate(current)?.value
+        guard case .choose = reader.savedChange else {
+            Issue.record("Missing passage choice for the previous version")
+            return
+        }
+    }
+    let resume = try #require(reader.acceptSavedUpdate(current, resolution: .previousPosition))
+    await resume.value
+    let reading = try #require(reader.display.reading)
+    #expect(reading.revision == first.revision && reading.anchor == SourcePosition(page: 1, offset: 334))
+    #expect(reader.acceptSavedUpdate(current, resolution: .previousPosition) == nil)
+    #expect(fixture.server.requests.count == 2)
+}
