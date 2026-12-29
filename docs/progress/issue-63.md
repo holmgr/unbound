@@ -117,3 +117,12 @@ done
 ```
 
 **Pending.** Requested a separate review at `b42690a`. Verify native input and accessibility, signed restart and real protection separately. No live desktop input in these checks.
+
+## 29 December 2026 · M4 parallel studies
+
+**Defer adoption.** The [portability assessment](issue-46.md) and [save study](issue-72.md) are preparation. Independent experiments for [share delivery](https://github.com/holmgr/unbound/issues/73) and [lossless export](https://github.com/holmgr/unbound/issues/74) remain outside this branch. No app, entitlements or storage changes follow from these studies. Use the same Mac as above. With those local commits available, run each script from its own checkout or extract the listed research directory with `git archive` into a fresh temporary directory.
+
+- [Share experiment](https://github.com/holmgr/unbound/issues/73) · `t3/measure-synthetic-share-deliveries-and`, `18060ffd9d1af70ddef7c47dd63cc3513743bc47`, log `docs/progress/issue-73.md`. Independent review required item boundaries, withdrawal during callbacks, then proof of successful delivery separate from callback arrival. `python3 Research/Sharing/run.py` passed 72 synthetic checks including 12 denial controls. Replayed independently after the corrections. Final static review cleared the synthetic claims only. Two prior intermittent failures remain unexplained. No real host, provider, signed extension, closed app or device has passed.
+- [Export experiment](https://github.com/holmgr/unbound/issues/74) · `t3/test-safe-pdf-export-in-isolation`, `434a2fb38336a2b8964d6f7d0ce57c7e3a776bd4`, log `docs/progress/issue-74.md`. Independent review requested descriptor retention, pathname checks and independent edition and input verification. Replayed `python3 Research/Export/check.py` from an isolated export. Six groups passed including 10 ordinary trials, 15 interruption points, 12 private failure paths and 13 comparisons. The reviewer found no new blocker to the scoped experiment. An identical replacement between cloning and first open cannot prove continuous identity. Keep the managed original. No claim of atomic visibility, protected recovery, durability or live Save panel access.
+
+Strict Swift lint passed on both extracted probes with the repository’s `.swift-format` configuration. Neither experiment clears a release or privacy gate.
