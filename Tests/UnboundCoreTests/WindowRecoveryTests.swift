@@ -117,3 +117,35 @@ func windowRecoveryKeepsItsMarkerOnDiskWhenTheAcknowledgementFails() async throw
     await warnings.acknowledge(retry)
     #expect(warnings.state == .clear)
 }
+
+@Test(.libraryFixture) @MainActor
+func windowsShareStartupRecoveryUntilCleanupIsRequestedAgain() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let files = await store.files
+    try files.prepare()
+    let stage = files.path(UUID(), staged: true)
+    let windows = (0..<8).map { _ in
+        WindowRecovery(session: WindowSession(scope: .ordinary), store: store)
+    }
+
+    func checkTogether() async {
+        await withTaskGroup(of: Void.self) { group in
+            for window in windows {
+                group.addTask { await window.check() }
+            }
+        }
+        #expect(windows.allSatisfy { $0.state == .clear })
+    }
+
+    try Data([1]).write(to: stage)
+    await checkTogether()
+    #expect(!FileManager.default.fileExists(atPath: stage.path))
+    try Data([2]).write(to: stage)
+    await checkTogether()
+    #expect(FileManager.default.fileExists(atPath: stage.path))
+    await store.needsCleanup()
+    await checkTogether()
+    #expect(!FileManager.default.fileExists(atPath: stage.path))
+}

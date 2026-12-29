@@ -29,7 +29,7 @@ func readerRechecksAStaleSavedLinkAfterShowingTheOfflinePage(restoring: Bool) as
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_744_170_000))
     let store = LibraryStore(root: root, scope: .ordinary, now: { clock.withLock { $0 } })
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
         .init(200, body: Data([1]), hold: true),
         .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
@@ -79,7 +79,7 @@ func readerRechecksOnlyAfterAnAuthorizedPrivateRestoreAndStopsOnLock() async thr
     defer { try? FileManager.default.removeItem(at: root) }
     let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_744_170_000))
     let store = LibraryStore(root: root, scope: .protected, now: { clock.withLock { $0 } })
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(
             200, headers: ["ETag": "\"a\"", "Cache-Control": "max-age=90"],
             body: ReferenceManual.pdf(.original)),
@@ -128,7 +128,7 @@ func readerSkipsAnImmediateExtraRequestAfterDownloadOrForegroundRevalidation() a
                 return instant
             }
         })
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(
             200, headers: ["ETag": "\"a\"", "Cache-Control": "no-cache"], body: ReferenceManual.pdf(.original)
         ),
@@ -156,7 +156,7 @@ func readerUpdatesLinkStatusAcrossWindowsWithoutMovingAnotherViewport() async th
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .ordinary)
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
         .init(404), .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
     ])
@@ -209,7 +209,7 @@ func readerReceivesPolicyWithdrawalOnlyForTheRightStoreAndActiveGrant() async th
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .protected)
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
         .init(304, headers: ["Cache-Control": "no-store"]),
     ])

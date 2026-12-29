@@ -1,9 +1,17 @@
+import Foundation
 import Testing
+import UnboundFixtures
 
 /// Bound unrelated multi-window and loopback fixtures per test process.
 /// Windows, transfers and interrupts within each case still run concurrently.
 struct ReaderFixture: TestTrait, TestScoping {
+    @TaskLocal private static var isActive = false
     private static let readers = Readers()
+
+    static func publisher(_ replies: [LocalPublisher.Reply]) async throws -> LocalPublisher {
+        try #require(isActive, "Use .readerFixture for loopback tests")
+        return try await LocalPublisher.start(replies)
+    }
 
     func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
         testCase == nil ? nil : self
@@ -16,7 +24,7 @@ struct ReaderFixture: TestTrait, TestScoping {
     }
 
     private actor Readers {
-        private var available = 8
+        private var available = min(8, ProcessInfo.processInfo.activeProcessorCount)
         private var waiting: [CheckedContinuation<Void, Never>] = []
 
         func run(_ body: @Sendable () async throws -> Void) async throws {
@@ -33,7 +41,7 @@ struct ReaderFixture: TestTrait, TestScoping {
                 }
             }
             try Task.checkCancellation()
-            try await body()
+            try await ReaderFixture.$isActive.withValue(true) { try await body() }
         }
     }
 }

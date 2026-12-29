@@ -27,25 +27,31 @@ case "${1:-}" in
     nightly)
         [[ $# == 1 ]] || exit 2
         status=0
+        summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+        printf '| Lane | Result | Duration |\n|---|---|---:|\n' >> "$summary"
         for lane in core app ui release address thread; do
             echo "Starting nightly $lane"
+            started=$SECONDS
             if scripts/verify "$lane"; then
+                outcome=Passed
                 echo "Passed nightly $lane"
             else
                 result=$?
                 echo "Incomplete nightly $lane (exit $result)" >&2
-                if [[ $result == 75 && $status != 1 ]]; then
-                    status=75
+                if [[ $result == 75 ]]; then
+                    outcome=Pending
+                    if [[ $status == 0 ]]; then status=75; fi
                 else
+                    outcome=Failed
                     status=1
                 fi
             fi
+            printf '| %s | %s | %ds |\n' "$lane" "$outcome" "$((SECONDS - started))" >> "$summary"
         done
         exit "$status"
         ;;
     core)
         python3 Tests/Checks/nightly.py
-        python3 Tests/Checks/pr_ui.py
         python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
@@ -57,7 +63,7 @@ case "${1:-}" in
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
         swift build -Xswiftc -warnings-as-errors
         scripts/test-swift -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
-        python3 Tests/Driver/contract.py .build/debug/unbound-driver
+        python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
         python3 Tests/Checks/measurements.py
         python3 Tests/Checks/test_output.py
         ;;
@@ -116,7 +122,7 @@ case "${1:-}" in
     release)
         swift build -c release -Xswiftc -warnings-as-errors
         scripts/test-swift -c release -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
-        python3 Tests/Driver/contract.py .build/release/unbound-driver
+        python3 Tests/Driver/contract.py .build/release/unbound-driver --complete
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)

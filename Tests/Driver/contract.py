@@ -1,5 +1,6 @@
 """Public driver contract. Use only a disposable parent directory and synthetic input."""
 import concurrent.futures
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -496,5 +497,43 @@ class DriverContract(unittest.TestCase):
         self.assertTrue(all(trace == traces[0] for trace in traces))
 
 
+# Require these behaviors even if discovery silently loses part of the suite.
+# Other methods and additional test classes are discovered and run automatically.
+REQUIRED = {
+    "test_discovery_and_locked_access",
+    "test_rejects_bad_inputs_without_echoing_details",
+    "test_cold_restart_isolated_per_scenario_and_stable_across_replay",
+    "test_private_removal_resumes_after_each_committed_interruption",
+    "test_private_bookmark_survives_lock_without_granting_action_to_a_locked_session",
+    "test_linked_storage_retains_the_pinned_revision_and_redacts_usage_after_lock",
+    "test_policy_recovery_before_commit_after_commit_and_after_unlink",
+    "test_isolated_parallel_runs",
+}
+
+
+def complete(module, required=REQUIRED):
+    # Suppress test prints on both streams as well as unittest failure payloads.
+    with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        suite = unittest.defaultTestLoader.loadTestsFromModule(module)
+        count = suite.countTestCases()
+        remaining = set(required)
+
+        class Results(unittest.TestResult):
+            def addSuccess(self, test):
+                super().addSuccess(test)
+                if type(test) is module.DriverContract:
+                    remaining.discard(test.id().rsplit(".", 1)[-1])
+
+        result = Results()
+        suite.run(result)
+        if (remaining or not count or result.testsRun != count or result.skipped
+                or result.expectedFailures or not result.wasSuccessful()):
+            sys.exit("Driver contract failed or incomplete (details withheld)")
+        return count
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--complete"]:
+        print(f"Driver contracts passed: {complete(sys.modules[__name__])}", file=sys.stderr)
+    else:
+        unittest.main()

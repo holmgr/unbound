@@ -28,7 +28,7 @@ import os
         additionalReplies: [LocalPublisher.Reply] = [],
         checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
     ) async throws {
-        server = try await LocalPublisher.start(
+        server = try await ReaderFixture.publisher(
             Array(
                 repeating: .init(
                     200, headers: ["Cache-Control": policy], body: ReferenceManual.pdf(.original)),

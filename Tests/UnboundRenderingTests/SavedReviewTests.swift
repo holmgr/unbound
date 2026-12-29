@@ -152,7 +152,7 @@ func turningAPageAfterAcceptingASavedChangeShowsNoError() async throws {
     #expect(reader.display.reading?.anchor.page == 0)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func savedReviewRejectsAnExpiredRollbackBeforeOpeningOrReconnecting() async throws {
     let fixture = try await SavedReader(
         [
