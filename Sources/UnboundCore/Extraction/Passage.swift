@@ -156,8 +156,15 @@ extension SourcePDF {
         var candidates: [(position: SourcePosition, agreement: Passage.TextContext.Agreement)] = []
         var heading: SourcePosition?
         var matchingLabels = 0
+        var textMayBeMissing = false
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
+            // Extraction can skip a whole page or individual lines with unusable bounds.
+            // Keep searching the remaining blocks for choices the reader can verify.
+            switch page.warning {
+            case .tooDense, .complexLayout, .restricted: textMayBeMissing = true
+            case nil, .graphics, .noText: break
+            }
             for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
                 // A longer heading can share the entire stored label. It rules
@@ -192,10 +199,10 @@ extension SourcePDF {
         }
         _ = try await inspect()
         // An incomplete search cannot prove that a passage or section is unique.
-        let complete = candidates.count < limit
+        let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
         let matches = candidates.compactMap { $0.agreement == .conflict ? nil : $0.position }
-        if candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
+        if complete, candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
             return .exact(first)
         }
         let contextual = candidates.filter { $0.agreement == .contextual }
