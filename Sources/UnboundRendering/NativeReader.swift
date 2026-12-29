@@ -15,6 +15,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     var whenSized: ((NativeReader) -> Void)?
     var onViewportChange: (() -> Void)?
     private var lastOrigin: NSPoint = .zero
+    private var lastSelection = NSRange()
     public var isUsingTextKit2: Bool { text.textLayoutManager != nil }
 
     public init(frame: NSRect, owner: WindowSession) {
@@ -211,7 +212,12 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     }
 
     public func textViewDidChangeSelection(_ notification: Notification) {
-        guard !aligningViewport, let select = onSelection ?? onPosition, text.selectedRange().length > 0,
+        // Remember programmatic selections too. A repeated notification after
+        // layout is not a manual change, but a shorter range at the same start is.
+        let range = text.selectedRange()
+        guard range != lastSelection else { return }
+        lastSelection = range
+        guard !aligningViewport, let select = onSelection ?? onPosition, range.length > 0,
             let position = selectionStart
         else { return }
         select(position)
@@ -224,6 +230,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         whenSized = nil
         slice = nil
         text.revision = nil
+        lastSelection = NSRange()
         discardText()
     }
 }

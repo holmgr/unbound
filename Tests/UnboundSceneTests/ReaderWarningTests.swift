@@ -206,6 +206,63 @@ private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: Note
     #expect(scene.reader.problem == nil)
 }
 
+@Test(.hostedScene, arguments: ["the two", "upward arrow"], [false, true]) @MainActor
+func manualReaderSelectionSupersedesFindAcrossModeAndWarningReturns(phrase: String, inspecting: Bool)
+    async throws
+{
+    let scene = OrdinaryScene(dark: inspecting)
+    defer { scene.close() }
+    let display = scene.reader.display
+    try await display.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
+    let canvas = try #require(scene.child(NativeReader.self))
+    let text = try #require(scene.child(NSTextView.self))
+    let finder = scene.reader.finder
+    try finder.begin()
+    try finder.edit("the two readings")
+    try await finder.search().value
+    let hit = try #require(display.focus)
+    try await scene.settle { canvas.selectionStart == hit.position }
+    finder.dismiss()
+    try await scene.settle { scene.window.firstResponder === text }
+    try #require((text.string as NSString).substring(with: text.selectedRange()) == "the two readings")
+    NotificationCenter.default.post(name: NSTextView.didChangeSelectionNotification, object: text)
+    #expect(display.focus?.selectionLength == "the two readings".utf16.count)
+
+    let range = (text.string as NSString).range(of: phrase)
+    try #require(range.location != NSNotFound)
+    let chosen = try #require(try await display.session.find(phrase)).position
+    let before = text.visibleRect
+    // Moving the selection again can precede the next SwiftUI update.
+    if phrase == "upward arrow" {
+        text.setSelectedRange((text.string as NSString).range(of: "the two"))
+    }
+    text.setSelectedRange(range)
+    #expect(display.reading?.anchor == chosen && display.focus?.selectionLength == 0)
+    #expect(canvas.selectionStart == chosen && text.selectedRange() == range)
+    let background = text.backgroundColor
+    var style = try #require(display.reading).style
+    style.palette = .paper
+    try display.setStyle(style)
+    try await scene.settle { text.backgroundColor != background }
+    #expect(text.visibleRect == before && text.selectedRange() == range)
+    #expect(scene.window.firstResponder === text)
+
+    if inspecting {
+        try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    } else {
+        try await display.setMode(.original)
+    }
+    try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == (inspecting ? 2 : chosen.page) }
+    #expect(scene.child(PDFView.self)?.currentSelection == nil)
+    try await display.setMode(.reader)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart == chosen }
+    #expect(try display.session.perform(.read).anchor == chosen)
+    #expect(display.focus?.selectionLength == 0 && scene.reader.problem == nil)
+    #expect(scene.child(NSTextView.self)?.selectedRange().length == 0)
+}
+
 @Test(.hostedScene, arguments: ["upward arrow", "the two"]) @MainActor
 func originalFindAlignmentAndRedrawPreserveTheMatchUntilAnotherSelection(phrase: String) async throws {
     let scene = OrdinaryScene(dark: false)

@@ -91,16 +91,16 @@ private final class ViewportReporter {
     private var next: Observation?
     private var trailing: Observation?
     private var work: Task<Void, Never>?
+    var focus: ReadingFocus?
 
-    func select(
-        _ position: SourcePosition, from focus: ReadingFocus,
-        in display: ReadingPresentation, failure: () -> Void
-    ) {
-        guard display.focus?.id == focus.id else { return }
+    func select(_ position: SourcePosition, in display: ReadingPresentation, failure: () -> Void) {
+        guard let focus, display.focus?.id == focus.id else { return }
         // An older queued clip change cannot replace a selection made now.
         next = nil
         do {
-            try display.selectInReader(position, from: focus)
+            // TextKit already shows this range. Use the new focus for subsequent
+            // input without scrolling or selecting it again on the next redraw.
+            self.focus = try display.selectInReader(position, from: focus)
         } catch is CancellationError {
         } catch ReadingError.stale {
         } catch {
@@ -108,19 +108,17 @@ private final class ViewportReporter {
         }
     }
 
-    func report(
-        _ position: SourcePosition, from focus: ReadingFocus,
-        to display: ReadingPresentation, failure: @escaping () -> Void
-    ) {
+    func report(_ position: SourcePosition, to display: ReadingPresentation, failure: @escaping () -> Void) {
+        guard let focus else { return }
         next = Observation(focus: focus) { try await display.follow(position, from: focus) }
         schedule(display, failure: failure)
     }
 
     func fill(
-        _ view: NativeReader, after range: Range<Int>, from focus: ReadingFocus,
+        _ view: NativeReader, after range: Range<Int>,
         in display: ReadingPresentation, failure: @escaping () -> Void
     ) {
-        guard view.needsMoreText else { return }
+        guard let focus, view.needsMoreText else { return }
         trailing = Observation(focus: focus) { [weak view] in
             if view?.needsMoreText == true {
                 try await display.extendReader(after: range, from: focus)
@@ -149,6 +147,7 @@ private final class ViewportReporter {
     }
 
     func stop() {
+        focus = nil
         next = nil
         trailing = nil
         work?.cancel()
@@ -180,7 +179,6 @@ private struct TextSurface: NSViewRepresentable {
         let reporter = ViewportReporter()
         let keyboard = DocumentFocus()
         var layout: Layout?
-        var focus: UUID?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -215,29 +213,29 @@ private struct TextSurface: NSViewRepresentable {
                 try view.display(slice, scheme: scheme, increasedContrast: stronger)
                 state.layout = layout
             }
-            if state.focus != focus.id && slice.pages.contains(focus.position.page) {
+            if state.reporter.focus?.id != focus.id && slice.pages.contains(focus.position.page) {
                 try view.reveal(focus.position)
                 try view.select(focus.position, length: focus.selectionLength)
-                state.focus = focus.id
+                state.reporter.focus = focus
             }
             view.onPosition = { [weak reporter = state.reporter] position in
-                reporter?.report(position, from: focus, to: display, failure: failure)
+                reporter?.report(position, to: display, failure: failure)
             }
             view.onSelection = { [weak reporter = state.reporter] position in
-                reporter?.select(position, from: focus, in: display, failure: failure)
+                reporter?.select(position, in: display, failure: failure)
             }
             state.keyboard.update(wantsFocus, target: view.text, owner: session, revision: slice.revision)
             if !expanding, slice.pages.upperBound < (display.reading?.summary.pageCount ?? 0) {
                 view.onViewportChange = { [weak view, weak reporter = state.reporter] in
                     guard let view else { return }
-                    reporter?.fill(view, after: slice.pages, from: focus, in: display, failure: failure)
+                    reporter?.fill(view, after: slice.pages, in: display, failure: failure)
                 }
                 view.onViewportChange?()
             }
         } catch {
             view.clearReading()
             state.layout = nil
-            state.focus = nil
+            state.reporter.focus = nil
             Task { @MainActor in
                 if (try? session.read(slice)) != nil { failure() }
             }

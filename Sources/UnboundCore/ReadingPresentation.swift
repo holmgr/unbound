@@ -218,12 +218,13 @@ extension ReadingPresentation {
 
     /// The displayed Reader slice already maps the selected text. Publish
     /// that anchor before an immediate bookmark or close can capture the old one.
-    package func selectInReader(_ position: SourcePosition, from origin: ReadingFocus) throws {
+    package func selectInReader(_ position: SourcePosition, from origin: ReadingFocus) throws -> ReadingFocus
+    {
         let current = try session.perform(.copy)
         try validate(current, from: origin)
         guard current.mode == .reader, let slice else { throw ReadingError.stale }
         defer { realignDuringRemoval(from: origin) }
-        reading = try session.selectInReader(position, within: slice)
+        return acceptSelection(try session.selectInReader(position, within: slice))
     }
 
     /// An explicit selection supersedes Find and the warning return even when
