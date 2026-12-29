@@ -150,7 +150,8 @@ extension Rehearsal {
                 guard let detail = self.rowValue("library.pinned.0") else { return false }
                 return detail.contains("Page 3 of 5") && detail.contains("Pinned offline")
             }
-            return self.value("resume.link.0")?.contains("Pinned offline") == true
+            guard let detail = self.value("resume.link.0") else { return false }
+            return detail.contains("Page 3 of 5") && detail.contains("Pinned offline")
                 && self.value("resume.file.1")?.contains("Page 2") == true
         }
         guard !window.isVisible, !acceptsDrop(content), listing.localItems.first?.name == "Harbor Notes.pdf",
