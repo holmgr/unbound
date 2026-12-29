@@ -185,3 +185,51 @@ func lockingOriginalDiscardsTheSelectionAndItsCallbacks() async throws {
     #expect(host.child(PDFView.self)?.currentSelection == nil)
     #expect(display.reading?.anchor == reopened.anchor && display.focus?.selectionLength == 0)
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func scrollingOverAGraphicOrAVisibleMatchPreservesTheExactPassage(inspecting: Bool) async throws {
+    let scene = OrdinaryScene(dark: inspecting, width: 1120, height: 420)
+    defer { scene.close() }
+    let display = scene.reader.display
+    try await display.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let hit = try #require(try await display.session.find("the two readings"))
+    try await display.visit(hit)
+    if inspecting {
+        let origin = try #require(display.focus)
+        try await display.inspectOriginal(on: 2, from: origin)
+    } else {
+        try await display.setMode(.original)
+    }
+    let current = try #require(display.reading)
+    try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == current.page.index }
+    let pdf = try #require(scene.child(PDFView.self))
+    let page = try #require(pdf.document?.page(at: current.page.index))
+    let surface = try #require(pdf.documentView)
+    let scroll = try #require(surface.enclosingScrollView)
+    if inspecting {
+        // Center the synthetic harbor gauge between the paragraph and caption.
+        let point = surface.convert(pdf.convert(CGPoint(x: 210, y: 440), from: page), from: pdf)
+        let visible = surface.visibleRect
+        surface.scroll(NSPoint(x: visible.minX, y: point.y - visible.height / 2))
+    }
+    let before = pdf.convert(pdf.visibleRect, to: page)
+    // Reproduce the clip change and live-scroll notification without desktop input.
+    let visible = surface.visibleRect
+    surface.scroll(NSPoint(x: visible.minX, y: visible.minY + (surface.isFlipped ? 8 : -8)))
+    NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+    let after = pdf.convert(pdf.visibleRect, to: page)
+    try #require(after.maxY < before.maxY)
+    if inspecting {
+        let lines = current.page.blocks.flatMap(\.fragments)
+        #expect(!lines.contains { after.intersects($0.bounds) } && pdf.currentSelection == nil)
+    } else {
+        let selection = try #require(pdf.currentSelection)
+        #expect(after.contains(selection.bounds(for: page)) && selection.string == "the two readings")
+    }
+    await Task.yield()
+    #expect(display.reading?.anchor == current.anchor)
+    try await display.setMode(.reader)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart == hit.position }
+    #expect(display.focus?.selectionLength == hit.utf16Count && scene.reader.problem == nil)
+}
