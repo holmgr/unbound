@@ -152,6 +152,7 @@ func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure(cha
         let confirm = try #require(element("forget.confirm"))
         #expect(confirm.accessibilityPerformPress?() == true)
         try await scene.settle { element("forget.failure") != nil }
+        try await scene.settle { element("forget.cancel")?.isAccessibilityFocused?() == true }
         #expect(reader.display.reading?.document == document)
         let failed = try scene.snapshot("forget-failure", of: sheet)
         var changes = 0

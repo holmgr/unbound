@@ -141,6 +141,18 @@ extension ReadingPresentation {
         else { throw ReadingError.stale }
     }
 
+    /// AppKit can move before reporting a selection or page change. While
+    /// Forget PDF reserves this file, keep the visible position consistent
+    /// with the edits we can save, even if the removal later rolls back.
+    private func realignDuringRemoval(from origin: ReadingFocus) {
+        guard session.isForgettingLocal, origin.id == focus?.id, let reading,
+            let current = try? session.perform(.read), current.revision == reading.revision,
+            current.anchor == reading.anchor, current.mode == reading.mode
+        else { return }
+        let match = origin.position == reading.anchor ? origin.match : nil
+        focus = ReadingFocus(position: reading.anchor, match: match)
+    }
+
     /// An explicit selection supersedes Find and the warning return even when
     /// its first character hasn't changed. PDFKit already shows the new range.
     package func selectInOriginal(_ position: SourcePosition, from origin: ReadingFocus) throws
@@ -149,6 +161,7 @@ extension ReadingPresentation {
         let current = try session.perform(.copy)
         try validate(current, from: origin)
         guard current.mode == .original else { throw ReadingError.stale }
+        defer { realignDuringRemoval(from: origin) }
         reading = try session.perform(.move(revision: current.revision, to: position))
         warningSource = nil
         let selected = ReadingFocus(position: position, match: nil)
@@ -156,12 +169,13 @@ extension ReadingPresentation {
         return selected
     }
 
-    /// Viewport observations never issue a second scroll. Reject delayed observations
-    /// after a deliberate jump, replacement or change of mode.
+    /// Accepted viewport observations never issue a second scroll. Reject delayed
+    /// observations after a deliberate jump, replacement or change of mode.
     public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
         let current = try session.perform(.read)
         try validate(current, from: origin)
         guard position != current.anchor else { return }
+        defer { realignDuringRemoval(from: origin) }
         if current.anchor.page == position.page {
             reading = try session.perform(.move(revision: current.revision, to: position))
             warningSource = nil
