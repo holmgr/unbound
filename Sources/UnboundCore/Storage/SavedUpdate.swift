@@ -29,30 +29,18 @@ public struct SavedUpdate: Identifiable, Sendable {
         guard !isPreviousVersion, let alternative else { return nil }
         var previous = self
         previous.choice = alternative
-        previous.alternative = choice
+        previous.alternative = nil
         return previous
     }
 
     /// A time-limited body loses offline permission at its deadline, or
     /// when the wall clock moves behind the response that authorized it.
-    package var previousLifetime: TimeInterval? {
-        guard let prior = isPreviousVersion ? choice : alternative,
-            case .offlineUntil(let deadline) = prior.reuse
-        else { return nil }
+    package var offlineLifetime: TimeInterval? {
         let now = store.now()
-        return now < prior.verifiedAt ? 0 : max(0, deadline.timeIntervalSince(now))
-    }
-
-    /// Keep a distinct publisher decision even if the previous version
-    /// expires while we are asking which passage to open in it.
-    package var withoutPreviousVersion: SavedUpdate? {
-        var result = self
-        if isPreviousVersion {
-            guard let alternative else { return nil }
-            result.choice = alternative
-        }
-        result.alternative = nil
-        return result
+        return [choice, alternative].compactMap { option -> TimeInterval? in
+            guard let option, case .offlineUntil(let deadline) = option.reuse else { return nil }
+            return now < option.verifiedAt ? 0 : max(0, deadline.timeIntervalSince(now))
+        }.min()
     }
 }
 

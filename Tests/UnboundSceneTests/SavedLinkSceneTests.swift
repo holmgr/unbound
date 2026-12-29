@@ -380,6 +380,56 @@ enum ExpiringPreviousVersion: String, CaseIterable {
     case reconnect, online, publisher, choosing
 }
 
+@Test(.hostedScene) @MainActor
+func ordinarySceneOfflineRecoveryRechecksTheUpdatesOwnDeadline() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=120, must-revalidate", "ETag": "\"c\""],
+                    body: ReferenceManual.pdf(.deleted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let writer = fixture.reader
+        let deadline = fixture.now.addingTimeInterval(120).formatted(date: .abbreviated, time: .standard)
+        await writer.link.check()?.value
+        let second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id)
+        try #require(await writer.finishWrites())
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { scene.element("saved.viewUpdate") != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        #expect(scene.element("saved.viewUpdate")?.accessibilityLabel?() == "View Update")
+        #expect(scene.element("saved.previous") == nil)
+        let value: Any? = scene.element("saved.verified")?.accessibilityValue?()
+        #expect(value as? String == "Offline until \(deadline)")
+        try scene.snapshot("update-deadline")
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        if dark {
+            NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        } else {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        }
+        try await scene.settle { scene.element("saved.previous") != nil && !reader.isOpening }
+        #expect(scene.element("saved.viewUpdate")?.accessibilityLabel?() == "Verify and View Update")
+        #expect(reader.savedUpdate?.id == offer.id && reader.acceptSavedUpdate(offer) == nil)
+        #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+        try scene.snapshot("update-expired")
+    }
+}
+
 @Test(.hostedScene, arguments: ExpiringPreviousVersion.allCases) @MainActor
 func ordinarySceneOfflineRecoveryWithdrawsOnlyTheExpiredChoice(
     alternative: ExpiringPreviousVersion
@@ -435,7 +485,7 @@ func ordinarySceneOfflineRecoveryWithdrawsOnlyTheExpiredChoice(
         } else {
             NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
         }
-        try await scene.settle { scene.element("saved.verified") == nil }
+        try await scene.settle { scene.element("saved.verified") == nil && !reader.isOpening }
         #expect(scene.element("saved.previous") == nil && scene.element("saved.resume") == nil)
         #expect(scene.element("change.beginning") == nil)
         #expect(reader.acceptSavedUpdate(previous) == nil)

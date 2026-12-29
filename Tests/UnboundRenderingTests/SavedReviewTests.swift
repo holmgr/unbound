@@ -227,6 +227,70 @@ func offlineReviewResumesOnlyThisWindowsDepartureWithoutConnecting(
 }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func offlineReviewFindsTheNextEligibleCopyWhenTheOfferedVersionExpires(
+    scope: Protection, publisherUpdate: Bool
+) async throws {
+    func reply(_ revision: ReferenceManual, age: Int, tag: String) -> LocalPublisher.Reply {
+        .init(
+            200, headers: ["Cache-Control": "max-age=\(age), must-revalidate", "ETag": "\"\(tag)\""],
+            body: ReferenceManual.pdf(revision))
+    }
+    let fixture = try await SavedReader(
+        [
+            reply(.inserted, age: publisherUpdate ? 30 : 120, tag: "b"),
+            reply(.deleted, age: publisherUpdate ? 120 : 30, tag: "c"),
+        ],
+        scope: scope, policy: "public")
+    defer { fixture.close() }
+    fixture.clock.withLock { $0 = Date() }
+    let first = try await fixture.save()
+    let second: RevisionChoice
+    let third: RevisionChoice
+    do {
+        let writer = try await fixture.cold()
+        defer { writer.close() }
+        await writer.restoreWindow(fixture.window)?.value
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id && writer.versions.update == nil)
+        try #require(await writer.finishWrites())
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        third = try #require(writer.versions.update)
+        if !publisherUpdate {
+            await writer.acceptUpdate(third)?.value
+            if writer.versions.match != nil {
+                await writer.acceptUpdate(third, resolution: .beginning)?.value
+            }
+            try #require(writer.display.reading?.revision == third.id)
+            try #require(await writer.finishWrites())
+        }
+    }
+    fixture.clock.withLock { $0?.addTimeInterval(60) }
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let expiring = try #require(reader.savedUpdate)
+    try #require(expiring.id == (publisherUpdate ? third.id : second.id))
+    await reader.monitorSavedAvailability { [clock = fixture.clock] remaining in
+        try #require(remaining == 60)
+        clock.withLock { $0?.addTimeInterval(remaining) }
+    }
+    let refreshed = try #require(reader.savedUpdate)
+    if publisherUpdate {
+        #expect(refreshed.id == third.id && refreshed.reuse == .connectionRequired)
+    }
+    let previous = try #require(publisherUpdate ? refreshed.previousVersion : refreshed)
+    #expect(previous.id == first.revision && previous.isPreviousVersion)
+    #expect(reader.display.reading == nil && reader.acceptSavedUpdate(expiring) == nil)
+    await reader.acceptSavedUpdate(previous, resolution: .previousPosition)?.value
+    #expect(reader.display.reading?.revision == first.revision)
+    #expect(fixture.server.requests.count == 3)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification(
     scope: Protection, backwards: Bool
 ) async throws {

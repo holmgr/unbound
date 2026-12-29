@@ -538,29 +538,24 @@ public final class ReaderWindow: ReadingSurface {
     package func monitorSavedAvailability(wait: @Sendable (TimeInterval) async throws -> Void) async {
         // SwiftUI can reuse the panel for a newer inspection of the same
         // revision. Always check the live offer and its clock after waking.
-        while !Task.isCancelled, let update = savedUpdate, let remaining = update.previousLifetime {
+        while !Task.isCancelled, let update = savedUpdate, let remaining = update.offlineLifetime {
             if remaining > 0 {
                 do { try await wait(min(86_400, remaining)) } catch { return }
                 continue
             }
-            guard (try? session.permit()) != nil else { return }
-            savedUpdate = update.withoutPreviousVersion
-            guard update.isPreviousVersion else { return }
-            savedPageUnavailable = false
-            if savedUpdate != nil {
-                savedChange = .available
-            } else {
-                session.cancelOpen()
-                savedChange = nil
-                if retrySource == nil {
-                    // A passage decision consumed the original panel. Review
-                    // the saved identity again without connecting on Retry.
-                    retrySource = .linked(update.document, restoring: update.restoring)
-                    problem = .previousVersion
-                }
-            }
+            await reinspectSavedAvailability()?.value
             return
         }
+    }
+
+    /// Withdraw the old actions before inspecting the catalog. An expiring
+    /// update or previous version can uncover a different offline copy.
+    @discardableResult
+    public func reinspectSavedAvailability() -> Task<Void, Never>? {
+        guard let update = savedUpdate, !isPostponing, !savedLaterFailed,
+            (try? session.permit()) != nil, interruptOpen()
+        else { return nil }
+        return startOpening(.linked(update.document, restoring: update.restoring), reviewOnly: true)
     }
 
     @discardableResult public func reconnectInstead(of update: SavedUpdate) -> Task<Void, Never>? {
@@ -743,6 +738,10 @@ public final class ReaderWindow: ReadingSurface {
                 await self.open(next.selection).value
             }
         }
+        return startOpening(selection)
+    }
+
+    private func startOpening(_ selection: ReaderRequest?, reviewOnly: Bool = false) -> Task<Void, Never> {
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
         let id = UUID()
@@ -764,6 +763,12 @@ public final class ReaderWindow: ReadingSurface {
                     self.pendingLocalDocument = nil
                     self.isOpening = false
                 }
+            }
+            if reviewOnly {
+                // Reuse the local recovery path and its cancellation checks.
+                // Neither a readable default nor an online update may open here.
+                await self.recover(ReadingError.stale, from: selection, request: id, grant: grant)
+                return
             }
             var source = selection
             do {

@@ -6,12 +6,10 @@ struct SavedLinkPanel: View {
     let reader: ReaderWindow
     let update: SavedUpdate
     let notice: SavedChangeNotice
-    @State private var clock = UUID()
-
     private struct Availability: Equatable {
         let revision: UUID
-        let reuse: Reuse?
-        let clock: UUID
+        let reuse: Reuse
+        let previous: Reuse?
     }
 
     private var requiresConnection: Bool { update.reuse == .connectionRequired }
@@ -41,11 +39,12 @@ struct SavedLinkPanel: View {
                     .accessibilityValue(Text(verbatim: host))
                     .accessibilityIdentifier("saved.publisher")
             }
-            if let offlineCopy {
-                offlineStatus(offlineCopy)
-                    .font(.callout)
-                    .padding(.top, 4)
-                    .accessibilityIdentifier("saved.verified")
+            if !reader.savedLaterFailed && !reader.isPostponing {
+                if let offlineCopy {
+                    offlineStatus(offlineCopy)
+                } else if case .offlineUntil = update.reuse {
+                    offlineStatus(update)
+                }
             }
             if offlineCopy != nil, case .publisher(let failure) = reader.problem,
                 failure != .restricted && failure != .changed
@@ -55,18 +54,18 @@ struct SavedLinkPanel: View {
                     .padding(.top, 10)
                     .accessibilityIdentifier("saved.publisherFailure")
             }
-            Text(explanation)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
-                .accessibilityIdentifier(
-                    reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
             if reader.savedLaterFailed {
                 Text("Couldn’t save Later. Check your storage, then try again.")
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .accessibilityIdentifier("saved.retryReason")
             } else {
+                Text(explanation)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                    .accessibilityIdentifier(
+                        reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
                 VStack(spacing: 8) {
                     choices
                     if let offlineCopy, offlineCopy.hasPreviousPosition {
@@ -109,16 +108,25 @@ struct SavedLinkPanel: View {
         .frame(maxWidth: 384)
         .padding(24)
         .scrollablePrompt()
-        .task(id: Availability(revision: update.id, reuse: offlineCopy?.reuse, clock: clock)) {
+        .task(id: Availability(revision: update.id, reuse: update.reuse, previous: offlineCopy?.reuse)) {
             await reader.monitorSavedAvailability()
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
-            _ in clock = UUID()
+            _ in reader.reinspectSavedAvailability()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in clock = UUID() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            reader.reinspectSavedAvailability()
+        }
     }
 
-    private func offlineStatus(_ copy: SavedUpdate) -> Text {
+    private func offlineStatus(_ copy: SavedUpdate) -> some View {
+        offlineDescription(copy)
+            .font(.callout)
+            .padding(.top, 4)
+            .accessibilityIdentifier("saved.verified")
+    }
+
+    private func offlineDescription(_ copy: SavedUpdate) -> Text {
         if case .offlineUntil(let date) = copy.reuse {
             return Text("Offline until \(date.formatted(date: .abbreviated, time: .standard))")
         }
