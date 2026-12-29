@@ -213,3 +213,11 @@ scripts/test
 ```
 
 Local filtered comparisons use `.build/M4/r31-integrated-*` and `.build/M4/r31-merged-*`. The quiet study retains `.build/issue31-quiet/README.md`, `summary.txt` and `replay.sh 1` in its worktree. The disposable classification export under `.build/M4/issue31-client-control.5n2WBCMo` contains the applied `boundary-control.patch` and `classified.log`. There, `scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --no-parallel --filter diagnosticBoundaryControl` is expected to fail. Do not apply that injection to the candidate.
+
+## 29 December 2026 · Independent review and real socket control
+
+Independent static review of `d53b24b` found no blocking defect in callback forwarding, admission, cancellation, assertions, the rendering fixture change in #59 or output filtering. It requested an end-to-end calibration of the new source locations. The observer groups overlapping requests by listener. A rendering-only failure need not reach this core assertion. The public filter retains source locations, not the elapsed milliseconds in an issue description.
+
+An independent disposable export of `7c7f818` used two test-owned loopback fixtures, leaving the server admission rules and three-second deadline intact. Oldest-first passed in 0.399 s. The initial probe stopped at compilation until its test-only fixture import was corrected. Setting only the test client's required local endpoint to the other fixture's occupied port produced one route, creation, initial path and address-in-use wait. Zero admissions, rejections and GETs. The filtered failing control reported exactly one issue at [PublisherRequests.swift line 42](../../Tests/UnboundCoreTests/PublisherRequests.swift). A separate deliberate marker failure kept only three expected locations. The synthetic marker and URL were absent across stdout, stderr and Swift Testing.
+
+After restoring the export the normal 404 and ready control passed in 0.011 s and oldest-first in 0.194 s. All 570 archived files matched. Replay locally in the separate calibration checkout with `bash .build/issue31-actual.LMnMN5XE/replay.sh`. The two failure exits are required by the harness. This demonstrates that a real loopback collision can be distinguished. The original cause and the hosted full verification result remain open.

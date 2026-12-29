@@ -715,3 +715,25 @@ do
   .build/debug/unbound-driver run "$scenario" --json
 done
 ```
+
+## 29 December 2026 · M4 review of private availability and removal
+
+**R5 remains on hold.** The independent recheck at `d639987` accepted the earlier activation and revision-specific withdrawal controls. It identified five gaps covering delayed idle expiry, committed removal and retention, standalone reconnect, Later in progress and cached bookmarks. No proof of visible disclosure after a lock or unauthorized network activity was established. These are model, state and interaction checks on synthetic data.
+
+- **Idle expiry.** Seven failures across the same three assertion locations on each of five independent runs and again on the integrated tree. At 299 seconds the private preview and status were valid. While the final publisher clock read was suspended the worker or observer reached 300 seconds without delivery of the UI timer. Explicit revocation alone missed this case. `04b902c` checks the grant deadline on both sides of the policy decision and rechecks the worker's registration without holding a lock across the other window's clock. An expired observer gets no private result. A still-authorized observer sees interruption when the worker expires. The original controls for publisher expiry in the other direction remain. Eleven focused tests passed, then five more runs. The wider selection passed 34 scenes, 149 rendering and 174 core cases plus nine scenarios.
+- **Removal.** Before correction, twenty assertions failed across Remove Download and Forget Link in ordinary and protected catalogs. The listing, downloaded and update indicators and saved review still authorized claims after COMMIT while cleanup was pending. `b298950` invalidates the document's observations immediately after successful commit, before cleanup, and delivers UI changes independently. The same objects remain valid on refusal or rollback. The initiating grant may expire after commit without reviving the claims in a peer. An unrelated download remains eligible. An initial build required a Sendable predicate for the locked registry. Four focused controls and the expanded 28 scenes, 107 rendering and 72 core cases passed. All nine scenarios passed.
+- **Retention.** Before correction two budget cases and the acceptance checkpoint retained evicted observations. Adding startup recovery exposed a fourth failure. `be76caf` withdraws only the selected old versions before file cleanup, including recovery, admission and activation. A still-open revision, the deferred update and the current reading stay eligible. The listing loses its download indicator when the last saved copy goes. Disabling only that condition reproduced the last-copy assertion. Four focused cases passed. The wider selection passed 14 scenes, 119 rendering and 90 core cases and nine scenarios.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateRowHonorsPublisherExpiryDuringTheWindowDeadlineCheck|privateLinkedRowRechecksTheListingAndGrantAfterClockLookup|withdrawnLibraryMetadataStaysHiddenAfterTheWindowDeadlineCheck|privateStatus|libraryPreviewRequiresTheRememberedOpeningAndCurrentGrant|libraryPreviewChecksPolicyBeforeReadingAndNeverUsesMissingOrCorruptBytes|privateLifecycleExpiresWorkerAndCommandAccessEvenWhenTimerDeliveryStalls'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads|linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock|linkRemovalRejectsStaleConsentWrongWindowsAndReauthorization|linkRemovalReportsIncompleteCleanupWithoutRestoringReusePermission'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'reducingDownloadLimitKeepsTheDefaultDeferredPublisherAndAnOpenPriorRevision|acceptedRevisionsRetireSurplusAfterCommitAndRetryHeldHistoryOnRestart|cancellingAnAcceptanceBeforeCommitPreservesTheOldestCopyToo|retiringTheLastOlderCopyWithdrawsTheDownloadIndicatorBeforeCleanup'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for check in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule
+do
+    .build/debug/unbound-driver run "$check" --json || exit 1
+done
+```
+
+Local filtered output in `.build/M4/` uses `r5-idle-*`, `r5-removal-*` and `r5-retire-*`. The last-copy mutation is `r5-retire-last-control.log`. Strict lint and staged whitespace passed after corrections. No user files or live grants were used. Independent recheck, native interaction, actual authentication and installed build evidence remain pending.
