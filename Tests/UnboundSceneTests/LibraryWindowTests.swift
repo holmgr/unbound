@@ -49,6 +49,16 @@ func ordinarySceneLibraryAndContinueInTheWindow() async throws {
         defer { scene.close() }
         let reader = scene.reader
         try await scene.waitForRecentCovers()
+        // The window can be shorter than its default size on a small display.
+        // Changing to the wide layout must not hide the drop instruction.
+        for height in [584, 585, 640] {
+            try await scene.fitToolbar(width: 880, height: height)
+            let hint = try #require(scene.element("resume.drop")?.accessibilityFrame?())
+            let last = try #require(scene.element("resume.link.3")?.accessibilityFrame?())
+            let bounds = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+            #expect(bounds.contains(hint) && bounds.contains(last) && hint.maxY <= last.minY)
+        }
+        try scene.checkTextContrast("continue-short", labels: ["resume.drop"], minimum: 9)
         for (width, height) in [(880, 720), (1200, 900), (480, 420)] {
             try await scene.fitToolbar(
                 width: width, height: height, actions: ["welcome.open", "welcome.link"])
