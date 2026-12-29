@@ -125,3 +125,38 @@ Append one sanitized record per attempt with date, revision, device class, OS an
 - **Passed full control at `50f6762`.** The same `taskpolicy -b nice -n 15 scripts/test` passed 435 core, 153 rendering and four scene tests (592 total), plus driver discovery and replay. No assertion, selection or deadline changed. The successful control does not explain the earlier failure.
 - **Passed final checks.** Replaying `python3 Research/Sharing/run.py` from only the two committed research files in a fresh temporary directory passed 22 cases and left no artifacts there. The injected output control passed again. `xcrun swift-format lint --strict Research/Sharing/Probe.swift`, `python3 scripts/check-markdown.py` (368 local links), `python3 Tests/Checks/markdown.py` (four checks) and `git diff --cached --check` passed. Self-review matched case identifiers, type sets and byte counts to all 22 evidence rows.
 - **Pending.** No hosted CI or real host claim. Keep #73 open until the signed matrix can be run with dedicated devices and a disposable login. No extension was installed or activated.
+
+## Independent review corrections
+
+29 December 2026 · P2 · review of `d5630c8..5c44679` · corrections through `ffe73e8` · same Mac and toolchain
+
+**Defer remains the decision.** The independent reviewer inspected the earlier source without executing it. The controls below are local follow-up by the implementer. They supersede the scope of the earlier item, URL and cancellation claims. The 22-case memory table describes only the original revision.
+
+### Item boundaries and URLs
+
+- **Item counts.** The earlier `multiple` and `split` summaries did not prove distinct item structures. On a disposable copy of `5c44679`, both reported two PDF providers identically. Adding a text-only second item beside one PDF still loaded 8,192 bytes once. With counts instrumented but the old flattened selection intact, both `text-companion` and `empty-first` failed the zero-load assertion.
+- **Correction at `ce2d036`.** Require exactly one item with one attachment before loading. Record the item count and the ordered attachment counts, including zeros. In type summaries a vertical bar separates items, a slash separates attachments, a comma separates alternative representations and a dash represents an empty group. Two PDFs on one item, two separate PDF items, a PDF beside a text attachment, a link and PDF on separate items, a text-only companion and an empty first item all made zero loads. A single attachment offering both a link and PDF still loaded the PDF once.
+- **URL eligibility.** Retract any implication that the earlier `link` result reached publisher review or was eligible to open. Only a scheme and host were observed. The new `unvalidatedCandidate` expectation failed before `887b9e3` and passed afterwards. A separate disposable Swift main passed the same synthetic address to the unchanged [PublisherURL initializer](../../Sources/UnboundCore/Refresh/PublisherURL.swift). Compiled with `xcrun swiftc -j 1 -package-name Unbound -swift-version 6 -strict-concurrency=complete -warnings-as-errors` and the probe's target and temporary cache, it required `LinkFailure.nonpublic`. The reserved `.invalid` suffix was rejected locally with no DNS, transport or PDF acquisition.
+
+### Withdrawal and publication
+
+The old cancellation observation applies only to a delayed data provider before inspection. On `5c44679`, forcing withdrawal before the URL, temporary, in-place and fallback callbacks still produced their usual results. Withdrawing just after data inspection also allowed a result. The entry and inspection checks initially failed, as did all 16 checks for withdrawal before publishing a result after a load. Eight further publication controls caught early returns for offers rejected without a load.
+
+At `c8aa71c`, one lock serializes receiver withdrawal with the final decision and result write. The new controls inject local withdrawal at deterministic boundaries. Only the original `cancel` case exercises native `Progress.cancel()`. These controls do not establish OS grant revocation or cancellation of a remote provider.
+
+| Boundary | Cases | Required observation |
+| --- | ---: | --- |
+| Callback entry | 5 | Discard the temporary, in-place, fallback, data and URL deliveries. The data callback already holds 8,192 bytes. |
+| During inspection | 5 | Stop each 65,536-byte file after its first 16,384-byte chunk. Stop data after PDF inspection before equality comparison. Stop URL inspection between scheme and host checks. |
+| Just before publication | 24 | Suppress ordinary results, rejections and errors, including the eight zero-load paths. Zero here suppresses the byte count in the report. The provider may already have delivered data. |
+
+In a disposable copy, removing the per-chunk check and bypassing the final decision made all three file inspection controls and all 24 publication controls fail. The other 33 passed. The two original withdrawal cases already stop at callback entry.
+
+### Replay and limitations
+
+Run `python3 Research/Sharing/run.py` from the root for 26 base cases and 34 withdrawal controls. `ffe73e8` adds fixed failure categories while keeping raw diagnostics suppressed. Injecting unexpected stdout, stderr, a nonzero exit and a zero memory peak in a disposable copy failed those four cases without disclosing either marker. The other 56 passed.
+
+- **Two unresolved observations.** During the item correction a run failed `in-place` before reason codes existed. Fifteen isolated pairs of in-place and fallback checks and the next full 26-case control passed. At `ffe73e8`, two clean 60-case runs passed. The third failed `fallback-publication` with category `process` (nonzero child status). The cause and any relationship between these observations are unknown.
+- **Diagnostic controls.** Repeating in-place and fallback with and without publication withdrawal passed 500 focused child runs. Six groups using a single build passed all 360 checks. These controls do not erase either earlier failure. No assertion, limit or timeout was relaxed.
+- **Final local pass.** `python3 Research/Sharing/run.py` passed 60 cases. `xcrun swift-format lint --strict Research/Sharing/Probe.swift`, `python3 scripts/check-markdown.py` (369 local links), `python3 Tests/Checks/markdown.py` (four checks), `git diff --cached --check` and `git diff --check 5c44679` passed. The previous evidence is unchanged.
+- **Still pending.** No real host, extension, grant, closed-app delivery, device, memory budget or Private route is cleared. Actual provider loss and revocation, hardware authentication, protected recovery and durable delivery still need separate evidence. The integration owner will run the repository suite separately. The earlier standard results predate these corrections.
