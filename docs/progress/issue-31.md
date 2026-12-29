@@ -102,3 +102,30 @@ scripts/test-swift --skip-build --filter 'PublisherCheckTests|SavedActivationTes
 **Failed.** The first selection reported 27 issues across 41 rendering tests and 136 issues across 58 core tests. All 20 diagnostic reports came from `PublisherRequests.swift:24`. At these checkpoints the fixture had observed more client connection creations than listener admissions. This narrows the observed boundary. It cannot explain every assertion, identify an individual connection or determine why admission was missing. Two immediate parallel reruns of the new queued check also failed with two issues each. The single serial run passed. Kept filtered logs in `.build/M4/queue-verified.log`, `queue-verified-only.log`, `queue-verified-serial.log` (despite its name, a parallel run with LocalPublisherTests) and `queue-serial.log`.
 
 **Passed on repeat.** Added the moved-position control and request checkpoints to the new queued test. All 99 tests passed with unchanged production transport, eligibility, timeouts and parallel execution in `.build/M4/queue-parallel-2.log`. Requested a separate investigation of the new evidence. Keep the cause and hosted result open.
+
+## 29 December 2026 · M4 client startup and admission
+
+**Investigation candidate `bad42b1`.** Same Mac and controlled publishers. No production transport, policy, listener concurrency, timeout or request-count changes. Local filtered output only.
+
+- **Failed controls.** Four deliberately different startup failures all led to the previous line 24 signal. The isolated follow-up observed 1,308 ordinary synthetic connections across 558 listeners including overlap. Every one reached the publisher. This does not explain the original failures.
+- **Passed controls.** The fixture now counts each connection’s first path callback, including whether that initial path was unsatisfied. The three observations in `PublisherRequests.swift` separated 32 deliberately injected misses as expected. Line 36 had no extra path callback when the permit was revoked before startup. Line 38 saw an unsatisfied initial path with `ENETDOWN`. Line 40 saw a path without admission for both `EADDRINUSE` and a preparation timeout. These aggregate counts describe each listener. Do not assign a cause to a future line 40 without a separate client-state observation.
+- **Passed locally.** The isolated worker also passed 25 Thread Sanitizer tests. On integration 45 rendering and 69 core checks passed in both parallel and serial execution. All six output-filter tests and all six linked driver scenarios passed. The baseline filter now selects 80 tests. Its oldest-first control passed in 0.232 s, parallel in 15.428 s and serial in 16.606 s.
+- **Core.** Passed locally. The four Swift test groups passed 178, 176, 463 and 3 tests (820 total), then 24 driver checks, 14 measurement checks and six filtering checks passed. Corpus counts in `.build/Quality/20261229T193930Z-core-x7fi25vc.txt`. Counts do not replace manual fidelity review.
+- **Pending.** No new hosted core run for this local revision. The original cause remains open. On recurrence, retain the first anonymous location and timing before interpreting later assertions. Never attach raw logs, addresses or document data.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection='PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|LocalPublisherTests|ScheduledPassTests|NetworkRefreshTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter "$selection"
+python3 Tests/Checks/test_output.py
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version policy-restart linked-schedule
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+# Repeat the oldest-first case and first two selection commands from the unmodified baseline above.
+scripts/verify core
+```
+
+Staged diff and strict Swift format checks passed. Ignored local evidence under `.build/M4/` in `publisher-path.log`, `publisher-path-driver.log`, `publisher-path-baseline.log` and `publisher-path-core.log`.
