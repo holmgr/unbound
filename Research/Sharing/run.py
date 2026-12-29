@@ -5,6 +5,16 @@ import platform
 import subprocess
 import tempfile
 
+# Item count and ordered attachment counts. Other cases offer one of each.
+SHAPES = {
+    "multiple": (1, "2"),
+    "split": (2, "1,1"),
+    "mixed": (1, "2"),
+    "mixed-split": (2, "1,1"),
+    "text-companion": (2, "1,0"),
+    "empty-first": (2, "0,1"),
+}
+
 # Advertised types, acquisition, file identity, byte comparison, inspected bytes, loads.
 CASES = {
     "copy": "pdf temporary different identical 8192 1",
@@ -24,7 +34,11 @@ CASES = {
     "unknown": "other select none none 0 0",
     "alternatives": "url,pdf data none identical 8192 1",
     "multiple": "pdf/pdf select none none 0 0",
-    "split": "pdf/pdf select none none 0 0",
+    "split": "pdf|pdf select none none 0 0",
+    "mixed": "pdf/text select none none 0 0",
+    "mixed-split": "url|pdf select none none 0 0",
+    "text-companion": "pdf|- select none none 0 0",
+    "empty-first": "-|pdf select none none 0 0",
     "cancel": "pdf cancelled none itemUnavailable 0 1",
     "late": "pdf revoked none discarded 8192 1",
     "provider-error": "pdf unavailable none itemUnavailable 0 1",
@@ -50,6 +64,8 @@ def check(directory):
         raise SystemExit("FAIL build (diagnostics withheld)")
     failed = False
     for case, expected in CASES.items():
+        items, counts = SHAPES.get(case, (1, "1"))
+        expected = f"items={items} attachments={counts} {expected}"
         # Never echo compiler, Foundation, provider or unexpected child diagnostics.
         child = subprocess.run([executable, case], cwd=directory, env=env,
                                capture_output=True, timeout=10)

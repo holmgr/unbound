@@ -110,18 +110,34 @@ private func offers(_ name: String, source: URL, original: Data, delivery: Deliv
             delivery.started.signal()
             return pending
         }
-    case "multiple", "split":
+    case "text-companion", "empty-first":
+        register(pdf, original, on: provider)
+        item.attachments = [provider]
+        let other = NSExtensionItem()
+        if name == "empty-first" {
+            other.attachments = []
+            return [other, item]
+        }
+        other.attributedContentText = NSAttributedString(string: "sentinel")
+        return [item, other]
+    case "multiple", "split", "mixed", "mixed-split":
         let second = NSItemProvider()
         register(pdf, original, on: provider)
-        register(pdf, original, on: second)
-        if name == "multiple" {
+        if name == "mixed" {
+            register(UTType.plainText.identifier, Data("sentinel".utf8), on: second)
+        } else if name == "mixed-split" {
+            register(UTType.url.identifier, Data("https://sentinel.invalid/".utf8), on: second)
+        } else {
+            register(pdf, original, on: second)
+        }
+        if name == "multiple" || name == "mixed" {
             item.attachments = [provider, second]
             return [item]
         }
         let other = NSExtensionItem()
         item.attachments = [provider]
         other.attachments = [second]
-        return [item, other]
+        return name == "mixed-split" ? [other, item] : [item, other]
     default:
         let inPlace = name == "in-place"
         provider.registerFileRepresentation(
@@ -156,14 +172,20 @@ private func probe(_ name: String, directory: URL) throws -> String {
     let loads = delivery.loads
     let items = offers(name, source: source, original: original, delivery: delivery)
     if name == "vanished" { try FileManager.default.removeItem(at: source) }
-    let providers = items.flatMap { $0.attachments ?? [] }
+    let groups = items.map { $0.attachments ?? [] }
+    let counts = groups.map { String($0.count) }.joined(separator: ",")
     let known = [
         UTType.pdf.identifier: "pdf", UTType.url.identifier: "url", UTType.fileURL.identifier: "fileURL",
+        UTType.plainText.identifier: "text",
     ]
-    let types = providers.map { item in
-        item.registeredTypeIdentifiers.map { known[$0] ?? "other" }.joined(separator: ",")
-    }.joined(separator: "/")
-    guard providers.count == 1, let provider = providers.first else {
+    let identifiers = groups.map { group in
+        if group.isEmpty { return "-" }
+        return group.map { provider in
+            provider.registeredTypeIdentifiers.map { known[$0] ?? "other" }.joined(separator: ",")
+        }.joined(separator: "/")
+    }.joined(separator: "|")
+    let types = "items=\(items.count) attachments=\(counts) \(identifiers)"
+    guard groups.count == 1, let group = groups.first, group.count == 1, let provider = group.first else {
         return "\(types) select none none 0 \(loads.withLock { $0 })"
     }
     let result = OSAllocatedUnfairLock(initialState: "unexpected")
