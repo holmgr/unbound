@@ -95,14 +95,23 @@ extension ReaderRequest {
             }
         default: return nil
         }
+        let stale = (failure as? ReadingError) == .stale
+        let restricted = (failure as? ReadingError) == .restricted
         switch self {
         case .linked(let id, let restore, let access):
             document = id
             restoring = restore
             notice = .available
-            recheckTarget = access == .restore || access == .reconnect
+            switch access {
+            case .selected: recheckTarget = false
+            case .restore: recheckTarget = stale
+            case .reconnect:
+                // A no-store response can withdraw the requested revision
+                // while a peer makes a different Library default readable.
+                recheckTarget = stale || restricted
+            }
         case .publisher(let link):
-            guard (failure as? ReadingError) == .stale || (failure as? ReadingError) == .restricted,
+            guard stale || restricted,
                 let saved = try await link.savedDocument(in: store, for: session)
             else { return nil }
             document = saved
@@ -113,12 +122,12 @@ extension ReaderRequest {
             document = update.document
             restoring = restore
             notice = .superseded
-            recheckTarget = true
+            recheckTarget = stale
         case .savedRevision(let previous, _):
             document = previous.document
             restoring = previous.restoring
             notice = .superseded
-            recheckTarget = true
+            recheckTarget = stale
         default: return nil
         }
         try Task.checkCancellation()
@@ -127,7 +136,7 @@ extension ReaderRequest {
         // Retry the saved target, never the obsolete approval. A restored
         // window may still need a different revision than the Library default.
         var reconnect: LinkRecovery?
-        if recheckTarget, (failure as? ReadingError) == .stale {
+        if recheckTarget {
             let item = try await store.item(document, permit: permit, restoring: restoring ? session.id : nil)
             switch item.reuse {
             case .offline, .offlineUntil:

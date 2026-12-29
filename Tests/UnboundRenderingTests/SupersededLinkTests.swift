@@ -140,12 +140,13 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
 }
 
 private enum RollbackReply: CaseIterable, Sendable {
-    case validatesB, returnsA
+    case validatesB, returnsA, withdrawsB
 
     var response: LocalPublisher.Reply {
         switch self {
         case .validatesB: .init(304, headers: ["Cache-Control": "no-cache"])
         case .returnsA: .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.original))
+        case .withdrawsB: .init(304, headers: ["Cache-Control": "no-store"])
         }
     }
 }
@@ -208,9 +209,16 @@ private func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(
         fixture.server.requests.count == 3 && fixture.server.requests.last?.fields["if-none-match"] == "\"b\""
     )
     #expect(reader.reconnectInstead(of: previous) == nil)
-    #expect(reader.acceptSavedUpdate(previous) == nil && reader.savedOnline == nil)
+    #expect(reader.acceptSavedUpdate(previous) == nil)
+    #expect((reader.savedOnline != nil) == (restoring && reply == .withdrawsB))
+    if reply == .withdrawsB {
+        let target = try await store.item(first.document, permit: peer.permit(), restoring: fixture.window)
+        #expect(target.revision == expired.revision && target.defaultRevision == first.revision)
+        #expect(target.reuse == .onlineOnly && target.byteCount == 0 && target.hasOnlineUpdate)
+    }
     if restoring {
         // Only B was approved in this window, even if the publisher now serves A.
+        #expect(!reader.canRetry)
         switch reply {
         case .validatesB:
             #expect(reader.savedUpdate == nil && reader.savedChange == nil)
@@ -219,8 +227,16 @@ private func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(
             #expect(reader.display.reading == nil && reader.savedChange == .available)
             let offer = try #require(reader.savedUpdate)
             #expect(offer.id == first.revision && !offer.isPreviousVersion && offer.reuse == .offline)
+        case .withdrawsB:
+            #expect(reader.display.reading == nil && reader.savedChange == .available)
+            let offer = try #require(reader.savedUpdate)
+            #expect(offer.id == first.revision && offer.isPreviousVersion && offer.reuse == .offline)
+            try await #require(reader.acceptSavedUpdate(offer)).value
+            try await #require(reader.acceptSavedUpdate(offer, resolution: .beginning)).value
+            #expect(reader.display.reading?.revision == first.revision && reader.problem == nil)
+            await reader.link.inspect()?.value
+            #expect(reader.link.onlineUpdate?.document == first.document)
         }
-        #expect(!reader.canRetry)
     } else {
         #expect(reader.savedUpdate == nil && reader.savedChange == nil)
         #expect(throws: ReadingError.empty) { _ = try session.perform(.inspect) }
@@ -234,11 +250,14 @@ private func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(
             #expect(reader.versions.update?.reuse == .connectionRequired)
         case .returnsA:
             #expect(reader.versions.update == nil && reader.link.onlineUpdate == nil)
+        case .withdrawsB:
+            #expect(reader.versions.update == nil && reader.link.onlineUpdate?.document == first.document)
         }
     }
     let current = try await store.item(first.document, permit: peer.permit())
     #expect(current.revision == first.revision && current.reuse == .offline)
     #expect(current.publisher == (reply == .returnsA ? first.revision : expired.revision))
+    #expect(current.hasOnlineUpdate == (reply == .withdrawsB))
     #expect(fixture.server.requests.count == 3 && fixture.server.activity.routed == 3)
 }
 
