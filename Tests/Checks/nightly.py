@@ -1,5 +1,8 @@
 """Check orchestration without building or acquiring a desktop lease."""
+import json
 import os
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,6 +11,36 @@ import unittest
 
 
 class NightlyChecks(unittest.TestCase):
+    def test_schedule_check_needs_a_real_successful_mac_job_today(self):
+        day = datetime.now(timezone.utc).date().isoformat()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            gh = root / "gh"
+            gh.write_text(r"""#!/bin/sh
+case "$2" in
+    repos/test/reader/actions/workflows/nightly.yml/runs?event=schedule\&branch=main\&created="$DAY")
+        echo "$RUNS" ;;
+    repos/test/reader/actions/runs/10/jobs) echo "$JOBS" ;;
+    *) exit 2 ;;
+esac
+""")
+            gh.chmod(0o700)
+            for run, job, passed in [
+                ("success", "success", True), ("success", "skipped", False),
+                ("success", None, False), ("failure", "failure", False),
+                ("cancelled", "cancelled", False), (None, None, False), ("missing", None, False)
+            ]:
+                runs = [{"id": 11, "conclusion": None}]
+                if run != "missing":
+                    runs.append({"id": 10, "conclusion": run})
+                env = dict(os.environ, PATH=work + ":" + os.environ["PATH"], DAY=day,
+                           GITHUB_REPOSITORY="test/reader", GITHUB_RUN_ID="11",
+                           RUNS=json.dumps({"workflow_runs": runs}),
+                           JOBS=json.dumps({"jobs": [{"name": "nightly", "conclusion": job}]}))
+                result = subprocess.run([sys.executable, "scripts/check-nightly.py"], env=env,
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode == 0, passed, (run, job, result.stderr))
+
     def test_runs_every_lane_and_preserves_pending_and_failures(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
