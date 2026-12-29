@@ -270,7 +270,7 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
 
 @Test(.readerFixture) @MainActor
 func readerRetentionForgettingTheRequestedFileKeepsTheLinkSettingRetry() async throws {
-    let publisher = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    let publisher = try await ReaderFixture.publisher([.init(200, body: ReferenceManual.pdf(.original))])
     defer { publisher.stop() }
     let pair = try await RetainedSelection(.ordinary, publisher: publisher)
     defer { pair.finish() }

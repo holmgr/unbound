@@ -23,7 +23,7 @@ import UnboundFixtures
     private let owner = RevisionOwner()
 
     init(_ replies: [LocalPublisher.Reply], scope: Protection = .ordinary) async throws {
-        server = try await LocalPublisher.start(
+        server = try await ReaderFixture.publisher(
             [
                 .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original))
             ] + replies)

@@ -26,7 +26,7 @@ import os
         async throws
     {
         self.scope = scope
-        server = try await LocalPublisher.start(
+        server = try await ReaderFixture.publisher(
             [
                 .init(
                     200, headers: ["Cache-Control": policy, "ETag": "\"a\""],

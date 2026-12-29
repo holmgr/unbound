@@ -57,7 +57,7 @@ private func openedFileIsMonitoredWhenPreparationIsInterrupted(action: Interrupt
 private func openedLinkIsInspectedWhenPreparationIsInterrupted(action: Interruption) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ScaleManual.text())
     ])
     defer { server.stop() }

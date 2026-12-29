@@ -45,6 +45,29 @@ class DiagnosticChecks(unittest.TestCase):
         for signal in (b"LocalFiles.swift:15:4", b"ThreadSanitizer", b"AddressSanitizer"):
             self.assertIn(signal, result.stdout)
 
+    def test_thread_report_keeps_only_bounded_project_frames_and_fixed_category(self):
+        frame = "    #0 PRIVATE-SENTINEL /PRIVATE-SENTINEL/LocalFiles.swift:15:4 (binary+0x100)\n"
+        result = self.simulate(
+            frame + "WARNING: ThreadSanitizer: data race (pid=1234) PRIVATE-SENTINEL\n"
+            "    #1 PRIVATE-SENTINEL /tmp/Unknown.swift:1:2\n"
+            "    #2 PRIVATE-SENTINEL LocalReviewTests.swift:283\n" + frame * 20
+            + "SUMMARY: ThreadSanitizer: data race PRIVATE-SENTINEL\n" + frame
+            + "✔ Test run with 2 tests in 0 suites passed after 1.0 seconds.\n", 66)
+        self.assertEqual(result.returncode, 66)
+        self.assertIn(b"ThreadSanitizer: data race", result.stdout)
+        self.assertIn(b"LocalReviewTests.swift:283", result.stdout)
+        self.assertEqual(result.stdout.count(b"LocalFiles.swift:15:4"), 1)
+        for marker in (b"Unknown", b"0x100", b"1234", b"binary"):
+            self.assertNotIn(marker, result.stdout)
+
+    def test_unknown_thread_categories_stay_private_and_frame_output_is_capped(self):
+        result = self.simulate(
+            "WARNING: ThreadSanitizer: PRIVATE-SENTINEL\n"
+            + "".join(f"    #{n} PRIVATE-SENTINEL LocalFiles.swift:{n}:1\n" for n in range(1, 21))
+            + "✔ Test run with 2 tests in 0 suites passed after 1.0 seconds.\n", 66)
+        self.assertIn(b"ThreadSanitizer reported an issue", result.stdout)
+        self.assertEqual(result.stdout.count(b"ThreadSanitizer frame:"), 12)
+
     def test_preserves_anonymous_results_and_counts(self):
         results = ("Corpus H05 pages 4 passages 15 warnings 7 errors manual\n"
                    "✔ Test run with 1 test in 1 suite passed after 0.012 seconds.\n")

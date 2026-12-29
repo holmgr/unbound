@@ -20,14 +20,21 @@ CORPUS = re.compile(
 REFLOW = re.compile(rb"Reflow [12]x width (?:500|1010) (?:delta|refined) (?:0|[1-9][0-9]{0,5})\.[0-9]{3} pt")
 LOCATION = re.compile(rb"([A-Za-z0-9_+]+\.swift):([0-9]{1,7}:[0-9]{1,7}):")
 SANITIZER = re.compile(rb"(?:WARNING|ERROR|SUMMARY): (AddressSanitizer|ThreadSanitizer|LeakSanitizer):")
+THREAD_KIND = re.compile(
+    rb" (data race|Swift access race|lock-order-inversion|heap-use-after-free|thread leak|"
+    rb"use of an invalid mutex|unlock of an unlocked mutex)(?=\s|$)")
+THREAD_FRAME = re.compile(
+    rb"^\s*#[0-9]{1,3}\s+.*[ /]([A-Za-z0-9_+]+\.swift):([0-9]{1,7}(?::[0-9]{1,7})?)(?=\s|$)")
 
 
 def filter_errors(lines):
     has_tests = False
     malformed = False
+    thread_frames = None
     for raw in lines:
         line = raw.rstrip(b"\r\n")
         if summary := SUMMARY.fullmatch(line):
+            thread_frames = None
             has_tests |= int(summary[1]) > 0
             yield line
         elif CORPUS.fullmatch(line) or REFLOW.fullmatch(line):
@@ -35,7 +42,17 @@ def filter_errors(lines):
         elif line.startswith(b"Corpus H"):
             malformed = True
         elif match := SANITIZER.search(line):
+            thread_frames = None
+            if match[1] == b"ThreadSanitizer" and not match[0].startswith(b"SUMMARY"):
+                thread_frames = set()
+                if kind := THREAD_KIND.match(line, match.end()):
+                    yield b"error: ThreadSanitizer: " + kind[1]
+                    continue
             yield b"error: " + match[1] + b" reported an issue"
+        elif thread_frames is not None and len(thread_frames) < 12 and (frame := THREAD_FRAME.match(line)):
+            if frame[1] in SOURCES and frame.groups() not in thread_frames:
+                thread_frames.add(frame.groups())
+                yield b"  ThreadSanitizer frame: " + frame[1] + b":" + frame[2]
         elif b"recorded an issue" in line or b"error:" in line or b"warning:" in line:
             severity = b"warning:" if b"warning:" in line and b"error:" not in line else b"error:"
             match = LOCATION.search(line)

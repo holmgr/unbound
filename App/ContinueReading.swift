@@ -72,10 +72,10 @@ struct ContinueReading: View {
                         Divider()
                     }
                 }
-                if height > (wide ? 640 : 478) {
+                if height > 478 {
                     Text("Drop a PDF here or paste a link with ⌘V")
-                        .font(.body)
-                        .foregroundStyle(secondary)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, wide ? 26 : 20)
                         .accessibilityIdentifier("resume.drop")

@@ -1,4 +1,4 @@
-"""Native PR groups and local Ordinary replay share this allowlist."""
+"""Local native groups and the complete Ordinary inventory share this allowlist."""
 AUDITS = {
     "LibraryTests/testLibraryAndContinueReadingAccessibility",
     "LinkEntryTests/testAddressPanelAccessibility",

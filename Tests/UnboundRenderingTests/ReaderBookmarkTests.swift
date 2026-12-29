@@ -164,14 +164,14 @@ func readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose() async thr
     #expect(try await reader.session.bookmarks(in: pair.store).count == 1)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerBookmarkExcerptsLeaveThePanelOnDismissalLockOrRestrictiveRevalidation(scope: Protection)
     async throws
 {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = LibraryStore(root: directory, scope: scope)
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"first\""], body: ReferenceManual.pdf(.original)),
         .init(304, headers: ["Cache-Control": "no-cache"]),
     ])

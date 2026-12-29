@@ -132,16 +132,31 @@ struct LibraryFilters: View {
 struct LibrarySortMenu: View {
     let reader: ReaderWindow
     let token: UUID
-    let focus: FocusState<LibraryPanel.Focus?>.Binding
+    let target: Target
+    let moveFocus: (Bool) -> Bool
+
+    @MainActor
+    final class Target {
+        fileprivate weak var button: NSPopUpButton?
+
+        var isFocused: Bool {
+            guard let button else { return false }
+            return button.window?.firstResponder === button
+        }
+
+        func focus() -> Bool {
+            guard let button, let window = button.window else { return false }
+            return window.makeFirstResponder(button) && isFocused
+        }
+    }
 
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(Color.librarySecondary)
                 .accessibilityHidden(true)
-            SortButton(reader: reader, token: token)
+            SortButton(reader: reader, token: token, target: target, moveFocus: moveFocus)
                 .fixedSize()
-                .focused(focus, equals: .sort)
         }
         .frame(minHeight: 24)
     }
@@ -151,6 +166,8 @@ struct LibrarySortMenu: View {
 private struct SortButton: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
+    let target: LibrarySortMenu.Target
+    let moveFocus: (Bool) -> Bool
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
@@ -165,15 +182,31 @@ private struct SortButton: NSViewRepresentable {
     }
 
     func updateNSView(_ button: Button, context: Context) {
+        target.button = button
         button.reader = reader
         button.token = token
+        button.moveFocus = moveFocus
         button.selectItem(at: reader.library.order == .lastRead ? 0 : 1)
     }
 
     final class Button: NSPopUpButton {
         weak var reader: ReaderWindow?
         var token: UUID?
+        var moveFocus: ((Bool) -> Bool)?
         override var acceptsFirstResponder: Bool { true }
+
+        // AppKit can deliver Tab directly to the pop-up without calling onKeyPress.
+        override func keyDown(with event: NSEvent) {
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.characters == "\t" || event.characters == "\u{19}",
+                modifiers.isEmpty || modifiers == [.shift],
+                let token, reader?.libraryID == token, window?.firstResponder === self,
+                moveFocus?(modifiers.contains(.shift) || event.characters == "\u{19}") == true
+            {
+                return
+            }
+            super.keyDown(with: event)
+        }
 
         @objc func chooseOrder() {
             guard let token else { return }

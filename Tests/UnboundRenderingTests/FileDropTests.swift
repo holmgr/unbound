@@ -69,12 +69,12 @@ func fileDropRejectsUnsupportedGrantsAndIgnoresDelayedOffers() async throws {
     #expect(locked.problem == nil && !locked.isOpening)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func browserDropCreatesOneLocalDraftAndNeverUpgradesAnOfferIntoAFileGrant() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .ordinary)
-    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    let server = try await ReaderFixture.publisher([.init(200, body: ReferenceManual.pdf(.original))])
     defer { server.stop() }
     let reader = ReaderWindow(
         session: WindowSession(scope: .ordinary), client: LinkedLibrary(store: store, route: server.route))
@@ -114,12 +114,12 @@ func browserDropCreatesOneLocalDraftAndNeverUpgradesAnOfferIntoAFileGrant() asyn
     #expect(await reader.finishWrites())
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func welcomePasteReviewsOneTextOrBrowserAddressWithoutConsumingTheSystemClipboard() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .ordinary)
-    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    let server = try await ReaderFixture.publisher([.init(200, body: ReferenceManual.pdf(.original))])
     defer { server.stop() }
     let reader = ReaderWindow(
         session: WindowSession(scope: .ordinary), client: LinkedLibrary(store: store, route: server.route))

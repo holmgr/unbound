@@ -137,14 +137,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(local.isSelected)
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
-        guard app.menuItems["Title"].waitForExistence(timeout: 4) else {
+        let title = app.menuItems["Title"]
+        guard title.waitForExistence(timeout: 4) else {
             return XCTFail("Could not operate the sort menu from the keyboard")
         }
         app.typeKey(.escape, modifierFlags: [])
-        app.typeKey(.tab, modifierFlags: [.shift])
-        for _ in 0..<4 { app.typeKey(.tab, modifierFlags: [.shift]) }
+        guard title.waitForNonExistence(timeout: 4) else {
+            return XCTFail("Escape did not dismiss the sort menu")
+        }
+        // Return through the four filters to Search once native menu tracking ends.
+        for _ in 0..<5 { app.typeKey(.tab, modifierFlags: [.shift]) }
         app.typeText("station")
-        XCTAssertEqual(search.value as? String, "station")
+        guard search.value as? String == "station" else {
+            return XCTFail("Keyboard input did not reach Search after dismissing Sort")
+        }
         guard second.waitForExistence(timeout: 5), second.label == east else {
             return XCTFail("Missing older station result")
         }
