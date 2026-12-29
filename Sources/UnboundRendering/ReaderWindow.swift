@@ -1139,11 +1139,15 @@ public final class ReaderWindow: ReadingSurface {
             || (versions.hasPendingWrites && !versions.isDeferring)
     }
 
+    private var hasPendingOriginalWrite: Bool {
+        session.scope == .ordinary && display.progress.document != nil && display.hasPendingOriginalPosition
+    }
+
     public var hasPendingWrites: Bool {
         bookmarks.hasPendingWrites || isPostponing || savedLaterFailed || link.hasPendingWrites
             || versions.hasPendingWrites
             || removal.isRemoving || management.isRemoving || storage.isSaving || registration != nil
-            || display.progress.status == .saving
+            || hasPendingOriginalWrite || display.progress.status == .saving
             || display.progress.status == .failed
     }
 
@@ -1152,7 +1156,7 @@ public final class ReaderWindow: ReadingSurface {
         return await link.finishSetting()
     }
 
-    /// Wait only for explicit retention or captured edits. A close or redraw
+    /// Wait only for explicit retention or pending edits. A close or redraw
     /// never manufactures new input or promotes a background reader.
     public func finishWrites() async -> Bool {
         await postponement?.value
@@ -1164,7 +1168,11 @@ public final class ReaderWindow: ReadingSurface {
             await registration.value
             if problem == .retention { return false }
         }
-        return await display.progress.flush() != .failed
+        repeat {
+            if hasPendingOriginalWrite { await display.waitForOriginalPosition() }
+            guard await display.progress.flush() != .failed else { return false }
+        } while hasPendingOriginalWrite
+        return true
     }
 
     public func retryWrite() {

@@ -21,9 +21,13 @@ public final class ReadingPresentation: ReadingSurface {
                 reading.revision == prior.revision, reading.document == progress.document,
                 reading.anchor != prior.anchor || reading.mode != prior.mode || reading.style != prior.style
             else { return }
-            let intent: ProgressIntent =
-                reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
-            progress.note(isFocused() ? intent : .restoreWindow)
+            if reading.anchor != prior.anchor, let originalInput {
+                progress.note(originalInput.intent, order: originalInput.order)
+            } else {
+                let intent: ProgressIntent =
+                    reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
+                progress.note(isFocused() ? intent : .restoreWindow)
+            }
         }
     }
     public private(set) var slice: ReadingSlice?
@@ -41,7 +45,19 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    private var pendingOriginalPosition: Task<UUID?, Never>?
+    @ObservationIgnored private var originalInput: (intent: ProgressIntent, order: InputOrder)?
+    private var pendingOriginalPosition: Task<UUID?, Never>? {
+        didSet {
+            // The window can disappear or another reader can navigate before
+            // extraction finishes. Reserve focus and order at the notification.
+            guard pendingOriginalPosition != nil, progress.document != nil else {
+                originalInput = nil
+                return
+            }
+            let intent: ProgressIntent = isFocused() ? .focusedNavigation : .restoreWindow
+            originalInput = (intent, InputOrder(intent))
+        }
+    }
     package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
 
     public func clearReading() {
@@ -239,6 +255,12 @@ extension ReadingPresentation {
     private func cancelOriginalPosition() {
         pendingOriginalPosition?.cancel()
         pendingOriginalPosition = nil
+    }
+
+    /// Saving follows the latest accepted position. A cancelled observation
+    /// or an unmapped selection leaves the prior passage intact.
+    package func waitForOriginalPosition() async {
+        while let pending = pendingOriginalPosition { _ = await pending.value }
     }
 
     private func finishOriginalPosition() async throws {

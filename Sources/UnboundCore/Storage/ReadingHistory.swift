@@ -13,12 +13,15 @@ struct InputOrder: Codable, Equatable, Sendable {
     let windowOrder: UInt64
     let focusedOrder: UInt64
 
-    @MainActor init(_ intent: ProgressIntent) {
+    @MainActor init(_ intent: ProgressIntent, preservingFocusOf input: InputOrder? = nil) {
+        // A mapped position includes any intervening style edits, so it is
+        // current for this window. Its original focus order must still yield
+        // to a newer navigation in another window.
         Self.restoration += 1
-        if intent == .focusedNavigation { Self.navigation += 1 }
+        if intent == .focusedNavigation && input == nil { Self.navigation += 1 }
         process = Self.launch
         windowOrder = Self.restoration
-        focusedOrder = Self.navigation
+        focusedOrder = input?.focusedOrder ?? Self.navigation
     }
 
     func follows(_ previous: InputOrder?, by key: KeyPath<Self, UInt64>) -> Bool {
@@ -106,11 +109,15 @@ public struct ProgressEdit: Sendable {
 
 extension WindowSession {
     public func captureProgress(_ intent: ProgressIntent) throws -> ProgressEdit {
+        try captureProgress(intent, order: nil)
+    }
+
+    func captureProgress(_ intent: ProgressIntent, order: InputOrder?) throws -> ProgressEdit {
         let reading = try perform(.read)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         guard !isForgettingLocal else { throw ReadingError.stale }
         let record = ReadingRecord(
-            order: InputOrder(intent), revision: reading.revision,
+            order: InputOrder(intent, preservingFocusOf: order), revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
         let file = try? localOpening().file
         return ProgressEdit(

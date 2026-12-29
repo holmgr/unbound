@@ -49,8 +49,12 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func note(_ intent: ProgressIntent) {
+        note(intent, order: nil)
+    }
+
+    func note(_ intent: ProgressIntent, order: InputOrder?) {
         guard let document, !session.isForgettingLocal else { return }
-        guard let edit = try? session.captureProgress(intent), edit.document == document else {
+        guard let edit = try? session.captureProgress(intent, order: order), edit.document == document else {
             status = .failed
             return
         }

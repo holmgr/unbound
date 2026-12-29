@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
 import UnboundRendering
 
+@testable import UnboundCore
 @testable import UnboundViews
 
 @MainActor private final class ClosingOwner: SessionAuthenticating {
@@ -46,13 +46,229 @@ import UnboundRendering
         reader.close()
         try? FileManager.default.removeItem(at: folder)
     }
-    func savedPage() async throws -> Int {
-        let session = WindowSession(scope: .ordinary)
+    func trackingReader() -> ReaderWindows {
+        let windows = ReaderWindows {
+            Issue.record("Unexpected save failure")
+            return false
+        }
+        windows.attach(reader)
+        return windows
+    }
+    func rememberDiagram() async throws -> ReadingFocus {
+        await reader.remember()?.value
+        try await reader.display.go(to: 2, mode: .original)
+        try #require(await reader.display.progress.flush() == .saved)
+        let diagram = try #require(reader.display.focus)
+        try #require(diagram.position.page == 2 && !reader.hasPendingWrites)
+        return diagram
+    }
+    func savedReading(restoring: Bool = false) async throws -> ReadingSnapshot {
+        let session = WindowSession(scope: .ordinary, id: restoring ? reader.session.id : UUID())
+        defer { session.close() }
         let store = LibraryStore(root: root, scope: .ordinary)
         let items = try await store.localItems(permit: session.permit())
         let document = try #require(items.first?.id)
-        return try await session.reopenLocal(document, from: store, using: LocalFiles()).anchor.page
+        return try await session.reopenLocal(
+            document, from: store, using: LocalFiles(), restoring: restoring
+        )
     }
+    func savedPage() async throws -> Int {
+        try await savedReading().anchor.page
+    }
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func readerClosingSavesTheLastOriginalPositionBeforeCloseOrQuit(closing: Bool, selecting: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let protectedStore = LibraryStore(root: fixture.folder.appending(component: "private"), scope: .protected)
+    let diagram = try await fixture.rememberDiagram()
+    let text = try #require(try await reader.session.find("station log")).position
+    try #require(text.page == 3 && text.offset > 0)
+    let chosen = selecting ? text : SourcePosition(page: 3, offset: 0)
+    try #require(!windows.needsTerminationWait(including: protectedStore))
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        if selecting {
+            try reader.display.selectInOriginal(chosen, from: diagram) { _ in }
+        } else {
+            reader.display.observeOriginalPage(chosen, from: diagram) { Issue.record("Page turn failed") }
+        }
+        try #require(reader.display.reading?.anchor == diagram.position)
+        #expect(windows.hasPendingWrites)
+        // The key window goes away before its final PDFKit input can be mapped.
+        reader.checkFocus { false }
+        if closing { windows.close(reader) }
+        #expect(!reader.session.isClosed)
+        #expect(windows.needsTerminationWait(including: protectedStore))
+    }
+    if windows.needsTerminationWait(including: protectedStore) {
+        #expect(await windows.finishForTermination(including: protectedStore))
+    }
+    #expect(reader.session.isClosed == closing && !windows.hasPendingWrites)
+    if !closing { reader.close() }
+    #expect(try await fixture.savedReading().anchor == chosen)
+    #expect(try await fixture.savedReading(restoring: true).anchor == chosen)
+}
+
+@Test @MainActor
+func readerClosingKeepsANewerFocusedSelectionInAnotherWindow() async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let diagram = try await fixture.rememberDiagram()
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: fixture.store)
+    defer { peer.close() }
+    await peer.reopenLocal(try #require(reader.rememberedDocument)).value
+    let origin = try #require(peer.display.focus)
+    let latest = try #require(try await peer.session.find("painted scale")).position
+    try #require(origin.position == diagram.position && latest.page == diagram.position.page)
+    let windows = fixture.trackingReader()
+    windows.attach(peer)
+    let earlier = SourcePosition(page: 3, offset: 0)
+    reader.display.observeOriginalPage(earlier, from: diagram) { Issue.record("Page turn failed") }
+    reader.checkFocus { false }
+    windows.close(reader)
+    peer.checkFocus { true }
+    _ = try peer.display.selectInOriginal(latest, from: origin)
+    #expect(await windows.finishWrites())
+    #expect(try await fixture.savedReading().anchor == latest)
+    #expect(try await fixture.savedReading(restoring: true).anchor == earlier)
+}
+
+@Test @MainActor
+func readerClosingFollowsANewerTurnWhenAnOlderSelectionIsCancelledDuringFlush() async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let diagram = try await fixture.rememberDiagram()
+    let text = try #require(try await reader.session.find("station log")).position
+    let samePage = try #require(try await reader.session.find("painted scale")).position
+    let latest = SourcePosition(page: 1, offset: 0)
+    try reader.display.selectInOriginal(text, from: diagram) { _ in
+        Issue.record("A cancelled selection was applied")
+    }
+    SourcePDF.workQueue.suspend()
+    // The later input can run only after finishWrites suspends. It changes
+    // focus before the last turn, then a callback from the old view arrives.
+    let later = Task {
+        defer { SourcePDF.workQueue.resume() }
+        let current = try reader.display.selectInOriginal(samePage, from: diagram)
+        reader.display.observeOriginalPage(latest, from: current) { Issue.record("Page turn failed") }
+        reader.display.observeOriginalPage(text, from: diagram) { Issue.record("Stale observation") }
+    }
+    #expect(await reader.finishWrites())
+    try await later.value
+    #expect(!reader.hasPendingWrites && reader.display.reading?.anchor == latest)
+    reader.close()
+    #expect(try await fixture.savedReading().anchor == latest)
+    #expect(try await fixture.savedReading(restoring: true).anchor == latest)
+}
+
+@Test @MainActor
+func readerClosingRetriesTheLastOriginalPositionAfterASupersededSelectionAndFailedWrite() async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let diagram = try await fixture.rememberDiagram()
+    let text = try #require(try await reader.session.find("station log")).position
+    try fixture.blockStorage()
+    let page = SourcePosition(page: 1, offset: 0)
+    try reader.display.selectInOriginal(text, from: diagram) { _ in
+        Issue.record("A superseded selection was applied")
+    }
+    reader.display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+    #expect(await !windows.finishWrites())
+    #expect(reader.display.progress.status == .failed && reader.display.reading?.anchor == page)
+    #expect(!reader.session.isClosed && windows.hasPendingWrites)
+    try fixture.restoreStorage()
+    reader.retryWrite()
+    #expect(await windows.finishWrites())
+    #expect(try await fixture.savedReading().anchor == page)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerClosingRevokesUnmappedPrivateInputBeforeCloseOrQuit(closing: Bool) async throws {
+    let fixture = try await ClosingFixture(scope: .protected)
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let diagram = try await fixture.rememberDiagram()
+    let document = try #require(reader.rememberedDocument)
+    let grant = try reader.session.permit()
+    let text = try #require(try await reader.session.find("station log")).position
+    try reader.display.selectInOriginal(text, from: diagram) { _ in
+        Issue.record("A revoked selection was applied")
+    }
+    try #require(reader.display.hasPendingOriginalPosition)
+    if closing { windows.close(reader) } else { reader.session.lock() }
+    #expect(reader.session.isClosed == closing && reader.session.isLocked)
+    let revoked: ReadingError = closing ? .closed : .locked
+    #expect(throws: revoked) { try reader.session.validate(grant) }
+    #expect(reader.display.reading == nil && !reader.display.hasPendingOriginalPosition)
+    #expect(!windows.needsTerminationWait(including: fixture.store))
+    let fresh = WindowSession(scope: .protected, authenticator: fixture.credentials)
+    defer { fresh.close() }
+    try await fresh.unlock()
+    let store = LibraryStore(root: fixture.root, scope: .protected)
+    let restored = try await fresh.reopenLocal(document, from: store, using: LocalFiles())
+    #expect(restored.anchor == diagram.position)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerClosingDoesNotWaitForTemporaryOrCancelledOriginalInput(remembered: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    if remembered { await reader.remember()?.value }
+    try await reader.display.go(to: 2, mode: .original)
+    try #require(await reader.finishWrites())
+    let diagram = try #require(reader.display.focus)
+    let page = SourcePosition(page: 3, offset: 0)
+    reader.display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+    try #require(reader.display.hasPendingOriginalPosition)
+    if remembered {
+        reader.display.observeOriginalPage(diagram.position, from: diagram) { Issue.record("Return failed") }
+    }
+    #expect(!windows.hasPendingWrites)
+    windows.close(reader)
+    #expect(reader.session.isClosed && !reader.display.hasPendingOriginalPosition)
+    if remembered { #expect(try await fixture.savedReading().anchor == diagram.position) }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func readerClosingKeepsTheOriginalTurnAndNewStyleWithoutPromotingBackgroundInput(focused: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let diagram = try await fixture.rememberDiagram()
+    let page = SourcePosition(page: 3, offset: 0)
+    var style = ReaderStyle()
+    style.pointSize = 23
+    reader.checkFocus { focused }
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        reader.display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+        try reader.display.setStyle(style)
+        try #require(await reader.display.progress.flush() == .saved)
+        try #require(reader.display.reading?.anchor == diagram.position)
+        reader.checkFocus { !focused }
+        windows.close(reader)
+    }
+    #expect(await windows.finishWrites())
+    let restored = try await fixture.savedReading(restoring: true)
+    #expect(restored.anchor == page)
+    #expect(restored.style == style)
+    let fresh = try await fixture.savedReading()
+    #expect(fresh.anchor == (focused ? page : diagram.position))
+    if focused { #expect(fresh.style == style) }
 }
 
 @Test @MainActor
