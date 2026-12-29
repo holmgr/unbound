@@ -106,6 +106,8 @@ Local window tests, audit probes and the app lane’s 15-second launch check sha
 
 ## Test procedures by area
 
+For an identified Mac candidate, [rehearse the six release journeys](docs/testing/rehearsal.md) before the release decision.
+
 [App](docs/testing/app.md) · [Driver](docs/testing/driver.md) · [Transport](docs/testing/transport.md) · [Storage and authentication](docs/testing/storage.md) · [Rendering and reading quality](docs/testing/renderer.md)
 
 ### Native app
