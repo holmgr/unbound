@@ -90,8 +90,11 @@ public final class WindowFind: ReadingSurface {
                     }
                 }
                 try Task.checkCancellation()
+                // A native page turn can already be visible without reserving
+                // a navigation ticket or committing its new anchor.
                 guard self.request == id, self.display.session.navigation == navigation,
-                    self.display.focus?.id == start, self.display.reading?.anchor == anchor
+                    !self.display.hasPendingOriginalPosition, self.display.focus?.id == start,
+                    self.display.reading?.anchor == anchor
                 else { throw ReadingError.stale }
                 guard let match else {
                     self.last = nil

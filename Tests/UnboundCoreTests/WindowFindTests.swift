@@ -46,8 +46,8 @@ func findUsesTheCurrentAnchorAndReportsDirectionWrappingAndNoMatches() async thr
     #expect(throws: ReadingError.stale) { try find.edit("ignored") }
 }
 
-@Test @MainActor
-func anEarlierFindCannotTakeOverANeighboringOriginalSelection() async throws {
+@Test(arguments: [true, false]) @MainActor
+func anEarlierFindCannotTakeOverANewOriginalPosition(selecting: Bool) async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
     let display = ReadingPresentation(session: owner)
@@ -62,17 +62,22 @@ func anEarlierFindCannotTakeOverANeighboringOriginalSelection() async throws {
     try find.begin()
     try find.edit("painted scale")
     let earlier = try find.search()
-    // The result is on the extracted diagram. The new selection still needs
+    // The result is on the extracted diagram. The new position still needs
     // its page, so neither the focus nor the anchor has changed yet.
+    let destination = selecting ? notebook.position : SourcePosition(page: 3, offset: 0)
     var selected: ReadingFocus?
-    try display.selectInOriginal(notebook.position, from: diagram) { selected = $0 }
+    if selecting {
+        try display.selectInOriginal(destination, from: diagram) { selected = $0 }
+    } else {
+        display.observeOriginalPage(destination, from: diagram) { Issue.record("Unexpected page failure") }
+    }
     try #require(display.focus?.id == diagram.id && display.reading?.anchor == diagram.position)
     await earlier.value
     #expect(find.state == .ready)
     try await display.setMode(.reader)
-    #expect(selected?.position == notebook.position)
-    #expect(try owner.perform(.read).anchor == notebook.position)
-    #expect(display.focus?.position == notebook.position && display.focus?.selectionLength == 0)
+    if selecting { #expect(selected?.position == destination) }
+    #expect(try owner.perform(.read).anchor == destination)
+    #expect(display.focus?.position == destination && display.focus?.selectionLength == 0)
 
     try await find.search().value
     #expect(find.state == .found(page: 2, wrapped: true))
