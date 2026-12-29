@@ -48,11 +48,6 @@ extension ReaderRequest {
                     problem: .publisher(.restricted),
                     retry: .linked(document, restoring: restoring, access: .reconnect), host: item.host)
             }
-            if let item, (failure as? ReadingError) == .stale, item.reuse != .onlineOnly {
-                // A peer or clock change can restore access to the default.
-                // Leave the local open to the reader, without implying a disk failure.
-                return LinkRecovery(problem: .savedAccessChanged, retry: self, host: item.host)
-            }
             return LinkRecovery(problem: .publisher(.storage), retry: self)
         case .publisher(let link):
             let problem: ReaderProblem
@@ -123,6 +118,16 @@ extension ReaderRequest {
         }
         try Task.checkCancellation()
         try session.validate(permit)
+        // A peer may have restored a readable default while leaving a separate
+        // publisher update pending. Recheck this window's actual target first.
+        if case .linked(_, _, .restore) = self, (failure as? ReadingError) == .stale {
+            let item = try await store.item(document, permit: permit, restoring: restoring ? session.id : nil)
+            switch item.reuse {
+            case .offline, .offlineUntil:
+                return LinkRecovery(problem: .savedAccessChanged, retry: self, host: item.host)
+            case .connectionRequired, .onlineOnly: break
+            }
+        }
         let review = try await session.reviewSavedUpdate(
             document, in: store, restoring: restoring, includingPrevious: true)
         // Preserve the publisher error when there is no offline alternative.

@@ -811,6 +811,61 @@ func readerReconnectOffersAnOfflineRollbackWithoutLosingAnOnlineUpdate(scope: Pr
     #expect(fixture.server.requests.count == (online ? 3 : 2))
 }
 
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func libraryRecoveryOffersLocalRetryAfterAPeerRollsBackDespiteAPendingUpdate(
+    scope: Protection, online: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(
+                200, headers: ["Cache-Control": online ? "no-store" : "no-cache", "ETag": "\"c\""],
+                body: ReferenceManual.pdf(.deleted)),
+        ],
+        scope: scope, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    _ = try await client.check(first.document, permit: peer.permit())
+    await reader.reopenLinked(first.document)?.value
+    let original = try #require(reader.savedUpdate)
+    try #require((original.previousVersion ?? original).id == first.revision)
+    try #require((reader.savedOnline != nil) == online)
+    let restored = try await fixture.cold()
+    defer { restored.close() }
+    await restored.restoreWindow(fixture.window)?.value
+    try #require(restored.savedUpdate != nil)
+    let review = try #require(
+        try await peer.reviewSavedUpdate(first.document, in: store, includingPrevious: true))
+    try await peer.acceptSavedUpdate(review.previousVersion ?? review, resolution: .beginning)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening || restored.isOpening {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(reader.acceptSavedUpdate(original) == nil)
+    #expect(reader.savedUpdate == nil && reader.savedOnline == nil && reader.savedChange == nil)
+    #expect(reader.problem == .savedAccessChanged && reader.canRetry && reader.display.reading == nil)
+    // The restored window still targets B. Moving to the new Library
+    // default in that window requires an explicit version choice.
+    let pending = try #require(restored.savedUpdate)
+    #expect((pending.previousVersion ?? pending).id == first.revision && restored.display.reading == nil)
+    try #require(fixture.server.requests.count == 3)
+    await reader.retry()?.value
+    #expect(reader.display.reading?.revision == first.revision && reader.problem == nil)
+    await reader.link.inspect()?.value
+    #expect((reader.link.onlineUpdate != nil) == online)
+    if !online { #expect(reader.versions.update?.id == original.id) }
+    #expect(fixture.server.requests.count == 3)
+}
+
 @Test(.readerFixture, arguments: [true, false]) @MainActor
 func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool) async throws {
     var replies: [LocalPublisher.Reply] = [
