@@ -17,7 +17,7 @@ public struct RememberedLink: Identifiable, Sendable {
     public var title: String? { lifetime.isCurrent && (try? permit.check()) != nil ? name : nil }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     public var position: SavedPosition? {
-        guard lifetime.isCurrent, (try? permit.check()) != nil, policy.mayPin(at: now()) else { return nil }
+        guard policy.mayPin(at: now()), (try? permit.check()) != nil, lifetime.isCurrent else { return nil }
         return saved
     }
 

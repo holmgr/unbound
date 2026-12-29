@@ -7,12 +7,25 @@ import os
 public struct LibraryPreview: Sendable {
     fileprivate let bitmap: CGImage
     fileprivate let count: Int
-    fileprivate let permit: SessionPermit
-    fileprivate let available: @Sendable () -> Bool
+    fileprivate let access: PreviewAccess
 
-    private var allowed: Bool { (try? permit.check()) != nil && available() }
+    private var allowed: Bool { (try? access.check()) == true }
     public var image: CGImage? { allowed ? bitmap : nil }
     public var pageCount: Int? { allowed ? count : nil }
+}
+
+private struct PreviewAccess: Sendable {
+    let permit: SessionPermit
+    let lifetime: ListingLifetime
+    var snapshot: ListingLifetime?
+    var reusable: @Sendable () -> Bool = { true }
+
+    func check() throws -> Bool {
+        // A window can lock or replace the row during either clock lookup.
+        let eligible = reusable()
+        try permit.check()
+        return eligible && lifetime.isCurrent && snapshot?.isCurrent != false
+    }
 }
 
 extension LibraryStore {
@@ -55,10 +68,9 @@ extension LibraryStore {
             return (try record.status(in: files, permit: permit, at: now(), intact: false), nil)
         }
 
-        let preview = try await FirstPage.shared.render(data, permit: permit, checkpoint: checkpoint) {
-            [now, lifetime = entry.lifetime] in
-            lifetime.isCurrent && policy.mayPin(at: now())
-        }
+        let access = PreviewAccess(
+            permit: permit, lifetime: entry.lifetime, reusable: { [now] in policy.mayPin(at: now()) })
+        let preview = try await FirstPage.shared.render(data, access: access, checkpoint: checkpoint)
         try Task.checkCancellation()
         let latest = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(entry.id)
@@ -89,9 +101,9 @@ extension WindowSession {
         let snapshot = ListingLifetime()
         try bind(snapshot, to: entry.revision)
         store.checkpoint(.willReadPreview)
+        let access = PreviewAccess(permit: entry.permit, lifetime: entry.lifetime, snapshot: snapshot)
         let preview = try await FirstPage.shared.render(
-            originalBytes(for: entry.revision), permit: entry.permit, checkpoint: store.checkpoint,
-            available: { [lifetime = entry.lifetime] in lifetime.isCurrent && snapshot.isCurrent })
+            originalBytes(for: entry.revision), access: access, checkpoint: store.checkpoint)
         try validate(entry.permit)
         try Task.checkCancellation()
         guard entry.lifetime.isCurrent, previewOpening(for: entry, in: store) == opening else { return nil }
@@ -166,12 +178,10 @@ private actor FirstPage {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     func render(
-        _ data: Data, permit: SessionPermit, checkpoint: @Sendable (StorageCheckpoint) -> Void,
-        available: @escaping @Sendable () -> Bool
+        _ data: Data, access: PreviewAccess, checkpoint: @Sendable (StorageCheckpoint) -> Void
     ) throws -> LibraryPreview? {
-        try permit.check()
         try Task.checkCancellation()
-        guard available(), let provider = CGDataProvider(data: data as CFData),
+        guard try access.check(), let provider = CGDataProvider(data: data as CFData),
             let document = CGPDFDocument(provider), document.isUnlocked,
             let page = document.page(at: 1)
         else { return nil }
@@ -191,15 +201,12 @@ private actor FirstPage {
         context.fill(frame)
         context.concatenate(
             page.getDrawingTransform(.cropBox, rect: frame, rotate: 0, preserveAspectRatio: true))
-        try permit.check()
         try Task.checkCancellation()
-        guard available() else { return nil }
+        guard try access.check() else { return nil }
         context.drawPDFPage(page)
         checkpoint(.didDrawPreview)
-        try permit.check()
         try Task.checkCancellation()
-        guard available(), let bitmap = context.makeImage() else { return nil }
-        return LibraryPreview(
-            bitmap: bitmap, count: document.numberOfPages, permit: permit, available: available)
+        guard try access.check(), let bitmap = context.makeImage() else { return nil }
+        return LibraryPreview(bitmap: bitmap, count: document.numberOfPages, access: access)
     }
 }

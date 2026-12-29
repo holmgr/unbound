@@ -35,25 +35,44 @@ private final class ActivityClock: WindowClock {
     }
 }
 
-@Test(.libraryFixture, arguments: [false, true]) @MainActor
-func privatePreviewRechecksRevocationAfterConsultingTheDeadline(image: Bool) async throws {
+private enum RowValue: CaseIterable, Sendable { case image, pageCount, position }
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(publisher: Bool, revoke: Bool)
+    async throws
+{
     let p = try await HistoryLibrary(.protected)
     defer { p.close() }
-    let clock = ActivityClock()
-    let permit = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
-    let entry = try #require(try await p.store.linkedItems(permit: permit).first)
-    let cover = try #require(try await p.store.inspectPreview(entry, permit: permit).preview)
-    try #require(cover.pageCount != nil && cover.image != nil)
-    clock.armed.withLock { $0 = true }
-    let reading = Task.detached { image ? cover.image != nil : cover.pageCount != nil }
-    defer { reading.cancel() }
-    do {
-        defer { clock.resume.signal() }
-        try #require(await receivedPreviewEvent(clock.inspecting))
-        permit.revoke()
+    for value in RowValue.allCases {
+        let clock = ActivityClock()
+        // Pause either the window deadline or the independent cache-policy check.
+        let permit = SessionPermit(key: p.owner.key, deadline: publisher ? nil : WindowDeadline(clock))
+        let store = LibraryStore(
+            root: p.space.root, scope: .protected,
+            now: { [dates = p.dates] in
+                if publisher { _ = clock.now }
+                return dates.now
+            })
+        let entry = try #require(try await store.linkedItems(permit: permit).first)
+        let cover = try #require(try await store.inspectPreview(entry, permit: permit).preview)
+        try #require(cover.pageCount != nil && cover.image != nil && entry.position != nil)
+        clock.armed.withLock { $0 = true }
+        let reading = Task.detached {
+            switch value {
+            case .image: cover.image != nil
+            case .pageCount: cover.pageCount != nil
+            case .position: entry.position != nil
+            }
+        }
+        defer { reading.cancel() }
+        do {
+            defer { clock.resume.signal() }
+            try #require(await receivedPreviewEvent(clock.inspecting))
+            if revoke { permit.revoke() } else { entry.lifetime.clearReading() }
+        }
+        #expect(await reading.value == false)
+        #expect(cover.image == nil && cover.pageCount == nil && entry.position == nil)
     }
-    #expect(await reading.value == false)
-    #expect(cover.image == nil && cover.pageCount == nil)
 }
 
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
