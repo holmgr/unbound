@@ -367,6 +367,14 @@ func readerRetentionForgettingAPrivateRestoreSparesANewerSelection(superseded: B
     peer.session.lock()
     try await owner.session.unlock()
     try await owner.refreshFiles()
+    var otherDocument: UUID?
+    if superseded {
+        await owner.openFile(other).value
+        await owner.remember()?.value
+        otherDocument = owner.rememberedDocument
+        let distinct = otherDocument != nil && otherDocument != document
+        try #require(distinct)
+    }
     try await peer.session.unlock()
 
     let gate = BlockedDocument(file)
@@ -381,15 +389,16 @@ func readerRetentionForgettingAPrivateRestoreSparesANewerSelection(superseded: B
     let token = try #require(owner.removal.prompt?.id)
     try #require(peer.isOpening && owner.removal.state == .ready)
     var next: Task<Void, Never>?
-    if superseded {
+    if let otherDocument {
         peer.session.lock()
         let revoked = !peer.isOpening && peer.display.reading == nil && !peer.canRetry
         #expect(revoked)
         try await peer.session.unlock()
-        next = peer.openFile(other)
+        next = peer.reopenLocal(otherDocument)
     }
     await owner.removal.confirm(token)?.value
-    try #require(owner.removal.prompt == nil && owner.localItems.isEmpty)
+    let gone = owner.removal.prompt == nil && !owner.localItems.contains { $0.id == document }
+    try #require(gone)
     let opening = peer.isOpening
     let removed = peer.removedDestination
     #expect(opening == superseded && removed == !superseded)
@@ -397,9 +406,9 @@ func readerRetentionForgettingAPrivateRestoreSparesANewerSelection(superseded: B
     await pending.value
     await next?.value
     let clear = peer.problem == nil && !peer.canRetry && peer.relinkTarget == nil
-    let displayed = peer.display.reading != nil
-    let forgotten = peer.display.reading?.document == document
-    #expect(clear && !forgotten && displayed == superseded)
+    let preserved =
+        peer.display.reading?.document == otherDocument && peer.rememberedDocument == otherDocument
+    #expect(clear && preserved)
 }
 
 @Test(.readerFixture, arguments: [false, true]) @MainActor
