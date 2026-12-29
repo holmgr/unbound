@@ -40,7 +40,7 @@ private func interruptPreparation(
     #expect(display.reading?.anchor.page == (action == .page ? 5 : 0))
 }
 
-@Test(arguments: Interruption.allCases) @MainActor
+@Test(.readerFixture, arguments: Interruption.allCases) @MainActor
 private func openedFileIsMonitoredWhenPreparationIsInterrupted(action: Interruption) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -53,7 +53,7 @@ private func openedFileIsMonitoredWhenPreparationIsInterrupted(action: Interrupt
     #expect(reader.changes.isMonitoring)
 }
 
-@Test(arguments: Interruption.allCases) @MainActor
+@Test(.readerFixture, arguments: Interruption.allCases) @MainActor
 private func openedLinkIsInspectedWhenPreparationIsInterrupted(action: Interruption) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

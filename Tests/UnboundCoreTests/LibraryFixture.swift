@@ -6,6 +6,7 @@ import Testing
 struct LibraryFixture: TestTrait, TestScoping {
     @TaskLocal static var isActive = false
     private static let profiles = Profiles()
+    let exclusive: Bool
 
     func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
         testCase == nil ? nil : self
@@ -14,24 +15,26 @@ struct LibraryFixture: TestTrait, TestScoping {
     func provideScope(
         for test: Test, testCase: Test.Case?, performing body: @Sendable () async throws -> Void
     ) async throws {
-        try await Self.profiles.run(body)
+        try await Self.profiles.run(exclusive: exclusive, body)
     }
 
     private actor Profiles {
-        private var available = 12
-        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private static let capacity = 12
+        private var available = capacity
+        private var waiting: [(slots: Int, ready: CheckedContinuation<Void, Never>)] = []
 
-        func run(_ body: @Sendable () async throws -> Void) async throws {
-            if available == 0 {
-                await withCheckedContinuation { waiting.append($0) }
+        func run(exclusive: Bool, _ body: @Sendable () async throws -> Void) async throws {
+            let slots = exclusive ? Self.capacity : 1
+            if !waiting.isEmpty || available < slots {
+                await withCheckedContinuation { waiting.append((slots, $0)) }
             } else {
-                available -= 1
+                available -= slots
             }
             defer {
-                if waiting.isEmpty {
-                    available += 1
-                } else {
-                    waiting.removeFirst().resume()
+                available += slots
+                while let next = waiting.first, available >= next.slots {
+                    available -= next.slots
+                    waiting.removeFirst().ready.resume()
                 }
             }
             try Task.checkCancellation()
@@ -41,5 +44,6 @@ struct LibraryFixture: TestTrait, TestScoping {
 }
 
 extension Trait where Self == LibraryFixture {
-    static var libraryFixture: Self { Self() }
+    static var libraryFixture: Self { Self(exclusive: false) }
+    static var isolatedLibraryFixture: Self { Self(exclusive: true) }
 }

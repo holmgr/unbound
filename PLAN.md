@@ -95,6 +95,10 @@ Follow macOS by default. Offer System, Light and Dark for the whole app. Reader 
 
 Follow the [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/). Prefer system menus, standard shortcuts, semantic colors and native window behavior. Review focus, VoiceOver reading order, keyboard navigation, contrast, reduced motion, narrow windows, long names and right-to-left layouts. Keep status indicators quiet and legible without color. Readers should always know whether they can close the app and reopen the document offline.
 
+## Verification during M4
+
+Use the [standard suite](TESTING.md#ci-lanes) for daily work across branches, including on an awake locked Mac. Every PR runs the same command. Request native coverage for affected interactions on the current merge candidate. Keep full launch, accessibility, archive, optimized and sanitizer checks in nightly verification. Retain the old hosted gates through the [migration](TESTING.md#hosted-cutover). Hardware, signing and manual release evidence remain separate.
+
 ## Definition of done
 
 Meet the milestone exit and the [verification gates](TESTING.md), including UI polish, maintainability, privacy and documented exceptions. Append evidence and the next action to the [issue or pull request file](docs/progress/) using the [tracker rules](PROGRESS.md#append-only-evidence-log). Update the tracker when milestone status or a release gate changes.

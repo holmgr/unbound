@@ -1,23 +1,18 @@
 """Run under desktop.py with exclusive use of the ordinary fixture and its build."""
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 
-AUDITS = {
-    "LibraryTests/testLibraryAndContinueReadingAccessibility",
-    "LinkEntryTests/testAddressPanelAccessibility",
-    "WelcomeTests/testWelcomeAccessibility",
-    "WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen",
-}
+from ui_groups import AUDITS, select
 
 
 def passed(nodes):
     for node in nodes:
         if node["nodeType"] == "Test Case":
-            if node["result"] == "Passed":
-                yield node["nodeIdentifier"].removesuffix("()")
+            yield node["nodeIdentifier"].removesuffix("()") if node["result"] == "Passed" else ""
         else:
             yield from passed(node.get("children", []))
 
@@ -34,6 +29,7 @@ def run_stage(command, output, selectors, expected):
     if sorted(completed) != sorted(expected):
         print(f"Incomplete UI evidence in {output.name} (expected {len(expected)} passes)", file=sys.stderr)
         return 1
+    print(f"{output.stem}: {len(completed)} UI tests passed", flush=True)
     return 0
 
 
@@ -71,15 +67,18 @@ def main(selection, build):
              for line in inventory.read_text().splitlines() if line.strip().startswith("UnboundUITests/")}
     if not AUDITS <= cases or not cases - AUDITS:
         sys.exit("Incomplete Ordinary inventory")
-    expected = {case for case in cases if not selection or case.startswith(selection + "/")}
+    expected = select(cases, selection)
+    if "all" in selection.split(","):
+        launch = runpy.run_path("scripts/check-launch.py")["check_launch"]
+        launch(derived / "Build/Products/UITest/Unbound.app/Contents")
     if not expected:
-        sys.exit("Unknown Ordinary test class")
+        sys.exit("Empty Ordinary selection")
 
     # An audit failure can stall subsequent launches. Keep both stages independent.
     status = 0
     ordinary = expected - AUDITS
     if ordinary:
-        selectors = (["-only-testing:UnboundUITests/" + name for name in sorted(ordinary)] if selection else
+        selectors = (["-only-testing:UnboundUITests/" + name for name in sorted(ordinary)] if expected != cases else
                      ["-skip-testing:UnboundUITests/" + name for name in sorted(AUDITS)])
         status = run_stage(command, run / "ordinary.xcresult", selectors, ordinary)
     audits = expected & AUDITS

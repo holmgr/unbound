@@ -1,0 +1,71 @@
+name: Requested UI
+run-name: UI ${{ github.event.number }} ${{ github.sha }} ${{ github.event.action }} ${{ github.event.label.name }}
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      requested: ${{ steps.plan.outputs.requested }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pr_ui.py plan
+
+  native:
+    name: Native ${{ needs.plan.outputs.groups || 'none' }}
+    needs: plan
+    if: needs.plan.outputs.requested == 'true'
+    # Removing the last group must also supersede an in-flight Mac.
+    concurrency:
+      group: native-pr-${{ github.event.number }}
+      cancel-in-progress: true
+    runs-on: ${{ needs.plan.outputs.groups && 'xcode-27' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - env:
+          SELECTION: ${{ needs.plan.outputs.groups }}
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Merge $GITHUB_SHA, UI groups ${SELECTION:-none}"
+          if [[ -n "$SELECTION" ]]; then scripts/verify ui "$SELECTION"; fi
+
+  policy:
+    name: UI policy
+    needs: [plan, native]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PLANNED_GROUPS: ${{ needs.plan.outputs.groups }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+        run: python3 scripts/pr_ui.py check

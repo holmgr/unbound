@@ -36,6 +36,8 @@ def custom(steps, version=1, status=0, **extra):
 class DriverContract(unittest.TestCase):
     def test_discovery_and_locked_access(self):
         listing = invoke("list")
+        fixtures = Path(__file__).resolve().parents[2] / "Sources/UnboundDriver/Scenarios"
+        self.assertCountEqual(listing["scenarios"], [path.stem for path in fixtures.glob("*.json")])
         self.assertIn("private-lock", listing["scenarios"])
         self.assertIn("read", listing["commands"])
         schema = invoke("schema")["schema"]
@@ -44,8 +46,8 @@ class DriverContract(unittest.TestCase):
             result = invoke("run", scenario)
             self.assertEqual(result["outcome"], "passed")
             self.assertTrue(result["trace"])
-        locked = invoke("run", "private-lock")
-        self.assertIn("locked", [event.get("error") for event in locked["trace"]])
+            if scenario == "private-lock":
+                self.assertIn("locked", [event.get("error") for event in result["trace"]])
 
     def test_private_idle_replay_uses_the_same_window_deadline(self):
         names = invoke("list")["commands"]

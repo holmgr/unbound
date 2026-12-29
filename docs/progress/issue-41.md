@@ -1,0 +1,189 @@
+# Issue 41 · Verification across worktrees
+
+## 28 December 2026 · M4 · baseline and mapping
+
+Started on current main `4df0bd6` after #55, with no open PR or assigned owner. Apple M2 Pro, macOS 27.3 (26C62), Xcode 27.3 (27C47), `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. All app launches in this exercise use the ordinary UITest identity. No personal libraries, signing, installation, settings or distribution changes.
+
+| Previous coverage | Standard command | Complete nightly lane |
+| --- | --- | --- |
+| Strict format, Markdown links, package warnings | Strict format and links, Swift tests and driver with warnings as errors | core also builds all products and checks links on temporary documents |
+| Swift test products | All UnboundCoreTests, UnboundRenderingTests except the real file-drop deadline, four selected UnboundSceneTests | core, release, address and thread include every case, all scenes, RenderComparisonTests and H01–H05 validation |
+| Driver contract | Discovery, schema and all registered scenario replays once | core and release run every contract, release adds process lifetime and leaks |
+| Python controls | Selection, PR policy and test output | core also covers nightly, desktop, window runner, preview, audit probe, personal builds, Markdown and measurements including sandboxed survey |
+| Debug, DevRelease, UITest and launch | Debug compilation | app keeps scheme discovery, all profiles, launch controls and survival, raster fallback, Release archive and exclusions |
+| Ordinary and audits | [Requested groups](../../TESTING.md#requested-native-coverage) run separately | ui retains all cases, pixels, fixture controls and audits. The diagnostic audit probe stays opt-in |
+| Provisioned or manual | Outside the standard command | Trusted TLS, reference-hardware performance, stress and large manuals, signing, installation, human accessibility review and release journeys remain separate |
+
+`swift build -Xswiftc -warnings-as-errors --product unbound-driver` took 10.22 s. Before selecting the subset, `python3 Tests/Driver/contract.py .build/debug/unbound-driver` passed all 24 checks in 13.486 s. The same command with `-k discovery` passed in 4.463 s. Discovery already replayed the 13 scenarios. `ae9e62c` compares discovery with fixture files and uses the existing locked trace instead of replaying it. Counts here are observations, never selection constants.
+
+`swift test -Xswiftc -warnings-as-errors list` discovered 435 core, 154 rendering, 164 scene and three comparison tests. `scripts/test-swift --skip-build --filter 'personalBookmarkAddedAfter|offlineReviewRejectsAnExpired|libraryPreviewAbandonsQueued|ordinarySceneLibraryReturns|pendingFindCannotMove|ordinarySceneOfflineRecovery'` passed six cases covering #8, #24, #42 and #44. The initial `scripts/test` at the content of `ae9e62c` passed 435 + 153 + 4 cases and discovery in 77.55 s with a warm package and cold Debug app. Partial output bypasses the full-corpus validator. The [launch regression](issue-4.md) was detected in an isolated control.
+
+## 28 December · M4 · concurrent baseline and review
+
+Used `git worktree add --detach` in four empty temporary directories. Started `scripts/test` concurrently in two and then four with separate build trees. Timed each process through exit on a monotonic clock. For edited runs replaced the scheduler’s optional Boolean comparison with an equivalent nil-coalescing expression only in disposable checkouts. The desktop was awake and in use by the separate native run. Times include failed runs and competing builds. No changes to lock state.
+
+| `ae9e62c` run | Seconds | Median | Outcome |
+| --- | --- | --- | --- |
+| Two clean | 178.6, 182.3 | 180.45 | Both failed rendering |
+| Two warm | 92.0, 92.0 | 92.0 | Both failed ReaderMonitoringTests at line 22 |
+| Four, first two warm and other two clean | 118.5, 120.6 and 206.5, 207.1 | 119.55 warm, 206.8 clean | Warm failed, clean passed |
+| Four warm | 119.0, 119.2, 120.1, 120.4 | 119.65 | All failed |
+| Four edited | 127.1, 127.4, 127.7, 127.9 | 127.55 | All failed |
+
+Rendering failures included ReaderRevisionTests, ReaderRecheckTests, LinkedListTests at line 489 and ReaderMonitoringTests at line 22. With four concurrent runs there were also failures in DeviceAuthenticatorTests at line 420, ApprovedLinkTests at line 7 and PublisherCheckTests at lines 171, 225 and 605. These locations alone cannot establish a cause for #31. Preserved filtered observations locally under `.build/bench.log` and in temporary run logs. No timeouts, assertions, policy or per-case concurrency changed. No whole-run lock or retries.
+
+`cdb1fca` bounds unrelated rendering fixtures within each process. The previous rendering selection failed under load, including an experiment with eight SwiftPM workers. With the new trait `scripts/test-swift -Xswiftc -warnings-as-errors --filter '^UnboundRenderingTests\.' --skip fileDropTimesOutAfterFifteenSecondsAndCancelsTheProvider` passed 153 cases in 28.129 s under concurrent load. Compared each modified test after removing the trait to its parent, with no other differences.
+
+The independent reviewer of `4df0bd6..d402021` found delayed UI plans could supersede current requests, full plans could lose classes, and a skipped driver could appear successful. Reproduced each with a failing control. `f66e8f9` checks the current selection before scheduling, `1dd70e0` requires all mapped classes and fixture and pixel controls, and `1e33154` requires an actual successful discovery. `python3 Tests/Checks/pr_ui.py`, `python3 Tests/Checks/window_tests.py`, `python3 Tests/Checks/standard.py` and real driver discovery passed. Launch, desktop, audit probe, redaction and nightly controls also passed. All three workflow files parsed as YAML. Hosted behavior and the [cutover](../../TESTING.md#hosted-cutover) remain pending.
+
+## 28 December · M4 · independent re-review and stress tests
+
+The independent re-review of `4df0bd6..63259e2` found all three corrections covered and no new blocker. The final baseline edit sample at `ae9e62c` also included RefreshScheduleTests at line 140 and ValidatedViewTests at line 79. These are separate observations for #31.
+
+Repeated the same benchmark at `1e33154` with checkout-local build trees, the new reader fixture and an active desktop running `scripts/verify ui all`. A 200 ms observer found the UITest app in front and never the SwiftPM test helper or a benchmark checkout's executable. No desktop wait or shared output was observed. Sampling cannot rule out shorter focus changes. No locked interval occurred. Separate desktop controls simulate lock and verify exit 75.
+
+| Load alongside native and nightly work | Seconds | Median | Outcome |
+| --- | --- | --- | --- |
+| Two rebuilding | 106.4, 107.0 | 106.7 | Both passed |
+| Two warm | 96.4, 96.6 | 96.5 | Both passed |
+| Four, two newly rebuilding | 129.8, 133.9, 152.9, 158.0 | 143.4 | One passed |
+| Four warm | 177.7, 178.0, 178.7, 179.0 | 178.35 | All failed |
+| Four edited | 144.2, 144.3, 144.4, 148.8 | 144.35 | One passed |
+
+Every failed four-way run here included DeviceAuthenticatorTests at line 420. One also failed LocalReviewTests at line 226. The former exercises a 150 ms drain deadline before committed deletion on a serial executor shared with intentionally blocked fixtures. `e373e15` reserves the process-local fixture slots in FIFO order for just that test. This isolates setup without changing any production behavior, timeout, intra-case concurrency or request assertion. It does not establish a single cause for the other observations.
+
+`scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateRemoval|libraryPreviewAbandonsQueued|pendingFindCannotMove'` passed 13 tests, then `scripts/test-swift --skip-build --filter '^UnboundCoreTests\.'` passed 435 under load in 93.552 s. The independent re-review of `63259e2..e373e15` found no actionable issue.
+
+### Desktop overlap and hosted evidence
+
+The initial `scripts/verify ui all` run during stress used the runner introduced in `b1f4e64`. The app survived the 15-second launch check. The ordinary stage failed. Library's empty state exceeded one minute and keyboard return failed at LibraryTests lines 137 and 141. The audit stage still ran. Library and Continue Reading exceeded one minute, the other three audits passed and overall exit was 65. The focused `scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting` progressed past those assertions but exceeded one minute. No test limit changed. The separately launched UI runs held the lease when the first two nightly rehearsals reached the desktop, giving pending app and ui lanes (75). The final run reserves the desktop for nightly alone.
+
+[PR 57](https://github.com/holmgr/unbound-pages/pull/57) head `63259e2`, merge `35443a2e768ac11d34f2a7120d881be085b5cf23`. [Standard and both legacy checks](https://github.com/holmgr/unbound-pages/actions/runs/52396269052) and [UI planning and policy](https://github.com/holmgr/unbound-pages/actions/runs/52396269341) failed before starting. GitHub reported billing or spending limits for each. Native was skipped. Locally replayed `python3 scripts/pr_ui.py plan` and `python3 scripts/pr_ui.py check` with the open event reconstructed from GitHub PR metadata, an empty selection and live read-only merge lookup. Both passed. Hosted label delivery, cancellation, timing and owner rules remain pending. No settings changed.
+
+## 28 December · M4 · clean nightly rehearsals
+
+Ran `scripts/verify nightly` in a separate clean detached checkout for each row. Neither the app nor the ordinary plan launched Release. The first two runs overlapped the worktree stress experiment and separate native checks. Preserved results below include the failures.
+
+| Revision | Core | App | UI | Release and leaks | ASan | TSan |
+| --- | --- | --- | --- | --- | --- | --- |
+| `13a0b0f` | Rendering failures | Busy | Busy | Rendering and key-deletion failures | LocalReviewTests line 283 | Passed |
+| `63259e2` | Key-deletion fixture failed twice | Busy | Busy | Passed | Passed | Passed |
+| `e373e15` | Passed | Passed | Incomplete, exit 75 | Passed | Passed | Passed |
+
+At `13a0b0f` the ASan lane's four failures were fixture assertions reaching the activation barrier. No Address Sanitizer report was emitted. See the rendering and storage isolation changes above. One earlier blocked run overlapped the focused keyboard replay. At `e373e15` there was no competing native run. The guard admitted the UI build, then the console locked. Both Bookmark cases and the first FileEvent case timed out. The Mac reported an awake locked display. Interrupted only the verified ordinary and audit Xcode processes for that checkout. The command retained exit 75 after 31 min 27 s. Full actual input, compositing and audit verification remains open on an unobstructed unlocked Mac. The synthetic window runner's skip, missing class, duplicate, stage failure, union and launch controls passed.
+
+At `e373e15` all four complete Swift runs included 164 scene, 154 rendering, 435 core and three comparison tests, with five validated held-out records per run. Both complete driver contracts passed 24 cases. Debug core also passed the signed survey sandbox, output and harness controls. App passed scheme, profile and launch checks, separate raster build and ten archive controls. No installation or release signing. A separate fresh `scripts/test` passed in 120.99 s during the awake lock, including all 592 selected Swift tests and driver discovery. No test helper or benchmark executable was observed in front.
+
+## 28–29 December · M4 · locked worktrees without other test lanes
+
+Repeated `scripts/test` at `e373e15` after the nightly rehearsals finished. Used the same checkout-specific products, monotonic timing, temporary source edit and foreground sampling described above. All samples observed a locked console, one foreground process and no standard test helper or UITest app in front. The display slept during this batch. The previous fresh run documents the separate awake lock.
+
+| Worktrees | Seconds | Median | Outcome |
+| --- | --- | --- | --- |
+| One clean | 114.5 | 114.5 | Passed |
+| One warm | 61.7, 60.9 | 61.3 | Both passed |
+| One edited | 64.5 | 64.5 | Passed |
+| Two rebuilding | 107.7, 108.4 | 108.05 | Both passed |
+| Two warm | 83.6, 84.0 | 83.8 | Both passed |
+| Four mixed, two rebuilding | 150.8, 151.0, 161.7, 161.8 | 156.35 | Two warm passed, both rebuilding failed |
+| Four warm | 126.0, 126.0, 126.0, 126.1 | 126.0 | All passed |
+| Four edited | 127.5, 128.3, 128.9, 128.9 | 128.6 | All passed |
+
+All final core selections passed. Both mixed failures reported LinkedListTests at line 50 during initial link opening and one reported ReaderReconnectTests at line 71. The simultaneous warm and edited runs do not explain this. Keep [issue 31](https://github.com/holmgr/unbound-pages/issues/31) separate. Investigate the first missed event in staggered worktrees before changing admission further. Keep the three-second fixture bound, concurrent reader checks and fail-on-error behavior.
+
+The single-worktree warm median misses the 15–30 s goal. Swift execution alone took about 47 s. Hosted timing under three minutes is unverified. Local filtered records include `.build/final-bench.log` and `.build/issue41-results/`. Temporary benchmark edits were restored. Next, rerun `scripts/verify ui all` on a free unlocked desktop, investigate remaining failures and complete the hosted migration checks once available. The [owner checklist](../../TESTING.md#hosted-cutover) still applies. No milestone or release gate cleared.
+
+## 29 December · M4 · PR 57 standard runner scheduling
+
+Compared the actual `scripts/test` at `f32a79d`, `ed185dc`, `3a97d0e` and `bd43c9d` in the same four detached worktrees on the M2 Pro. Each command used its checkout's own build products. Started each batch together and measured elapsed time through exit using a monotonic clock. For mixed batches, two checkouts had warm builds and two started with no build directory. Used the reversible scheduler edit described above for the edited batch. Sampled foreground identity and console state without recording screens. Local filtered results are in `.build/pr57/`. Timings include preparation and failures.
+
+At `f32a79d`, the overlap control failed because lint and the SwiftPM build ran in succession. A first implementation exposed a failed wrapper whose child could hold the output pipe open. The synthetic writer reached its escape marker before the fix. The runner now checks the wrapper's exit status during communication and stops owned process groups on failure or interruption. Independent review requested that regression, two-way overlap verification and an end-to-end sibling failure control. All passed on re-review.
+
+At `ed185dc`, Debug and SwiftPM built together and driver replay overlapped the Swift tests. The initial warm batches passed in 50.5 s, 85.8–86.2 s and 115.5–116.1 s for one, two and four checkouts. In the mixed run the warm pair took 143.0–143.2 s and the rebuilding pair 181.3–181.4 s. The warm scene tests alone took 47–48 s. Three of four simultaneous edited runs failed during rendering in 113.1–113.3 s. Locations were LinkedListTests line 50, ReaderRevisionTests lines 273 and 515 and ReaderReconnectTests lines 419 and 509. All four core selections passed. After restoring the edit, subsequent one-, two- and four-worktree batches passed in 49.3 s, 75.4–75.5 s and 110.9–111.3 s. The underlying cause of the rendering failures remains open in [issue 31](https://github.com/holmgr/unbound-pages/issues/31).
+
+Chose a more conservative schedule at `3a97d0e` to avoid those two sources of contention. Overlap the harness checks and lint with the ordered SwiftPM build and inventory. Then overlap Debug with replay. Run the existing Swift command alone after both succeed. No copies of built products, test sharding, retries or changes to fixtures, deadlines or result accounting. The new ordering control failed against `ed185dc`. All eight `python3 Tests/Checks/standard.py` controls passed after the change. The independent reviewer found no remaining blocker in the revised schedule.
+
+### Intermediate schedule at `3a97d0e`
+
+One baseline batch and two intermediate batches per worktree count. The median and maximum include every individual command in those batches. All seven baseline and fourteen intermediate commands passed the same 435 core, 153 rendering and four scene selections and the driver replay.
+
+| Worktrees | Baseline median | Baseline max | Intermediate batches | Median | Max |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 60.9 | 60.9 | 54.1 / 54.5 | 54.3 | 54.5 |
+| 2 | 81.7 | 81.7 | 77.0, 77.5 / 72.5, 72.5 | 74.75 | 77.5 |
+| 4 | 122.4 | 122.6 | 116.1, 116.4, 116.6, 116.6 / 113.8, 114.0, 114.0, 114.1 | 115.1 | 116.6 |
+
+Two clean baseline builds passed in 170.5 and 170.8 s. The baseline mixed batch passed in 107.1 and 107.9 s warm, 183.3 and 183.8 s rebuilding. At `3a97d0e` both rebuilding runs passed in 171.6 and 171.9 s. The warm pair took 113.4 and 114.7 s. The first exited 1 at LocalReviewTests line 226, previously seen above, and the second passed. The failure was the return check after an uncoordinated PDF edit. The filtered log cannot establish whether a presenter check overlapped it. Keep this failure visible for #31. No standard test helper or UITest app was observed in front. The console was locked for some batches and unlocked for others.
+
+All four simultaneous edited checkouts passed at `3a97d0e` in 164.4, 164.9, 164.9 and 164.9 s. Swift execution included 43–44 s in rendering and 97–98 s in core. In one disposable checkout reversed the equality at ManualTests line 8 without changing the inventory. `scripts/test` failed at that line with exit 1 and 435 core tests. Restored the test and app sources. Switching all four worktrees back to `f32a79d` and rebuilding the restored sources reproduced the LocalReviewTests line 226 failure in one checkout (125.5 s). The other three passed (130.6–130.9 s). This confirms the same assertion can fail on the original runner. The rate is unknown.
+
+Repeating the forward edit on the baseline passed in 126.9, 127.2, 127.9 and 127.9 s. With `3a97d0e` back in all four worktrees, the restoration batch took 120.9–121.1 s. Three passed and one failed during readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard (ReaderBookmarkTests line 223). The filtered log identifies the case but leaves the failing operation and cause unknown.
+
+All four commands failed on the next edit at `3a97d0e` (118.0–118.8 s). Each had rendering failures in LinkedListTests plus one or more of ReaderReconnectTests, ReaderRevisionTests and ReaderRecheckTests. Two also failed in core across PolicyJournalTests, PolicyRevocationTests, LinkedOpenTests and PublisherCheckTests. All four driver replays passed. The baseline then passed all four restorations (132.6–133.6 s) and all four edits (126.9–127.7 s). The display slept during these batches. Do not infer a cause from this comparison. Rejected overlapping replay with either the tests or the Debug build.
+
+### Preparation only at `bd43c9d`
+
+Preserve the original order of Debug, driver build, test inventory, the single Swift run and driver replay. Only lint and harness checks overlap the build sequence. Both must succeed before testing. The stricter ordering test failed against `3a97d0e`. All nine `python3 Tests/Checks/standard.py` controls passed after the change, including failure propagation in both phases and absence of replay after a failed Swift wrapper. Independent re-review found no remaining blocker.
+
+One warm batch per worktree count for each version, timing every checkout in seconds. All seven warm commands on each version passed the same 592 Swift tests and driver replay. The 15–30 s target remains unmet.
+
+| Worktrees | Baseline samples | Median | Preparation only | Median |
+| --- | --- | --- | --- | --- |
+| 1 | 60.9 | 60.9 | 54.8 | 54.8 |
+| 2 | 81.7, 81.7 | 81.7 | 75.6, 75.7 | 75.65 |
+| 4 | 121.7, 122.2, 122.6, 122.6 | 122.4 | 116.6, 116.6, 116.6, 116.6 | 116.6 |
+
+All 19 measured commands at `bd43c9d` passed, each with nine standard scheduling and accounting controls, 4 scene, 153 rendering and 435 core tests and the driver replay. All four source restorations took 125.4 s. The mixed batch took 101.4 and 101.9 s warm, 169.3 and 169.8 s rebuilding. The simultaneous edits took 119.9, 121.6, 121.6 and 121.6 s. The observer recorded a locked console and a sleeping display during each batch, with no test helper or UITest app in front. These small samples cannot establish a failure rate. The previous intermittent failures remain open.
+
+Repeated the same-count assertion reversal at `bd43c9d` outside the benchmark. The suite exited 1, reporting ManualTests line 8 and 435 core tests. Driver replay was not reported. Restored the source. `bash -n scripts/verify`, `python3 scripts/check-markdown.py` and `git diff --check` passed. No changes to the hosted cutover or outstanding nightly and UI requirements.
+
+## 29 December 2026 · M4 · Rendering and Scenes profile
+
+Profiled `dfcee1e` on the M2 Pro in disposable source exports. Unchanged `scripts/test` passed cold in 110.15 s and warm in 56.98 s, including all 592 selected Swift tests and driver replay. Warm Rendering used 11.72 s and Scenes 8.27 s. The remaining 36.99 s already exceed the 30 s target. Local aggregate evidence is in `.build/pr57/rendering-profile/`.
+
+Ran `swift test -Xswiftc -warnings-as-errors list` and `scripts/test-swift --skip-build --filter "$selection" --skip fileDropTimesOutAfterFifteenSecondsAndCancelsTheProvider` with the standard selection minus Core. All three interval profiles passed 153 Rendering tests and four Scene tests, expanding to 210 and five cases. Storage was active for 10.21–10.57 s of 11.37–11.82 s in Rendering. Library collection setup used 2.93–3.08 s of 7.73–8.19 s in Scenes. A separate passing profile attributed 2.21 s of Rendering to pending markers and progress saves. Preserve both writes for crash recovery.
+
+Compared the original scheduling and hosted setup with two serial storage queues for independent reader cases and a separate ReaderWindow for collection preparation. Kept the eight-case bound, real files, loopback requests, deadlines, hosted interactions and assertions. All 16 paired commands passed. Median elapsed seconds per copy for the filtered command were 20.98 → 17.23 at one, 27.58 → 23.77 at two and 41.03 → 36.48 at four. Each export used separate products. All 21 collection consumers passed with the alternate writer in 41.96 s. The saved-passage contract passed separately with each writer. Sharing immutable ScaleManual bytes alone passed one Rendering run in 11.34 s.
+
+A separate Rendering run with Instruments during four clean builds failed in 30.06 s. The sample harness retained only the failing summary. Cause unresolved. Investigate the first missed event under load for issue 31. Evaluate the collection writer first. Require same-library ordering evidence before changing executors. Full experimental standard, mixed and edited worktree runs remain pending. No runner, test or release gate changed.
+
+## 29 December 2026 · M4 · Library collection writer
+
+At `31e7c62`, extended the saved-passage test to check positions for all six entries, including the hidden position of the expired link. At `857ac03`, moved collection preparation into its own fixture. Each call creates a new clock, store, temporary root, loopback publisher and reader. The reader closes before the test hosts its own windows. The six documents, requests, navigation, persistence, manual update choice, pinning and three-second readiness bound remain. The writer no longer needs a SwiftUI window. Other hosted writers, including recovery, are unchanged. No extra storage queues or changes to test selection.
+
+Ran `scripts/test-swift -Xswiftc -warnings-as-errors --filter libraryCollectionReopensTheSavedAlmanacPassageWithoutPublisherContact` before and after the refactor. Both passed. The same command with the filter for all 21 collection consumers passed in 60.21 s before and 41.74 s after. Checked that all 21 test names matched and that the other seven files changed only at construction. Independent read-only review found no actionable issue with the change, cleanup or coverage.
+
+### Full standard command
+
+Ran `scripts/test` from four detached worktrees on the M2 Pro, each with its own build products. Started concurrent commands together, timing through exit. For warm comparisons all checkouts had up-to-date products. One batch per version and count, plus a second original single-worktree sample. All warm runs passed. Values are median seconds per checkout. A passing run includes 435 Core, 153 Rendering and four Scene tests plus driver discovery and replay.
+
+| Worktrees | Hosted total | New total | Hosted Scenes | New Scenes |
+| --- | --- | --- | --- | --- |
+| 1 | 55.37 | 53.40 | 8.00 | 5.72 |
+| 2 | 75.33 | 67.81 | 8.42 | 6.10 |
+| 4 | 114.78 | 110.82 | 9.46 | 7.39 |
+
+The change saved about two seconds in Scenes. Core alone varied by 5.24 s at two worktrees. The small samples cannot attribute the full command difference to this fixture. The 30 s goal remains open.
+
+| New writer batch | Individual seconds | Passed |
+| --- | --- | --- |
+| Two mixed, warm then clean | 66.32, 111.93 | 2/2 |
+| Four mixed, warm pair then clean pair | 105.97, 105.88, 175.19, 174.95 | 4/4 |
+| One app edit | 53.38 | 1/1 |
+| Two fixture edits | 77.70, 76.18 | 2/2 |
+| Two app source restorations | 75.72, 75.72 | 2/2 |
+| Four simultaneous app edits | 113.21, 113.25, 116.43, 111.23 | 1/4 |
+
+Mixed runs started half the checkouts without a build directory. Used the reversible scheduler edit described above for app edits. For the two fixture edits added an explicit dictionary type to the fresh cache headers. Restored all sources. Local filtered logs and individual measurements are under `.build/pr57/library/` with the aggregate in `results.csv`.
+
+### Four simultaneous edits
+
+The new writer's first four-edit batch failed at ReaderBookmarkTests line 138, LocalReviewTests line 226 and PublisherCheckTests line 605, respectively in worktrees 0, 1 and 3. All four Scene selections passed. Failed commands exited 1 without driver replay. The hosted control passed all four edits in 117.26–117.94 s. Earlier logs also contain LocalReviewTests line 226 and PublisherCheckTests line 605. Lines 138 and 605 identify test declarations and do not locate the throwing operations. All three cases passed when selected together in all four worktrees on each revision with `scripts/test-swift --skip-build --filter 'readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose|localReviewOnReturnChecksAnUncoordinatedEditAndPreservesDeferral|removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore'`.
+
+Ran two additional four-way comparisons with both revisions under the same load. Swapped which worktrees used which writer in the second comparison. All eight preparation runs and all eight edited runs passed. Median edited totals for the new and hosted writer respectively were 115.53 and 117.34 s, then 117.80 and 119.71 s. Corresponding Scene medians were 6.63 and 9.26 s, then 6.91 and 9.53 s.
+
+With all four worktrees back on the new writer, all four preparation runs passed and all four app edits passed in 117.93–118.41 s. Counting both homogeneous four-edit batches, five of eight commands passed. Across the complete matrix, all 66 Scene selections passed. The full command passed 36/39 with the new writer and 27/27 with the hosted writer across different workload mixes. The observer saw no test helper or UITest app in front during the monitored batches. The earlier failures remain unresolved for [issue 31](https://github.com/holmgr/unbound-pages/issues/31). These observations do not establish equal reliability. Keep the existing gates, assertions and timeouts. No production or native UI change. Hosted and nightly requirements remain open.
+
+### Separate PR checkout verification
+
+After recording the matrix, a separate `scripts/test` at `257c211` in the PR checkout exited 1 in 55.01 s. Scenes and Rendering passed. Core reported PublisherCheckTests line 171 and driver replay did not run. The same location appears in the earlier `.build/issue41-results/4-editw0.log`. Neither filtered summary identifies the throwing step. `scripts/test-swift --skip-build --filter checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch` passed in 0.21 s and `scripts/test-swift --skip-build --filter '^UnboundCoreTests\.'` passed all 435 in 26.20 s without Scenes or Rendering. Keep the failed full run visible alongside these diagnostics in `.build/pr57/library/head*.log`.

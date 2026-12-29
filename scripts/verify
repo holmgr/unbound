@@ -19,7 +19,34 @@ case "${1:-}" in
 esac
 
 case "${1:-}" in
+    standard)
+        unset UNBOUND_ORDINARY_PREVIEWS UNBOUND_PREVIEW_RUN
+        exec python3 scripts/standard.py "${xcode[@]}" "${derived[@]}" \
+            -configuration Debug SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
+        ;;
+    nightly)
+        [[ $# == 1 ]] || exit 2
+        status=0
+        for lane in core app ui release address thread; do
+            echo "Starting nightly $lane"
+            if scripts/verify "$lane"; then
+                echo "Passed nightly $lane"
+            else
+                result=$?
+                echo "Incomplete nightly $lane (exit $result)" >&2
+                if [[ $result == 75 && $status != 1 ]]; then
+                    status=75
+                else
+                    status=1
+                fi
+            fi
+        done
+        exit "$status"
+        ;;
     core)
+        python3 Tests/Checks/nightly.py
+        python3 Tests/Checks/pr_ui.py
+        python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py
         python3 Tests/Checks/ui.py
@@ -55,8 +82,9 @@ case "${1:-}" in
         ;;
     ui)
         [[ $# -le 2 ]] || exit 2
-        if [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9_]+Tests(/test[A-Za-z0-9_]+)?$ ]]; then
-            echo "Expected TestClassTests or TestClassTests/testMethod" >&2
+        if [[ $# == 2 && ! $2 =~ ^[A-Za-z0-9_]+Tests(/test[A-Za-z0-9_]+)?$ &&
+              ( ! $2 =~ ^[a-z]+(,[a-z]+)*$ || $2 == probe ) ]]; then
+            echo "Expected comma-separated UI groups or ClassTests[/testMethod]" >&2
             exit 2
         fi
         exec python3 scripts/desktop.py ui python3 scripts/window-tests "${2:-}" \
@@ -92,7 +120,7 @@ case "${1:-}" in
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)
-        echo 'usage: scripts/verify core|app|ui [ClassTests[/testMethod]]|audit-probe <type>|tls|address|thread|release' >&2
+        echo 'usage: scripts/verify standard|nightly|core|app|ui [groups|ClassTests[/testMethod]]|audit-probe <type>|tls|address|thread|release' >&2
         exit 2
         ;;
 esac

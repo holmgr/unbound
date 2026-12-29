@@ -12,14 +12,13 @@ Press **⌥⌘L** to open Library. Search by title, filename or publisher, then 
 
 ## Build and test
 
-The app targets macOS 14 or newer. To build and test on an Apple silicon Mac, install Xcode 27.3 (27C47) and run these checks from the repository root.
+The app targets macOS 14 or newer. To build and test on an Apple silicon Mac, install Xcode 27.3 (27C47) and run the standard suite from the repository root.
 
 ```sh
-scripts/verify core
-scripts/verify app
+scripts/test
 ```
 
-The first command builds and tests the Swift package. The second builds the Mac app, checks that it launches, and inspects a local Release archive.
+This builds the Debug app and runs isolated Swift and driver checks without launching Unbound or taking the desktop. PRs run the same command. See [verification](TESTING.md#ci-lanes) for native UI labels, the temporary hosted gates and the complete `scripts/verify nightly` run on an available desktop.
 
 ## Use Unbound while developing
 

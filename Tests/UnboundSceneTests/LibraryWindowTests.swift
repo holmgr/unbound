@@ -42,7 +42,7 @@ extension OrdinaryScene {
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibraryAndContinueInTheWindow() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     for dark in [false, true] {
         let scene = OrdinaryScene(dark: dark, width: 880, height: 720, client: fixture.client, toolbar: true)

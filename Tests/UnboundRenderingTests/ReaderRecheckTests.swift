@@ -23,7 +23,7 @@ private let address = "https://manuals.example.com/current"
     }
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRechecksAStaleSavedLinkAfterShowingTheOfflinePage(restoring: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -73,7 +73,7 @@ func readerRechecksAStaleSavedLinkAfterShowingTheOfflinePage(restoring: Bool) as
     #expect(await reader.finishWrites())
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerRechecksOnlyAfterAnAuthorizedPrivateRestoreAndStopsOnLock() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -113,7 +113,7 @@ func readerRechecksOnlyAfterAnAuthorizedPrivateRestoreAndStopsOnLock() async thr
     #expect(reader.link.check() == nil && server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerSkipsAnImmediateExtraRequestAfterDownloadOrForegroundRevalidation() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -151,7 +151,7 @@ func readerSkipsAnImmediateExtraRequestAfterDownloadOrForegroundRevalidation() a
     #expect(server.requests.last?.fields["if-none-match"] == "\"a\"")
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerUpdatesLinkStatusAcrossWindowsWithoutMovingAnotherViewport() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -204,7 +204,7 @@ func readerUpdatesLinkStatusAcrossWindowsWithoutMovingAnotherViewport() async th
     #expect(server.requests.count == 3)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerReceivesPolicyWithdrawalOnlyForTheRightStoreAndActiveGrant() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

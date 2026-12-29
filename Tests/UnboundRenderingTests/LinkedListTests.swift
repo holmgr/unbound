@@ -66,7 +66,7 @@ import os
     }
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -104,7 +104,7 @@ func libraryKeepsLocalRetryAfterAnUnrelatedTemporaryOpen() async throws {
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -161,7 +161,7 @@ func linkedListFailuresKeepOnlyCurrentVerifiedSourcesAfterStartup() async throws
     #expect(library.recents.count == 2 && p.server.requests.count == 1)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func continueReadingSupersedesASlowFileOpenWithoutContactingThePublisher(resumeLink: Bool) async throws {
     let p = try await ListProfile(.ordinary, policy: "no-cache")
     defer { p.close() }
@@ -201,7 +201,7 @@ func continueReadingSupersedesASlowFileOpenWithoutContactingThePublisher(resumeL
     }
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListCombinesFourRecentsAndKeepsAllPinsReachableWithoutFetching() async throws {
     let p = try await ListProfile(.ordinary, count: 4)
     defer { p.close() }
@@ -238,7 +238,7 @@ func linkedListCombinesFourRecentsAndKeepsAllPinsReachableWithoutFetching() asyn
     #expect(p.server.requests.count == 4)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListDiscardsPrivateInspectionsAndActionsAtLockAndOnNewPresentation() async throws {
     let p = try await ListProfile(.protected)
     defer { p.close() }
@@ -271,7 +271,7 @@ func linkedListDiscardsPrivateInspectionsAndActionsAtLockAndOnNewPresentation() 
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRechecksTheVisibleDownloadAndRecoversAfterCatalogFailure() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -300,7 +300,7 @@ func linkedListRechecksTheVisibleDownloadAndRecoversAfterCatalogFailure() async 
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
     let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")
     defer { p.close() }
@@ -332,7 +332,7 @@ func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
     #expect(status.item == nil && !status.failed)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListPreviewFollowsTheVisibleDefaultAndExpiresWithIt() async throws {
     let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")
     defer { p.close() }
@@ -355,7 +355,7 @@ func linkedListPreviewFollowsTheVisibleDefaultAndExpiresWithIt() async throws {
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload() async throws {
     let p = try await ListProfile(.protected, count: 2)
     defer { p.close() }
@@ -390,7 +390,7 @@ func linkedListWithdrawsTheInspectedRowBeforeAnAsynchronousReload() async throws
     #expect(p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRechecksAnExpiredRowWhenAnotherLinkChanges() async throws {
     let p = try await ListProfile(.ordinary, count: 2, policy: "max-age=120, must-revalidate")
     defer { p.close() }
@@ -413,7 +413,7 @@ func linkedListRechecksAnExpiredRowWhenAnotherLinkChanges() async throws {
     #expect(p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRejectsQueuedArtworkAfterReuseRemovalAndLock() async throws {
     let p = try await ListProfile(.protected, count: 2)
     defer { p.close() }
@@ -495,7 +495,7 @@ private final class PreviewGate: Sendable {
     }
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func linkedListReportsExpiredPinsWithoutWaitingForArtwork(sameWindow: Bool) async throws {
     let gate = PreviewGate()
     let reads = OSAllocatedUnfairLock(initialState: 0)
@@ -533,7 +533,7 @@ func linkedListReportsExpiredPinsWithoutWaitingForArtwork(sameWindow: Bool) asyn
     #expect(drawn.preview?.image != nil && p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRejectsInFlightPreviewAfterForget() async throws {
     let gate = PreviewGate()
     let p = try await ListProfile(.ordinary, checkpoint: gate.observe)
@@ -553,7 +553,7 @@ func linkedListRejectsInFlightPreviewAfterForget() async throws {
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRejectsInFlightPreviewAfterRevisionChange() async throws {
     let gate = PreviewGate()
     let p = try await ListProfile(
@@ -582,7 +582,7 @@ func linkedListRejectsInFlightPreviewAfterRevisionChange() async throws {
     #expect(p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRejectsInFlightPreviewAcrossPrivateRelock() async throws {
     let gate = PreviewGate()
     let p = try await ListProfile(.protected, checkpoint: gate.observe)
@@ -608,7 +608,7 @@ func linkedListRejectsInFlightPreviewAcrossPrivateRelock() async throws {
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListRejectsInFlightPreviewWhenTheRowIsReused() async throws {
     let gate = PreviewGate()
     let p = try await ListProfile(.ordinary, count: 2, checkpoint: gate.observe)
@@ -629,7 +629,7 @@ func linkedListRejectsInFlightPreviewWhenTheRowIsReused() async throws {
     #expect(row.preview == nil && !row.failed && p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func libraryRejectsInFlightPreviewAfterReopeningTheSameLocalRevision() async throws {
     let gate = PreviewGate()
     let p = try await ListProfile(.ordinary, checkpoint: gate.observe)
@@ -652,7 +652,7 @@ func libraryRejectsInFlightPreviewAfterReopeningTheSameLocalRevision() async thr
     #expect(row.preview?.pageCount == 4 && row.preview?.image != nil && p.server.requests.isEmpty)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -684,7 +684,7 @@ func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws 
     #expect(p.server.requests.count == 1)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func linkManagementRequiresTheCurrentPanelRowChoiceAndGrant(scope: Protection) async throws {
     let p = try await ListProfile(scope)
     defer { p.close() }
@@ -736,7 +736,7 @@ func linkManagementRequiresTheCurrentPanelRowChoiceAndGrant(scope: Protection) a
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkManagementKeepsOpenRevisionsAndConfirmsTheTwoIndependentActions() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -778,7 +778,7 @@ func linkManagementKeepsOpenRevisionsAndConfirmsTheTwoIndependentActions() async
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func linkManagementCancelsInspectionAndWithdrawsAConfirmationInOtherWindows() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -807,7 +807,7 @@ func linkManagementCancelsInspectionAndWithdrawsAConfirmationInOtherWindows() as
     #expect(reader.library.linkedItems.isEmpty)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func libraryStorageMeasuresOnDemandAndTracksAnotherWindowsLimitWithoutOpeningThePublisher(scope: Protection)
     async throws
 {
@@ -865,7 +865,7 @@ func libraryStorageMeasuresOnDemandAndTracksAnotherWindowsLimitWithoutOpeningThe
     }
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func libraryStorageExplainsPressureAndRecoversFromUnreadableStorageWithoutLosingTheLimit() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -897,7 +897,7 @@ func libraryStorageExplainsPressureAndRecoversFromUnreadableStorageWithoutLosing
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthentication() async throws {
     let p = try await ListProfile(.protected, count: 2)
     defer { p.close() }
@@ -926,7 +926,7 @@ func privatePressureActionCannotCarryOverToTheSameFailureAfterFreshAuthenticatio
     #expect(reader.storage.id != nil && p.server.requests.count == 2)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func libraryReportsFailureWhenLocalRefreshSupersedesAColdListing() async throws {
     let p = try await ListProfile(.ordinary)
     defer { p.close() }
@@ -952,7 +952,7 @@ func libraryReportsFailureWhenLocalRefreshSupersedesAColdListing() async throws 
     #expect(p.server.requests.count == 1)
 }
 
-@Test(arguments: [LibrarySource.all, .local, .linked]) @MainActor
+@Test(.readerFixture, arguments: [LibrarySource.all, .local, .linked]) @MainActor
 func libraryWaitsForTheWinningColdListings(first: LibrarySource) async throws {
     let p = try await ListProfile(.protected)
     defer { p.close() }
@@ -991,7 +991,7 @@ func libraryWaitsForTheWinningColdListings(first: LibrarySource) async throws {
     #expect(p.server.requests.count == 1)
 }
 
-@Test(arguments: [false, true], [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true], [false, true]) @MainActor
 func libraryKeepsFocusedMovesThatFinishDuringAListing(local: Bool, explicit: Bool) async throws {
     let p = try await ListProfile(.protected)
     defer { p.close() }
@@ -1022,7 +1022,7 @@ func libraryKeepsFocusedMovesThatFinishDuringAListing(local: Bool, explicit: Boo
     #expect(p.server.requests.count == 1)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scope: Protection) async throws {
     let p = try await ListProfile(scope)
     defer { p.close() }
@@ -1096,7 +1096,7 @@ func navigationUpdatesMixedRecentsAcrossWindowsOnlyAfterIntentionalMovement(scop
     #expect(p.server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func recentMenuCombinesLinksAndFilesBeyondWelcomeAndReopensWithoutAnExtraRequest() async throws {
     let p = try await ListProfile(.ordinary, count: 4)
     defer { p.close() }
@@ -1135,7 +1135,7 @@ func recentMenuCombinesLinksAndFilesBeyondWelcomeAndReopensWithoutAnExtraRequest
     #expect(reader.menuRecents.isEmpty && reader.openRecent(link) == nil)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func recentMenuRejectsAnAuthorizedPrivateRowEvenWhileTheReaderIsUnlocked() async throws {
     let p = try await ListProfile(.protected)
     defer { p.close() }
@@ -1148,7 +1148,7 @@ func recentMenuRejectsAnAuthorizedPrivateRowEvenWhileTheReaderIsUnlocked() async
     #expect(reader.menuRecents.isEmpty && reader.openRecent(item) == nil)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func librarySearchUsesOnlyAuthorizedNamesAndHostsAndStaysInItsWindow() async throws {
     let p = try await ListProfile(.protected, count: 2)
     defer { p.close() }
@@ -1206,7 +1206,7 @@ func librarySearchUsesOnlyAuthorizedNamesAndHostsAndStaysInItsWindow() async thr
     #expect(list.query.isEmpty && p.server.requests.count == 2)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     removeReturnedDocument: Bool
 ) async throws {
