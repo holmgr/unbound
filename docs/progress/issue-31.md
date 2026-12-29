@@ -28,3 +28,47 @@ Used disposable probes around the same 77 tests. Observed entry before and after
 - **Passed** · `scripts/test-swift -Xswiftc -warnings-as-errors --filter PublisherCadence` ran four disposable parameterized tests calling the original functions, 120 oldest-first, 48 cancellation, 48 removal and 72 overlapping approval trials. All 848 GETs arrived. Overlapping three of these fixed samples with one 77-test selection also passed. A few send callbacks failed **after** a received 404 or cancellation. Local send completion cannot establish what the client observed.
 - **Failed as intended** · `scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter diagnosticPass` ran six disposable variants with the original assertions. Rejecting only the first scheduled route as offline before socket creation reproduced all four assertions at original lines 68, 70, 72 and 74. Both attempts were recorded. The second document made the only GET and consumed the first 404. Rejecting only the second route failed three assertions, as did making the second document fresh. The latter left its attempt time unchanged. Returning a 500 first or forcing SQLite full after the second reservation each failed just one assertion. Unmodified control passed. Total 12 issues.
 - **Open** · The first missing GET is sufficient to explain the old pattern. Neither the old serial log nor the new uninstrumented parallel failures identify a cause. No evidence yet for changing production, admission or deadlines. Keep a way to distinguish the first failed boundary on recurrence. Ignored local evidence under `.build/issue-31/` includes filtered logs, fixed event samples, `instrument.py`, `controls.py`, `paired.py` and `stats.py`. Hosted checks remain pending.
+
+## 29 December 2026 · M3/M4 · Bounded failure evidence through a0c0f26
+
+Same host and environment. Used the original deadlines, two concurrent checks, 12 library slots and eight listener slots. No retry, request, response or policy changes. The implementation affects the local publisher fixture and linked PDF tests only. Removed the fault injections before each intact run.
+
+- `d3668b3` · **Failed then passed** · The received request count alone failed three dispatch and admission assertions. The fixture now reads five integer counters under its existing lock. A discarded route followed by a real 404 produced two routes, one connection, one admission, zero refusals and one GET. The snapshot excluded a synthetic query marker. The focused set passed 16. A separate control kept eight connections open and saw the ninth refused with eight GETs.
+- `10b41be` · **Failed as intended** · Seven variants of oldest-first had 16 issues before the added checks and 30 afterwards, including the original failures. The intact variant passed. The two ways of losing the first GET now point to different locations before the second dispatch. The added assertions check the virtual ages, initial due order, first validator, both stored attempt times and verification outcomes. The focused set passed 26.
+- `d238b2b` · **Failed as intended** · Two unreachable checkpoints reported only the test declarations after 3.002 s. Repeating them reported the exact waits as well after 3.005 s. The same timeout is still thrown. The focused set passed 21.
+- `a0c0f26` · **Failed as intended** · In 11 tests spanning the baseline, the separate overlapping run, [issue 41](https://github.com/holmgr/unbound/issues/41) and the old hosted job, forced an offline error after routing and before connection creation. The first run had 145 issues with no stage information. The second had 186, including exactly 41 additional markers for that boundary and none for other stages. Intact focused set passed 40.
+- **Failed as intended** · Two disposable tests checked every category twice per listener. Exactly five issues survived, one at each recording site in [PublisherRequests.swift](../../Tests/UnboundCoreTests/PublisherRequests.swift). At `a0c0f26`, line 20 means refused, 22 admitted without a GET, 24 created without admission, 26 routed without creation and 28 no further route. These are aggregate observations at the checkpoint. They cannot assign identities to simultaneous requests or establish the reason for an interrupted transfer.
+- **Passed** · All six filter checks and a synthetic marker replay covering both streams, paths, query strings and diagnostic text. The existing filter preserved only known source locations, counts, summary timing and exit status 17. Elapsed times from probe creation to observation are capped at 999,999 ms in fixed-category comments and withheld by the filter. No changes to the filter or CI.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalPublisherTests|PublisherSocketTests|HTTPStreamTests|BoundLoadTests|scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ScheduledPassTests|RefreshScheduleTests|PublisherCheckTests|LocalPublisherTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|ApprovedLinkTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|ApprovedLinkTests|SavedActivationTests|NetworkRefreshTests|PolicyRevocationTests|ScheduledPassTests|LocalPublisherTests'
+python3 Tests/Checks/test_output.py
+# Disposable controls only, with the corresponding local probes installed
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter diagnosticPass
+scripts/test-swift -Xswiftc -warnings-as-errors --filter CheckpointDeadlineControl
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'removingADownloadInvalidatesChecksQueuedInAnotherStore|approvedNoCacheEntryValidatesEachReuseAndNoStoreNeverRegisters|savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates|cancellingOneCheckUnsubscribesWithoutInterruptingTheOther|overlappingApprovedViewsReuseOnlyWhatTheWinnerAllows|removingALinkOrDownloadCancelsAManualCheckBeforeTheNextRequest|checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch|removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore|switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection|failuresRecordAnAttemptWithoutAnyChangeToTheSavedCopyOrVerificationDate|aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck'
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter publisherStage
+python3 .build/issue-31/markers.py
+```
+
+Local, ignored evidence under `.build/issue-31/` includes `red-trace.log`, `fixture-*.log`, `diagnostic-boundary-*.log`, `scheduled-ready.log`, `deadline-*.log`, `refusal-sites-*.log` and `stage-limit-controls.log`. Probe sources include `isolator.py`, `timeouts.py`, `refuse.py` and `PublisherStageProbe.swift.probe`.
+
+## 29 December 2026 · M3/M4 · Candidate a0c0f26
+
+Reused `selection`, `DEVELOPER_DIR` and the isolated, parallel and serial commands at the top of this file, in that order. Then ran the following checks.
+
+```sh
+scripts/verify core
+scripts/test
+scripts/test-swift --scratch-path .build/sanitizer-thread --sanitize thread --filter "$selection|LocalPublisherTests"
+```
+
+- **Passed** · Oldest-first alone in 0.278 s, 77 parallel in 13.861 s and 77 serial in 17.496 s.
+- **Passed** · Local core exited 0 with 757 Swift tests (164 + 154 + 436 + 3), 24 driver tests, 59 repository checks, all five held-out counts, Markdown, formatting and the warnings-as-errors build. The new fixture test accounts for one additional test outside the original 77.
+- **Passed** · Standard exited 0 with the Debug build, 593 Swift tests (4 + 153 + 436), driver discovery and scenario replay.
+- **Passed** · Focused Thread Sanitizer selection, all 79 tests in 11.848 s.
+- **Reviewed** · Cumulative diff from `d5630c8` limited to the fixture, linked PDF tests and this log. Filtered results in `.build/issue-31/candidate-*.log` and anonymized corpus counts in `.build/Quality/`. Desktop, hardware and release checks were out of scope for these fixture diagnostics.
+- **Pending** · Hosted core on the candidate requires an authorized GitHub run. No push or hosted run in this investigation. The original cause remains open. On the next failure, compare the earliest checkpoint and request counts with the stored attempt and verification results before inferring a transport or storage problem. Keep the existing gates and production behavior. Issues [23](https://github.com/holmgr/unbound/issues/23) and [5](https://github.com/holmgr/unbound/issues/5) remain separate.
