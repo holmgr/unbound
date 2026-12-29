@@ -562,11 +562,65 @@ func readerOnlineUpdateRemembersLaterOnlyForTheChoosingWindowAndOnlyForThisCheck
 }
 
 extension SavedReader {
-    fileprivate func manager() async throws -> WindowSession {
-        let session = WindowSession(scope: scope, authenticator: owner)
+    fileprivate func manager(id: UUID = UUID()) async throws -> WindowSession {
+        let session = WindowSession(scope: scope, id: id, authenticator: owner)
         if scope == .protected { try await session.unlock() }
         return session
     }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.link, .download])
+@MainActor
+func readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let fixture = try await SavedReader(
+        [.init(200, body: ReferenceManual.pdf(action == .link ? .duplicated : .deleted))],
+        scope: scope, policy: "public")
+    defer { fixture.close() }
+    let original = try await fixture.save()
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let permit = try peer.permit()
+    let eligibilityChecked = OSAllocatedUnfairLock(initialState: false)
+    let store = LibraryStore(root: fixture.root, scope: scope) {
+        eligibilityChecked.withLock { $0 = true }
+        return Date()
+    }
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    // Keep the passage but make the old default unavailable for a local reopen.
+    let first = try #require(try await store.linkedItems(permit: permit).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.download, of: first, in: store))
+    _ = try await client.check(original.document, permit: permit)
+    let entry = try #require(try await store.linkedItems(permit: permit).first)
+    let removal = try await peer.reviewRemoval(action, of: entry, in: store)
+    let reader = ReaderWindow(session: try await fixture.manager(id: fixture.window), client: client)
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedUpdate)
+    try #require(offer.hasTextContext && offer.reuse == .offline)
+
+    // The eligibility check and the byte read run in one store turn. Hold
+    // extraction so the peer can commit removal before mapping returns.
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    eligibilityChecked.withLock { $0 = false }
+    let opening = try #require(reader.acceptSavedUpdate(offer))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while !eligibilityChecked.withLock({ $0 }) {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(reader.isOpening && reader.openingHost != nil)
+    try await peer.confirmRemoval(removal)
+    #expect(reader.openingHost == nil && !reader.isOpening)
+    gate.release()
+    await opening.value
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil && reader.reconnectHost == nil)
+    #expect(reader.problem == nil && reader.removedDestination == (action == .link))
+    #expect(reader.acceptSavedUpdate(offer, resolution: .beginning) == nil && reader.retry() == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
 }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor

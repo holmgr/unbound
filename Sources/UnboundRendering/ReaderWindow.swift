@@ -531,12 +531,20 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var savedUpdate: SavedUpdate?
-    @ObservationIgnored private var reviewingLink: (document: UUID, restoring: Bool)?
+    private struct SavedReview {
+        let document: UUID
+        let restoring: Bool
+        var validating = false
+    }
 
-    private var savedReviewTarget: (document: UUID, restoring: Bool)? {
-        if let savedUpdate { return (savedUpdate.document, savedUpdate.restoring) }
+    @ObservationIgnored private var reviewingLink: SavedReview?
+
+    private var savedReviewTarget: SavedReview? {
+        if let savedUpdate {
+            return SavedReview(document: savedUpdate.document, restoring: savedUpdate.restoring)
+        }
         if savedOnline != nil, case .linked(let document, let restoring, _) = retrySource {
-            return (document, restoring)
+            return SavedReview(document: document, restoring: restoring)
         }
         return reviewingLink
     }
@@ -562,7 +570,7 @@ public final class ReaderWindow: ReadingSurface {
     /// update or previous version can uncover a different offline copy.
     @discardableResult
     public func reinspectSavedAvailability() -> Task<Void, Never>? {
-        guard let target = savedReviewTarget, !isPostponing, !savedLaterFailed,
+        guard let target = savedReviewTarget, !target.validating, !isPostponing, !savedLaterFailed,
             (try? session.permit()) != nil, interruptOpen()
         else { return nil }
         // Keep the identity through the asynchronous lookup. Another policy
@@ -766,6 +774,13 @@ public final class ReaderWindow: ReadingSurface {
         libraryID = nil
         request = id
         pendingLocalDocument = selection?.localDocument
+        if case .savedRevision(let offer, _) = selection {
+            // Removal can race passage mapping after the bytes leave the store.
+            // A foreground validation also announces its own publisher result.
+            reviewingLink = SavedReview(
+                document: offer.document, restoring: offer.restoring,
+                validating: offer.reuse == .connectionRequired)
+        }
         priorOpening = session.installedOpening
         isOpening = true
         let work = Task { [weak self] in
@@ -958,7 +973,7 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         if isOpening, case .linked(let document, let restoring, _) = source?.original {
-            reviewingLink = (document, restoring)
+            reviewingLink = SavedReview(document: document, restoring: restoring)
         }
         if isOpening,
             let recovery = await source?.linkRecovery(
