@@ -67,7 +67,7 @@ extension LibraryStore {
         let target = try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             let document = try db.document(review.document)
             _ = try document.previousReading(for: review)
-            return try document.target(of: review.choice)
+            return try document.target(of: .saved(review))
         }
         if review.isPreviousVersion {
             guard target.response.policy.mayPin(at: now()), try hasBody(target, permit: permit),

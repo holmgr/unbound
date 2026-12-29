@@ -171,6 +171,62 @@ func offlineReviewOffersSeparateUpdateAndRollbackActionsUntilADecision(scope: Pr
     #expect(superseding.id != pending.id && !superseding.isDeferred)
 }
 
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func restoredReviewFindsTheRetainedOfflineCopyBehindTwoExpiredDefaults(scope: Protection, online: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    // This window will outlive the original download's retention slot.
+    let window = UUID()
+    do {
+        let earlier = WindowSession(scope: scope, id: window, authenticator: p.owner)
+        defer { earlier.close() }
+        if scope == .protected { try await earlier.unlock() }
+        try await earlier.openSaved(id, from: p.store)
+        try await p.store.save(earlier.captureProgress(.restoreWindow))
+    }
+    let eligible = try await p.publish(.inserted)
+    for edition in [ReferenceManual.duplicated, .deleted] {
+        _ = try await p.store.refreshManual(
+            id, edition, response: p.dates.response("max-age=20, must-revalidate"), permit: p.permit)
+        let change = try #require(try await p.reader.revisionChoices(in: p.store).first)
+        try await p.reader.activate(change, in: p.store, resolution: .beginning)
+    }
+    p.dates.advance(30)
+    let server = try await LocalPublisher.start([
+        .init(
+            200, headers: ["Cache-Control": online ? "no-store" : "no-cache"],
+            body: ReferenceManual.pdf(.original, sentinel: UUID()))
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    _ = try await client.check(id, permit: p.permit)
+    let before = try await p.store.storedLink(id, permit: p.permit)
+    try #require(try before.revision(p.first.revision).body == nil)
+    try #require(try before.revision(eligible).body != nil)
+    let restored = WindowSession(scope: scope, id: window, authenticator: p.owner)
+    defer { restored.close() }
+    if scope == .protected { try await restored.unlock() }
+    let grant = try restored.permit()
+    let saved = try await p.store.item(id, permit: grant, restoring: window)
+    try #require(saved.revision == p.first.revision && saved.reuse == .connectionRequired)
+    #expect(try await p.store.hasOfflineAlternative(for: saved, window: window, permit: grant))
+    let review = try #require(
+        try await restored.reviewSavedUpdate(id, in: p.store, restoring: true, includingPrevious: true))
+    let choice = try #require(review.isPreviousVersion ? review : review.previousVersion)
+    #expect(choice.id == eligible && choice.reuse == .offline)
+    #expect(throws: ReadingError.empty) { try restored.perform(.read) }
+    let result = try await restored.acceptSavedUpdate(choice, resolution: .beginning)
+    #expect(result == .displayed(eligible))
+    #expect(try p.reader.perform(.read).revision == before.defaultRevision)
+    let after = try await p.store.item(id, permit: grant)
+    #expect(after.revision == eligible && after.publisher == before.publisher)
+    #expect(after.hasOnlineUpdate == online)
+    #expect(server.requests.count == 1)
+}
+
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func offlineReviewKeepsThePublisherAndWaitsForConsentWhenTheDefaultExpires(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)

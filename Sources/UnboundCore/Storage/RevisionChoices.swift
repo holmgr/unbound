@@ -47,11 +47,17 @@ extension WindowSession {
 
 extension StoredDocument {
     func rollbackOptions(for context: RevisionContext) throws -> [UUID] {
+        let retained = try retainedRollbacks(for: context)
+        // A withheld publisher copy gets its own slot in Previous Versions.
+        return Array(retained.prefix(retained.first == publisher ? 3 : 2))
+    }
+
+    func retainedRollbacks(for context: RevisionContext) throws -> [UUID] {
         let saved = ([defaultRevision] + (previousDefaults ?? [])).filter {
             $0 != context.displayed && revisions[$0]?.body != nil
         }
         let withheld = try canOfferUpdate(to: context) ? [] : saved.filter { $0 == publisher }.prefix(1)
-        return Array(withheld) + saved.filter { $0 != publisher }.prefix(2)
+        return Array(withheld) + saved.filter { $0 != publisher }
     }
 
     func canOfferUpdate(to context: RevisionContext) throws -> Bool {

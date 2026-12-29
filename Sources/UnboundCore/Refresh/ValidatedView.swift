@@ -22,7 +22,7 @@ enum ViewIntent: Sendable {
             guard choice.context.permit === permit, choice.action == .viewUpdate else {
                 throw ReadingError.stale
             }
-            _ = try record.target(of: choice)
+            _ = try record.target(of: decision)
             if case .saved(let review) = decision {
                 guard review.store === store else { throw ReadingError.stale }
                 _ = try record.previousReading(for: review)

@@ -89,7 +89,10 @@ extension LibraryStore {
         if current.response.policy.mayPin(at: now()), try hasBody(current, permit: context.permit) {
             return nil
         }
-        for id in try record.rollbackOptions(for: context) {
+        // A restored window can predate the current default and both
+        // retained predecessors. Look for one usable copy before limiting the UI.
+        for id in try record.retainedRollbacks(for: context) {
+            try Task.checkCancellation()
             let previous = try record.revision(id)
             if previous.response.policy.mayPin(at: now()), try hasBody(previous, permit: context.permit) {
                 return previous

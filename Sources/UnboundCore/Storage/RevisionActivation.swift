@@ -124,7 +124,8 @@ extension WindowSession {
 }
 
 extension StoredDocument {
-    func target(of choice: RevisionChoice) throws -> StoredRevision {
+    func target(of decision: RevisionDecision) throws -> StoredRevision {
+        let choice = decision.choice
         guard downloadGeneration == choice.downloadGeneration else { throw ReadingError.stale }
         switch choice.action {
         case .viewUpdate:
@@ -132,9 +133,12 @@ extension StoredDocument {
                 throw ReadingError.stale
             }
         case .rollback:
-            guard try rollbackOptions(for: choice.context).contains(choice.id) else {
-                throw ReadingError.stale
+            let options: [UUID]
+            switch decision {
+            case .displayed: options = try rollbackOptions(for: choice.context)
+            case .saved: options = try retainedRollbacks(for: choice.context)
             }
+            guard options.contains(choice.id) else { throw ReadingError.stale }
         }
         return try revision(choice.id)
     }
@@ -149,7 +153,7 @@ extension LibraryStore {
         let document = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
             try $0.document(context.document)
         }
-        let target = try document.target(of: choice)
+        let target = try document.target(of: decision)
         let previous: ReadingRecord?
         switch decision {
         case .displayed(_, let current): previous = current
@@ -186,7 +190,7 @@ extension LibraryStore {
         }
         try CatalogDatabase.transaction(files, .write, permit: context.permit, didCommit: committed) { db in
             var document = try db.document(context.document)
-            let target = try document.target(of: change.choice)
+            let target = try document.target(of: change.decision)
             guard document.defaultRevision == change.expectedDefault, target.body?.id == change.body else {
                 throw ReadingError.stale
             }
