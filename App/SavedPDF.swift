@@ -110,9 +110,16 @@ struct SavedPDF {
         var color: Color
         var detail: String?
         var checkFailed = false
+        var checking = false
     }
 
     var availability: Availability {
+        var status = copyAvailability
+        status.checking = item?.isCheckingPublisher == true && update == nil
+        return status
+    }
+
+    private var copyAvailability: Availability {
         if needsLocation {
             return Availability(
                 title: String(localized: "Locate PDF…"), icon: "folder", color: .libraryAction)
@@ -165,7 +172,9 @@ struct SavedPDF {
                 entry.updates == .automatic
                 ? String(localized: "Automatic checks") : String(localized: "Manual checks")
             parts += [status.title, status.detail, update, String(localized: "Checked \(when)"), schedule]
-            if let failure = item?.lastFailure {
+            if item?.isCheckingPublisher == true {
+                parts.append(String(localized: "Checking for changes"))
+            } else if let failure = item?.lastFailure {
                 parts.append(String(localized: "Last check failed, \(failure.summary)"))
             }
         } else if needsLocation {

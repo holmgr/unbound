@@ -83,10 +83,15 @@ struct LibraryLinkPanel: View {
                 VStack(spacing: 8) {
                     let item = download.inspection == entry.inspection ? download.item : nil
                     detail(
-                        item?.lastFailure == nil ? "Last checked" : "Last verified",
+                        item?.lastFailure == nil && item?.isCheckingPublisher != true
+                            ? "Last checked" : "Last verified",
                         value: entry.lastChecked.formatted(date: .abbreviated, time: .shortened),
                         id: "manage.checked")
-                    if let item, let failure = item.lastFailure {
+                    if item?.isCheckingPublisher == true {
+                        detail(
+                            "Publisher", value: String(localized: "Checking for changes"),
+                            id: "manage.checking")
+                    } else if let item, let failure = item.lastFailure {
                         let time = item.lastAttempt.formatted(date: .abbreviated, time: .shortened)
                         detail(
                             "Last check failed", value: String(localized: "\(failure.summary) · \(time)"),
