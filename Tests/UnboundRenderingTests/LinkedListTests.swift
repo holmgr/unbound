@@ -45,8 +45,19 @@ import os
         clock.withLock { $0.addTimeInterval(60) }
         let draft = try #require(reader.enterLink("https://manuals.example.com/current?v=\(index)"))
         try draft.choose(.manualOnly)
+        // Each link is new, but a failed open can leave the previous document displayed.
+        let before = server.activity
         await reader.submitLink(draft)?.value
         #expect(await reader.finishWrites())
+        let after = server.activity
+        if after.received == before.received {
+            let priorWaits = before.clients[.waitingAddressInUse, default: 0]
+            if after.clients[.waitingAddressInUse, default: 0] > priorWaits {
+                Issue.record("Missing link GET with an address-in-use wait observed")
+            } else {
+                Issue.record("Missing link GET without an address-in-use wait observed")
+            }
+        }
         return try #require(reader.display.reading?.document)
     }
 
