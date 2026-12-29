@@ -762,3 +762,23 @@ for scenario in bookmarks private-lock private-removal policy-restart linked-ref
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · M4 retry after Remove Download
+
+Follow-up to the second observation from the incomplete R2 review at `b48f5df`. The current app’s windows normally share one store. A second store using the same on-disk library can commit a removal without a window notification. Test only with disposable catalogs and controlled transport.
+
+- `1c55ea6` · **Passed locally.** After a 404, an old Retry redownloaded removed bytes. A separate Reconnect even opened a replacement download of identical bytes. The first test incorrectly expected the recovery-bar document for an explicit recent open. The corrected host check and both tests then produced 27 failed assertions across ten cases. Keep the existing removal generation through saved opening, URL identification, review and retry. Check it before delivering cached bytes and in the existing transfer reservation. Temporary storage errors cannot renew it. Fresh explicit opening still works. Two focused tests and 366 expanded tests passed.
+- `e2c5c08` · **Passed locally.** A pending page save failed before the requested PDF reached the store. File menu and Library retry reproduced four failed assertions. Capture the selected listing’s generation before flushing. The previous page edit survives a cold reopen, with no transfer or new prompt for the removed download. Eight focused and 255 expanded tests passed. Each commit passed the eleven driver scenarios below, strict lint and staged whitespace checks. No schema change.
+- **Pending.** Requested independent cumulative R2 review. These loopback tests do not establish an offline signed relaunch, real TLS or hardware authentication.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerRetryCannotRedownloadAfterRemovalInAnotherStore|readerReconnectOfferCannotOpenAReplacementDownload|readerProgressRetry|readerForgettingACachedLinkDuringOpeningWithdrawsTheRetry|readerReconnectDoesNotContactThePublisherUntilTheReaderRequestsIt|readerRemovalWithdrawsTheReconnectOfferForAForgottenURL'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|RevisionChoiceTests|LinkRemovalTests|OnlineCheckTests|RollbackTests|ReaderRecheckTests|ReaderRestorationTests|WindowRecoveryTests|SupersededLinkTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|LinkDraftTests|ValidatedActivationTests|RevalidationTests|PublisherWithdrawalTests|PublisherRefreshTests|NetworkRefreshTests|LinkedDestinationTests|LibraryChangesTests|LinkedListTests|ReaderWindowTests|WindowLinkStatusTests|SavedLinkSceneTests|LinkUpdateTests|SavedChangeSceneTests|ReaderMonitoringTests|WindowLinkSettingTests|ReaderRetentionTests|OpeningNavigationTests|WindowProgressTests|RevisionLeaseTests|DownloadRetentionTests|LinkSettingsTests|ReaderLibraryTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryPreviewTests|RecentDocumentTests|WindowHistoryTests|LinkedStoreTests|PublisherIdentityTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|ReaderRestorationTests|ReaderRetentionTests|ReaderLinkTests|ReaderRecheckTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|LinkRemovalTests|WindowLinkTests|ReaderLibraryTests|LinkedOpenTests|NetworkOpenTests|ReturningPublisherTests|PolicyRevocationTests|ApprovedLinkTests|SupersededLinkTests|WindowDestinationTests|PublisherWithdrawalTests|ReaderMonitoringTests|WindowLinkSettingTests|RememberedLinkTests|LibraryPreviewTests|WindowLibraryTests|LibraryChangesTests|LibrarySelectionTests|ReaderClosingTests|WindowProgressTests|LinkedListTests|LibrarySceneTests|ReaderLibraryTests|ReaderWindowTests|RecentDocumentTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+Local filtered output uses `.build/M4/r2-generation-*` and `.build/M4/r2-menu-progress-*`.
