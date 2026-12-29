@@ -157,7 +157,10 @@ struct BookmarksPanel: View {
             }
         case .failed(let reason):
             Text(problem(reason)).accessibilityIdentifier("bookmarks.problem")
-            if reader.problem == .bookmark && reader.canRetry {
+            if reader.bookmarkDestinationForgotten {
+                Text("The other PDF was forgotten. Retry or discard this bookmark change.")
+                    .accessibilityIdentifier("bookmarks.withdrawn")
+            } else if reader.problem == .bookmark && reader.canRetry {
                 Text("Retry or discard the change to continue opening the PDF.")
             }
             HStack {

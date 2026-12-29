@@ -196,6 +196,41 @@ func ordinarySceneBookmarksResumeABlockedOpenAfterResolvingTheFailedEdit(discard
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksStopPromisingAnOpenWhenTheDestinationIsForgotten(dark: Bool) async throws {
+    let fixture = try await BookmarkScene(dark: dark)
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let original = try #require(reader.rememberedDocument)
+    let other = fixture.directory.appending(component: "North.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    let files = LocalFiles()
+    try await peer.openFile(other, using: files)
+    let target = try await peer.rememberLocal(in: fixture.store, using: files)
+    let aside = fixture.directory.appending(component: "aside")
+    try FileManager.default.moveItem(at: fixture.root, to: aside)
+    try Data([1]).write(to: fixture.root)
+    await reader.addBookmark()?.value
+    await reader.reopenLocal(target).value
+    try await scene.settle { scene.element("bookmarks.retry") != nil }
+    try #require(reader.problem == .bookmark && reader.canRetry)
+    try FileManager.default.removeItem(at: fixture.root)
+    try FileManager.default.moveItem(at: aside, to: fixture.root)
+    try await peer.confirmRemoval(peer.reviewLocalRemoval(target, in: fixture.store))
+    try await scene.settle { scene.element("bookmarks.withdrawn") != nil }
+    let message: Any? = scene.element("bookmarks.withdrawn")?.accessibilityValue?()
+    #expect(message as? String == "The other PDF was forgotten. Retry or discard this bookmark change.")
+    try scene.snapshot("bookmarks-withdrawn")
+    try press("retry", in: scene)
+    try await scene.settle { reader.bookmarks.id == nil && !reader.hasPendingWrites }
+    #expect(reader.rememberedDocument == original && !reader.isOpening && reader.problem == nil)
+    #expect(try await reader.session.bookmarks(in: fixture.store).count == 1)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
 func ordinarySceneBookmarksConfirmQuickAddsWithoutCoveringThePage(dark: Bool) async throws {
     let fixture = try await BookmarkScene(dark: dark)
     defer { fixture.close() }

@@ -27,6 +27,7 @@ public final class ReaderWindow: ReadingSurface {
         problem == .progress || problem == .bookmark || problem == .linkSettings
     }
     public var canRetry: Bool { savedOnline == nil && (retrySource != nil || blockedOnSave) }
+    public var bookmarkDestinationForgotten: Bool { problem == .bookmark && retrySource == nil }
 
     private let preferences: ReaderPreferences
 
