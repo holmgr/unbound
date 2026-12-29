@@ -49,7 +49,7 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func note(_ intent: ProgressIntent) {
-        guard let document else { return }
+        guard let document, !session.isForgettingLocal else { return }
         guard let edit = try? session.captureProgress(intent), edit.document == document else {
             status = .failed
             return

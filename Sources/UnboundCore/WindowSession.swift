@@ -172,16 +172,24 @@ public final class WindowSession {
         guard content?.id == opening else { throw .stale }
     }
 
+    private func usesLocal(_ document: UUID, in store: LibraryStore) -> Bool {
+        guard let content, content.reading.document == document, content.local != nil else { return false }
+        return content.localLibrary === store
+            || registering?.opening == content.id && registering?.store === store
+    }
+
+    func hasUnfinishedEdits(for document: UUID, in store: LibraryStore) -> Bool {
+        guard usesLocal(document, in: store) else { return false }
+        return registering != nil || surfaces.unfinishedBookmarks != nil || surfaces.unfinishedProgress != nil
+    }
+
     func didForgetLocal(_ document: UUID, in store: LibraryStore) {
         if installingLocal?.document == document, installingLocal?.store === store {
             // A successful open can still be queued for publication when a
             // different window removes its catalog entry.
             installing = nil
         }
-        guard let content, content.reading.document == document, content.local != nil,
-            content.localLibrary === store
-                || registering?.opening == content.id && registering?.store === store
-        else { return }
+        guard usesLocal(document, in: store) else { return }
         self.content = nil
         surfaces.clear()
     }
@@ -216,7 +224,14 @@ public final class WindowSession {
         return (content.id, file, content.localLibrary)
     }
 
-    package var canEditBookmarks: Bool { !committingRevision && (try? permit()) != nil }
+    var isForgettingLocal: Bool {
+        guard let content, let store = content.localLibrary else { return false }
+        return store.changes.isRemovingLocal(content.reading.document)
+    }
+
+    private var editingBlocked: Bool { committingRevision || isForgettingLocal }
+
+    package var canEditBookmarks: Bool { !editingBlocked && (try? permit()) != nil }
 
     func bookmarkAccess(in store: LibraryStore) throws -> BookmarkAccess {
         let grant = try permit()
@@ -438,14 +453,14 @@ public final class WindowSession {
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()
-        guard !committingRevision else { throw ReadingError.stale }
+        guard !editingBlocked else { throw ReadingError.stale }
         guard let source = content?.source else { throw ReadingError.empty }
         let id = UUID()
         navigation = id
         let page = try await source.readingPage(at: index)
         try Task.checkCancellation()
         try validate(grant)
-        guard navigation == id, !committingRevision, let content, content.source === source
+        guard navigation == id, !editingBlocked, let content, content.source === source
         else { throw ReadingError.stale }
         let location = position ?? page.start
         guard page.contains(location) else { throw ReadingError.invalidPosition }
@@ -460,7 +475,7 @@ public final class WindowSession {
         try Task.checkCancellation()
         let access = try bookmarkAccess(in: store)
         try access.require(bookmark)
-        guard !committingRevision, let source = content?.source, let anchor = content?.reading.anchor,
+        guard !editingBlocked, let source = content?.source, let anchor = content?.reading.anchor,
             let mode = content?.reading.mode
         else { throw ReadingError.stale }
         let ticket = UUID()
@@ -468,7 +483,7 @@ public final class WindowSession {
         let target = try await access.target(bookmark.id, in: store, source: source, resolution: resolution)
         try Task.checkCancellation()
         try requireOpening(access.opening)
-        guard ticket == navigation, !committingRevision, let content, content.reading.anchor == anchor,
+        guard ticket == navigation, !editingBlocked, let content, content.reading.anchor == anchor,
             content.reading.mode == mode
         else { throw ReadingError.stale }
         switch target {
@@ -493,7 +508,7 @@ public final class WindowSession {
     public func perform(_ command: ReadingCommand) throws(ReadingError) -> ReadingSnapshot {
         _ = try permit()
         guard let content else { throw .empty }
-        if committingRevision {
+        if editingBlocked {
             switch command {
             case .move, .mode, .style, .appearance: throw .stale
             default: break
@@ -624,7 +639,7 @@ extension WindowSession {
     ) async throws -> ReadingSnapshot {
         let current = try perform(.read)
         let grant = try permit()
-        guard let content, !committingRevision else { throw ReadingError.stale }
+        guard let content, !editingBlocked else { throw ReadingError.stale }
         let ticket = navigation
         let page: ReadingPage
         switch current.mode {
@@ -638,7 +653,7 @@ extension WindowSession {
         }
         try Task.checkCancellation()
         try validate(grant)
-        guard stillCurrent(), self.content === content, !committingRevision, ticket == navigation,
+        guard stillCurrent(), self.content === content, !editingBlocked, ticket == navigation,
             current.mode == content.reading.mode, current.anchor == content.reading.anchor
         else { throw ReadingError.stale }
         guard page.contains(position) else { throw ReadingError.invalidPosition }

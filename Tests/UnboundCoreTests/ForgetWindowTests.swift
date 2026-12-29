@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import UnboundFixtures
 import os
@@ -75,6 +76,69 @@ func forgetWindowRevocationNotifiesPeersOnlyIfTheTransactionCommitted(_ stop: St
     #expect(unchanged)
     owner.lock()
     other.lock()
+}
+
+@Test(.libraryFixture) @MainActor
+func forgetWindowBlocksEditsOnlyForTheReviewedFileUntilCancellationRollsBack() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Waves.pdf")
+    let other = space.root.appending(component: "Tables.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let gate = DispatchSemaphore(value: 0)
+    let started = OSAllocatedUnfairLock(initialState: false)
+    let store = LibraryStore(
+        root: space.root.appending(component: "Library"), scope: .ordinary, now: { Date() },
+        checkpoint: { step in
+            if step == .willCommitRemoval {
+                started.withLock { $0 = true }
+                _ = gate.wait(timeout: .now() + 4)
+            }
+        })
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    let peer = WindowSession(scope: .ordinary)
+    let independent = WindowSession(scope: .ordinary)
+    try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try await peer.reopenLocal(document, from: store, using: files)
+    try await independent.openFile(other, using: files)
+    _ = try await independent.rememberLocal(in: store, using: files)
+    let progress = WindowProgress(session: peer)
+    try progress.begin(in: store)
+    let review = try await owner.reviewLocalRemoval(document, in: store)
+    let deletion = Task { try await owner.confirmRemoval(review) }
+    defer { gate.signal() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while !started.withLock({ $0 }) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(!peer.canEditBookmarks && !owner.canEditBookmarks)
+    let refreshed = OSAllocatedUnfairLock(initialState: false)
+    _ = withObservationTracking {
+        peer.canEditBookmarks
+    } onChange: {
+        refreshed.withLock { $0 = true }
+    }
+    #expect(throws: ReadingError.stale) { try peer.prepareBookmark(in: store) }
+    #expect(throws: ReadingError.stale) { try peer.captureProgress(.restoreWindow) }
+    progress.note(.restoreWindow)
+    #expect(progress.status == .saved)
+    #expect(throws: ReadingError.stale) { try owner.perform(.mode(.original)) }
+    await #expect(throws: ReadingError.stale) { try await peer.showPage(2) }
+    #expect(try peer.perform(.read).anchor.page == 0)
+    #expect(independent.canEditBookmarks)
+    try await independent.showPage(1)
+    deletion.cancel()
+    gate.signal()
+    await #expect(throws: CancellationError.self) { try await deletion.value }
+    #expect(refreshed.withLock { $0 })
+    #expect(owner.canEditBookmarks && peer.canEditBookmarks)
+    try await peer.showPage(2)
+    try await peer.addBookmark(in: store)
+    #expect(try await owner.bookmarks(in: store).count == 1)
 }
 
 @Test(.libraryFixture) @MainActor

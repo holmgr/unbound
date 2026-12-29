@@ -32,13 +32,14 @@ extension ListingLifetime: ReadingSurface {
 
 /// Scoped to the store that owns the documents. There is no global stream of
 /// private document IDs and observing a store cannot extend a window's life.
-@MainActor package final class LibraryChanges {
+@MainActor @Observable package final class LibraryChanges {
     nonisolated init() {}
     let warnings = WarningWrites()
     private nonisolated let listings = OSAllocatedUnfairLock(initialState: [UUID: ListingLifetime]())
-    private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
+    @ObservationIgnored private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
+    private var localRemovals = Set<UUID>()
 
-    private lazy var observers = NSHashTable<AnyObject>.weakObjects()
+    @ObservationIgnored private lazy var observers = NSHashTable<AnyObject>.weakObjects()
 
     nonisolated func lifetime(for document: UUID) -> ListingLifetime {
         listings.withLock { current in
@@ -118,6 +119,18 @@ extension ListingLifetime: ReadingSurface {
     func watch(_ session: WindowSession) {
         sessions.add(session)
     }
+
+    // Check and reserve in a single turn on the same actor that captures
+    // edits. No window can start saving a page or bookmark in the gap.
+    func beginLocalRemoval(_ document: UUID, in store: LibraryStore) throws {
+        guard !sessions.allObjects.contains(where: { $0.hasUnfinishedEdits(for: document, in: store) })
+        else { throw PendingLocalEdits() }
+        guard localRemovals.insert(document).inserted else { throw ReadingError.stale }
+    }
+
+    func isRemovingLocal(_ document: UUID) -> Bool { localRemovals.contains(document) }
+
+    func endLocalRemoval(_ document: UUID) { localRemovals.remove(document) }
 
     func forgotLocal(_ document: UUID, in store: LibraryStore) {
         invalidate(document)

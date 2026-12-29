@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
 
+package struct PendingLocalEdits: Error {}
+
 /// One window's review of the saved file, bookmarks and interrupted saves it would lose.
 public struct LocalRemoval: Sendable {
     public let document: UUID
@@ -110,6 +112,9 @@ extension WindowSession {
 
     public func confirmRemoval(_ removal: LocalRemoval) async throws {
         try validate(removal.permit)
+        let changes = removal.store.changes
+        try changes.beginLocalRemoval(removal.document, in: removal.store)
+        defer { changes.endLocalRemoval(removal.document) }
         // A peer may have locked with an unfinished edit since the review.
         guard await removal.store.finishWarnings() else { throw StorageFailure.unavailable }
         try validate(removal.permit)

@@ -49,6 +49,51 @@ import UnboundRendering
 }
 
 @Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerRemovalPreservesAnotherWindowsRetryableEdit(scope: Protection, bookmark: Bool) async throws {
+    let f = try await RemovalFixture(scope)
+    defer { f.finish() }
+    let peer = ReaderWindow(
+        session: WindowSession(scope: scope, authenticator: f.owner), store: f.store)
+    defer { peer.close() }
+    if scope == .protected { try await peer.session.unlock() }
+    await peer.reopenLocal(f.document).value
+    let token = try await f.ask()
+    let moved = f.directory.appending(component: "Aside")
+    try FileManager.default.moveItem(at: f.root, to: moved)
+    try Data([1]).write(to: f.root)
+    if bookmark {
+        await peer.addBookmark()?.value
+        try #require(peer.bookmarks.state == .failed(.save))
+    } else {
+        try await peer.display.go(to: 1)
+        try #require(await peer.display.progress.flush() == .failed)
+    }
+    try #require(peer.hasPendingWrites)
+    try FileManager.default.removeItem(at: f.root)
+    try FileManager.default.moveItem(at: moved, to: f.root)
+    let removal = f.reader.removal
+    await removal.confirm(token)?.value
+    #expect(removal.state == .unsaved && removal.failed && removal.confirm(token) == nil)
+    #expect(peer.hasPendingWrites && peer.display.reading?.document == f.document)
+    try #require(try await f.store.localItems(permit: peer.session.permit()).count == 1)
+    removal.cancel()
+    peer.retryWrite()
+    #expect(await peer.finishWrites())
+    #expect(!peer.hasPendingWrites)
+    if bookmark {
+        #expect(try await peer.session.bookmarks(in: f.store).count == 1)
+    } else {
+        #expect(peer.display.progress.status == .saved && peer.display.reading?.anchor.page == 1)
+    }
+    let fresh = try await f.ask()
+    #expect(fresh != token && removal.confirm(token) == nil)
+    await removal.confirm(fresh)?.value
+    #expect(removal.prompt == nil && peer.display.reading == nil)
+    #expect(try await f.store.localItems(permit: f.reader.session.permit()).isEmpty)
+    #expect(try Data(contentsOf: f.file) == ReferenceManual.pdf(.original))
+}
+
+@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func readerRemovalRejectsChangesMadeWhileTheQuestionIsOpen(scope: Protection, relink: Bool) async throws {
     let f = try await RemovalFixture(scope)
     defer { f.finish() }

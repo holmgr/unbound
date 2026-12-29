@@ -32,7 +32,14 @@ struct ForgetFile: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
                 .accessibilityIdentifier("forget.explanation")
-                if removal.state == .changed {
+                if removal.state == .unsaved {
+                    Label(
+                        "This PDF has unsaved changes. Cancel and finish saving in the window where you made them.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("forget.unsaved")
+                } else if removal.state == .changed {
                     Label(
                         "The saved information changed. Cancel and review this PDF again before forgetting it.",
                         systemImage: "exclamationmark.triangle"
@@ -62,6 +69,9 @@ struct ForgetFile: View {
                     }
                     Spacer()
                     CancelRemoval { removal.cancel() }
+                        // Restore keyboard focus after a disabled confirmation,
+                        // even when Forget PDF disappears from the sheet.
+                        .id(removal.isRemoving)
                         .accessibilityIdentifier("forget.cancel")
                     if removal.state == .ready || removal.state == .failed || removal.isRemoving {
                         Button(role: .destructive) {

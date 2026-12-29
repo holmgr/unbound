@@ -10,10 +10,10 @@ public final class FileRemoval {
         public var name: String? { review?.name }
         fileprivate var review: LocalRemoval?
     }
-    public enum State { case checking, ready, unavailable, removing, failed, changed }
+    public enum State { case checking, ready, unavailable, removing, failed, changed, unsaved }
     public private(set) var prompt: Prompt?
     public private(set) var state: State?
-    public var failed: Bool { state == .failed || state == .changed }
+    public var failed: Bool { state == .failed || state == .changed || state == .unsaved }
     public var isRemoving: Bool { state == .removing }
     private let session: WindowSession
     private let store: LibraryStore?
@@ -70,6 +70,7 @@ public final class FileRemoval {
                 guard self.prompt?.id == token, (try? session.validate(grant)) != nil else { return }
                 self.work = nil
                 switch error {
+                case is PendingLocalEdits: self.state = .unsaved
                 case ReadingError.stale, StorageFailure.notFound: self.state = .changed
                 default: self.state = .failed
                 }

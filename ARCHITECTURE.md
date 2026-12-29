@@ -31,6 +31,8 @@ Browsing never resolves a file grant, contacts a publisher or writes a thumbnail
 
 Forget PDF and Forget Link bind confirmation to the reviewing window’s authorization and a snapshot of the saved record and personal bookmarks. Compare the authenticated payloads again inside the deletion transaction, including on retry. A change requires a new review. Forget PDF also finishes queued warnings and compares the interrupted-save markers for that document. It reads the saved filename without resolving the grant or touching the source file.
 
+All windows for one library share a store. Before forgetting a PDF, check those windows for unfinished progress or bookmark edits to that document. Leave the owning window’s recovery controls intact. Reserve the document against new edits on the main actor through commit and notification, releasing it on every exit. Other files stay editable.
+
 ## Review follow-through
 
 Both preimplementation reviews are incorporated in these rules. Multi-window closure and external replacement are covered by 001. Both renderer prototypes, private file staging and password fallback are gated by 002. Expiry and restricted revisions are covered by 003. Real relaunch tests are in 004. Extraction scores, controlled HTTPS, private evidence restrictions, conditional export checks and reference-work usability trials are in TESTING.md.
