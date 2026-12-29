@@ -1,10 +1,10 @@
 # Unbound · implementation tracker
 
-**Status** M4 is underway. M0 through M3 still need evidence. [GitHub issues](https://github.com/holmgr/unbound-pages/issues) are the work queue. The two planning reviews do not satisfy implementation review gates.
+**Status** M4 is underway. M0 through M3 still need evidence. [GitHub issues](https://github.com/holmgr/unbound/issues) are the work queue. The two planning reviews do not satisfy implementation review gates.
 
 **Recent work** The [private library removal command](docs/progress/issue-9.md#independent-review-and-retests) now has a [confirmation and recovery interface](docs/progress/issue-10.md). [Continue Reading and Library](docs/progress/issue-42.md) restore the saved passage. The [reader and navigation checks](docs/progress/issue-44.md) cover position, keyboard controls and recovery.
 
-**Verification** The [standard suite](TESTING.md#ci-lanes) runs without launching the app. The [hosted migration](TESTING.md#hosted-cutover) is pending. Keep the existing checks while investigating [intermittent test failures](docs/progress/issue-41.md) and [accessibility audit timeouts](https://github.com/holmgr/unbound-pages/issues/5). Preserve the earlier [Dark Open URL failure](docs/progress/issue-6.md#two-display-recheck), [integrated results](docs/progress/issue-9.md#integrated-verification) and [CI corrections](docs/progress/issue-15.md#ci-corrections).
+**Verification** The [standard suite](TESTING.md#ci-lanes) runs without launching the app. The [hosted migration](TESTING.md#hosted-cutover) is pending. Keep the existing checks while investigating [intermittent test failures](docs/progress/issue-41.md) and [accessibility audit timeouts](https://github.com/holmgr/unbound/issues/5). Preserve the earlier [Dark Open URL failure](docs/progress/issue-6.md#two-display-recheck), [integrated results](docs/progress/issue-9.md#integrated-verification) and [CI corrections](docs/progress/issue-15.md#ci-corrections).
 
 **Release gates** Provisioned authentication, Keychain and private removal checks remain open. Manual keyboard and VoiceOver checks for bookmarks and Library, the six release journeys, signing, self-review and independent release review are still required.
 
