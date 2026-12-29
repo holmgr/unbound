@@ -1,9 +1,12 @@
-"""Standard selection must account for every required Swift test module."""
+"""Exercise the standard runner without starting real builds or reader fixtures."""
+import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +53,151 @@ class StandardChecks(unittest.TestCase):
                 check([1, 2], report)
         with self.assertRaises(subprocess.CalledProcessError):
             self.runner["quiet"](["/bin/sh", "-c", "kill -TERM $$"])
+
+
+class StandardSchedule(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = root = Path(work.name)
+        (root / "scripts").mkdir()
+        (root / "Tests/Checks").mkdir(parents=True)
+        (root / "Tests/Driver").mkdir()
+        for name in (".xcode-version", "scripts/test", "scripts/verify", "scripts/standard.py"):
+            shutil.copy(ROOT / name, root / name)
+        self.env = dict(os.environ, PATH=work.name + ":" + os.environ["PATH"])
+        for name in ("scripts/check-markdown.py", "Tests/Checks/pr_ui.py", "Tests/Checks/standard.py",
+                     "Tests/Checks/test_output.py"):
+            (root / name).write_text("from pathlib import Path\nPath(Path(__file__).name + '.done').touch()\n")
+        (root / "Tests/Driver/contract.py").write_text("""
+import sys, time
+from pathlib import Path
+assert Path('test_output.py.done').exists() and Path('listed').exists()
+Path('replay').touch()
+print('PRIVATE-SENTINEL')
+deadline = time.monotonic() + 5
+while not Path('testing').exists():
+    if time.monotonic() > deadline:
+        sys.exit(4)
+    time.sleep(0.025)
+print('Ran 1 test in 0.1s\\n\\nOK', file=sys.stderr)
+""")
+        scenes = runpy.run_path(str(ROOT / "scripts/standard.py"))["SCENES"]
+        inventory = "\n".join(f"UnboundSceneTests.Group/{name}()" for name in scenes)
+        self.stub("xcodebuild", """
+if [ "$1" = -version ]; then echo "Xcode $(cat .xcode-version)"; echo 'Build version 27C47'; exit; fi
+touch debug
+""")
+        self.stub("xcrun", """
+touch lint
+await_file building
+touch lint-done
+""")
+        self.stub("swift", f"""
+if [ "$1" = build ]; then
+    touch building
+    await_file lint
+    touch built
+    exit
+fi
+test "$1" = test && test "$4" = list || exit 3
+test -f built
+touch listed
+cat <<'EOF'
+UnboundCoreTests.newCase()
+UnboundRenderingTests.newCase()
+{inventory}
+EOF
+""")
+        self.stub("scripts/test-swift", """
+for marker in listed debug lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
+do test -f "$marker"; done
+touch testing
+await_file replay
+for n in 1 1 4; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
+""")
+
+    def stub(self, name, body):
+        script = self.root / name
+        script.write_text("""#!/bin/bash
+set -e
+await_file() {
+    for i in {1..200}; do
+        if [ -f "$1" ]; then return; fi
+        sleep 0.025
+    done
+    exit 4
+}
+""" + body)
+        script.chmod(0o700)
+
+    def run_suite(self):
+        result = subprocess.run(["scripts/test"], cwd=self.root, env=self.env, capture_output=True, timeout=15)
+        self.assertNotIn(b"PRIVATE-SENTINEL", result.stdout + result.stderr)
+        return result
+
+    def test_overlap_with_ordered_build_and_verified_output(self):
+        result = self.run_suite()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / "testing").exists())
+
+    def test_failed_preparation_blocks_both_suites(self):
+        (self.root / "Tests/Checks/test_output.py").write_text("raise SystemExit(17)\n")
+        self.assertNotEqual(self.run_suite().returncode, 0)
+        for name in ("testing", "replay"):
+            self.assertFalse((self.root / name).exists())
+
+    def assert_child_stopped(self):
+        pid = int((self.root / "child").read_text())
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+        self.fail("Synthetic worker survived the standard runner")
+
+    def test_driver_failure_stops_running_swift_pipeline(self):
+        with (self.root / "Tests/Driver/contract.py").open("a") as script:
+            script.write("sys.exit(17)\n")
+        self.stub("scripts/test-swift", "sleep 30 &\necho $! > child\ntouch testing\nwait\n")
+        self.assertNotEqual(self.run_suite().returncode, 0)
+        self.assert_child_stopped()
+
+    def test_failed_wrapper_cannot_leave_a_writer_holding_its_pipe(self):
+        self.stub("scripts/test-swift", """
+(sleep 3; touch escaped) &
+echo $! > child
+touch testing
+await_file replay
+exit 17
+""")
+        self.assertNotEqual(self.run_suite().returncode, 0)
+        self.assertFalse((self.root / "escaped").exists())
+        self.assert_child_stopped()
+
+    def test_interrupt_stops_owned_process_group(self):
+        self.stub("xcrun", """
+touch lint
+sleep 30 &
+echo $! > child
+wait
+""")
+        with subprocess.Popen(["scripts/test"], cwd=self.root, env=self.env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as runner:
+            try:
+                child = self.root / "child"
+                deadline = time.monotonic() + 10
+                while not (child.exists() and child.read_text().strip()):
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                runner.terminate()
+                self.assertNotEqual(runner.wait(timeout=5), 0)
+                self.assert_child_stopped()
+            finally:
+                if runner.poll() is None:
+                    runner.kill()
 
 
 if __name__ == "__main__":

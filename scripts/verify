@@ -21,14 +21,8 @@ esac
 case "${1:-}" in
     standard)
         unset UNBOUND_ORDINARY_PREVIEWS UNBOUND_PREVIEW_RUN
-        python3 scripts/check-markdown.py
-        python3 Tests/Checks/pr_ui.py
-        python3 Tests/Checks/standard.py
-        python3 Tests/Checks/test_output.py
-        xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
-        "${xcode[@]}" "${derived[@]}" -configuration Debug SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
-        swift build -Xswiftc -warnings-as-errors --product unbound-driver >/dev/null
-        python3 scripts/standard.py
+        exec python3 scripts/standard.py "${xcode[@]}" "${derived[@]}" \
+            -configuration Debug SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
         ;;
     nightly)
         [[ $# == 1 ]] || exit 2

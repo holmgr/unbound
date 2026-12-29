@@ -1,7 +1,11 @@
 """Run the desktop-free subset. Full corpus accounting belongs to verify core."""
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
 import re
+import signal
 import subprocess
 import sys
+import time
 
 SCENES = (
     "ordinarySceneBookmarksDistinguishRemovalOnTheSamePage",
@@ -32,32 +36,105 @@ def check_results(counts, output):
         sys.exit("Incomplete standard Swift results")
 
 
+stopping = False
+
+
+def interrupt(signum, frame):
+    # Never raise between creating a process group and obtaining its handle.
+    global stopping
+    stopping = True
+
+
+def run(command, **streams):
+    if stopping:
+        sys.exit("Standard checks interrupted")
+    with subprocess.Popen(command, start_new_session=True, **streams) as child:
+        succeeded = False
+        try:
+            while not stopping:
+                try:
+                    out, err = child.communicate(timeout=0.1)
+                    succeeded = child.returncode == 0
+                    return subprocess.CompletedProcess(command, child.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    # A failed wrapper's descendants may still hold its pipe open.
+                    if child.poll():
+                        raise subprocess.CalledProcessError(child.returncode, command) from None
+            sys.exit("Standard checks interrupted")
+        finally:
+            # Include shell pipelines and the driver's own child processes.
+            if not succeeded:
+                try:
+                    os.killpg(child.pid, signal.SIGTERM)
+                    time.sleep(0.2)
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
+def parallel(*tasks):
+    global stopping
+    with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+        jobs = [pool.submit(task) for task in tasks]
+        try:
+            for job in as_completed(jobs):
+                job.result()
+            if stopping:
+                sys.exit("Standard checks interrupted")
+        except BaseException:
+            stopping = True
+            raise
+        return jobs[0].result()
+
+
 def quiet(command):
-    return subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+    result = run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    result.check_returncode()
+    return result.stdout
 
 
 def discovery(command):
-    result = subprocess.run(command, capture_output=True)
+    result = run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode or not re.search(rb"(?m)^Ran 1 test in [0-9.]+s\n\nOK\n?$", result.stderr):
         sys.exit("Driver discovery failed or did not complete (details withheld)")
 
 
-def main():
+def controls():
+    for script in ("scripts/check-markdown.py", "Tests/Checks/pr_ui.py", "Tests/Checks/standard.py",
+                   "Tests/Checks/test_output.py"):
+        run(["python3", script]).check_returncode()
+
+
+def build():
+    # Both commands can write to the same SwiftPM products. Keep them ordered.
+    run(["swift", "build", "-Xswiftc", "-warnings-as-errors", "--product", "unbound-driver"],
+        stdout=subprocess.DEVNULL).check_returncode()
     inventory = quiet(["swift", "test", "-Xswiftc", "-warnings-as-errors", "list"])
-    counts = expected(inventory.splitlines())
-    result = subprocess.run(["scripts/test-swift", "--skip-build", "--filter", SELECT, "--skip", SLOW],
-                            stdout=subprocess.PIPE, text=True)
+    return expected(inventory.splitlines())
+
+
+def swift_tests(counts):
+    result = run(["scripts/test-swift", "--skip-build", "--filter", SELECT, "--skip", SLOW],
+                 stdout=subprocess.PIPE, text=True)
     print(result.stdout, end="", flush=True)
     if result.returncode:
         sys.exit(result.returncode)
     check_results(counts, result.stdout)
-    discovery(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
-               "DriverContract.test_discovery_and_locked_access"])
+
+
+def main(debug):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupt)
+    lint = ["xcrun", "swift-format", "lint", "--strict", "-r", "App", "UITests", "Sources", "Tests", "Package.swift"]
+    driver = ["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
+              "DriverContract.test_discovery_and_locked_access"]
+    counts = parallel(build, controls, lambda: run(lint).check_returncode(), lambda: run(debug).check_returncode())
+    parallel(lambda: swift_tests(counts), lambda: discovery(driver))
     print("Driver discovery and scenario replay passed.")
 
 
 if __name__ == "__main__":
     try:
-        main()
+        main(sys.argv[1:])
     except subprocess.CalledProcessError as error:
         sys.exit(f"{error.cmd[0]} failed with status {error.returncode} (details withheld)")
