@@ -94,13 +94,17 @@ struct StoredDocument: Codable, Sendable {
         let requested = current.id == defaultRevision && pinned
         let policy = current.response.policy
         // Keep the reservation and retry delay intact in every catalog write.
-        let checking =
-            lastFailure == .interrupted && refreshID == policyReservation
-            && refreshID.map { PublisherActivity.isActive($0, in: files) } == true
+        let activity: PublisherActivity.Observation?
+        if lastFailure == .interrupted, let refreshID, refreshID == policyReservation {
+            activity = PublisherActivity.observation(refreshID, in: files)
+        } else {
+            activity = nil
+        }
         // The worker may belong to another window. Check the observer
         // afterwards and sample publisher eligibility after both deadlines.
         try permit.require(files.scope)
         let date = now()
+        let checking = activity?.isCurrent == true
         let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,

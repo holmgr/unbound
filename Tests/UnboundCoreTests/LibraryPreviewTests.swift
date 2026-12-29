@@ -227,6 +227,46 @@ func privateStatusUsesThePolicyAtDeliveryAfterLookingUpPublisherActivity(preview
 }
 
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func privateStatusStopsCheckingWhenTheWorkerEndsDuringTheFinalObserverCheck(preview: Bool, revoke: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let id = p.first.id
+    let first = ActivityClock()
+    let last = ActivityClock()
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(first))
+    let observer = SessionPermit(key: p.owner.key, deadline: WindowDeadline(last))
+    let attempt = try await p.store.prepareRefresh(id, permit: worker)
+    defer { attempt.activity.finish() }
+    let entry = try #require(try await p.store.linkedItems(permit: observer).first)
+    try #require(try await p.store.item(id, permit: observer).isCheckingPublisher)
+    first.armed.withLock { $0 = true }
+    let work = Task {
+        if preview {
+            return try await p.store.inspectPreview(entry, permit: observer).item
+        }
+        return try await p.store.item(id, permit: observer)
+    }
+    defer { work.cancel() }
+    do {
+        defer { first.resume.signal() }
+        try #require(await receivedPreviewEvent(first.inspecting))
+        // Earlier observer checks authorize the body read. Pause only the
+        // final one after the worker has been identified.
+        last.armed.withLock { $0 = true }
+    }
+    do {
+        defer { last.resume.signal() }
+        try #require(await receivedPreviewEvent(last.inspecting))
+        if revoke { worker.revoke() } else { attempt.activity.finish() }
+    }
+    let result = try await work.value
+    #expect(!result.isCheckingPublisher && result.lastFailure == .interrupted)
+    try observer.check()
+}
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func privateStatusStopsCheckingWhenTheWorkerEndsDuringActivityLookup(preview: Bool, revoke: Bool)
     async throws
 {

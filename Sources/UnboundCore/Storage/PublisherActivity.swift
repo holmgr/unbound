@@ -28,17 +28,27 @@ final class PublisherActivity: Sendable {
 
     deinit { finish() }
 
-    static func isActive(_ id: UUID, in files: ManagedFiles) -> Bool {
+    /// Keep a weak identity across the observing window's own deadline
+    /// check. Neither the grant nor the registry stays locked during it.
+    struct Observation {
+        fileprivate let id: UUID
+        fileprivate weak var permit: SessionPermit?
+
+        var isCurrent: Bool {
+            guard let permit, (try? permit.checkRevocation()) != nil else { return false }
+            return PublisherActivity.active.withLock { $0[id]?.permit === permit }
+        }
+    }
+
+    static func observation(_ id: UUID, in files: ManagedFiles) -> Observation? {
         guard let owner = active.withLock({ $0[id] }), owner.scope == files.scope,
             let permit = owner.permit, (try? permit.check()) != nil
-        else { return false }
+        else { return nil }
         // A copy of the catalog can contain the same attempt identifier.
         var folder = stat()
         guard lstat(files.directory.path, &folder) == 0,
             folder.st_dev == owner.volume, folder.st_ino == owner.inode
-        else { return false }
-        // Completion can race the grant and directory checks. Keep both
-        // outside the registry lock and confirm the same worker is still live.
-        return active.withLock { $0[id]?.permit === permit }
+        else { return nil }
+        return Observation(id: id, permit: permit)
     }
 }
