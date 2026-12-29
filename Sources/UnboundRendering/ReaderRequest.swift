@@ -22,6 +22,10 @@ struct SavedTarget {
     init(_ update: SavedUpdate) {
         self.init(update.document, restoring: update.restoring, generation: update.downloadGeneration)
     }
+
+    init(_ entry: RememberedLink) {
+        self.init(entry.id, restoring: false, generation: entry.downloadGeneration)
+    }
 }
 
 /// The request owns its source and calls the same session commands as the

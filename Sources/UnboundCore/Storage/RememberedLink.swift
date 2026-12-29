@@ -39,6 +39,7 @@ public struct RememberedLink: Identifiable, Sendable {
 
     let permit: SessionPermit
     package let lifetime: ListingLifetime
+    package let downloadGeneration: UUID
     fileprivate let name: String?
     fileprivate let publisher: String
     fileprivate let policy: CachePolicy
@@ -55,6 +56,7 @@ public struct RememberedLink: Identifiable, Sendable {
     /// store generation. Position and reading order come from the new listing.
     fileprivate mutating func preserveInspection(from previous: Self?) {
         guard let previous, permit === previous.permit, lifetime === previous.lifetime, lifetime.isCurrent,
+            downloadGeneration == previous.downloadGeneration,
             revision == previous.revision, body == previous.body, policy == previous.policy,
             wasFresh == previous.wasFresh, pinRequested == previous.pinRequested,
             updates == previous.updates, lastChecked == previous.lastChecked,
@@ -72,7 +74,9 @@ extension LibraryStore {
         try CatalogDatabase.transaction(files, .read, permit: entry.permit) { db in
             let record = try db.document(entry.id)
             let current = try record.revision(record.defaultRevision)
-            guard current.id == entry.revision, current.response.policy == entry.policy else {
+            guard record.downloadGeneration == entry.downloadGeneration,
+                current.id == entry.revision, current.response.policy == entry.policy
+            else {
                 throw ReadingError.stale
             }
             var updated = entry
@@ -112,6 +116,7 @@ extension LibraryStore {
                     onlineUpdate: record.onlineChange != nil,
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
+                    downloadGeneration: record.downloadGeneration,
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
                     publisher: record.source.host, policy: current.response.policy, body: current.body?.id,
                     wasFresh: current.response.policy.isFresh(at: date), now: now,

@@ -1396,3 +1396,56 @@ func readerReconnectOfferCannotOpenAReplacementDownload(restored: Bool) async th
     #expect(reader.display.reading == nil && !reader.canRetry)
     #expect(fixture.server.requests.count == count)
 }
+
+@Test(.readerFixture, arguments: [RetryOpening.selected, .library]) @MainActor
+private func readerProgressRetryCannotReplaceARemovedDownload(source: RetryOpening) async throws {
+    let fixture = try await SavedReader([.init(200, body: ReferenceManual.pdf(.original))])
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appending(component: UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: directory) }
+    let local = directory.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: local)
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    reader.checkFocus { true }
+    await reader.openFile(local).value
+    try await #require(reader.remember()).value
+    let origin = try #require(reader.rememberedDocument)
+    try #require(await reader.finishWrites())
+    await reader.checkLibrary()
+    let entry = try #require(reader.library.linkedItems.first)
+
+    // Fail only the page turn. The requested PDF has not started opening
+    // when the reader sees the progress error and another store removes it.
+    let aside = directory.appending(component: "aside")
+    try files.moveItem(at: fixture.root, to: aside)
+    try Data([1]).write(to: fixture.root)
+    try await reader.display.go(to: 2)
+    try #require(await reader.display.progress.flush() == .failed)
+    let position = try #require(reader.display.reading?.anchor)
+    try files.removeItem(at: fixture.root)
+    try files.moveItem(at: aside, to: fixture.root)
+    if source == .selected {
+        try await #require(reader.openRecent(.link(entry))).value
+    } else {
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        try await #require(reader.openEntry(entry, from: token)).value
+    }
+    try #require(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = LibraryStore(root: fixture.root, scope: fixture.scope)
+    let row = try #require(try await store.linkedItems(permit: peer.permit()).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.download, of: row, in: store))
+    try await #require(reader.retry()).value
+    #expect(await reader.finishWrites())
+    #expect(reader.problem == nil && !reader.canRetry && reader.rememberedDocument == origin)
+    #expect(reader.display.reading?.anchor == position && fixture.server.requests.count == 1)
+    #expect(try await store.item(saved.document, permit: peer.permit()).byteCount == 0)
+    let reopened = try await peer.reopenLocal(origin, from: store, using: LocalFiles())
+    #expect(reopened.anchor == position)
+}

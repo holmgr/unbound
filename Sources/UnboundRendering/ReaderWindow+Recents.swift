@@ -17,7 +17,7 @@ extension ReaderWindow {
             return reopenLocal(saved.id)
         case .link(let entry):
             guard library.contains(entry) else { return nil }
-            return reopenLinked(entry.id)
+            return reopenLinked(SavedTarget(entry))
         }
     }
 }

@@ -364,7 +364,7 @@ public final class ReaderWindow: ReadingSurface {
             guard library.contains(entry) else { return nil }
             // Resume the default passage locally. If validation is required,
             // show the host and wait for an explicit Reconnect.
-            request = .linked(SavedTarget(entry.id, restoring: false))
+            request = .linked(SavedTarget(entry))
         }
         if let token {
             // A local reinspection behind the Library yields to an explicit selection.
@@ -399,10 +399,14 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func reopenLinked(_ id: UUID) -> Task<Void, Never>? {
+        reopenLinked(SavedTarget(id, restoring: false))
+    }
+
+    func reopenLinked(_ target: SavedTarget) -> Task<Void, Never>? {
         guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,
             removal.prompt == nil, (try? session.permit()) != nil
         else { return nil }
-        return open(.linked(SavedTarget(id, restoring: false), access: .selected))
+        return open(.linked(target, access: .selected))
     }
 
     public private(set) var savedLaterFailed = false
