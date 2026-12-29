@@ -1,8 +1,9 @@
 import AppKit
+import PDFKit
 import Testing
-import UnboundCore
 import UnboundRendering
 
+@testable import UnboundCore
 @testable import UnboundFixtures
 
 @MainActor private func press(_ id: String, in scene: OrdinaryScene) throws {
@@ -72,6 +73,41 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
         #expect(scene.reader.changes.notice == .none)
         #expect(!scene.reader.isOpening && scene.reader.problem == nil)
         #expect(scene.reader.display.progress.status == .inactive)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    defer { try? FileManager.default.removeItem(at: file) }
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
+        defer { scene.close() }
+        let reader = scene.reader
+        try ReferenceManual.pdf(.original).write(to: file)
+        await reader.openFile(file).value
+        try await reader.display.go(to: 1, mode: .original)
+        try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 1 }
+        let pdf = try #require(scene.child(PDFView.self))
+        let first = try #require(pdf.document?.page(at: 0))
+        let second = try #require(pdf.document?.page(at: 1))
+        try ReferenceManual.pdf(.duplicated).write(to: file, options: .atomic)
+        await reader.changes.check()?.value
+        try await scene.settle { scene.element("change.view") != nil }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.match.1") != nil }
+        try scene.snapshot("original-matches")
+
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        pdf.go(to: first)
+        try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
+        #expect(reader.display.reading?.anchor.page == 1 && reader.display.hasPendingOriginalPosition)
+        #expect(scene.element("change.match.1") == nil && scene.element("change.beginning") == nil)
+        try scene.snapshot("original-update-pending")
+        pdf.go(to: second)
+        try await scene.settle { scene.element("change.match.1") != nil }
+        #expect(!reader.display.hasPendingOriginalPosition && reader.problem == nil)
     }
 }
 

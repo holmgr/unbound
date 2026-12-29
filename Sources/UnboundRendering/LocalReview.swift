@@ -18,7 +18,8 @@ public final class LocalReview: ReadingSurface {
     private var review:
         (display: ReadingPresentation, anchor: SourcePosition, focus: UUID, match: PassageMatch?)?
     private var atReviewedPassage: Bool {
-        guard let review else { return false }
+        // Original may already show a different page before the anchor changes.
+        guard let review, !review.display.hasPendingOriginalPosition else { return false }
         return review.display.reading?.anchor == review.anchor && review.display.focus?.id == review.focus
     }
 

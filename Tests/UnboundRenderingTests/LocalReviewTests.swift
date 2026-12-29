@@ -217,6 +217,34 @@ func localReviewKeepsChoicesThroughRedrawButRechecksThePassageAfterScrolling() a
 }
 
 @Test(.readerFixture) @MainActor
+func localReviewWithholdsChoicesUntilAnOriginalPageTurnSettles() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+
+    // PDFKit has already turned the page. Extraction has not run yet.
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    try #require(reader.display.visiblePage == 0 && reader.display.reading?.anchor == original.anchor)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    try #require(stale == nil)
+
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == first && reader.changes.notice == .available)
+    #expect(reader.display.reading?.revision == original.revision && reader.problem == nil)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    // The top of this PDF page has no quoted text to confirm a match.
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(reader.display.reading?.revision == original.revision && reader.display.reading?.anchor == first)
+}
+
+@Test(.readerFixture) @MainActor
 func localReviewRechecksAQueuedMatchAfterANewSelectionAtTheSameAnchor() async throws {
     let fixture = try await ReviewFixture()
     defer { fixture.remove() }
