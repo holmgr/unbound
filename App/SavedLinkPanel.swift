@@ -20,6 +20,35 @@ struct SavedLinkPanel: View {
     }
 
     var body: some View {
+        Group {
+            // Either copy can lose offline access while the write still needs its review ticket.
+            if reader.isPostponing {
+                ProgressView {
+                    Text("Saving your choice for this window…")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("saved.savingLater")
+            } else {
+                review
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 384)
+        .padding(24)
+        .scrollablePrompt()
+        .task(id: Availability(revision: update.id, reuse: update.reuse, previous: offlineCopy?.reuse)) {
+            await reader.monitorSavedAvailability()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
+            _ in reader.reinspectSavedAvailability()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            reader.reinspectSavedAvailability()
+        }
+    }
+
+    private var review: some View {
         VStack(spacing: 0) {
             Image(systemName: requiresConnection ? "network" : "doc.on.doc")
                 .font(.system(size: 36, weight: .light))
@@ -39,7 +68,7 @@ struct SavedLinkPanel: View {
                     .accessibilityValue(Text(verbatim: host))
                     .accessibilityIdentifier("saved.publisher")
             }
-            if !reader.savedLaterFailed && !reader.isPostponing {
+            if !reader.savedLaterFailed {
                 if let offlineCopy {
                     offlineStatus(offlineCopy)
                 } else if case .offlineUntil = update.reuse {
@@ -102,20 +131,6 @@ struct SavedLinkPanel: View {
                 }
             }
             .padding(.top, 12)
-        }
-        .disabled(reader.isPostponing)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 384)
-        .padding(24)
-        .scrollablePrompt()
-        .task(id: Availability(revision: update.id, reuse: update.reuse, previous: offlineCopy?.reuse)) {
-            await reader.monitorSavedAvailability()
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
-            _ in reader.reinspectSavedAvailability()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
-            reader.reinspectSavedAvailability()
         }
     }
 

@@ -4,6 +4,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @testable import UnboundViews
 
@@ -188,6 +189,120 @@ func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async 
             restored.reader.savedUpdate == nil && restored.element("welcome.link") != nil
         }
         #expect(fixture.server.requests.count == 2)
+    }
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneSavedLinkWithholdsOfflineChoicesWhileSavingLater(previous: Bool) async throws {
+    for dark in [false, true] {
+        let limited = "max-age=120, must-revalidate"
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": limited, "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+                .init(
+                    200, headers: ["Cache-Control": previous ? "no-cache" : limited, "ETag": "\"c\""],
+                    body: ReferenceManual.pdf(.deleted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let writer = fixture.reader
+        let id = writer.session.id.uuidString
+        await writer.link.check()?.value
+        let second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id)
+        try #require(await writer.finishWrites())
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        writer.close()
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+
+        // Hold the store on a peer's setting so Later queues behind it.
+        let held = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        let store = LibraryStore(
+            root: fixture.root, scope: .ordinary, now: { [clock = fixture.clock] in clock.withLock { $0 } },
+            checkpoint: { step in
+                guard step == .willCommitLinkSetting else { return }
+                held.withLock { $0 = true }
+                #expect(release.wait(timeout: .now() + 6) == .success)
+            })
+        let scene = OrdinaryScene(
+            dark: dark, width: 480, height: 420, restoration: .constant(id),
+            client: LinkedLibrary(store: store, route: fixture.server.route))
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { scene.element("saved.verified") != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        let copy = try #require(previous ? offer.previousVersion : offer)
+        try #require(copy.reuse == .offlineUntil(fixture.now.addingTimeInterval(60)))
+        let explanation = try #require(scene.documentValue("saved.explanation"))
+        try #require(explanation.contains(previous ? "previous version offline" : "saved on this Mac"))
+        let peer = WindowSession(scope: .ordinary)
+        defer { peer.close() }
+        let setting = Task {
+            try await store.setUpdates(.manualOnly, for: offer.document, permit: peer.permit())
+        }
+        defer {
+            setting.cancel()
+            release.signal()
+        }
+        try await scene.settle { held.withLock { $0 } }
+        // Keep the task on one path so we can interrupt the queued write and retry it.
+        let interrupted: Task<Void, Never>?
+        if previous {
+            interrupted = reader.postponeSavedUpdate(offer)
+            try #require(interrupted != nil)
+        } else {
+            interrupted = nil
+            try choose("saved.later", in: scene)
+        }
+        func checkSaving() {
+            #expect(reader.isPostponing && reader.savedUpdate?.inspection == offer.inspection)
+            for id in [
+                "saved.title", "saved.explanation", "saved.verified", "saved.laterHint", "saved.viewUpdate",
+                "saved.previous", "saved.resume", "saved.later", "saved.cancel", "welcome.open",
+            ] {
+                #expect(scene.element(id) == nil)
+            }
+            let progress = scene.element("saved.savingLater")
+            #expect(progress?.accessibilityRole?() == .busyIndicator)
+            #expect(progress?.accessibilityLabel?() == "Saving your choice for this window…")
+        }
+        try await scene.settle { reader.isPostponing && scene.element("saved.verified") == nil }
+        checkSaving()
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        try await scene.settle { offer.offlineLifetime == 0 }
+        checkSaving()
+        try scene.snapshot(previous ? "saved-link-saving-later-previous" : "saved-link-saving-later")
+        interrupted?.cancel()
+        release.signal()
+        try await setting.value
+        if let interrupted {
+            await interrupted.value
+            try await scene.settle { reader.savedLaterFailed && scene.element("saved.retryReason") != nil }
+            #expect(scene.element("saved.savingLater") == nil && scene.element("saved.previous") == nil)
+            try scene.checkVisibleButtons(["saved.cancel", "saved.later"])
+            #expect(scene.element("saved.later")?.accessibilityLabel?() == "Try Again")
+            try scene.snapshot("saved-link-later-retry")
+            try choose("saved.later", in: scene)
+        }
+        try await scene.settle { !reader.hasPendingWrites && scene.element("welcome.link") != nil }
+        #expect(scene.element("saved.savingLater") == nil && reader.savedUpdate == nil)
+        #expect(reader.display.reading == nil && reader.problem == nil)
+        scene.reader.close()
+        let restored = fixture.restoredScene()
+        defer { restored.close() }
+        try await restored.settle { restored.element("saved.deferred") != nil }
+        #expect(restored.reader.savedUpdate?.id == offer.id && restored.element("saved.verified") == nil)
+        #expect(fixture.server.requests.count == 3)
     }
 }
 
