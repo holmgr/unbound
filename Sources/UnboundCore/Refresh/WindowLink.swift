@@ -122,18 +122,18 @@ public final class WindowLink: ReadingSurface {
                 } else {
                     _ = try await client.check(document, permit: grant)
                 }
+            } catch is CancellationError {
+                // This subscription can end while another one continues, or
+                // after the worker commits. Inspect the actual outcome below.
             } catch {
-                failure = error is CancellationError ? .interrupted : CheckFailure(error)
+                failure = CheckFailure(error)
             }
             guard let self, self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             if attempted || self.status == .inspecting { await self.inspect()?.value }
             guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             // Even reserving a request can fail, e.g. if the disk is full.
             // Show that failure even when no new attempt could be recorded.
-            // Leaving a shared request does not interrupt the remaining subscribers.
-            if let failure, failure != .interrupted || self.item?.isCheckingPublisher != true {
-                self.failure = failure
-            }
+            if let failure { self.failure = failure }
             self.checkID = nil
             self.checkWork = nil
         }

@@ -162,6 +162,81 @@ func revokingTheWorkerLeavesItsUnacknowledgedAttemptInterrupted(scope: Protectio
 }
 
 @Test(.libraryFixture, arguments: [false, true]) @MainActor
+func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let reader = WindowSession(scope: .ordinary)
+    let other = WindowSession(scope: .ordinary)
+    defer {
+        reader.close()
+        other.close()
+    }
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"a\""), .init(success ? 304 : 404),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let address = try PublisherURL("https://manuals.example.com/current")
+    let opening = try await reader.openLink(address, using: client)
+    let itemBefore = try #require(opening.item)
+    let id = opening.reading.document
+    let grant = try other.permit()
+    let display = ReadingPresentation(session: reader)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: client)
+    try await #require(monitor.attach()).value
+    let observer = CancelOnPublication(session: reader, monitor: monitor)
+    store.changes.observe(observer)
+    dates.advance(60)
+    let pause = CheckPause()
+    let peer = Task { try await client.check(id, permit: grant, progress: pause.stop) }
+    defer {
+        pause.resume()
+        peer.cancel()
+    }
+    try await observeCheck { pause.waiting }
+    let local = try #require(monitor.check())
+    defer { monitor.cancelCheck() }
+    try await observeCheck { await store.checks.subscribers(for: id) == 2 }
+    pause.resume()
+    if success {
+        #expect(try await peer.value == .unchanged)
+    } else {
+        await #expect(throws: TransportFailure.notFound) { try await peer.value }
+    }
+    await local.value
+    try #require(observer.cancelled && local.isCancelled)
+    let item = try #require(monitor.item)
+    #expect(item.lastFailure == (success ? nil : .notFound))
+    #expect(item.verifiedAt == (success ? dates.now : itemBefore.verifiedAt))
+    #expect(monitor.failure == item.lastFailure)
+    #expect(!monitor.publisherCheckInProgress && monitor.canCheck && server.requests.count == 2)
+}
+
+@MainActor private final class CancelOnPublication: LibraryObserver {
+    let session: WindowSession
+    let monitor: WindowLink
+    var cancelled = false
+
+    init(session: WindowSession, monitor: WindowLink) {
+        self.session = session
+        self.monitor = monitor
+    }
+
+    func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
+        cancelled = monitor.isChecking
+        monitor.cancelCheck()
+    }
+
+    func localFileChanged(_ document: UUID, removed: Bool) {}
+    func readingOrderChanged(_ document: UUID) {}
+    func bookmarksChanged(_ document: UUID) {}
+    func downloadLimitChanged() {}
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
 func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
