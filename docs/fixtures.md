@@ -84,4 +84,4 @@ An `ok` line gives page counts by warning, block counts by kind and these measur
 - `hyphens` counts source lines ending in an ASCII hyphen, U+2010 or soft hyphen on pages up to 80,000 characters. Link counts cover local destinations and external URL or remote document actions in link annotations. The survey never follows them. `outline` is 1 for a nonempty embedded outline. Copy-restricted documents report restricted pages and zero content counts.
 - Times are microseconds. `openUS` covers inspection, `firstUS` the first page extraction, `p95US` the nearest-rank 95th percentile of all page extractions and `totalUS` the full analysis including a separate PDFKit source count. These exclude process launch, input transfer and visible rendering.
 
-Review Reader against Original by hand. Keep the synthetic H01–H05 labels and release thresholds unchanged.
+Use the [human review worksheet and scoring rules](testing/survey.md) to compare Reader with Original. Keep the synthetic H01–H05 labels and release thresholds unchanged.
