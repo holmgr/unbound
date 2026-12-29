@@ -289,6 +289,8 @@ func ordinarySceneSavedLinkWithholdsOfflineChoicesWhileSavingLater(previous: Boo
             await interrupted.value
             try await scene.settle { reader.savedLaterFailed && scene.element("saved.retryReason") != nil }
             #expect(scene.element("saved.savingLater") == nil && scene.element("saved.previous") == nil)
+            #expect(scene.element("saved.title")?.accessibilityLabel?() == "Couldn’t save Later")
+            #expect(scene.element("saved.verified") == nil && scene.element("saved.explanation") == nil)
             try scene.checkVisibleButtons(["saved.cancel", "saved.later"])
             #expect(scene.element("saved.later")?.accessibilityLabel?() == "Try Again")
             try scene.snapshot("saved-link-later-retry")

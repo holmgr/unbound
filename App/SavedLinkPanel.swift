@@ -50,11 +50,11 @@ struct SavedLinkPanel: View {
 
     private var review: some View {
         VStack(spacing: 0) {
-            Image(systemName: requiresConnection ? "network" : "doc.on.doc")
+            Image(systemName: symbol)
                 .font(.system(size: 36, weight: .light))
                 .accessibilityHidden(true)
                 .padding(.bottom, 16)
-            Text(title)
+            Text(reader.savedLaterFailed ? "Couldn’t save Later" : title)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(update.isDeferred ? "saved.deferred" : "saved.title")
@@ -84,7 +84,7 @@ struct SavedLinkPanel: View {
                     .accessibilityIdentifier("saved.publisherFailure")
             }
             if reader.savedLaterFailed {
-                Text("Couldn’t save Later. Check your storage, then try again.")
+                Text("Check your storage, then try saving your choice again.")
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .accessibilityIdentifier("saved.retryReason")
@@ -186,6 +186,11 @@ struct SavedLinkPanel: View {
             .controlSize(.large)
             .accessibilityIdentifier("saved.viewUpdate")
         }
+    }
+
+    private var symbol: String {
+        if reader.savedLaterFailed { return "exclamationmark.triangle" }
+        return requiresConnection ? "network" : "doc.on.doc"
     }
 
     private var title: LocalizedStringKey {
