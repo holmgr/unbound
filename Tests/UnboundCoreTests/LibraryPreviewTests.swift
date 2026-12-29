@@ -35,6 +35,27 @@ private final class ActivityClock: WindowClock {
     }
 }
 
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privatePreviewRechecksRevocationAfterConsultingTheDeadline(image: Bool) async throws {
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let clock = ActivityClock()
+    let permit = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let entry = try #require(try await p.store.linkedItems(permit: permit).first)
+    let cover = try #require(try await p.store.inspectPreview(entry, permit: permit).preview)
+    try #require(cover.pageCount != nil && cover.image != nil)
+    clock.armed.withLock { $0 = true }
+    let reading = Task.detached { image ? cover.image != nil : cover.pageCount != nil }
+    defer { reading.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        permit.revoke()
+    }
+    #expect(await reading.value == false)
+    #expect(cover.image == nil && cover.pageCount == nil)
+}
+
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview: Bool, cancel: Bool)
     async throws

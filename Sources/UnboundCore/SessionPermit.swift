@@ -31,11 +31,14 @@ public final class SessionPermit: Sendable {
     }
 
     public func check() throws(ReadingError) {
+        // The window can lock while a worker reads the deadline. Check
+        // the grant afterwards, as storageKey does, without nesting locks.
+        guard deadline?.expired != true else { throw .stale }
         let revoked = state.withLock { state in
             if case .revoked = state.state { return true }
             return false
         }
-        if revoked || deadline?.expired == true { throw .stale }
+        if revoked { throw .stale }
     }
 
     /// Only install immediate cancellation signals. Cleanup runs on the worker that owns the task.
