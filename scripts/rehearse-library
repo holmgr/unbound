@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Build a disposable Library rehearsal outside all SwiftPM and app targets."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def main(args):
+    if args != ["--check"]:
+        print("usage: scripts/rehearse-library --check", file=sys.stderr)
+        return 2
+    os.chdir(Path(__file__).resolve().parents[1])
+    os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    subprocess.run(["swift", "build", "--build-tests", "-c", "debug", "-Xswiftc",
+                    "-warnings-as-errors", "--jobs", "3"], check=True)
+    # The pinned Xcode toolchain emits one SwiftPM object per module.
+    modules = ["UnboundCore", "UnboundRendering", "UnboundFixtures", "UnboundViews"]
+    objects = [f".build/debug/{name}.o" for name in modules]
+    sources = sorted(Path("Tests/Rehearsal/Library").glob("*.swift"))
+    temp = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip()
+    if not temp:
+        return 1
+    with tempfile.TemporaryDirectory(prefix="unbound-library-", dir=temp) as scratch:
+        host = Path(scratch) / "LibraryRehearsal"
+        subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
+                        "-warnings-as-errors", "-I", ".build/debug", *sources, *objects,
+                        "-o", host], check=True)
+        return subprocess.run([host, *args], env=dict(os.environ, TMPDIR=scratch), timeout=45).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("Library rehearsal failed to build, run or clean up.")
