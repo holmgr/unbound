@@ -11,6 +11,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     let text = PassageView(usingTextLayoutManager: true)
     public var onOriginal: ((Int) -> Void)?
     var onPosition: ((SourcePosition) -> Void)?
+    var onSelection: ((SourcePosition) -> Void)?
     var whenSized: ((NativeReader) -> Void)?
     var onViewportChange: (() -> Void)?
     private var lastOrigin: NSPoint = .zero
@@ -210,14 +211,15 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     }
 
     public func textViewDidChangeSelection(_ notification: Notification) {
-        guard !aligningViewport, let onPosition, text.selectedRange().length > 0,
+        guard !aligningViewport, let select = onSelection ?? onPosition, text.selectedRange().length > 0,
             let position = selectionStart
         else { return }
-        onPosition(position)
+        select(position)
     }
 
     public func clearReading() {
         onPosition = nil
+        onSelection = nil
         onViewportChange = nil
         whenSized = nil
         slice = nil

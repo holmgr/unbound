@@ -92,6 +92,22 @@ private final class ViewportReporter {
     private var trailing: Observation?
     private var work: Task<Void, Never>?
 
+    func select(
+        _ position: SourcePosition, from focus: ReadingFocus,
+        in display: ReadingPresentation, failure: () -> Void
+    ) {
+        guard display.focus?.id == focus.id else { return }
+        // An older queued clip change cannot replace a selection made now.
+        next = nil
+        do {
+            try display.selectInReader(position, from: focus)
+        } catch is CancellationError {
+        } catch ReadingError.stale {
+        } catch {
+            if display.focus?.id == focus.id { failure() }
+        }
+    }
+
     func report(
         _ position: SourcePosition, from focus: ReadingFocus,
         to display: ReadingPresentation, failure: @escaping () -> Void
@@ -190,6 +206,7 @@ private struct TextSurface: NSViewRepresentable {
 
     private func update(_ view: NativeReader, state: Coordinator) {
         view.onPosition = nil
+        view.onSelection = nil
         view.onViewportChange = nil
         view.onOriginal = link
         let layout = Layout(pages: slice.pages, style: style, scheme: scheme, stronger: stronger)
@@ -205,6 +222,9 @@ private struct TextSurface: NSViewRepresentable {
             }
             view.onPosition = { [weak reporter = state.reporter] position in
                 reporter?.report(position, from: focus, to: display, failure: failure)
+            }
+            view.onSelection = { [weak reporter = state.reporter] position in
+                reporter?.select(position, from: focus, in: display, failure: failure)
             }
             state.keyboard.update(wantsFocus, target: view.text, owner: session, revision: slice.revision)
             if !expanding, slice.pages.upperBound < (display.reading?.summary.pageCount ?? 0) {

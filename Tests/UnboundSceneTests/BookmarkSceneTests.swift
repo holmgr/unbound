@@ -1,10 +1,10 @@
 import AppKit
 import PDFKit
 import Testing
-import UnboundCore
 import UnboundFixtures
 import UnboundRendering
 
+@testable import UnboundCore
 @testable import UnboundViews
 
 @MainActor private final class BookmarkScene {
@@ -292,6 +292,65 @@ func ordinarySceneBookmarksKeepFindFromMovingThePageUnderConsent(adding: Bool) a
     try press("done", in: scene)
     let text = try #require(scene.child(NSTextView.self))
     try await scene.settle { scene.window.firstResponder === text }
+}
+
+@Test(.hostedScene) @MainActor
+func quickBookmarkCapturesTheVisibleReaderSelectionWithoutYielding() async throws {
+    let fixture = try await BookmarkScene(dark: false)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let canvas = try #require(fixture.scene.child(NativeReader.self))
+    let text = try #require(fixture.scene.child(NSTextView.self))
+    for phrase in ["upward arrow", "station log"] {
+        let before = try #require(reader.display.reading?.anchor)
+        let range = (text.string as NSString).range(of: phrase)
+        try #require(range.location != NSNotFound && reader.canAddBookmark)
+        text.setSelectedRange(range)
+        let selected = try #require(canvas.selectionStart)
+        try #require(selected != before)
+        // The text and its source coordinates are already on screen.
+        let saving = try #require(reader.addBookmark())
+        await saving.value
+        let entries = try await reader.session.bookmarks(in: fixture.store)
+        #expect(entries.contains { $0.position == selected })
+        #expect(reader.display.reading?.anchor == selected)
+        #expect(canvas.selectionStart == selected)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func quickBookmarkUsesAnAlreadyDrawnPassageWhileReaderExpands() async throws {
+    let fixture = try await BookmarkScene(dark: true)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let scene = fixture.scene
+    await reader.remember()?.value
+    try await reader.display.setMode(.original)
+    try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 1 }
+    let returning: Task<Void, any Error>
+    let saving: Task<Void, Never>
+    let selected: SourcePosition
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        returning = Task { try await reader.display.setMode(.reader) }
+        try await scene.settle {
+            reader.display.isExpanding && scene.child(NativeReader.self)?.selectionStart?.page == 1
+        }
+        let text = try #require(scene.child(NSTextView.self))
+        let range = (text.string as NSString).range(of: "upward arrow")
+        try #require(range.location != NSNotFound)
+        text.setSelectedRange(range)
+        selected = try #require(scene.child(NativeReader.self)?.selectionStart)
+        saving = try #require(reader.addBookmark())
+        #expect(reader.display.reading?.anchor == selected)
+    }
+    try await returning.value
+    await saving.value
+    let entries = try await reader.session.bookmarks(in: fixture.store)
+    #expect(entries.count == 1 && entries.first?.position == selected)
+    #expect(reader.display.reading?.anchor == selected)
 }
 
 @Test(.hostedScene) @MainActor

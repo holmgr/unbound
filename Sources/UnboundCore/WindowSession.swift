@@ -454,6 +454,19 @@ public final class WindowSession {
         return current
     }
 
+    func selectInReader(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        guard try perform(.copy).mode == .reader, !editingBlocked, let content,
+            let page = try read(slice).sourcePages.first(where: { $0.index == position.page })
+        else { throw .stale }
+        guard page.contains(position) else { throw .invalidPosition }
+        navigation = UUID()
+        content.reading.page = page
+        content.reading.anchor = position
+        return content.reading
+    }
+
     /// A passive viewport observation also uses .move and must not cancel a jump.
     func selectInOriginal(_ position: SourcePosition, for revision: UUID) throws(ReadingError)
         -> ReadingSnapshot

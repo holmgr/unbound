@@ -180,6 +180,16 @@ extension ReadingPresentation {
         focus = ReadingFocus(position: reading.anchor, match: match)
     }
 
+    /// The displayed Reader slice already maps the selected text. Publish
+    /// that anchor before an immediate bookmark or close can capture the old one.
+    package func selectInReader(_ position: SourcePosition, from origin: ReadingFocus) throws {
+        let current = try session.perform(.copy)
+        try validate(current, from: origin)
+        guard current.mode == .reader, let slice else { throw ReadingError.stale }
+        defer { realignDuringRemoval(from: origin) }
+        reading = try session.selectInReader(position, within: slice)
+    }
+
     /// An explicit selection supersedes Find and the warning return even when
     /// its first character hasn't changed. PDFKit already shows the new range.
     package func selectInOriginal(_ position: SourcePosition, from origin: ReadingFocus) throws
