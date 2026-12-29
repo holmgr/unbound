@@ -16,7 +16,7 @@ public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugString
         -> UUID?
     {
         try validate(in: session)
-        let document = try await store.linkedDocument(for: source, permit: grant)
+        let document = try await store.approvedDocument(self)
         try validate(in: session)
         try Task.checkCancellation()
         return document
@@ -24,6 +24,18 @@ public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugString
 
     @MainActor public func validate(in session: WindowSession) throws(ReadingError) {
         try session.validate(grant)
+    }
+}
+
+extension LibraryStore {
+    package func accepts(_ input: ApprovedLink, permit: SessionPermit) -> Bool {
+        guard input.grant === permit, (try? permit.require(scope)) != nil else { return false }
+        return input.approval.isCurrent(in: files)
+    }
+
+    fileprivate func approvedDocument(_ input: ApprovedLink) throws -> UUID? {
+        guard accepts(input, permit: input.grant) else { throw ReadingError.stale }
+        return try linkedDocument(for: input.source, permit: input.grant)
     }
 }
 

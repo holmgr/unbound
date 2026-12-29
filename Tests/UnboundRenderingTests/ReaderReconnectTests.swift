@@ -883,6 +883,120 @@ private enum CachedOpening: CaseIterable { case repeatedAddress, library, restor
     #expect(try await store.linkedItems(permit: grant).isEmpty)
 }
 
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerProgressRetrySavesOnlyTheDisplayedFileAfterForgettingTheSubmittedURL(
+    scope: Protection, sameStore: Bool
+) async throws {
+    try await retrySavedURLAfterFailedProgress(scope, forgetting: true, sameStore: sameStore)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerProgressRetryOpensTheSubmittedURLWhileItsSavedLinkSurvives(
+    scope: Protection, needsValidation: Bool
+) async throws {
+    try await retrySavedURLAfterFailedProgress(scope, forgetting: false, needsValidation: needsValidation)
+}
+
+@MainActor private func retrySavedURLAfterFailedProgress(
+    _ scope: Protection, forgetting: Bool, sameStore: Bool = true, needsValidation: Bool = false
+) async throws {
+    // A second successful response would let a stale approval register the forgotten link again.
+    let response: LocalPublisher.Reply =
+        needsValidation
+        ? .init(304) : .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.deleted))
+    let fixture = try await SavedReader(
+        [response], scope: scope, policy: needsValidation ? "no-cache" : "public")
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appending(component: UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: file)
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = try #require(reader.library.store)
+    let grant = try reader.session.permit()
+    reader.checkFocus { true }
+    await reader.openFile(file).value
+    try await #require(reader.remember()).value
+    let local = try #require(reader.rememberedDocument)
+    try #require(local != saved.document && reader.display.reading?.anchor.page == 0)
+    try #require(await reader.finishWrites())
+
+    // Keep the PDF accessible. Fail only the page turn, then restore the
+    // catalog before the reader approves the already registered address.
+    let aside = directory.appending(component: "aside")
+    try files.moveItem(at: fixture.root, to: aside)
+    try Data([1]).write(to: fixture.root)
+    try await reader.display.go(to: 2)
+    try #require(await reader.display.progress.flush() == .failed)
+    let position = try #require(reader.display.reading?.anchor)
+    let focus = try #require(reader.display.focus?.id)
+    try #require(position.page == 2 && reader.hasPendingWrites)
+    try files.removeItem(at: fixture.root)
+    try files.moveItem(at: aside, to: fixture.root)
+    let prior = try #require(try await store.localItems(permit: grant).first)
+    try #require(prior.id == local && prior.position?.page == 1)
+    let source = try PublisherURL(fixture.address)
+    try #require(try await store.linkedDocument(for: source, permit: grant) == saved.document)
+    let access = try await store.item(saved.document, permit: grant)
+    try #require(access.revision == saved.revision)
+    try #require(access.reuse == (needsValidation ? .connectionRequired : .offline))
+
+    let draft = try #require(reader.enterLink(fixture.address))
+    try draft.choose(.manualOnly)
+    try await #require(reader.submitLink(draft)).value
+    try #require(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
+    try #require(reader.rememberedDocument == local && reader.display.focus?.id == focus)
+    try #require(reader.submitLink(draft) == nil && reader.display.reading?.anchor == position)
+    try #require(fixture.server.activity.routed == 1 && fixture.server.requests.count == 1)
+    if forgetting {
+        // A different store shares the catalog but has no window notifications.
+        let writer = sameStore ? store : LibraryStore(root: fixture.root, scope: scope)
+        let entry = try #require(try await writer.linkedItems(permit: peer.permit()).first)
+        try #require(entry.id == saved.document)
+        try await peer.confirmRemoval(peer.reviewRemoval(.link, of: entry, in: writer))
+        try #require(try await store.linkedDocument(for: source, permit: grant) == nil)
+        if !sameStore {
+            // Failing to save again must preserve the edit without renewing
+            // approval or treating unavailable storage as an unknown URL.
+            try files.moveItem(at: fixture.root, to: aside)
+            try Data([1]).write(to: fixture.root)
+            try await #require(reader.retry()).value
+            #expect(reader.problem == .progress && reader.hasPendingWrites)
+            #expect(reader.display.reading?.anchor == position && fixture.server.activity.routed == 1)
+            try files.removeItem(at: fixture.root)
+            try files.moveItem(at: aside, to: fixture.root)
+        }
+    }
+
+    #expect(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
+    try await #require(reader.retry()).value
+    #expect(await reader.finishWrites())
+    try reader.session.validate(grant)
+    #expect(reader.problem == nil && !reader.canRetry && !reader.hasPendingWrites)
+    #expect(fixture.server.activity.routed == (needsValidation ? 2 : 1))
+    #expect(fixture.server.requests.count == (needsValidation ? 2 : 1))
+    let shown = try #require(reader.display.reading)
+    let registered = try await store.linkedDocument(for: source, permit: grant)
+    if forgetting {
+        #expect(reader.rememberedDocument == local && shown.anchor == position)
+        #expect(reader.display.focus?.id == focus && reader.changes.isMonitoring)
+        #expect(registered == nil)
+    } else {
+        #expect(shown.origin == .linked && shown.document == saved.document)
+        #expect(shown.revision == saved.revision && shown.anchor == saved.anchor)
+        #expect(registered == saved.document)
+        if needsValidation { #expect(fixture.server.requests.last?.fields["if-none-match"] == "\"a\"") }
+    }
+    let reopened = try await peer.reopenLocal(local, from: store, using: LocalFiles())
+    #expect(reopened.anchor == position)
+}
+
 @Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bool) async throws {
     let fixture = try await SavedReader([.init(404)])

@@ -995,6 +995,15 @@ public final class ReaderWindow: ReadingSurface {
             let recovery = await source?.linkRecovery(
                 failure, session: session, store: store, permit: grant, openingHost: openingHost)
         {
+            // Forget can commit before a submitted address gets an identity,
+            // or during recovery. Keep the saved edit and retire only the
+            // superseded destination, even if the URL was registered again.
+            if case .publisher(let input) = source, let store,
+                !(await store.accepts(input, permit: grant))
+            {
+                if request == id { session.cancelOpen() }
+                return
+            }
             guard request == id, (try? session.validate(grant)) != nil else { return }
             reconnectHost = recovery.host
             problem = recovery.problem
