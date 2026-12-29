@@ -12,6 +12,10 @@ SCENES = (
     "ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction",
     "ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank",
     "ordinarySceneFindNavigatesTheWholeManualInANarrowWindow",
+    "privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState",
+    "privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock",
+    "privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock",
+    "privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits",
 )
 MODULES = ("UnboundCoreTests", "UnboundRenderingTests")
 SELECT = (r"^(" + "|".join(MODULES) + r")\.|^UnboundSceneTests\.([^/]+/)?("

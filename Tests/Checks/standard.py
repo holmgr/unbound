@@ -28,6 +28,19 @@ class StandardChecks(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.runner["expected"](partial)
 
+    def test_lock_checks_are_selected_and_must_all_be_present(self):
+        for name in (
+            "privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState",
+            "privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock",
+            "privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock",
+            "privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits",
+        ):
+            with self.subTest(name=name):
+                case = f"UnboundSceneTests.Group/{name}()"
+                self.assertRegex(case, self.runner["SELECT"])
+                with self.assertRaises(SystemExit):
+                    self.runner["expected"]([item for item in self.inventory if item != case])
+
     def test_discovery_cannot_silently_skip_and_does_not_forward_output(self):
         with tempfile.TemporaryDirectory() as work:
             fake = Path(work) / "driver.py"
@@ -105,11 +118,11 @@ UnboundRenderingTests.newCase()
 {inventory}
 EOF
 """)
-        self.stub("scripts/test-swift", """
+        self.stub("scripts/test-swift", f"""
 for marker in listed compiled lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
 do test -f "$marker"; done
 touch testing
-for n in 1 1 4; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
+for n in 1 1 {len(scenes)}; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
 """)
 
     def stub(self, name, body):
