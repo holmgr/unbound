@@ -67,3 +67,30 @@ done
 ```
 
 The driver cases above passed on the removal changes. Scoped strict formatting, Markdown and diff checks passed. All fixtures were synthetic. Earlier failed runs remain recorded.
+
+## 29 December 2026 · M4 passage and offline review
+
+Same environment and isolation as the baseline. The [six journeys](issue-38.md) now have a guide, a reproducible fixture generator and a dry run through `2738005`. See [the integrated fixture diagnostics](issue-31.md#29-december-2026--m4-integration) for the open intermittent network investigation.
+
+- **R4.** A surviving duplicate with both neighboring paragraphs changed still moved the reader when headings agreed or were absent. Thirteen assertions failed in the implementation checkout. `872d431` asks the reader to choose. The 64-hit limit still counts rejected matches. Integrated tests passed 74 cases and five scenarios. A legitimate edit to both neighbors can require a decision.
+- **R2.** At `cae2236`, rollback cleared Later for the unrelated pending publisher version. Four assertions and the separate-process `offline-version` check failed. `c9293c6` preserves Later in that window through rollback and restart, including an online-only change. A different window stays independent and the next update supersedes the choice. Passed 80 tests, six scenarios and both restart contract checks.
+- **R2.** Malformed HTTP 200 and download-limit failures hid the older offline action. The first limit fixture could fit after reclaiming history. Using the scale manual forced rejection without evicting anything. Four assertions failed before `7277cbd`. The current review now shows the specific failure, invalidates the old offers and allows a previous version with no additional request. The 404 and 304 controls remain. Passed 72 tests and four scenarios. Inspected both errors at 480 × 420 in Light and Dark.
+- **R2.** `d2b5cde` offers the exact previous position only to the window with the departure. The negative control was a second window without its own departure. Before the fix the scene reported 16 issues and four rendering assertions failed. Passed 66 tests and four scenarios with explicit page index 1, UTF-16 offset 334, stale choices and injected lock. Inspected both appearances, including online and malformed responses.
+- **R2.** The previous version’s verification time obscured its deadline. After correcting an invalid test action, all four wake and clock-change cases exposed stale promises. `b382985` removed the expired actions while retaining a separate publisher choice. Passed 78 tests and five scenarios. Timer cancellation, clock reversal, deadline equality, passage choices, both appearances and both protection scopes are covered. The two ordinary deadline and expired states were inspected in Light and Dark. Native input and spoken output remain pending.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedUpdateTests|SavedActivationTests|RollbackTests|RevisionActivationTests|RevisionChoiceTests|ReturningPublisherTests|OnlineOpeningTests|DownloadRetentionTests|ReaderRevisionTests|ReaderReconnectTests|SavedReviewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests|LibraryStorageSceneTests|ReaderRecheckTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests|CachePolicyTests|LinkStatusTests'
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneOfflineRecovery
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart linked-online linked-storage lease-restart policy-restart
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+python3 Tests/Driver/contract.py .build/debug/unbound-driver DriverContract.test_offline_version_restart_preserves_a_pending_online_update DriverContract.test_discovery_and_locked_access
+```
+
+**Hold at `b382985`.** An independent recheck confirmed the targeted fixes by inspection. Four additional cases need investigation. A single comparable neighbor can contradict the only surviving quote. A queued verification can outlive the reader’s decision. A publisher copy can expire with an eligible previous version, or a previous version can expire with another retained one. Peer policy or budget changes can invalidate an offline claim before the reader acts. Keep consent, activation and the release gate separate.
