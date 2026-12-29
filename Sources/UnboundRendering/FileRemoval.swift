@@ -7,14 +7,16 @@ public final class FileRemoval {
     public struct Prompt: Identifiable {
         public let id = UUID()
         public let document: UUID
-        public let name: String?
+        public var name: String? { review?.name }
+        fileprivate var review: LocalRemoval?
     }
+    public enum State { case checking, ready, unavailable, removing, failed, changed }
     public private(set) var prompt: Prompt?
-    public private(set) var failed = false
-    public private(set) var isRemoving = false
+    public private(set) var state: State?
+    public var failed: Bool { state == .failed || state == .changed }
+    public var isRemoving: Bool { state == .removing }
     private let session: WindowSession
     private let store: LibraryStore?
-    @ObservationIgnored private var grant: SessionPermit?
     @ObservationIgnored private var work: Task<Void, Never>?
 
     init(session: WindowSession, store: LibraryStore?) {
@@ -22,39 +24,55 @@ public final class FileRemoval {
         self.store = store
     }
 
-    func request(_ document: UUID, name: String?) -> UUID? {
+    func request(_ document: UUID) -> Task<Void, Never>? {
         guard prompt == nil, !isRemoving, let store, session.scope == store.scope,
             let permit = try? session.permit()
         else { return nil }
-        grant = permit
-        let question = Prompt(document: document, name: name)
+        let question = Prompt(document: document)
         prompt = question
-        return question.id
+        state = .checking
+        let task = Task { [weak self, session] in
+            do {
+                try session.validate(permit)
+                let review = try await session.reviewLocalRemoval(document, in: store)
+                guard let self, self.prompt?.id == question.id else { return }
+                self.prompt?.review = review
+                self.state = .ready
+            } catch {
+                guard let self, self.prompt?.id == question.id,
+                    (try? session.validate(permit)) != nil
+                else { return }
+                self.state = .unavailable
+            }
+            self?.work = nil
+        }
+        work = task
+        return task
     }
 
     public func cancel() {
         guard !isRemoving else { return }
-        reset()
+        clear()
     }
 
     @discardableResult
     public func confirm(_ token: UUID) -> Task<Void, Never>? {
-        guard !isRemoving, let document = prompt?.document, prompt?.id == token, let store,
-            let grant, (try? session.validate(grant)) != nil
+        guard state == .ready || state == .failed, prompt?.id == token, let review = prompt?.review,
+            let grant = try? session.permit()
         else { return nil }
-        isRemoving = true
-        failed = false
+        state = .removing
         let task = Task { [weak self, session] in
             guard let self, self.prompt?.id == token else { return }
             do {
-                try session.validate(grant)
-                try await session.forgetLocal(document, in: store)
+                try await session.confirmRemoval(review)
                 if self.prompt?.id == token { self.reset() }
             } catch {
                 guard self.prompt?.id == token, (try? session.validate(grant)) != nil else { return }
                 self.work = nil
-                self.isRemoving = false
-                self.failed = true
+                switch error {
+                case ReadingError.stale, StorageFailure.notFound: self.state = .changed
+                default: self.state = .failed
+                }
             }
         }
         work = task
@@ -62,7 +80,7 @@ public final class FileRemoval {
     }
 
     func finish() async -> Bool {
-        guard let work else { return true }
+        guard isRemoving, let work else { return true }
         await work.value
         return !failed
     }
@@ -77,10 +95,8 @@ public final class FileRemoval {
     }
 
     private func reset() {
-        grant = nil
         work = nil
         prompt = nil
-        isRemoving = false
-        failed = false
+        state = nil
     }
 }

@@ -311,14 +311,13 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     @discardableResult
-    public func requestRemoval(_ document: UUID) -> UUID? {
+    public func requestRemoval(_ document: UUID) -> Task<Void, Never>? {
         guard !isOpening, !isRemembering, management.id == nil, storage.id == nil, bookmarks.id == nil,
             !bookmarks.hasPendingWrites
         else { return nil }
         let item = localItems.first { $0.id == document }
         guard item != nil || rememberedDocument == document || relinkTarget == document else { return nil }
-        return removal.request(
-            document, name: item?.name ?? (rememberedDocument == document ? display.fileName : nil))
+        return removal.request(document)
     }
 
     @discardableResult

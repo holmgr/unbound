@@ -29,6 +29,8 @@ Use SQLite for transactional metadata and immutable managed files for eligible l
 
 Browsing never resolves a file grant, contacts a publisher or writes a thumbnail. The store invalidates a document's listing on removal or policy and body changes. A reused cell, expired grant or changed revision must discard late results. Lock also clears the search editor and per-window choices.
 
+Forget PDF and Forget Link bind confirmation to the reviewing window’s authorization and a snapshot of the saved record and personal bookmarks. Compare the authenticated payloads again inside the deletion transaction, including on retry. A change requires a new review. Forget PDF reads the saved filename without resolving the grant or touching the source file.
+
 ## Review follow-through
 
 Both preimplementation reviews are incorporated in these rules. Multi-window closure and external replacement are covered by 001. Both renderer prototypes, private file staging and password fallback are gated by 002. Expiry and restricted revisions are covered by 003. Real relaunch tests are in 004. Extraction scores, controlled HTTPS, private evidence restrictions, conditional export checks and reference-work usability trials are in TESTING.md.

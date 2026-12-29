@@ -1255,7 +1255,7 @@ func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     #expect(reader.openDocument(chosen, from: token) == nil)
     if removeReturnedDocument {
         #expect(list.results.map(\.id) == [ids[1], ids[3], ids[2], ids[0]])
-        try await p.reader.session.forgetLocal(ids[1], in: p.store)
+        try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(ids[1], in: p.store))
         try await p.waitForList { list.results.count == 3 }
         #expect(list.selected(in: list.results) == ids[3])
         #expect(reader.libraryID == fresh && p.server.requests.isEmpty)
@@ -1263,12 +1263,12 @@ func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     }
     #expect(reader.browse(.select(ids[3]), from: fresh))
     #expect(reader.dismissLibrary(fresh))
-    try await p.reader.session.forgetLocal(ids[3], in: p.store)
+    try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(ids[3], in: p.store))
     reader.showLibrary()
     try await p.waitForList { list.results.count == 3 }
     #expect(list.selected(in: list.results) == ids[2])
     for id in [ids[2], ids[1], ids[0]] {
-        try await p.reader.session.forgetLocal(id, in: p.store)
+        try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(id, in: p.store))
     }
     try await p.waitForList { list.results.isEmpty }
     #expect(list.hasSelection && list.selected(in: list.results) == nil)

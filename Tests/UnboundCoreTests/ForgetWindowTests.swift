@@ -27,7 +27,7 @@ func forgetWindowClosesEverySavedCopyEvenIfTheSourceIsGoneButKeepsIndependentRea
     try await display.presentCurrent()
     let monitor = try await owner.monitorLocal(using: files) { _ in }
     try FileManager.default.removeItem(at: file)
-    try await other.forgetLocal(document, in: store)
+    try await other.confirmRemoval(other.reviewLocalRemoval(document, in: store))
     #expect(try await store.localItems(permit: owner.permit()).isEmpty)
     #expect(try await owner.destination(in: store) == nil)
     #expect(throws: ReadingError.empty) { try owner.originalBytes(for: first.revision) }
@@ -63,7 +63,9 @@ func forgetWindowRevocationNotifiesPeersOnlyIfTheTransactionCommitted(_ stop: St
     try await owner.openFile(file, using: files)
     let document = try await owner.rememberLocal(in: store, using: files)
     try await other.reopenLocal(document, from: store, using: files)
-    await #expect(throws: ReadingError.stale) { try await owner.forgetLocal(document, in: store) }
+    await #expect(throws: ReadingError.stale) {
+        try await owner.confirmRemoval(owner.reviewLocalRemoval(document, in: store))
+    }
     let deleted = stop == .committedRemoval
     let hasPage = (try? other.perform(.inspect)) != nil
     let hasRecord = try await store.localItems(permit: other.permit()).count == 1

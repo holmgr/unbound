@@ -34,8 +34,8 @@ func ordinarySceneRemovalExposesAConfirmationActionForMissingPDFs() async throws
     scene.reader.removal.cancel()
 }
 
-@Test(.hostedScene) @MainActor
-func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure(changed: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -52,9 +52,10 @@ func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() a
         try ReferenceManual.pdf(.original).write(to: file)
         await reader.openFile(file).value
         await reader.remember()?.value
-        await reader.addBookmark()?.value
+        if !changed { await reader.addBookmark()?.value }
         let document = try #require(reader.rememberedDocument)
-        let token = try #require(reader.requestRemoval(document))
+        await reader.requestRemoval(document)?.value
+        let token = try #require(reader.removal.prompt?.id)
         let sheet = NSHostingView(
             rootView: ForgetFile(removal: reader.removal, token: token)
                 .environment(\.accessibilityEnabled, true)
@@ -100,9 +101,22 @@ func ordinarySceneRemovalShowsTheSpecificPDFAndAllowsRetryAfterAWriteFailure() a
         #expect(changes > 200)
         try FileManager.default.removeItem(at: root)
         try FileManager.default.moveItem(at: moved, to: root)
+        if changed {
+            try await reader.session.addBookmark(in: store)
+        }
         let retry = try #require(element("forget.confirm"))
         #expect(retry.accessibilityLabel?() == "Try Again")
         #expect(retry.accessibilityPerformPress?() == true)
+        if changed {
+            try await scene.settle { element("forget.changed") != nil && element("forget.confirm") == nil }
+            #expect(try await reader.session.bookmarks(in: store).count == 1)
+            #expect(reader.rememberedDocument == document)
+            try scene.snapshot("forget-changed", of: sheet)
+            let cancel = try #require(element("forget.cancel"))
+            #expect(cancel.accessibilityPerformPress?() == true)
+            try await scene.settle { reader.removal.prompt == nil }
+            continue
+        }
         try await scene.settle { reader.removal.prompt == nil && reader.display.reading == nil }
         #expect(reader.localItems.isEmpty && FileManager.default.fileExists(atPath: file.path))
     }

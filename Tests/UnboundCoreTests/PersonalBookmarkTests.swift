@@ -56,7 +56,7 @@ func personalBookmarksSurviveColdOpenAndOnlyForgetWithTheRememberedPDF(scope: Pr
     let current = try #require(restored.first)
     try await next.removeBookmark(current, in: cold)
     #expect(try await next.bookmarks(in: cold).map(\.id) == [first.id])
-    try await next.forgetLocal(id, in: cold)
+    try await next.confirmRemoval(next.reviewLocalRemoval(id, in: cold))
     #expect(try await cold.recover(permit: next.permit()).interrupted == 0)
     #expect(try Data(contentsOf: file) == bytes)
     let hasText = try space.files.contains {

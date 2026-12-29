@@ -79,7 +79,7 @@ func ordinarySceneForgettingFromAnotherWindowClearsTheRestorationTokenAndList() 
     try await scene.settle { value.value == scene.reader.session.id.uuidString }
     let document = try #require(scene.reader.display.progress.document)
     let other = WindowSession(scope: .ordinary)
-    try await other.forgetLocal(document, in: store)
+    try await other.confirmRemoval(other.reviewLocalRemoval(document, in: store))
     try await scene.settle { scene.element("welcome.open") != nil }
     #expect(value.value == nil)
     #expect(scene.element("resume.file.0") == nil && scene.child(NativeReader.self) == nil)

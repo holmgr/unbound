@@ -194,7 +194,7 @@ func libraryPreviewEndsOnlyTheRemovedDocumentsAuthorization() async throws {
     #expect(downloaded.image == nil && downloaded.pageCount == nil)
     #expect(open.image != nil && open.pageCount == 4)
     #expect(try owner.perform(.inspect).document == local.id)
-    try await owner.forgetLocal(local.id, in: store)
+    try await owner.confirmRemoval(owner.reviewLocalRemoval(local.id, in: store))
     #expect(open.image == nil && open.pageCount == nil)
     #expect(throws: ReadingError.empty) { try owner.perform(.inspect) }
 }

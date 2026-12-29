@@ -1,6 +1,28 @@
+import CryptoKit
 import Foundation
 
+/// One window's review of the saved file and the personal bookmarks it would lose.
+public struct LocalRemoval: Sendable {
+    public let document: UUID
+    public var name: String? { (try? permit.check()) == nil ? nil : filename }
+    fileprivate let filename: String
+    fileprivate let store: LibraryStore
+    fileprivate let permit: SessionPermit
+    fileprivate let version: Data
+}
+
 extension CatalogDatabase {
+    // Hash the authenticated payloads as stored. Re-encoding the revision
+    // history could change dictionary order even without a new edit.
+    fileprivate func localVersion(_ id: UUID) throws -> Data {
+        guard let data = try read(id, kind: .local) else { throw StorageFailure.notFound }
+        var version = Data(SHA256.hash(data: data))
+        if let marks = try read(id, kind: .bookmarks) {
+            version.append(contentsOf: SHA256.hash(data: marks))
+        }
+        return version
+    }
+
     /// These rows are shared by local and linked documents. Authenticate each
     /// value before removing only the destinations and save markers for this ID.
     func removeReferences(to destination: WindowDestination) throws {
@@ -30,9 +52,20 @@ extension CatalogDatabase {
 }
 
 extension LibraryStore {
+    fileprivate func reviewLocalRemoval(_ document: UUID, permit: SessionPermit) throws -> LocalRemoval {
+        try CatalogDatabase.transaction(files, .read, permit: permit) { db in
+            let file = try db.local(document)
+            return LocalRemoval(
+                document: document, filename: file.name, store: self, permit: permit,
+                version: try db.localVersion(document))
+        }
+    }
+
     /// Never resolve a bookmark or touch a user file to forget it. Unavailable
     /// files must be just as removable as files the reader can still open.
-    func eraseLocal(_ document: UUID, permit: SessionPermit) async throws {
+    fileprivate func eraseLocal(_ removal: LocalRemoval) async throws {
+        let document = removal.document
+        let permit = removal.permit
         var committed = false
         do {
             let didCommit = { [checkpoint] in
@@ -40,7 +73,7 @@ extension LibraryStore {
                 checkpoint(.committedRemoval)
             }
             try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: didCommit) { db in
-                _ = try db.local(document)
+                guard try db.localVersion(document) == removal.version else { throw ReadingError.stale }
                 try db.removeReferences(to: .local(document))
                 try db.remove(document, kind: .local)
                 checkpoint(.willCommitRemoval)
@@ -56,9 +89,16 @@ extension LibraryStore {
 }
 
 extension WindowSession {
-    public func forgetLocal(_ document: UUID, in store: LibraryStore) async throws {
+    public func reviewLocalRemoval(_ document: UUID, in store: LibraryStore) async throws -> LocalRemoval {
         let grant = try permit()
-        try await store.eraseLocal(document, permit: grant)
+        let removal = try await store.reviewLocalRemoval(document, permit: grant)
         try validate(grant)
+        return removal
+    }
+
+    public func confirmRemoval(_ removal: LocalRemoval) async throws {
+        try validate(removal.permit)
+        try await removal.store.eraseLocal(removal)
+        try validate(removal.permit)
     }
 }

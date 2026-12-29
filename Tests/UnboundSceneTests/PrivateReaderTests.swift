@@ -312,7 +312,7 @@ func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool
     #expect(reader.removal.prompt == nil)
     if forget {
         try #require(host.press("library.forget.4"))
-        try await host.settle { reader.removal.prompt?.document == oldest }
+        try await host.settle { reader.removal.prompt?.document == oldest && reader.removal.state == .ready }
         let token = try #require(reader.removal.prompt?.id)
         await reader.removal.confirm(token)?.value
         try await host.settle { reader.localItems.count == 4 && host.element("library.open.4") == nil }

@@ -32,7 +32,21 @@ struct ForgetFile: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
                 .accessibilityIdentifier("forget.explanation")
-                if removal.failed {
+                if removal.state == .changed {
+                    Label(
+                        "The saved information changed. Cancel and review this PDF again before forgetting it.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("forget.changed")
+                } else if removal.state == .unavailable {
+                    Label(
+                        "Couldn’t load the saved information. Cancel and try again.",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("forget.unavailable")
+                } else if removal.failed {
                     Label(
                         "Couldn’t remove the saved information. Check available storage and try again.",
                         systemImage: "exclamationmark.triangle"
@@ -41,18 +55,22 @@ struct ForgetFile: View {
                     .accessibilityIdentifier("forget.failure")
                 }
                 HStack {
-                    if removal.isRemoving {
+                    if removal.state == .checking {
+                        ProgressView().controlSize(.small).accessibilityLabel("Checking saved information")
+                    } else if removal.isRemoving {
                         ProgressView().controlSize(.small).accessibilityLabel("Forgetting PDF")
                     }
                     Spacer()
                     CancelRemoval { removal.cancel() }
                         .accessibilityIdentifier("forget.cancel")
-                    Button(role: .destructive) {
-                        removal.confirm(token)
-                    } label: {
-                        Text(removal.failed ? "Try Again" : "Forget PDF")
+                    if removal.state == .ready || removal.state == .failed || removal.isRemoving {
+                        Button(role: .destructive) {
+                            removal.confirm(token)
+                        } label: {
+                            Text(removal.failed ? "Try Again" : "Forget PDF")
+                        }
+                        .accessibilityIdentifier("forget.confirm")
                     }
-                    .accessibilityIdentifier("forget.confirm")
                 }
                 .disabled(removal.isRemoving)
             }
