@@ -67,7 +67,7 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 ### Personal use during development
 
-Keep the installed reader independent of branch builds. The [shared scheme](docs/testing/app.md#build-and-launch) uses the development sandbox for both Run and optimized Profile, and a disposable library for Test. Keep Archive on the personal identity. Prepare [personal builds](README.md#use-unbound-while-developing) from a checked main revision and leave installation explicit. A local archive does not clear the signed upgrade or authentication gates.
+Keep the installed reader independent of branch builds. The [shared scheme](docs/testing/app.md#build-and-launch) uses the development sandbox for both Run and optimized Profile, and a disposable library for Test. Keep Archive on the personal identity. Prepare [personal builds](docs/testing/app.md#prepare-a-personal-copy) from a checked main revision and leave installation explicit. A local archive does not clear the signed upgrade or authentication gates.
 
 ## Follow-on work after the reader release candidate
 

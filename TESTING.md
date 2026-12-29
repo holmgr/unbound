@@ -114,7 +114,7 @@ Local window tests, audit probes and the app lane’s 15-second launch check sha
 
 ### Personal build
 
-Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and feature-branch cases using temporary repositories. Follow the [personal build instructions](README.md#use-unbound-while-developing) from a clean main checkout after verification. The helper archives and checks the selected commit without installing or launching it. Rehearse installation and upgrades only in a dedicated test login as described in [Build and launch](docs/testing/app.md#build-and-launch). Ad hoc archive checks do not verify provisioned authentication.
+Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and feature-branch cases using temporary repositories. Follow the [personal build instructions](docs/testing/app.md#prepare-a-personal-copy) from a clean main checkout after verification. The helper archives and checks the selected commit without installing or launching it. Rehearse installation and upgrades only in a dedicated test login as described in [Build and launch](docs/testing/app.md#build-and-launch). Ad hoc archive checks do not verify provisioned authentication.
 
 ### Catalog upgrades
 

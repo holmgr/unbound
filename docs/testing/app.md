@@ -22,6 +22,37 @@ The Ordinary plan requires a logged-in display. Its window screenshots and Xcode
 
 Run `WelcomeTests/testWelcomeAccessibility`, `WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen` and `WelcomeTests/testWelcomeInBothAppearances` in the Ordinary plan. Require named Reader window and Welcome groups, a single Unbound heading, no separate decorative icon and an available Open button. Keep Apple’s complete audit enabled in both appearances, including with the pointer over Open PDF long enough for system hover help. Confirm contrast and inspect the window captures. Check the reading order separately with VoiceOver.
 
+## Use Unbound while developing
+
+The installed **Unbound** can stay open while you develop. Quit **Unbound Dev** before switching worktrees or profiling. Look for the DEV badge in the Dock.
+
+| Action | Configuration | Bundle ID | Library |
+| --- | --- | --- | --- |
+| Run | Debug | `com.holmgr.Unbound.Development` | Development |
+| Profile | DevRelease | `com.holmgr.Unbound.Development` | Same development library, optimized build |
+| Test | UITest | `com.holmgr.Unbound.UIFixture` | Disposable test library |
+| Archive | Release | `com.holmgr.Unbound` | Personal when launched |
+
+### Prepare a personal copy
+
+These steps are for the owner preparing a personal build. Use a disposable login for installation and upgrade trials. Never launch Release during development or verification on a personal login.
+
+From the repository root on clean `main`, fetch and fast-forward to the latest revision. Run both checks and stop if either fails. Choose one signing mode.
+
+```sh
+git fetch origin main
+git merge --ff-only origin/main
+scripts/verify core
+scripts/verify app
+scripts/build-personal --sign "your local Apple signing identity"
+```
+
+For a temporary local evaluation without a certificate, replace the last command with `scripts/build-personal --ad-hoc`. Keep the same signing identity across personal upgrades. [macOS uses the signature to associate an app with its container](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox). Ad hoc builds can prompt for container access after a rebuild. The helper does not provision private windows. Leave sensitive documents out until the [authentication and Keychain checks](storage.md#device-authentication) pass.
+
+The helper requires HEAD to match the locally fetched `origin/main`. It builds tracked sources and checks the Release archive, signing mode and build number. The signed option requires a team identifier. Each run prints the commit, build number and a fresh path under `.build/Personal/`. In Finder use Go → Go to Folder (⇧⌘G) and paste the printed folder path, then copy **Unbound.app** into Applications. Launch that copy. Never launch an archive directly. Any Release build can access the personal library, even from a feature branch.
+
+To update, quit the installed reader, confirm you have a current backup of your Mac and retain the previous archive outside the build folder. Repeat the steps above and replace the installed app in Finder. An older app may be unable to open a migrated library. The helper never installs an app, changes your default PDF viewer or copies reading data.
+
 ## Local files and reading progress
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'localBookmark|localFiles|localSnapshot'`. Use a disposable file. Verify real Foundation bookmark creation and resolution across separate readers, balanced access on success and failure, locked or revoked denial, stale and damaged input, and that only the original file exists. [Apple’s sandbox guidance](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) describes explicit read-only scopes. Resolving a stored bookmark must neither show an access dialog nor mount a volume. The package check alone cannot prove restoration by a signed sandboxed app on another launch.
