@@ -402,6 +402,51 @@ func readerRetentionForgettingAPrivateRestoreSparesANewerSelection(superseded: B
     #expect(clear && !forgotten && displayed == superseded)
 }
 
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerRetentionForgettingAQueuedReopenPreservesANewerFileSelection(superseded: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let other = directory.appending(component: "Another.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer {
+        owner.close()
+        peer.close()
+    }
+    let files = LocalFiles()
+    try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    let review = try await owner.reviewLocalRemoval(document, in: store)
+
+    // The first page is installed. Further opens wait for this job to finish.
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.closeOnNextSlice(of: peer.display)
+    let opening = peer.openFile(other)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+    while peer.display.slice == nil {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(peer.display.isExpanding && !peer.isOpening)
+    let queued = peer.reopenLocal(document)
+    let latest = superseded ? peer.openFile(file) : nil
+    try await owner.confirmRemoval(review)
+    gate.release()
+    await opening.value
+    await queued.value
+    await latest?.value
+    #expect(peer.problem == nil)
+    #expect(peer.canRetry == false && peer.relinkTarget == nil)
+    #expect(peer.display.fileName == (superseded ? file : other).lastPathComponent)
+    #expect(peer.canRemember && peer.display.reading?.document != document)
+}
+
 @Test @MainActor
 func readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

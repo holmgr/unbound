@@ -1149,6 +1149,7 @@ extension ReaderWindow: LibraryObserver {
         }
         library.forgotFile(document)
         removal.forgot(document)
+        if deferred?.selection?.localDocument == document { deferred = nil }
         if pendingLocalDocument == document {
             if display.reading == nil { removedDestination = true }
             // A commit already in progress cannot be interrupted. Withdraw
