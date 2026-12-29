@@ -8,13 +8,13 @@ import os
 private let limit = 256 * 1024
 
 // One blank page. Padding precedes the xref so the trailer remains near EOF.
-private func fixture(size: Int) -> Data {
+private func fixture(size: Int, width: Int = 72) -> Data {
     var pdf = "%PDF-1.4\n"
     var xref = "xref\n0 4\n0000000000 65535 f \n"
     let objects = [
         "/Type /Catalog /Pages 2 0 R",
         "/Type /Pages /Count 1 /Kids [3 0 R]",
-        "/Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >>",
+        "/Type /Page /Parent 2 0 R /MediaBox [0 0 \(width) 72] /Resources << >>",
     ]
     for (index, object) in objects.enumerated() {
         xref += String(format: "%010d 00000 n \n", pdf.utf8.count)
@@ -28,7 +28,8 @@ private func fixture(size: Int) -> Data {
 
 private func inspect(_ bytes: Data, original: Data) -> String {
     if bytes.count > limit { return "overLimit \(bytes.count)" }
-    guard let provider = CGDataProvider(data: bytes as CFData), CGPDFDocument(provider)?.numberOfPages == 1
+    guard bytes.starts(with: "%PDF-".utf8), let provider = CGDataProvider(data: bytes as CFData),
+        CGPDFDocument(provider)?.numberOfPages == 1
     else { return "invalid \(bytes.count)" }
     return "\(bytes == original ? "identical" : "different") \(bytes.count)"
 }
@@ -51,27 +52,96 @@ private func measureFile(_ url: URL, source: URL, original: Data) throws -> Stri
     return "\(same ? "same" : "different") \(inspect(bytes, original: original))"
 }
 
+private func offers(
+    _ name: String, source: URL, original: Data, loads: OSAllocatedUnfairLock<Int>
+) -> [NSExtensionItem] {
+    let provider = NSItemProvider()
+    provider.suggestedName = "sentinel"
+    func register(_ type: String, _ bytes: Data, on item: NSItemProvider) {
+        item.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { reply in
+            loads.withLock { $0 += 1 }
+            reply(bytes, nil)
+            return nil
+        }
+    }
+    let item = NSExtensionItem()
+    let pdf = UTType.pdf.identifier
+    switch name {
+    case "link", "alternatives":
+        register(UTType.url.identifier, Data("https://sentinel.invalid/document.pdf".utf8), on: provider)
+        if name == "alternatives" { register(pdf, original, on: provider) }
+    case "file-url", "disguised-file":
+        let type = name == "file-url" ? UTType.fileURL : .url
+        register(type.identifier, source.dataRepresentation, on: provider)
+    case "unknown":
+        register("org.example.sentinel", original, on: provider)
+    case "generated":
+        register(pdf, fixture(size: original.count, width: 73), on: provider)
+    case "malformed":
+        register(pdf, Data("<html>".utf8), on: provider)
+    case "data", "data-limit", "data-over", "data-as-file":
+        register(pdf, original, on: provider)
+    case "multiple", "split":
+        let second = NSItemProvider()
+        register(pdf, original, on: provider)
+        register(pdf, original, on: second)
+        if name == "multiple" {
+            item.attachments = [provider, second]
+            return [item]
+        }
+        let other = NSExtensionItem()
+        item.attachments = [provider]
+        other.attachments = [second]
+        return [item, other]
+    default:
+        let inPlace = name == "in-place"
+        provider.registerFileRepresentation(
+            forTypeIdentifier: pdf, fileOptions: inPlace ? .openInPlace : [], visibility: .ownProcess
+        ) { reply in
+            loads.withLock { $0 += 1 }
+            reply(source, inPlace, nil)
+            return nil
+        }
+    }
+    item.attachments = [provider]
+    return [item]
+}
+
 private func probe(_ name: String, directory: URL) throws -> String {
-    let size = name == "file-over" ? 1_048_576 : name == "file-limit" ? limit : 8192
+    let size =
+        switch name {
+        case "data-over", "file-over", "data-as-file": 1_048_576
+        case "data-limit", "file-limit": limit
+        default: 8192
+        }
     let original = fixture(size: size)
     let source = directory.appending(component: "sentinel.pdf")
     try original.write(to: source, options: .withoutOverwriting)
-    let provider = NSItemProvider()
     let loads = OSAllocatedUnfairLock(initialState: 0)
-    let inPlace = name == "in-place"
-    provider.registerFileRepresentation(
-        forTypeIdentifier: UTType.pdf.identifier, fileOptions: inPlace ? .openInPlace : [],
-        visibility: .ownProcess
-    ) { reply in
-        loads.withLock { $0 += 1 }
-        reply(source, inPlace, nil)
-        return nil
+    let items = offers(name, source: source, original: original, loads: loads)
+    let providers = items.flatMap { $0.attachments ?? [] }
+    let known = [
+        UTType.pdf.identifier: "pdf", UTType.url.identifier: "url", UTType.fileURL.identifier: "fileURL",
+    ]
+    let types = providers.map { item in
+        item.registeredTypeIdentifiers.map { known[$0] ?? "other" }.joined(separator: ",")
+    }.joined(separator: "/")
+    guard providers.count == 1, let provider = providers.first else {
+        return "\(types) select none none 0 \(loads.withLock { $0 })"
     }
-    let types = provider.registeredTypeIdentifiers.map { $0 == UTType.pdf.identifier ? "pdf" : "other" }
     let result = OSAllocatedUnfairLock(initialState: "unavailable")
     let done = DispatchSemaphore(value: 0)
     let progress: Progress
-    if inPlace || name == "fallback" {
+    if !provider.registeredTypeIdentifiers.contains(UTType.pdf.identifier) {
+        guard provider.registeredTypeIdentifiers == [UTType.url.identifier] else {
+            return "\(types) select none none 0 \(loads.withLock { $0 })"
+        }
+        progress = provider.loadObject(ofClass: URL.self) { url, error in
+            let review = error == nil && url?.scheme == "https" && url?.host != nil
+            result.withLock { $0 = (review ? "review" : "reject") + " none none 0" }
+            done.signal()
+        }
+    } else if name == "in-place" || name == "fallback" {
         progress = provider.loadInPlaceFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) {
             url, opened, error in
             defer { done.signal() }
@@ -84,7 +154,7 @@ private func probe(_ name: String, directory: URL) throws -> String {
             }
             if failure != nil { result.withLock { $0 = "unavailable" } }
         }
-    } else {
+    } else if ["copy", "file-limit", "file-over", "data-as-file"].contains(name) {
         progress = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
             defer { done.signal() }
             guard let url, error == nil,
@@ -92,13 +162,20 @@ private func probe(_ name: String, directory: URL) throws -> String {
             else { return }
             result.withLock { $0 = "temporary " + value }
         }
+    } else {
+        progress = provider.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { bytes, error in
+            defer { done.signal() }
+            guard let bytes, error == nil else { return }
+            let value = inspect(bytes, original: original)
+            result.withLock { $0 = "data none " + value }
+        }
     }
     guard done.wait(timeout: .now() + 4) == .success else {
         progress.cancel()
         throw CocoaError(.userCancelled)
     }
     guard try Data(contentsOf: source) == original else { throw CocoaError(.fileReadCorruptFile) }
-    return "\(types.joined(separator: ",")) \(result.withLock { $0 }) \(loads.withLock { $0 })"
+    return "\(types) \(result.withLock { $0 }) \(loads.withLock { $0 })"
 }
 
 private func run() throws {

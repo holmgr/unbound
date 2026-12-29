@@ -12,6 +12,19 @@ CASES = {
     "fallback": "pdf fallback different identical 8192 1",
     "file-limit": "pdf temporary different identical 262144 1",
     "file-over": "pdf temporary different overLimit 262145 1",
+    "data": "pdf data none identical 8192 1",
+    "data-limit": "pdf data none identical 262144 1",
+    "data-over": "pdf data none overLimit 1048576 1",
+    "data-as-file": "pdf temporary different overLimit 262145 1",
+    "generated": "pdf data none different 8192 1",
+    "malformed": "pdf data none invalid 6 1",
+    "link": "url review none none 0 1",
+    "disguised-file": "url reject none none 0 1",
+    "file-url": "fileURL select none none 0 0",
+    "unknown": "other select none none 0 0",
+    "alternatives": "url,pdf data none identical 8192 1",
+    "multiple": "pdf/pdf select none none 0 0",
+    "split": "pdf/pdf select none none 0 0",
 }
 
 
