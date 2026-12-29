@@ -1,10 +1,87 @@
 import AppKit
 import PDFKit
 import Testing
-import UnboundCore
 
+@testable import UnboundCore
 @testable import UnboundFixtures
 @testable import UnboundRendering
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func overlappingOriginalPageAndSelectionKeepTheMostPreciseMappedPosition(
+    turnFirst: Bool, omittedHeader: Bool
+) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    let page = SourcePosition(page: 3, offset: 0)
+    try #require(notebook.position.page == page.page && notebook.position.offset > 0)
+    let choice = omittedHeader ? page : notebook.position
+    func turn() {
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Unexpected page failure") }
+    }
+    var accepted: [SourcePosition] = []
+    func select() throws {
+        try display.selectInOriginal(choice, from: diagram) { accepted.append($0.position) }
+    }
+
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    if turnFirst { turn() } else { try select() }
+    // Let the first task reach the closed extraction queue before the other notification.
+    try await Task {
+        if turnFirst { try select() } else { turn() }
+    }.value
+    try #require(display.hasPendingOriginalPosition && display.reading?.anchor == diagram.position)
+    gate.release()
+    try await display.setMode(.reader)
+    #expect(accepted == (omittedHeader ? [] : [notebook.position]))
+    #expect(try owner.perform(.read).anchor == choice)
+    #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
+    #expect(!display.hasPendingOriginalPosition)
+}
+
+@Test @MainActor
+func aLaterCenterSupersedesThePageBehindARejectedOriginalSelection() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    try await display.presentCurrent()
+    let first = try #require(display.focus)
+    let diagram = SourcePosition(page: 2, offset: 0)
+    let notebook = SourcePosition(page: 3, offset: 0)
+    display.observeOriginalPage(diagram, from: first) { Issue.record("Unexpected page failure") }
+    try display.selectInOriginal(notebook, from: first) { _ in
+        Issue.record("The omitted header became a selection.")
+    }
+
+    // Let the header mapping fail and hold its fallback extraction. The user
+    // now centers the notebook itself, replacing the earlier diagram turn.
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    await withCheckedContinuation { ready in
+        DispatchQueue.main.async {
+            SourcePDF.workQueue.async {
+                gate.close()
+                DispatchQueue.main.async { ready.resume() }
+            }
+        }
+    }
+    try #require(display.hasPendingOriginalPosition && display.reading?.anchor == first.position)
+    display.observeOriginalPage(notebook, from: first) { Issue.record("Unexpected page failure") }
+    gate.release()
+    try await display.setMode(.reader)
+    #expect(try owner.perform(.read).anchor == notebook)
+    #expect(display.reading?.anchor == notebook && display.focus?.selectionLength == 0)
+}
 
 @Test(arguments: ["painted scale", "At the harbor wall", "station log"]) @MainActor
 func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String) async throws {
@@ -81,6 +158,41 @@ func aLatePageChangeDuringAWarningReturnKeepsTheNewPage(mappingSelection: Bool) 
     let current = try owner.perform(.read)
     #expect(current.mode == .reader && current.anchor == page)
     #expect(display.reading?.anchor == page && display.focus?.selectionLength == 0)
+}
+
+@Test @MainActor
+func anOriginalSelectionDoesNotConsumeADelayedCenterChange() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let opened = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    let diagram = try await owner.showPage(2)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    try reader.display(opened.revision, at: diagram.anchor, scheme: .light)
+    try #require(reader.pageIndex == 2)
+    let page = try #require(reader.pdf.document?.page(at: 3))
+    let header = (try #require(page.string) as NSString).range(of: "THE HARBOR SERIES")
+    try #require(header.location == 0)
+    // The center has moved, but the page callback is delivered only after selection.
+    reader.pdf.go(to: page)
+    try #require(reader.pageIndex == 3)
+    var centers: [SourcePosition] = []
+    var selections: [SourcePosition] = []
+    reader.onPosition = { centers.append($0) }
+    reader.onSelection = { selections.append($0) }
+    reader.pdf.currentSelection = page.selection(for: header)
+    NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    let start = SourcePosition(page: 3, offset: 0)
+    #expect(centers == [start])
+    #expect(selections == [start])
 }
 
 @Test @MainActor

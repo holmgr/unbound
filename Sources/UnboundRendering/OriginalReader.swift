@@ -193,7 +193,9 @@ public final class OriginalReader: NSView, ReadingSurface {
             else { return }
         }
         lastSelection = (index, range)
-        lastCenter = pageIndex
+        // PDFKit can move the center before delivering its page notification.
+        // Report that turn even if the selection later proves unmappable.
+        observePage()
         onSelection(SourcePosition(page: index, offset: range.location))
     }
 

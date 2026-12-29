@@ -45,20 +45,26 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    @ObservationIgnored private var originalInput: (intent: ProgressIntent, order: InputOrder)?
-    private var pendingOriginalPosition: Task<UUID?, Never>? {
-        didSet {
-            // The window can disappear or another reader can navigate before
-            // extraction finishes. Reserve focus and order at the notification.
-            guard pendingOriginalPosition != nil, progress.document != nil else {
-                originalInput = nil
-                return
-            }
-            let intent: ProgressIntent = isFocused() ? .focusedNavigation : .restoreWindow
-            originalInput = (intent, InputOrder(intent))
-        }
+    private typealias OriginalInput = (intent: ProgressIntent, order: InputOrder)
+    private struct OriginalPageTurn {
+        let position: SourcePosition
+        let input: OriginalInput?
+        let failure: () -> Void
     }
+
+    @ObservationIgnored private var originalInput: OriginalInput?
+    @ObservationIgnored private var originalPageTurn: OriginalPageTurn?
+    @ObservationIgnored private var originalSelectionPage: Int?
+    private var pendingOriginalPosition: Task<UUID?, Never>?
     package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
+
+    // A window can disappear or a peer can navigate before extraction finishes.
+    // Only the notification whose position we accept should order that edit.
+    private func captureOriginalInput() -> OriginalInput? {
+        guard progress.document != nil else { return nil }
+        let intent: ProgressIntent = isFocused() ? .focusedNavigation : .restoreWindow
+        return (intent, InputOrder(intent))
+    }
 
     public func clearReading() {
         cancelOriginalPosition()
@@ -216,12 +222,16 @@ extension ReadingPresentation {
         try validate(session.perform(.copy), from: origin)
         defer { realignDuringRemoval(from: origin) }
         let ticket = try session.beginOriginalSelection()
-        cancelOriginalPosition()
+        // Replace the mapping work but keep the last reported page as a
+        // fallback in case the selected text is absent from Reader.
+        pendingOriginalPosition?.cancel()
+        originalSelectionPage = position.page
+        originalInput = captureOriginalInput()
         pendingOriginalPosition = Task { [weak self] in
             guard let self, !Task.isCancelled else { return nil }
             defer {
                 if !Task.isCancelled {
-                    pendingOriginalPosition = nil
+                    clearOriginalPosition()
                     realignDuringRemoval(from: origin)
                 }
             }
@@ -231,8 +241,11 @@ extension ReadingPresentation {
                 accepted(selected)
                 return selected.id
             } catch ReadingError.invalidPosition {
-                // Preserve the warning or Find origin for an omitted line.
-                return origin.id
+                // Selecting an omitted line alone preserves the warning or Find origin.
+                guard let turn = originalPageTurn else { return origin.id }
+                // A later turn can supersede this fallback while it extracts.
+                originalSelectionPage = nil
+                return await applyOriginalPage(turn, from: origin)
             } catch {
                 return nil
             }
@@ -245,25 +258,44 @@ extension ReadingPresentation {
         _ position: SourcePosition, from origin: ReadingFocus, failure: @escaping () -> Void
     ) {
         guard reading?.mode == .original, focus?.id == origin.id else { return }
+        let turn = OriginalPageTurn(position: position, input: captureOriginalInput(), failure: failure)
+        if originalSelectionPage == position.page {
+            // Centering the selected page confirms it without losing the exact offset.
+            originalPageTurn = turn
+            return
+        }
         cancelOriginalPosition()
         guard reading?.anchor != position else { return }
+        originalPageTurn = turn
         pendingOriginalPosition = Task { [weak self] in
             guard let self, !Task.isCancelled else { return nil }
-            defer { if !Task.isCancelled { pendingOriginalPosition = nil } }
-            do {
-                try await applyViewport(position, from: origin)
-                return origin.id
-            } catch is CancellationError {
-            } catch ReadingError.stale {
-            } catch {
-                if focus?.id == origin.id { failure() }
-            }
-            return nil
+            defer { if !Task.isCancelled { clearOriginalPosition() } }
+            return await applyOriginalPage(turn, from: origin)
         }
+    }
+
+    private func applyOriginalPage(_ turn: OriginalPageTurn, from origin: ReadingFocus) async -> UUID? {
+        originalInput = turn.input
+        do {
+            try await applyViewport(turn.position, from: origin)
+            return origin.id
+        } catch is CancellationError {
+        } catch ReadingError.stale {
+        } catch {
+            if focus?.id == origin.id { turn.failure() }
+        }
+        return nil
     }
 
     private func cancelOriginalPosition() {
         pendingOriginalPosition?.cancel()
+        clearOriginalPosition()
+    }
+
+    private func clearOriginalPosition() {
+        originalInput = nil
+        originalPageTurn = nil
+        originalSelectionPage = nil
         pendingOriginalPosition = nil
     }
 

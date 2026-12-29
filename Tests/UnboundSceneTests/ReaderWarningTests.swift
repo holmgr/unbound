@@ -117,13 +117,13 @@ func selectingTextOnTheDiagramSupersedesTheWarningOnReturnAndReopen(
 
 private enum NotebookSelection: CaseIterable {
     case turnPage, adjacent, immediateReturn, immediateAfterTurn, omittedHeader, offscreen, turnAgain
-    case immediateAfterSecondTurn
+    case immediateAfterSecondTurn, turnThenHeader, centerAfterSelection, centerAfterHeader
 }
 
 @Test(.hostedScene, arguments: NotebookSelection.allCases) @MainActor
 private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: NotebookSelection) async throws {
     let turnAgain = action == .turnAgain || action == .immediateAfterSecondTurn
-    let turnPage = action == .turnPage || action == .immediateAfterTurn || turnAgain
+    let turnPage = [.turnPage, .immediateAfterTurn, .turnThenHeader].contains(action) || turnAgain
     let tall = !turnPage && action != .offscreen
     let scene = OrdinaryScene(dark: turnPage, width: tall ? 480 : 840, height: tall ? 1180 : 680)
     defer { scene.close() }
@@ -136,12 +136,13 @@ private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: Note
     try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 2 }
     let pdf = try #require(scene.child(PDFView.self))
     let page = try #require(pdf.document?.page(at: 3))
-    let header = action == .omittedHeader
+    let header = [.omittedHeader, .turnThenHeader, .centerAfterHeader].contains(action)
     let phrase = header ? "THE HARBOR SERIES" : "station log"
-    let range = (try #require(page.string) as NSString).range(of: phrase)
+    let text = try #require(page.string) as NSString
+    let range = text.range(of: phrase)
     try #require(range.location != NSNotFound && (header ? range.location == 0 : range.location > 0))
     let selection = try #require(page.selection(for: range))
-    let keepMatch = header || action == .offscreen
+    let keepMatch = action == .omittedHeader || action == .offscreen
     let chosen = keepMatch ? hit.position : SourcePosition(page: 3, offset: range.location)
 
     // Either turn and select in one main-actor turn, or select on the visible
@@ -154,6 +155,10 @@ private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: Note
     try #require(display.reading?.anchor.page == 2)
     pdf.currentSelection = selection
     try #require(pdf.currentSelection?.string == phrase)
+    if action == .centerAfterSelection || action == .centerAfterHeader {
+        pdf.go(to: page)
+        try #require(scene.child(OriginalReader.self)?.pageIndex == 3)
+    }
     if turnAgain {
         pdf.go(to: try #require(pdf.document?.page(at: 0)))
         try #require(scene.child(OriginalReader.self)?.pageIndex == 0)
@@ -189,7 +194,16 @@ private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: Note
     #expect(display.reading?.anchor == chosen)
     #expect(display.focus?.selectionLength == (keepMatch ? hit.utf16Count : 0))
     try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
-    #expect(scene.child(NativeReader.self)?.selectionStart == chosen && scene.reader.problem == nil)
+    let start = try #require(scene.child(NativeReader.self)?.selectionStart)
+    if header && !keepMatch {
+        // The omitted header has no text to select. Reader shows the first block on the page.
+        let title = text.range(of: "Keeping a notebook")
+        try #require(title.location != NSNotFound)
+        #expect(start == SourcePosition(page: 3, offset: title.location))
+    } else {
+        #expect(start == chosen)
+    }
+    #expect(scene.reader.problem == nil)
 }
 
 @Test(.hostedScene, arguments: ["upward arrow", "the two"]) @MainActor

@@ -139,6 +139,44 @@ func readerClosingKeepsANewerFocusedSelectionInAnotherWindow() async throws {
     #expect(try await fixture.savedReading(restoring: true).anchor == earlier)
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func readerClosingPreservesTheOrderOfTheAcceptedOriginalInput(turnFirst: Bool, mapped: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let diagram = try await fixture.rememberDiagram()
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: fixture.store)
+    defer { peer.close() }
+    await peer.reopenLocal(try #require(reader.rememberedDocument)).value
+    let origin = try #require(peer.display.focus)
+    let middle = try #require(try await peer.session.find("painted scale")).position
+    let page = SourcePosition(page: 3, offset: 0)
+    let text = try #require(try await reader.session.find("station log")).position
+    try #require(middle.page == origin.position.page && text.page == page.page && text.offset > 0)
+    let chosen = mapped ? text : page
+    let windows = fixture.trackingReader()
+    windows.attach(peer)
+    func turn() {
+        reader.display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+    }
+    func select() throws {
+        // The repeated header at offset zero is absent from Reader.
+        try reader.display.selectInOriginal(chosen, from: diagram) { _ in #expect(mapped) }
+    }
+    // Both notifications arrive before extraction can run. A different
+    // reader makes a focused edit between them.
+    if turnFirst { turn() } else { try select() }
+    peer.checkFocus { true }
+    _ = try peer.display.selectInOriginal(middle, from: origin)
+    if turnFirst { try select() } else { turn() }
+    reader.checkFocus { false }
+    windows.close(reader)
+    #expect(await windows.finishWrites())
+    let last = turnFirst == mapped ? chosen : middle
+    #expect(try await fixture.savedReading().anchor == last)
+    #expect(try await fixture.savedReading(restoring: true).anchor == chosen)
+}
+
 @Test @MainActor
 func readerClosingFollowsANewerTurnWhenAnOlderSelectionIsCancelledDuringFlush() async throws {
     let fixture = try await ClosingFixture()
