@@ -43,11 +43,22 @@ extension LibraryStore {
         -> (item: LibraryItem, preview: LibraryPreview?)
     {
         guard entry.permit === permit else { throw ReadingError.stale }
+        func result(for record: StoredDocument, intact: Bool, preview: LibraryPreview? = nil) throws
+            -> (LibraryItem, LibraryPreview?)
+        {
+            let item = try record.status(in: files, permit: permit, now: now, intact: intact)
+            // The observing window can retire the row during the worker's
+            // clock lookup, even when there was no cover to draw.
+            guard entry.lifetime.isCurrent, changes.owns(entry.lifetime, for: entry.id) else {
+                throw ReadingError.stale
+            }
+            return (item, item.canPin ? preview : nil)
+        }
         if !entry.mayNeedPreview {
             let (record, current) = try previewSource(entry)
             let date = now()
             if current.body == nil || !current.response.policy.mayPin(at: date) {
-                return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
+                return try result(for: record, intact: false)
             }
         }
         try await PreviewSlot.acquire(permit, checkpoint: checkpoint)
@@ -55,14 +66,14 @@ extension LibraryStore {
         let (record, current) = try previewSource(entry)
         let policy = current.response.policy
         guard current.body != nil, policy.mayPin(at: now()) else {
-            return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
+            return try result(for: record, intact: false)
         }
         let data: Data
         do {
             checkpoint(.willReadPreview)
             data = try readEligible(current, permit: permit)
         } catch StorageFailure.notFound, StorageFailure.corrupt, ReadingError.restricted {
-            return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
+            return try result(for: record, intact: false)
         }
 
         let access = PreviewAccess(
@@ -77,8 +88,7 @@ extension LibraryStore {
             latest.downloadGeneration == record.downloadGeneration,
             revision.response.policy == policy
         else { throw ReadingError.stale }
-        let item = try latest.status(in: files, permit: permit, now: now, intact: true)
-        return (item, item.canPin ? preview : nil)
+        return try result(for: latest, intact: true, preview: preview)
     }
 }
 

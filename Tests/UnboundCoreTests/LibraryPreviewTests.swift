@@ -770,3 +770,43 @@ func libraryPreviewRequiresTheRememberedOpeningAndCurrentGrant() async throws {
         try await store.inspectPreview(link, permit: reader.permit())
     }
 }
+
+private enum PreviewBody: CaseIterable, Sendable { case intact, expired, missing, corrupt }
+
+@Test(.libraryFixture, arguments: PreviewBody.allCases, [false, true]) @MainActor
+private func previewRequiresTheSameListingAfterTheFinalStatusCheck(body: PreviewBody, retire: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected, policy: "max-age=60, must-revalidate")
+    defer { p.close() }
+    let clock = ActivityClock()
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let attempt = try await p.store.prepareRefresh(p.first.id, permit: worker)
+    defer { attempt.activity.finish() }
+    let grant = try p.reader.permit()
+    let entry = try #require(try await p.store.linkedItems(permit: grant).first)
+    let file = try #require(p.space.files.first { $0.pathExtension == "body" })
+    switch body {
+    case .intact: break
+    case .expired: p.dates.advance(60)
+    case .missing: try FileManager.default.removeItem(at: file)
+    case .corrupt: try Data([0]).write(to: file)
+    }
+    clock.pauseNext()
+    let work = Task { try await p.store.inspectPreview(entry, permit: grant) }
+    defer { work.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        p.store.changes.changedLink(retire ? entry.id : UUID(), in: p.store)
+        try #require(entry.lifetime.isCurrent != retire)
+    }
+    if retire {
+        await #expect(throws: ReadingError.stale) { _ = try await work.value }
+    } else {
+        let row = try await work.value
+        #expect(row.item.id == entry.id && row.item.isCheckingPublisher)
+        #expect(row.item.canPin == (body == .intact))
+        #expect((row.preview?.image != nil) == (body == .intact))
+    }
+}
