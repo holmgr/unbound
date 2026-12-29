@@ -6,6 +6,7 @@ import Observation
 public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     let source: PublisherURL
     let updates: UpdatePreference
+    let approval: LinkApproval
     fileprivate let grant: SessionPermit
     public var host: String? { (try? grant.check()) != nil ? source.host : nil }
     public var description: String { "[approved link]" }
@@ -80,7 +81,8 @@ public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugString
         let permit = try authorize()
         do {
             let input = try PublisherURL(text)
-            let result = ApprovedLink(source: input, updates: updates, grant: permit)
+            let result = ApprovedLink(
+                source: input, updates: updates, approval: LinkApproval(input), grant: permit)
             clearReading()
             return result
         } catch let error as LinkFailure {

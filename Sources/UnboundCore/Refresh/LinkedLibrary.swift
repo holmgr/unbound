@@ -35,13 +35,14 @@ extension LinkedLibrary {
     func download(
         _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
         slot: PublisherChecks.ViewSlot? = nil, reviewIn window: UUID? = nil,
+        approval: LinkApproval? = nil,
         identified: (@MainActor @Sendable (UUID) -> Void)? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
         try Task.checkCancellation()
         let first: FirstOpen
-        switch try await store.firstTarget(source, permit: permit) {
+        switch try await store.firstTarget(source, permit: permit, approval: approval) {
         case .saved(let id, let generation):
             if let slot {
                 await identified?(id)

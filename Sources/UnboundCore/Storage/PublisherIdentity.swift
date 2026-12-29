@@ -1,5 +1,68 @@
+import CryptoKit
 import Darwin
 import Foundation
+import os
+
+/// A submitted address can wait for an unrelated page save before the
+/// store first looks it up. Forget must also cover that interval. Keep
+/// only live submissions and process-local tags, never an address log.
+final class LinkApproval: Sendable {
+    private struct Directory: Hashable, Sendable {
+        let volume: dev_t
+        let inode: ino_t
+        let scope: Protection
+    }
+
+    private struct Entry: Sendable {
+        let address: Data
+        var removed = Set<Directory>()
+    }
+
+    private static let key = SymmetricKey(size: .bits256)
+    private static let active = OSAllocatedUnfairLock(initialState: [UUID: Entry]())
+    private let id = UUID()
+
+    private static func tag(_ source: PublisherURL) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data(source.url.absoluteString.utf8), using: key))
+    }
+
+    init(_ source: PublisherURL) {
+        let entry = Entry(address: Self.tag(source))
+        Self.active.withLock { $0[id] = entry }
+    }
+
+    deinit { _ = Self.active.withLock { $0.removeValue(forKey: id) } }
+
+    struct Removal: Sendable {
+        private let directory: Directory
+        private let address: Data
+
+        init(_ source: PublisherURL, directory descriptor: Int32, scope: Protection) throws {
+            var info = stat()
+            guard fstat(descriptor, &info) == 0 else { throw StorageFailure.unavailable }
+            directory = Directory(volume: info.st_dev, inode: info.st_ino, scope: scope)
+            address = LinkApproval.tag(source)
+        }
+
+        func commit() {
+            active.withLock { entries in
+                for id in entries.keys where entries[id]?.address == address {
+                    entries[id]?.removed.insert(directory)
+                }
+            }
+        }
+    }
+
+    // Called on the shared store executor, without holding the registry
+    // lock during a filesystem access. Distinct paths can name one profile.
+    func isCurrent(in files: ManagedFiles) -> Bool {
+        guard let removed = Self.active.withLock({ $0[id]?.removed }) else { return false }
+        guard !removed.isEmpty else { return true }
+        var info = stat()
+        guard lstat(files.directory.path, &info) == 0 else { return errno == ENOENT }
+        return !removed.contains(Directory(volume: info.st_dev, inode: info.st_ino, scope: files.scope))
+    }
+}
 
 extension CatalogDatabase {
     /// Compare only the entered source. A shared redirect destination or
@@ -62,7 +125,11 @@ extension LibraryStore {
 
     /// Take a place in the registration group before yielding to the window.
     /// Keep known links available even when a different process owns the first-open lock.
-    func firstTarget(_ source: PublisherURL, permit: SessionPermit) throws -> FirstTarget {
+    func firstTarget(_ source: PublisherURL, permit: SessionPermit, approval: LinkApproval? = nil) throws
+        -> FirstTarget
+    {
+        try permit.require(scope)
+        guard approval?.isCurrent(in: files) != false else { throw ReadingError.stale }
         if let record = try linkedRecord(for: source, permit: permit) {
             return .saved(record.id, generation: record.downloadGeneration)
         }

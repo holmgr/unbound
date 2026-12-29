@@ -143,16 +143,28 @@ func linkRemovalNeverUnlinksBeforeCommitAndFinishesCleanupAfterLateLock(stop: St
     let store = LibraryStore(
         root: space.root, scope: .protected, now: { Date() },
         checkpoint: { checkpoint in if checkpoint == stop { grant.revoke() } })
+    let marker = UUID()
     let item = try await store.saveTestManual(
-        .original, response: TestDates().response("public"), permit: grant
+        .original, response: TestDates().response("public"), permit: grant, sentinel: marker
     ).item
+    let approved = try LinkDraft(in: peer, text: "https://manuals.example.com/current?id=\(marker)").submit()
     let entry = try #require(try await store.linkedItems(permit: grant).first)
     let removal = try await first.reviewRemoval(.link, of: entry, in: store)
     await #expect(throws: ReadingError.stale) { try await first.confirmRemoval(removal) }
     let committed = stop == .committedRemoval
     #expect(try await store.documentIDs(permit: peer.permit()).isEmpty == committed)
     #expect(space.files.contains { $0.pathExtension == "body" } == !committed)
-    if !committed { try await peer.openSaved(item.id, from: store) }
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    if committed {
+        await #expect(throws: ReadingError.stale) { try await peer.openApproved(approved, using: client) }
+    } else {
+        try await peer.openSaved(item.id, from: store)
+        let opened = try await peer.openApproved(approved, using: client)
+        #expect(opened.document == item.id && opened.revision == item.revision)
+    }
+    #expect(server.activity.routed == 0 && server.requests.isEmpty)
 }
 
 @Test(.libraryFixture) @MainActor

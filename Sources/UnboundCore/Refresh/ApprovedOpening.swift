@@ -46,7 +46,7 @@ extension WindowSession {
         let request = try await duringOpen(ticket) {
             try await client.download(
                 input.source, permit: grant, ticket: ticket, updates: input.updates, slot: slot,
-                reviewIn: window, identified: identified,
+                reviewIn: window, approval: input.approval, identified: identified,
                 progress: progress
             ).0
         }

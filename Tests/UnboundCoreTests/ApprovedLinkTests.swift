@@ -4,6 +4,69 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.link, .download])
+@MainActor
+func removingALinkBeforeLookupWithdrawsOnlyTheOutstandingApproval(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let space = try ScratchSpace()
+    let otherSpace = try ScratchSpace()
+    defer {
+        try? space.remove()
+        try? otherSpace.remove()
+    }
+    let owner = StorageOwner()
+    let reader = WindowSession(scope: scope, authenticator: owner)
+    let manager = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        reader.close()
+        manager.close()
+    }
+    if scope == .protected {
+        try await reader.unlock()
+        try await manager.unlock()
+    }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let source = "https://manuals.example.com/current?id=" + UUID().uuidString
+    let seed = WindowSession(scope: scope, authenticator: owner)
+    if scope == .protected { try await seed.unlock() }
+    let setup = try await LocalPublisher.start([.manual(.original, etag: "\"a\"")])
+    defer { setup.stop() }
+    let first = try await seed.openApproved(
+        LinkDraft(in: seed, text: source).submit(), using: LinkedLibrary(store: store, route: setup.route))
+    seed.close()
+    try #require(setup.requests.count == 1)
+    let old = try LinkDraft(in: reader, text: source + "#page4").submit()
+    let distinct = try LinkDraft(in: reader, text: source + "&other=1").submit()
+    let peer = LibraryStore(root: space.root.resolvingSymlinksInPath(), scope: scope)
+    let server = try await LocalPublisher.start([
+        .manual(.original, etag: "\"b\""), .manual(.inserted, etag: "\"c\""),
+        .manual(.original, etag: "\"d\""),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: peer, route: server.route)
+    let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
+    try await manager.confirmRemoval(manager.reviewRemoval(action, of: entry, in: store))
+    await #expect(throws: ReadingError.stale) { try await reader.openApproved(old, using: client) }
+    #expect(server.activity.routed == 0 && server.requests.isEmpty)
+    #expect(throws: ReadingError.empty) { _ = try reader.perform(.read) }
+
+    // New intent for that same address remains valid. Re-registration
+    // must not revive the approval from before the removal.
+    let fresh = try LinkDraft(in: reader, text: source).submit()
+    let reopened = try await reader.openApproved(fresh, using: client)
+    #expect((reopened.document == first.document) == (action == .download))
+    await #expect(throws: ReadingError.stale) { try await reader.openApproved(old, using: client) }
+    #expect(server.activity.routed == 1 && server.requests.count == 1)
+    let different = try await reader.openApproved(distinct, using: client)
+    #expect(different.document != reopened.document)
+    let independent = LibraryStore(root: otherSpace.root, scope: scope)
+    let other = try await reader.openApproved(
+        old, using: LinkedLibrary(store: independent, route: server.route))
+    #expect(other.document != reopened.document)
+    #expect(server.activity.routed == 3 && server.requests.count == 3)
+}
+
 @Test(.libraryFixture) @MainActor
 func approvedAddressResumesTheExactSourceOfflineWithItsExistingConsentAndPosition() async throws {
     let space = try ScratchSpace()
