@@ -327,7 +327,11 @@ extension ReadingPresentation {
     }
 
     public func visit(_ match: SearchHit) async throws {
-        let next = try await session.visit(match)
+        try await visit(match, ifCurrent: { true })
+    }
+
+    func visit(_ match: SearchHit, ifCurrent: () -> Bool) async throws {
+        let next = try await session.visit(match, ifCurrent: ifCurrent)
         try await present(next, keeping: retained(for: next.anchor.page), match: match)
     }
 
