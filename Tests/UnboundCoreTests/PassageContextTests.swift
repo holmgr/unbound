@@ -627,3 +627,32 @@ func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection) asy
     try #require(mark.id == bookmark.id && mark.position == conflict.point)
     #expect(try await reader.visit(mark, in: cold) == .needsChoice(conflict.recovery))
 }
+
+@Test @MainActor
+func aSharedClosingParagraphCannotOverrideConflictingSectionEndings() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let prefix = String(repeating: "i", count: 160)
+    let quote = "Record the water level at noon."
+    func page(_ suffix: String) -> ProofPage {
+        var page = ProofPage()
+        page.line(prefix + suffix, y: 680, size: 10, face: .heading)
+        page.line(quote, y: 560, size: 6)
+        page.line("Close the cover.", y: 500, size: 6)
+        return page
+    }
+    let north = page(" North")
+    let south = page(" South")
+    let original = SourcePDF(data: SyntheticPDF.render([north, south]), permit: permit)
+    let updated = SourcePDF(data: SyntheticPDF.render([south]), permit: permit)
+    let first = try await original.readingPage(at: 0)
+    let position = try #require(first.blocks.first { $0.text == quote }?.id)
+    let fromNorth = try first.passage(at: position)
+    let other = SourcePosition(page: 1, offset: position.offset)
+    let fromSouth = try await original.readingPage(at: 1).passage(at: other)
+    try #require(fromNorth.section == prefix && fromNorth.section == fromSouth.section)
+    #expect(try await original.resolve(fromNorth) == .exact(position))
+    #expect(try await updated.resolve(fromNorth) == .missing(section: nil))
+    #expect(try await updated.resolve(fromSouth) == .exact(position))
+}

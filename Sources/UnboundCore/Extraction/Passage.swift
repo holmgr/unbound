@@ -53,6 +53,11 @@ public struct Passage: Codable, Equatable, Sendable {
             let changedBefore = before != nil && other.before != nil && before != other.before
             let changedAfter = after != nil && other.after != nil && after != other.after
             guard changedBefore || changedAfter else { return .compatible }
+            // Two long headings can share their entire stored label. When the
+            // preceding excerpts are both headings, their ends also have to agree.
+            if changedBefore, beforeIsHeading == true, other.beforeIsHeading == true {
+                return .conflict
+            }
 
             // A repeated section can disappear, leaving its heading unique. Even if restyled
             // as ordinary text, the same label is not an independent neighboring paragraph.
