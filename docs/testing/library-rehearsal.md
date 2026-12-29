@@ -10,9 +10,9 @@ From the checkout with the [pinned Xcode](../../TESTING.md#bootstrap), run
 scripts/rehearse-library --check
 ```
 
-The [launcher](../../scripts/rehearse-library) builds Debug test dependencies and links a temporary [host](../../Tests/Rehearsal/Library/Rehearsal.swift) outside the app, driver and test targets. The [check](../../Tests/Rehearsal/Library/Check.swift) runs four recovery trials and six isolation checks without showing a window, taking the desktop lock, capturing the screen or sending live input. It checks accessibility values, performs the repair and activates the scene’s Try Again button. The host has a 45-second limit after compilation. A pass leaves speech, keyboard delivery and live focus unverified.
+The [launcher](../../scripts/rehearse-library) builds Debug test dependencies and links a temporary [host](../../Tests/Rehearsal/Library/Rehearsal.swift) outside the app, driver and test targets. The [check](../../Tests/Rehearsal/Library/Check.swift) runs eight recovery trials and six isolation checks without showing a window, taking the desktop lock, capturing the screen or sending live input. Each recovery trial checks the effective appearance and accessibility values, performs the repair and activates the scene’s Try Again button. Only the offscreen window’s appearance is overridden. The host has a 45-second limit after compilation. A pass leaves speech, keyboard delivery and live focus unverified.
 
-## Run four owner trials
+## Run four owner trials per appearance
 
 Use a disposable test login on a free, unlocked Mac. Enable VoiceOver and Full Keyboard Access yourself. Leave recording off. Use only the supplied PDFs. Avoid pasting, dropping files or changing the collection. Open one trial at a time. Exit 75 means the [desktop check](../../TESTING.md#native-desktop-coordination) is pending.
 
@@ -21,7 +21,7 @@ scripts/rehearse-library --manual local
 scripts/rehearse-library --manual linked
 ```
 
-Run **each command twice**, once for Continue Reading and once for Library. The argument names the unavailable source.
+Run **each command twice in Light and twice in Dark**, once per surface in each appearance. The manual host follows the system. The argument names the unavailable source.
 
 Stay in the two listings. Opening a document, starting Forget or Manage, entering Storage or starting URL entry ends the trial. A change to the seeded collection also ends it. If you see “Rehearsal ended”, close the window and restart the trial.
 

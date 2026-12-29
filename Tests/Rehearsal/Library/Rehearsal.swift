@@ -8,7 +8,7 @@ import os
 @testable import UnboundViews
 
 enum Failure: Error {
-    case startup, partial, prematureRefresh
+    case startup, partial, prematureRefresh, appearance
     case action(Int)
     case restored, externalEntry
     case timeout(Int)
@@ -172,12 +172,16 @@ private final class FixtureView: NSHostingView<FixtureScene> {
                             try await $0.checkIsolation(action)
                         }
                     }
-                    for source in [LibrarySource.local, .linked] {
-                        for library in [false, true] {
-                            try await run(source) { try await $0.check(inLibrary: library) }
+                    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                        for source in [LibrarySource.local, .linked] {
+                            for library in [false, true] {
+                                try await run(source, appearance: appearance) {
+                                    try await $0.check(inLibrary: library, appearance: appearance)
+                                }
+                            }
                         }
                     }
-                    print("Passed both listing failures and retries on Continue Reading and Library.")
+                    print("Passed eight Light and Dark recovery trials and six isolation checks.")
                 }
                 exit(0)
             } catch {
@@ -190,7 +194,10 @@ private final class FixtureView: NSHostingView<FixtureScene> {
         exit(1)
     }
 
-    static func run(_ source: LibrarySource, action: (Rehearsal) async throws -> Void) async throws {
+    static func run(
+        _ source: LibrarySource, appearance: NSAppearance.Name? = nil,
+        action: (Rehearsal) async throws -> Void
+    ) async throws {
         let directory = scratch.appending(component: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -202,6 +209,10 @@ private final class FixtureView: NSHostingView<FixtureScene> {
         defer {
             trial.reader.close()
             trial.window.close()
+        }
+        if let appearance {
+            guard let override = NSAppearance(named: appearance) else { throw Failure.appearance }
+            trial.window.appearance = override
         }
         try await trial.begin()
         try await action(trial)

@@ -93,7 +93,7 @@ extension Rehearsal {
         else { throw Failure.externalEntry }
     }
 
-    func check(inLibrary: Bool) async throws {
+    func check(inLibrary: Bool, appearance: NSAppearance.Name) async throws {
         let listing = reader.library
         let local = source == .local
         let retry = local ? "library.retry" : "library.retryLinks"
@@ -102,6 +102,8 @@ extension Rehearsal {
             self.element(retry) != nil
                 && self.value(available)?.contains(local ? "Page 3 of 5" : "Page 2") == true
         }
+        guard window.contentView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance
+        else { throw Failure.appearance }
         guard !window.isVisible, !window.isRestorable, NSApp.activationPolicy() == .prohibited,
             element("welcome.open") == nil, element("welcome.link") == nil,
             listing.count(.all) == nil,
@@ -154,6 +156,8 @@ extension Rehearsal {
             return detail.contains("Page 3 of 5") && detail.contains("Pinned offline")
                 && self.value("resume.file.1")?.contains("Page 2") == true
         }
+        guard content.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance
+        else { throw Failure.appearance }
         guard !window.isVisible, !acceptsDrop(content), listing.localItems.first?.name == "Harbor Notes.pdf",
             listing.localItems.first?.position?.page == 2, listing.recents.first?.host == "tides.example.com",
             let link = listing.pinnedLinks.first, link.position?.page == 3,
