@@ -889,3 +889,18 @@ for scenario in policy-restart private-lock private-removal linked-storage offli
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R2 rollback before saved validation
+
+- `7d44188` · Partial independent review raised a Library reconnect while a peer makes A the default just before the reconnect reserves validation for B. Changing the default leaves the download generation intact. Four assertions failed across ordinary and protected stores on `24b8d9a` (`.build/M4/r2-early-rollback-red.log`). Bind the chosen revision as well as the generation when resolving a target, reserving validation and reading the body. This leaves storage unchanged and preserves a restored window’s authorized B. A changed Library target needs a fresh Retry before A opens. Rechecking just the generation had allowed silent switches.
+- Five reader controls and one core control passed, including a change between target selection and final read. No extra publisher request was needed to detect a changed target. Broader verification passed 25 scene, 166 rendering and 187 core tests plus 11 driver scenarios (`.build/M4/r2-early-rollback-expanded*`). Strict formatting and staged whitespace passed. The first independent review ended before its verdict. A separate review of the revised path is pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerReconnectBeforeRollbackAsksBeforeOpeningAnotherRevision|reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget|withdrawnSavedUpdateDuringPeerRollbackKeepsTheOfflineChoice|readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest|readerReconnectRetiresTheFailureAfterAPeerRestoresAccessOrReplacesTheOnlineOffer|linkedOpenChecksTheChosenRevisionAgainWhenItReadsTheBody'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|RevisionChoiceTests|LinkRemovalTests|OnlineCheckTests|RollbackTests|ReaderRecheckTests|ReaderRestorationTests|WindowRecoveryTests|SupersededLinkTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|LinkDraftTests|ValidatedActivationTests|RevalidationTests|PublisherWithdrawalTests|PublisherRefreshTests|NetworkRefreshTests|LinkedDestinationTests|LibraryChangesTests|LinkedListTests|ReaderWindowTests|WindowLinkStatusTests|SavedLinkSceneTests|LinkUpdateTests|SavedChangeSceneTests|ReaderMonitoringTests|WindowLinkSettingTests|ReaderRetentionTests|OpeningNavigationTests|WindowProgressTests|RevisionLeaseTests|DownloadRetentionTests|LinkSettingsTests|ReaderLibraryTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryPreviewTests|RecentDocumentTests|WindowHistoryTests|LinkedStoreTests|PublisherIdentityTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
