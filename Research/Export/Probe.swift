@@ -3,7 +3,10 @@ import Darwin
 import Foundation
 
 // Disposable subprocess only. The caller supplies two synthetic editions through a pipe.
-private enum Stop: Error { case invalid, stopped, unconfirmed, short, full }
+private enum Stop: String, Error {
+    case invalid = "failed"
+    case stopped, unconfirmed, short, full, collision, link, denied, mismatch
+}
 
 // Simulate a single operation. Only the harness can inject lifecycle events at the barriers.
 private struct Request: Equatable {
@@ -106,19 +109,16 @@ private func prepare(_ source: Int32, revision: Int, key: SymmetricKey?) throws 
 struct Probe {
     static func main() {
         do {
-            print(try run())
-        } catch Stop.stopped {
-            print("stopped")
-        } catch Stop.unconfirmed {
-            print("unconfirmed")
-        } catch Stop.short {
-            print("short")
-        } catch Stop.full {
-            print("full")
-        } catch { print("failed") }
+            try run()
+            print("verified")
+        } catch let reason as Stop {
+            print(reason.rawValue)
+        } catch {
+            print("failed")
+        }
     }
 
-    private static func run() throws -> String {
+    private static func run() throws {
         try require(CommandLine.arguments.count == 2)
         let test = CommandLine.arguments[1]
         // Fail closed outside the runner's restrictive profile.
@@ -166,17 +166,22 @@ struct Probe {
         try writePart(tail, to: fd, simulatedError: test == "privateFull" ? ENOSPC : nil)
         try authority.check("secondWritten")
         try authority.check("verifyStage")
-        guard try readBack(fd).0 == displayed else { return "mismatch" }
+        guard try readBack(fd).0 == displayed else { throw Stop.mismatch }
         try authority.check("stageVerified")
 
         let path = request.destination
+        try publish(fd, to: path, bytes: displayed, authority: &authority)
+    }
+
+    private static func publish(_ fd: Int32, to path: String, bytes: Data, authority: inout Authority) throws
+    {
         let flags = UInt32(CLONE_NOFOLLOW_ANY | CLONE_NOOWNERCOPY)
         try authority.check("publish")
         guard fclonefileat(fd, AT_FDCWD, path, flags) == 0 else {
             switch errno {
-            case EEXIST: return "collision"
-            case ELOOP: return "link"
-            case EPERM, EACCES: return "denied"
+            case EEXIST: throw Stop.collision
+            case ELOOP: throw Stop.link
+            case EPERM, EACCES: throw Stop.denied
             default: throw Stop.invalid
             }
         }
@@ -186,14 +191,14 @@ struct Probe {
         let output = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard output >= 0 else { throw Stop.unconfirmed }
         defer { close(output) }
-        guard let checked = try? verify(output, against: displayed) else { throw Stop.unconfirmed }
+        guard let checked = try? verify(output, against: bytes) else { throw Stop.unconfirmed }
         try authority.check("copyVerified")
+        var status = stat()
         try authority.check("complete")
         guard lstat(path, &status) == 0 && checked.st_ino == status.st_ino && checked.st_dev == status.st_dev,
             checked.st_size == status.st_size,
             checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
             checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
         else { throw Stop.unconfirmed }
-        return "verified"
     }
 }
