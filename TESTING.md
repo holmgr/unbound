@@ -16,6 +16,8 @@ Use `scripts/test-swift` for focused checks too. It runs SwiftPM’s test comman
 
 Use `@Test(.libraryFixture)` in UnboundCoreTests for temporary libraries, including helpers that create a `ScratchSpace`. Up to twelve independent cases share the storage executor at once. The short-deadline key deletion test uses `@Test(.isolatedLibraryFixture)` to reserve those slots in its own test process while it exercises the commit boundary. Each case still runs all its windows, stores and transfers concurrently. Launching hundreds of separate SQLite profiles together can delay processing an already delivered loopback response past the three-second fixture deadline. Keep the deadline and the check that the server received the request.
 
+Use `@Test(.readerFixture)` in UnboundRenderingTests for multi-window cases and loopback publishers. Start each server with `ReaderFixture.publisher`, which checks that the case holds a slot. The limit is one case per active processor, up to eight per process. Windows and transfers within a case still run concurrently.
+
 Run `python3 scripts/check-markdown.py` from the repository root to check local Markdown links and heading anchors without network access. The core lane also runs `python3 Tests/Checks/markdown.py` against temporary documents.
 
 ### Focused scenes
