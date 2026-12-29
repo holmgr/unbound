@@ -817,3 +817,23 @@ done
 ```
 
 Local filtered comparisons under `.build/M4/` use `r5-clock-*`, `r5-final-clocks-*` and `r5-recovery-retained-*`.
+
+## 30 December 2026 · R4 passage identity and cold recovery
+
+Independent persistence review at `0d258f5` confirmed the earlier clipped section suggestion, restyled heading, wording and withdrawal changes. It found two further silent moves, plus local choice invalidation and historical Locate Original gaps. The latter two still need independent verification.
+
+- `6b86aa3` · Delete North from a pair with identical 160-character heading prefixes, quote and closing text. The sole South copy was accepted even though the saved and current heading endings differed. The failed expectation now requires reader recovery. Four focused and 58 related tests plus bookmarks and local-restart passed.
+- `d563ceb` · Cover both original paragraph roles across a new store and session. A genuine ordinary paragraph must still corroborate a move, whereas a restyled heading cannot. The prior negative test alone also passed when the role was unknown. Verified ordinary and protected focused progress and bookmark contents after no-store, no-cache and must-revalidate withdrawal. Both parameterized tests, bookmarks, local-restart and policy-restart passed.
+- `48cee61` · The longer-value and excerpt controls initially reported 14 issues, then 17 including the legacy and clipped-edge cases. “Target pressure 10” could identify “Target pressure 100”. Require boundaries at complete edges. Permit surrounding text only at an edge omitted by the composed-character window. Preserve the existing literal search bound and avoid a language-specific tokenizer. This conservative choice asks for recovery on changed block boundaries, including legacy partial quotes. The optional clipping value lives only in the permitted text context. No catalog schema change. See [decision 001](../decisions/001-document-lifecycle.md).
+- **Passed locally.** All three focused boundary tests and 159 expanded tests (32 scenes, 36 rendering, 91 core). The numeric conflict now exercises local replacement, linked acceptance, bookmark preservation and reintroduction. Seven driver scenarios, strict formatting and staged whitespace passed. This does not verify physical input or a signed upgrade.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|SavedActivationTests|SavedUpdateTests|ValidatedActivationTests|WindowBookmarksTests|ReaderUpdateTests|ReaderBookmarkTests|ReaderLocalTests|SavedReviewTests|UpdateSceneTests|ReaderRevisionTests|LocalReviewTests|SavedLinkSceneTests|WindowProtectionTests|PolicyRevocationTests|BookmarkSceneTests|CatalogMigrationTests|StoredBookmarkTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in bookmarks local-restart linked-storage offline-version policy-restart private-lock private-removal; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+Local filtered results use `.build/M4/r4-clipped-same-closing-*`, `r4-restored-roles-*`, `r4-whole-quote-*` and `r4-long-quote-*`.
