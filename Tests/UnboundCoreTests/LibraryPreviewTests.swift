@@ -243,10 +243,12 @@ func privateStatusUsesThePolicyAtDeliveryAfterLookingUpPublisherActivity(preview
     #expect(result.pinRequested && result.isCheckingPublisher)
 }
 
-@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
-func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(preview: Bool, expireWorker: Bool)
-    async throws
-{
+private enum IdleChange: CaseIterable, Sendable { case observer, worker, bothExtended }
+
+@Test(.libraryFixture, arguments: [false, true], IdleChange.allCases) @MainActor
+private func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(
+    preview: Bool, change: IdleChange
+) async throws {
     let p = try await HistoryLibrary(.protected, policy: "max-age=600, must-revalidate")
     defer { p.close() }
     let id = p.first.id
@@ -260,8 +262,10 @@ func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(preview: 
     let workerTime = FixtureWindowClock()
     let observerTime = FixtureWindowClock()
     let lookup = ActivityClock(time: workerTime)
-    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(lookup))
-    let observer = SessionPermit(key: p.owner.key, deadline: WindowDeadline(observerTime))
+    let workerDeadline = WindowDeadline(lookup)
+    let observerDeadline = WindowDeadline(observerTime)
+    let worker = SessionPermit(key: p.owner.key, deadline: workerDeadline)
+    let observer = SessionPermit(key: p.owner.key, deadline: observerDeadline)
     let attempt = try await store.prepareRefresh(id, permit: worker)
     defer { attempt.activity.finish() }
     let entry = try #require(try await store.linkedItems(permit: observer).first)
@@ -273,7 +277,7 @@ func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(preview: 
     let work = Task {
         if preview {
             let result = try await store.inspectPreview(entry, permit: observer)
-            if expireWorker { #expect(result.preview?.pageCount == 4) }
+            if change != .observer { #expect(result.preview?.pageCount == 4) }
             return result.item
         }
         return try await store.item(id, permit: observer)
@@ -288,10 +292,20 @@ func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(preview: 
     do {
         defer { publisher.resume.signal() }
         try #require(await receivedPreviewEvent(publisher.inspecting))
-        let time = expireWorker ? workerTime : observerTime
-        time.advance(.seconds(1), deliver: false)
+        if change == .bothExtended {
+            #expect(workerDeadline.extendIfActive() && observerDeadline.extendIfActive())
+        }
+        if change != .worker { observerTime.advance(.seconds(1), deliver: false) }
+        if change != .observer { workerTime.advance(.seconds(1), deliver: false) }
     }
-    if expireWorker {
+    if change == .bothExtended {
+        let item = try await work.value
+        #expect(item.isCheckingPublisher && item.canPin && item.isFresh)
+        try worker.check()
+        try observer.check()
+        return
+    }
+    if change == .worker {
         let item = try await work.value
         #expect(!item.isCheckingPublisher && item.lastFailure == .interrupted)
         #expect(item.isFresh && item.canPin)
@@ -301,7 +315,7 @@ func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(preview: 
         let peer = try await store.item(id, permit: worker)
         #expect(peer.isCheckingPublisher && peer.isFresh && peer.canPin)
     }
-    let expired = expireWorker ? worker : observer
+    let expired = change == .worker ? worker : observer
     #expect(throws: ReadingError.stale) { try expired.check() }
 }
 
