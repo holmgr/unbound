@@ -21,7 +21,7 @@ private final class ActivityClock: WindowClock {
 
     init(time: FixtureWindowClock? = nil) { self.time = time }
 
-    var now: ContinuousClock.Instant {
+    var source: WindowTimeSource {
         let pause = armed.withLock { armed in
             defer { armed = false }
             return armed
@@ -30,7 +30,7 @@ private final class ActivityClock: WindowClock {
             inspecting.signal()
             #expect(resume.wait(timeout: .now() + 10) == .success)
         }
-        return time?.now ?? .now
+        return time?.source ?? .continuous
     }
 
     func sleep(until deadline: ContinuousClock.Instant) async throws {
