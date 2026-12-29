@@ -409,7 +409,6 @@ public final class WindowSession {
             committingRevision = true
             defer { committingRevision = false }
             try await change.store.commit(change, edit: edit)
-            change.store.changes.changedLink(edit.document, in: change.store)
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
         }

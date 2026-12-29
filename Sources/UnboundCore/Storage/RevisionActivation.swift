@@ -174,7 +174,20 @@ extension LibraryStore {
 
     /// The new default, the consenting window and its mapped position advance together.
     /// No other window's restoration entry or publisher pointer moves.
-    func commit(_ change: RevisionActivation, edit: ProgressEdit) throws {
+    func commit(_ change: RevisionActivation, edit: ProgressEdit) async throws {
+        // A lock after COMMIT can deny the writer its result. Other windows
+        // must still withdraw the old default and check their own access.
+        var committed = false
+        let result = Result {
+            try writeActivation(change, edit: edit) { committed = true }
+        }
+        if committed { await changes.changedLink(edit.document, in: self) }
+        try result.get()
+    }
+
+    private func writeActivation(
+        _ change: RevisionActivation, edit: ProgressEdit, didCommit: () -> Void
+    ) throws {
         let context = change.choice.context
         guard context.permit === edit.permit, context.window == edit.window,
             edit.document == context.document, change.choice.id == edit.record.revision
@@ -184,7 +197,8 @@ extension LibraryStore {
         var retired = RetiredDownloads()
         var clean = true
         defer { if !clean { needsCleanup() } }
-        let committed = { [checkpoint, files] in
+        func committed() {
+            didCommit()
             checkpoint(.committedActivation)
             clean = retired.remove(in: files)
         }

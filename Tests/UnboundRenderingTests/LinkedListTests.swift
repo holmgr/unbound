@@ -300,6 +300,75 @@ func linkedListRechecksTheVisibleDownloadAndRecoversAfterCatalogFailure() async 
     #expect(p.server.requests.count == 1)
 }
 
+/// Stop only the requested write, after the peer has inspected its own row.
+private final class LinkWriteGate: Sendable {
+    let armed = OSAllocatedUnfairLock(initialState: false)
+    private let waiting = OSAllocatedUnfairLock(initialState: false)
+    private let resume = DispatchSemaphore(value: 0)
+
+    func pause() {
+        guard armed.withLock({ $0 }) else { return }
+        waiting.withLock { $0 = true }
+        #expect(resume.wait(timeout: .now() + 6) == .success)
+    }
+
+    @MainActor func lockWriter(_ p: ListProfile) async throws {
+        defer { resume.signal() }
+        try await p.waitForList { waiting.withLock { $0 } }
+        p.reader.session.lock()
+        try #require(p.reader.session.isLocked && p.reader.display.reading == nil)
+    }
+}
+
+@Test(.readerFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
+@MainActor
+func linkedListFollowsARollbackWhenTheWriterLocksAtCommit(stop: StorageCheckpoint) async throws {
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(
+        .protected, policy: "max-age=120, must-revalidate",
+        additionalReplies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.inserted))
+        ],
+        checkpoint: { if $0 == stop { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = p.reader.session
+    let original = try writer.perform(.inspect).revision
+    _ = try await p.client.check(id, permit: writer.permit())
+    let update = try #require(try await writer.revisionChoices(in: p.store).first)
+    try #require(
+        try await writer.activate(update, in: p.store, resolution: .beginning) == .displayed(update.id))
+    _ = try await p.store.pin(id, enabled: true, permit: writer.permit())
+    let rollback = try #require(try await writer.revisionChoices(in: p.store).first { $0.id == original })
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let entry = try #require(list.pinnedLinks.first)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(entry), in: list)
+    try #require(row.item?.isPinned == true && row.item?.revision == update.id && row.item?.reuse == .offline)
+    gate.armed.withLock { $0 = true }
+    let activation = Task { try await writer.activate(rollback, in: p.store, resolution: .beginning) }
+    try await gate.lockWriter(p)
+    await #expect(throws: ReadingError.stale) { try await activation.value }
+    let committed = stop == .committedActivation
+    p.clock.withLock { $0.addTimeInterval(120) }
+    let current = try await p.store.item(id, permit: p.welcome.session.permit())
+    try #require(current.revision == (committed ? original : update.id))
+    try #require(current.reuse == (committed ? .connectionRequired : .offline))
+    #expect(list.contains(entry) == !committed)
+    #expect((row.item == nil) == committed)
+    #expect((row.preview == nil) == committed)
+    if committed {
+        try await p.waitForList { list.pinnedLinks.first?.revision == original }
+        let fresh = try #require(list.pinnedLinks.first)
+        await row.inspectVisible(.link(fresh), in: list)
+        #expect(row.item?.pinRequested == true && row.item?.isPinned == false)
+        #expect(row.item?.reuse == .connectionRequired && row.preview == nil)
+    }
+    #expect(p.server.requests.count == 2)
+}
+
 @Test(.readerFixture) @MainActor
 func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
     let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")
