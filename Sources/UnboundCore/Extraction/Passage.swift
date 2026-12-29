@@ -161,10 +161,7 @@ extension SourcePDF {
             let page = try await readingPage(at: index)
             // Extraction can skip a whole page or individual lines with unusable bounds.
             // Keep searching the remaining blocks for choices the reader can verify.
-            switch page.warning {
-            case .tooDense, .complexLayout, .restricted: textMayBeMissing = true
-            case nil, .graphics, .noText: break
-            }
+            if !page.hasCompleteText { textMayBeMissing = true }
             for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
                 // A longer heading can share the entire stored label. It rules

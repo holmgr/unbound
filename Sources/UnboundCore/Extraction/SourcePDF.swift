@@ -20,6 +20,8 @@ public struct PositionedPage: Sendable {
     public let bounds: CGRect
     public let lines: [SourceLine]
     public let warning: PageWarning?
+    // A layout warning can coexist with complete text. Early exits leave coverage unproven.
+    private(set) var hasCompleteText = false
 }
 
 public struct SourceLine: Sendable {
@@ -128,7 +130,9 @@ public actor SourcePDF {
 
     private func extract(_ page: PDFPage, index: Int, bounds: CGRect) throws -> PositionedPage {
         guard let value = page.string, !value.isEmpty else {
-            return PositionedPage(index: index, bounds: bounds, lines: [], warning: .noText)
+            return PositionedPage(
+                index: index, bounds: bounds, lines: [], warning: .noText,
+                hasCompleteText: page.numberOfCharacters == 0)
         }
         let text = value as NSString
         guard text.length == page.numberOfCharacters, let ref = page.pageRef else {
@@ -137,6 +141,7 @@ public actor SourcePDF {
         let paint = PagePaint.scan(ref)
         var position = 0
         var lines: [SourceLine] = []
+        var hasCompleteText = true
         var warning = paint.warning
         if page.rotation != 0 { warning = .complexLayout }
         while position < text.length {
@@ -156,6 +161,7 @@ public actor SourcePDF {
             guard let box = page.selection(for: range)?.bounds(for: page), !box.isEmpty,
                 box.intersects(bounds), !box.isInfinite
             else {
+                hasCompleteText = false
                 warning = .complexLayout
                 continue
             }
@@ -165,7 +171,8 @@ public actor SourcePDF {
             lines.append(SourceLine(text: value, range: range, bounds: box, styles: styles))
         }
         return PositionedPage(
-            index: index, bounds: bounds, lines: lines, warning: lines.isEmpty ? .noText : warning)
+            index: index, bounds: bounds, lines: lines, warning: lines.isEmpty ? .noText : warning,
+            hasCompleteText: hasCompleteText)
     }
 }
 

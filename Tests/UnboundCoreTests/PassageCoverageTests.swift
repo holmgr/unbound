@@ -100,3 +100,44 @@ func partialLayoutOffersOnlyMappedPositionsForAnExplicitChoice() async throws {
     }
     #expect(try owner.perform(.read).anchor == saved)
 }
+
+@Test @MainActor
+func unmappedTextAndStyleWarningsHaveDifferentRecoveryDecisions() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    var visible = ProofPage()
+    visible.line("Harbor", y: 680, size: 24, face: .heading)
+    visible.line("Read the gauge.", y: 620)
+    var original = visible
+    original.line("Log the result.", y: 560)
+    let saved = try await SourcePDF(data: SyntheticPDF.render([original]), permit: permit).readingPage(at: 0)
+    let position = SourcePosition(page: 0, offset: 12)
+    let retained = try saved.passage(at: position)
+    let missing = try saved.passage(at: SourcePosition(page: 0, offset: 28))
+    try #require(retained.quote == "Read the gauge." && missing.section == "Harbor")
+
+    // With no usable bounds at all, the same warning as a scan can hide a duplicate.
+    let unmapped = ProofPage(content: "BT /F1 14 Tf 1 0 0 0 72 560 Tm (Read the gauge.) Tj ET\n")
+    let bytes = SyntheticPDF.render([visible, unmapped])
+    let pdf = try #require(PDFDocument(data: bytes))
+    try #require(pdf.page(at: 1)?.string == "Read the gauge.")
+    let incomplete = SourcePDF(data: bytes, permit: permit)
+    let skipped = try await incomplete.readingPage(at: 1)
+    try #require(skipped.warning == .noText && skipped.blocks.isEmpty)
+    #expect(try await incomplete.resolve(retained) == .ambiguous([position]))
+    #expect(try await incomplete.resolve(missing) == .missing(section: nil))
+
+    // Raised text needs a layout warning, but every word still has a source position.
+    var raised = ProofPage()
+    raised.line("Harbor", y: 680, size: 24, face: .heading)
+    raised.content += "BT /F1 14 Tf 72 620 Td 2 Ts (Read the gauge.) Tj ET\n"
+    let diagram = ProofPage(content: "q 72 310 420 125 re S Q\n")
+    let complete = SourcePDF(data: SyntheticPDF.render([raised, diagram]), permit: permit)
+    let mapped = try await complete.readingPage(at: 0)
+    try #require(mapped.warning == .complexLayout)
+    try #require(mapped.blocks.map(\.text) == ["Harbor", "Read the gauge."])
+    try #require(try await complete.readingPage(at: 1).warning == .noText)
+    #expect(try await complete.resolve(retained) == .exact(position))
+    #expect(try await complete.resolve(missing) == .missing(section: SourcePosition(page: 0, offset: 0)))
+}

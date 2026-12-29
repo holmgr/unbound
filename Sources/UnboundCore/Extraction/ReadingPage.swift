@@ -20,6 +20,7 @@ public struct ReadingPage: Sendable, Identifiable {
     public let blocks: [ReadingBlock]
     public let warning: PageWarning?
     public let bounds: CGRect
+    let hasCompleteText: Bool
 }
 
 public struct ReadingBlock: Sendable, Identifiable {
@@ -119,7 +120,8 @@ extension PositionedPage {
         }
         if !group.isEmpty { blocks.append(ReadingBlock(lines: group, kind: current, page: index)) }
         if blocks.isEmpty && issue == nil { issue = .noText }
-        return ReadingPage(index: index, blocks: blocks, warning: issue, bounds: bounds)
+        return ReadingPage(
+            index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText)
     }
 }
 
