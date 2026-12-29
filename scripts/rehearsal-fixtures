@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 0 ]] || { echo "usage: scripts/rehearsal-fixtures" >&2; exit 2; }
+if [[ $# -gt 1 || ( $# -eq 1 && ${1:-} != --performance ) ]]; then
+    echo "usage: scripts/rehearsal-fixtures [--performance]" >&2
+    exit 2
+fi
 
 cd "$(dirname "$0")/../Sources/UnboundFixtures"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -11,12 +14,19 @@ trap 'rm -rf -- "$directory"' EXIT
 
 # Interpret only the synthetic PDF sources, without building the app or driver.
 sources=(SyntheticPDF.swift ReferenceManual.swift ScaleManual.swift)
-cat "${sources[@]}" - <<'SWIFT' | xcrun swift -swift-version 6 -warnings-as-errors - "$directory"
+cat "${sources[@]}" - <<'SWIFT' | xcrun swift -swift-version 6 -warnings-as-errors - "$directory" "$@"
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+func write(_ bytes: Data, _ name: String) throws {
+    try bytes.write(to: directory.appendingPathComponent(name + ".pdf"), options: .withoutOverwriting)
+}
+
 do {
     for revision in [ReferenceManual.original, .inserted, .duplicated, .deleted] {
-        let file = directory.appendingPathComponent(revision.rawValue + ".pdf")
-        try ReferenceManual.pdf(revision).write(to: file, options: .withoutOverwriting)
+        try write(ReferenceManual.pdf(revision), revision.rawValue)
+    }
+    if CommandLine.arguments.last == "--performance" {
+        try write(ScaleManual.text(), "text")
+        try write(ScaleManual.illustrated(), "illustrated")
     }
 } catch {
     FileHandle.standardError.write(Data("Could not write rehearsal PDFs.\n".utf8))

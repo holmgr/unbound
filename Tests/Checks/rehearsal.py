@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMAND = ROOT / "scripts/rehearsal-fixtures"
 FIXTURES = ROOT / "Sources/UnboundFixtures"
 REVISIONS = {"original.pdf", "inserted.pdf", "duplicated.pdf", "deleted.pdf"}
+PERFORMANCE = {"text.pdf", "illustrated.pdf"}
 
 
 class RehearsalTests(unittest.TestCase):
@@ -25,13 +26,14 @@ class RehearsalTests(unittest.TestCase):
         return subprocess.run([COMMAND, *args], cwd=self.root, env=self.env,
                               capture_output=True, text=True, timeout=120)
 
-    def generate(self):
-        result = self.invoke()
+    def generate(self, *args):
+        result = self.invoke(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
         directory = Path(result.stdout.rstrip("\n"))
         self.assertEqual(directory.parent, self.root)
         self.assertEqual(stat.S_IMODE(directory.lstat().st_mode), 0o700)
-        self.assertEqual({p.name for p in directory.iterdir()}, REVISIONS)
+        expected = REVISIONS | PERFORMANCE if args else REVISIONS
+        self.assertEqual({p.name for p in directory.iterdir()}, expected)
         for path in directory.iterdir():
             self.assertTrue(stat.S_ISREG(path.lstat().st_mode))
         return directory
@@ -48,8 +50,11 @@ class RehearsalTests(unittest.TestCase):
         for name, data in expected.items():
             self.assertTrue((second / name).read_bytes() == data, name)
 
-    def test_revisions_match_the_reader_and_open_in_pdfkit(self):
-        directory = self.generate()
+    def test_performance_adds_the_scale_manuals_and_all_pdfs_match_the_reader(self):
+        basic = self.generate()
+        directory = self.generate("--performance")
+        for name in REVISIONS:
+            self.assertTrue((basic / name).read_bytes() == (directory / name).read_bytes(), name)
         main = self.root / "main.swift"
         main.write_text("""
 import Foundation
@@ -67,6 +72,8 @@ check("original.pdf", ReferenceManual.pdf(.original), pages: 4)
 check("inserted.pdf", ReferenceManual.pdf(.inserted), pages: 5)
 check("duplicated.pdf", ReferenceManual.pdf(.duplicated), pages: 5)
 check("deleted.pdf", ReferenceManual.pdf(.deleted), pages: 3)
+check("text.pdf", ScaleManual.text(), pages: 300)
+check("illustrated.pdf", ScaleManual.illustrated(), pages: 32)
 """)
         check = self.root / "check"
         subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-warnings-as-errors",
