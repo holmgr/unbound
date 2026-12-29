@@ -125,19 +125,18 @@ BEFORE = ("selection", "review", "openBody", "opened", "firstWrite", "firstWritt
 AFTER = ("published", "verifyCopy", "copyVerified", "complete")
 
 
-def inspect(root, markers, displayed, published):
-    target = root / "selected" / "Copy.pdf"
+def inspect(root, markers, copies):
     files = set(root.rglob("*"))
-    allowed = {root / "selected", root / "body"} | ({target} if published else set())
+    allowed = {root / "selected", root / "body"} | set(copies)
     require(files == allowed and not any(p.is_symlink() for p in files), "unexpected path")
     data = (root / "body").read_bytes()
     require(data and all(token not in data for token in (*markers, b"%PDF-")), "plaintext")
-    if published:
-        require(target.read_bytes() == displayed, "partial or wrong output")
+    for path, data_expected in copies.items():
+        require(path.read_bytes() == data_expected, "partial or wrong output")
     return data
 
 
-def private_trial(tool, stop=None, action="go", case="private"):
+def private_trial(tool, stop=None, action="go", case="private", outcome=None):
     with tempfile.TemporaryDirectory() as name:
         root = Path(name).resolve()
         target, source = root / "selected" / "Copy.pdf", root / "body"
@@ -150,7 +149,8 @@ def private_trial(tool, stop=None, action="go", case="private"):
             for step in BEFORE + AFTER:
                 require(receive(child) == step.encode(), "missing boundary " + step)
                 published = step in AFTER
-                body = inspect(root, markers, displayed, published)
+                copies = {target: displayed} if published else {}
+                body = inspect(root, markers, copies)
                 if sealed is None:
                     sealed = body
                 require(body == sealed, "body changed")
@@ -158,13 +158,25 @@ def private_trial(tool, stop=None, action="go", case="private"):
                     child.kill()
                     require(child.wait(timeout=5) == -signal.SIGKILL, "expected termination")
                     break
+                if step == stop:
+                    if case == "privateRevoked":
+                        target.parent.chmod(0o500)
+                    if case in ("privateMoved", "privateReplaced", "privateSwapped"):
+                        moved = target.with_name("retained")
+                        os.link(target, moved)
+                        target.unlink()  # Simulated external actor, only in this throwaway directory.
+                        copies[moved] = copies.pop(target)
+                    if case in ("privateLate", "privateReplaced", "privateSwapped"):
+                        copies[target] = displayed if case == "privateSwapped" else b"competing file"
+                        create(target, copies[target])
                 reply = action if step == stop else ("approve" if step == "review" else "go")
                 child.stdin.write(reply.encode() + b"\n")
                 if step == stop or step == "complete":
                     expected = b"verified" if not stop else (b"unconfirmed" if published else b"stopped")
-                    require(receive(child) == expected and child.wait(timeout=5) == 0, "decision " + action)
+                    require(receive(child) == (outcome or expected) and child.wait(timeout=5) == 0,
+                            "decision " + case + " " + action)
                     break
-        require(inspect(root, markers, displayed, published) == sealed, "recovery changed source")
+        require(inspect(root, markers, copies) == sealed, "recovery changed source")
 
 
 def interruptions(tool):
@@ -179,6 +191,28 @@ def interruptions(tool):
         for action in ("reauthorized", "otherWindow", "changedRevision", "restricted", "redirected"):
             private_trial(tool, step, action)
     print("PASS private editions, consent, grant binding and 15 lock, termination and cancellation points")
+
+
+def failures(tool):
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name)
+        (root / "selected").mkdir()
+        marker = secrets.token_bytes(16)
+        create(root / "body", marker)
+        try:
+            inspect(root, [marker], {})
+        except SystemExit as problem:
+            require(problem.code == "FAIL plaintext", "scanner control")
+        else:
+            sys.exit("FAIL missed marker")
+    for case, stop, outcome in [
+        ("privateLate", "publish", b"collision"), ("privateRevoked", "publish", b"denied"),
+        ("privateMoved", "verifyCopy", b"unconfirmed"), ("privateReplaced", "verifyCopy", b"unconfirmed"),
+        ("privateSwapped", "complete", b"unconfirmed"), ("privateLimit", "secondWrite", b"short"),
+        ("privateFull", "secondWrite", b"full"), ("privateCorrupt", "verifyStage", b"mismatch"),
+    ]:
+        private_trial(tool, stop, case=case, outcome=outcome)
+    print("PASS marker control and 8 private collision, access, write and verification failures")
 
 
 def run():
@@ -197,6 +231,7 @@ def run():
         trial(tool, "denied", b"denied")
         print("PASS 9 ordinary publication trials")
         interruptions(tool)
+        failures(tool)
 
 
 if __name__ == "__main__":

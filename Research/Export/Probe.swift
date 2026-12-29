@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 // Disposable subprocess only. The caller supplies two synthetic editions through a pipe.
-private enum Stop: Error { case invalid, stopped, unconfirmed }
+private enum Stop: Error { case invalid, stopped, unconfirmed, short, full }
 
 // Simulate a single operation. Only the harness can inject lifecycle events at the barriers.
 private struct Request: Equatable {
@@ -64,9 +64,15 @@ private func create(_ name: String) throws -> Int32 {
     return fd
 }
 
-private func writePart(_ bytes: Data, to fd: Int32) throws {
-    let count = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-    try require(count == bytes.count)
+private func writePart(_ bytes: Data, to fd: Int32, simulatedError: Int32? = nil) throws {
+    let count =
+        simulatedError == nil ? bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } : -1
+    if count < 0 {
+        let error = simulatedError ?? errno
+        if error == ENOSPC || error == EDQUOT { throw Stop.full }
+        throw Stop.invalid
+    }
+    guard count == bytes.count else { throw Stop.short }
 }
 
 private func readBack(_ fd: Int32) throws -> (Data, stat) {
@@ -105,6 +111,10 @@ struct Probe {
             print("stopped")
         } catch Stop.unconfirmed {
             print("unconfirmed")
+        } catch Stop.short {
+            print("short")
+        } catch Stop.full {
+            print("full")
         } catch { print("failed") }
     }
 
@@ -143,11 +153,20 @@ struct Probe {
         try authority.check("firstWrite")
         try writePart(displayed.prefix(split), to: fd)
         try authority.check("firstWritten")
+        if test == "privateLimit" {
+            // Only this disposable child. Leave room for one byte of the second write.
+            signal(SIGXFSZ, SIG_IGN)
+            let size = rlim_t(split + 1)
+            var limit = rlimit(rlim_cur: size, rlim_max: size)
+            try require(setrlimit(RLIMIT_FSIZE, &limit) == 0)
+        }
         try authority.check("secondWrite")
-        try writePart(displayed.suffix(from: split), to: fd)
+        var tail = displayed.suffix(from: split)
+        if test == "privateCorrupt" { tail[tail.startIndex] ^= 1 }
+        try writePart(tail, to: fd, simulatedError: test == "privateFull" ? ENOSPC : nil)
         try authority.check("secondWritten")
         try authority.check("verifyStage")
-        _ = try verify(fd, against: displayed)
+        guard try readBack(fd).0 == displayed else { return "mismatch" }
         try authority.check("stageVerified")
 
         let path = request.destination
@@ -169,9 +188,12 @@ struct Probe {
         defer { close(output) }
         guard let checked = try? verify(output, against: displayed) else { throw Stop.unconfirmed }
         try authority.check("copyVerified")
-        guard lstat(path, &status) == 0 && checked.st_ino == status.st_ino && checked.st_dev == status.st_dev
-        else { throw Stop.unconfirmed }
         try authority.check("complete")
+        guard lstat(path, &status) == 0 && checked.st_ino == status.st_ino && checked.st_dev == status.st_dev,
+            checked.st_size == status.st_size,
+            checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
+            checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
+        else { throw Stop.unconfirmed }
         return "verified"
     }
 }
