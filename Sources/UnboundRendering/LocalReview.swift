@@ -9,8 +9,22 @@ public final class LocalReview: ReadingSurface {
         case choose(PassageMatch)
     }
     private var quiet = false
-    public private(set) var notice = Notice.none {
-        didSet { if oldValue != notice { quiet = false } }
+    private var status = Notice.none {
+        didSet { if oldValue != status { quiet = false } }
+    }
+
+    // Scrolling can change only the anchor. Returning to the same passage
+    // after a jump can change only the focus. Both belong to the question.
+    private var review:
+        (display: ReadingPresentation, anchor: SourcePosition, focus: UUID, match: PassageMatch?)?
+    private var atReviewedPassage: Bool {
+        guard let review else { return false }
+        return review.display.reading?.anchor == review.anchor && review.display.focus?.id == review.focus
+    }
+
+    public var notice: Notice {
+        guard atReviewedPassage, let match = review?.match else { return status }
+        return .choose(match)
     }
     public var showsNotice: Bool { notice != .none && notice != .later && !quiet }
     public var hasOffer: Bool { offer != nil }
@@ -21,7 +35,9 @@ public final class LocalReview: ReadingSurface {
 
     public var isMonitoring: Bool { monitor?.isActive == true }
     private var monitor: LocalMonitor?
-    private(set) var offer: LocalReplacement?
+    private(set) var offer: LocalReplacement? {
+        didSet { review = nil }
+    }
     private let files: LocalFiles
     private let session: WindowSession
     @ObservationIgnored private var current = UUID()
@@ -46,7 +62,7 @@ public final class LocalReview: ReadingSurface {
             }
             monitor = token
         } catch {
-            if current == id && !Task.isCancelled { notice = .unavailable }
+            if current == id && !Task.isCancelled { status = .unavailable }
         }
     }
 
@@ -56,7 +72,7 @@ public final class LocalReview: ReadingSurface {
         case .moved:
             stopCheck()
             offer = nil
-            notice = .moved
+            status = .moved
         case .changed, .removed:
             guard notice != .moved else { return }
             // A coordinated replacement can first signal deletion. Confirm a
@@ -90,13 +106,13 @@ public final class LocalReview: ReadingSurface {
                 guard self.current == id, (try? self.session.validate(grant)) != nil else { return }
                 if let latest, let previous = self.offer, latest.matches(previous) { return }
                 self.offer = latest
-                self.notice = latest == nil ? .none : .available
+                self.status = latest == nil ? .none : .available
             } catch {
                 guard self.current == id, (try? self.session.validate(grant)) != nil, !Task.isCancelled else {
                     return
                 }
                 self.offer = nil
-                self.notice = (error as? LocalFailure) == .missing ? .removed : .unavailable
+                self.status = (error as? LocalFailure) == .missing ? .removed : .unavailable
             }
         }
         work = check
@@ -118,12 +134,33 @@ public final class LocalReview: ReadingSurface {
 
     public func later() {
         guard offer != nil else { return }
-        notice = .later
+        review = nil
+        status = .later
+    }
+
+    func request(_ resolution: RevisionResolution, in display: ReadingPresentation) -> ReaderRequest? {
+        guard let offer, let anchor = display.reading?.anchor, let focus = display.focus?.id else {
+            return nil
+        }
+        switch (resolution, notice) {
+        case (.automatic, _), (.beginning, .choose): break
+        case (.beginning, .available) where review == nil: break
+        case (.match(let point), .choose(.ambiguous(let points))) where points.contains(point): break
+        case (.match(let point), .choose(.missing(let section))) where section == point: break
+        default: return nil
+        }
+        if !atReviewedPassage { review = (display, anchor, focus, nil) }
+        return .replacement(offer, resolution)
+    }
+
+    func isCurrent(_ change: LocalReplacement) -> Bool {
+        atReviewedPassage && offer?.matches(change) == true
     }
 
     func choose(_ match: PassageMatch, for change: LocalReplacement) {
-        guard let offer, offer.matches(change) else { return }
-        notice = .choose(match)
+        guard isCurrent(change) else { return }
+        review?.match = match
+        quiet = false
     }
 
     private func stopCheck() {
@@ -140,6 +177,6 @@ public final class LocalReview: ReadingSurface {
         monitor?.clearReading()
         monitor = nil
         offer = nil
-        notice = .none
+        status = .none
     }
 }

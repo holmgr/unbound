@@ -755,8 +755,10 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func acceptChange(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
-        guard let offer = changes.offer, !isOpening, !isRemembering else { return nil }
-        return open(.replacement(offer, resolution))
+        guard !isOpening, !isRemembering, let source = changes.request(resolution, in: display) else {
+            return nil
+        }
+        return open(source)
     }
 
     @discardableResult
@@ -797,6 +799,9 @@ public final class ReaderWindow: ReadingSurface {
             try session.validate(grant)
             guard request == id else { throw ReadingError.stale }
             openingHost = host
+        }
+        if case .replacement(let offer, _) = source, !changes.isCurrent(offer) {
+            throw ReadingError.stale
         }
         if case .revision(let choice, _, _, let focus) = source {
             guard display.focus?.id == focus else { throw ReadingError.stale }

@@ -53,6 +53,17 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
         try await scene.settle { scene.element("change.match.1") != nil }
         #expect(scene.reader.display.reading?.revision == first)
         try scene.snapshot("matches")
+        try await scene.reader.display.go(to: 0)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 0 }
+        #expect(scene.element("change.match.0") == nil && scene.element("change.match.1") == nil)
+        #expect(scene.element("change.beginning") == nil && scene.element("change.explanation") == nil)
+        try scene.checkVisibleButtons(["change.view", "change.later"])
+        #expect(scene.reader.display.reading?.revision == first && scene.reader.problem == nil)
+        try scene.snapshot("update-after-navigation")
+        try await scene.reader.display.go(to: 1)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 1 }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.match.1") != nil }
         try press("change.match.1", in: scene)
         try await scene.settle {
             scene.reader.display.reading?.anchor.page == 2 && scene.reader.changes.isMonitoring

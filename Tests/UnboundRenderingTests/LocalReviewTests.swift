@@ -53,6 +53,16 @@ import os
             try await Task.sleep(for: .milliseconds(15))
         }
     }
+    func reviewDuplicate() async throws -> SourcePosition {
+        let source = try #require(reader.display.reading?.anchor)
+        let target = SourcePosition(page: 2, offset: source.offset)
+        try replace(ReferenceManual.pdf(.duplicated))
+        await reader.changes.check()?.value
+        let review = try #require(reader.acceptChange())
+        await review.value
+        try #require(reader.changes.notice == .choose(.ambiguous([source, target])))
+        return target
+    }
 }
 
 @Test @MainActor
@@ -145,6 +155,81 @@ func localReviewRequiresAnExplicitChoiceAndDoesNotRetainTemporaryFiles() async t
     #expect(reader.changes.notice == .none && reader.canRemember)
     try await reader.refreshFiles()
     #expect(reader.localItems.isEmpty)
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewWithdrawsPassageChoicesWhenTheReaderNavigatesAwayAndBack() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let original = try #require(reader.display.reading)
+    let target = try await fixture.reviewDuplicate()
+    let update = try #require(reader.changes.offer?.id)
+
+    try await reader.display.go(to: 0)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    #expect(stale == nil)
+    await stale?.value
+    #expect(reader.problem == nil && !reader.isOpening)
+    #expect(reader.display.reading?.revision == original.revision)
+    #expect(reader.display.reading?.anchor.page == 0)
+
+    try await reader.display.go(to: 1)
+    #expect(reader.display.reading?.anchor == original.anchor)
+    #expect(reader.changes.notice == .available)
+    let beginning = reader.acceptChange(.beginning)
+    try #require(beginning == nil)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    #expect(reader.changes.notice == .choose(.ambiguous([original.anchor, target])))
+    #expect(reader.display.reading?.revision == original.revision)
+    let accept = try #require(reader.acceptChange(.match(target)))
+    await accept.value
+    #expect(reader.display.reading?.revision == update && reader.display.reading?.anchor == target)
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewKeepsChoicesThroughRedrawButRechecksThePassageAfterScrolling() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let question = reader.changes.notice
+    var style = ReaderStyle()
+    style.pointSize = 23
+    try reader.display.setStyle(style)
+    await reader.changes.check()?.value
+    #expect(reader.changes.notice == question)
+
+    let next = SourcePosition(page: 1, offset: 334)
+    try await reader.display.follow(next, from: focus)
+    #expect(reader.display.focus?.id == focus.id && reader.display.reading?.anchor == next)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    try #require(stale == nil)
+    reader.changes.later()
+    #expect(reader.changes.notice == .later)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    #expect(reader.changes.notice == .choose(.ambiguous([next, SourcePosition(page: 2, offset: 334)])))
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewRechecksAQueuedMatchAfterANewSelectionAtTheSameAnchor() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let pending = try #require(reader.acceptChange(.match(target)))
+    let selected = try reader.display.selectInReader(original.anchor, from: focus)
+    await pending.value
+    #expect(reader.display.focus?.id == selected.id && reader.display.reading?.anchor == original.anchor)
+    #expect(reader.display.reading?.revision == original.revision)
+    #expect(reader.changes.notice == .available && reader.problem == nil)
 }
 
 @Test @MainActor
