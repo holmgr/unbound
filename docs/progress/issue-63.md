@@ -12,3 +12,11 @@ Read [the roadmap](https://github.com/holmgr/unbound/issues/62), its descendants
 - **Pending** `scripts/verify tls` exited 2 before testing. The isolated runner's trusted fixture certificate and key were unavailable. No trust store or personal credential changes.
 
 Keep the candidate open. Recheck the integrated revision after corrections. Isolated studies under [64](https://github.com/holmgr/unbound/issues/64) and the [portability measurement](https://github.com/holmgr/unbound/issues/46) may proceed. Production library, mobile and sync work wait for this decision.
+
+## 29 December 2026 · M4 archive and native preflight
+
+`scripts/verify app` passed on the baseline above. Debug, DevRelease, the UITest product, 15-second isolated launch, raster fallback, layered icon and ad hoc Release archive passed. **No Release launch.** The [isolated Welcome audit](issue-5.md#29-december-2026--m4-automation-startup) failed at automation startup.
+
+The original ten archive checks passed but their manual inventory omitted both bookmark and offline-version fixtures and workers. With the new inventory, the [archive controls](../testing/app.md#archive-inspection) initially accepted all four forbidden resources in separately re-signed disposable copies. This was a gap in inspection. The clean archive contained only the compiled assets and layered icon in Resources.
+
+At `f34d8a7`, keep the checker usable independently of the source tree and derive the test cases from all driver scenarios and restart sources. Both [inspection commands](../testing/app.md#archive-inspection) passed against that archive, including 27 re-signed resource cases in ten tests. `python3 Tests/Checks/personal_build.py` passed three controls. `scripts/test` passed 592 Swift tests and driver discovery and replay. No production code, privileges or time limits changed. The earlier failed run and missing signed checks remain open.

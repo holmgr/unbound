@@ -39,3 +39,9 @@ Commit `e6cb7d4` adds [opt-in probes](../../TESTING.md#ci-lanes). They isolate t
 26 December 2026 · M4 · [Combined verification](issue-8.md#integrated-verification) with bookmark controls. The three complete audits ran after the ordinary tests in both local runs of `scripts/verify ui`. The audits passed even when two ordinary tests failed at `a507e82`. The overall lane correctly failed. At `c7503f1` all 31 ordinary cases passed in 604.840 seconds, then the three full audits passed in 29.490 seconds. Both appearances ran. See `.build/issues58-ui-final.log`.
 
 This confirms the local ordering and current coverage. The historical timeouts did not recur, so their cause remains open. Paid hosted UI verification was not started. A future authorized run should check the ordering and the four Light contrast findings on the hosted image. Keep the two stages and the original audit limits.
+
+## 29 December 2026 · M4 automation startup
+
+At `d5630c8` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47), `xcodebuild -checkFirstLaunchStatus` returned 0 and `DevToolsSecurity -status` reported disabled. `swift scripts/display.swift` returned 0 before and after the attempt. The console was awake and unlocked at both checks. No independent occlusion observation. The last boot was 15 December, so the fresh-boot comparison remains pending.
+
+`scripts/verify ui WelcomeTests/testWelcomeAccessibility` exited 65. The last runner marker was “Running tests”. After 60 seconds XCTest reported code 1000 enabling automation, before either appearance reached the audit. No evidence of an in-audit −56. `xcrun xcresulttool get test-results summary --path .build/WindowTests/Runs/tmp21ci3aj9/focused.xcresult` reported failure and zero passes. Only the ordinary fixture was requested. No settings changed. Repeat on a fresh boot with working automation. Use the individual probes and historical control if an audit itself stalls.
