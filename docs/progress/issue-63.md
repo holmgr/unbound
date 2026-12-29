@@ -837,3 +837,26 @@ done
 ```
 
 Local filtered results use `.build/M4/r4-clipped-same-closing-*`, `r4-restored-roles-*`, `r4-whole-quote-*` and `r4-long-quote-*`.
+
+## 30 December 2026 · R5 cached access and delayed timers
+
+The independent clock review of `b8a1ebc..61e8e4f` confirmed the earlier clock ordering and identified two further preview gaps. The reproductions show what the model could return. They do not prove a visible private disclosure.
+
+- `eab22d2` · Four failures while the last worker deadline lookup was held. Retiring the same listing must reject delivery of the inspected item for intact, expired, missing and corrupt bodies. Retiring a different listing still permits delivery. Recheck ownership and lifetime after status calculation on every route. Ten focused and 104 expanded checks plus six driver scenarios passed.
+- `b9734d4` · An independent regression produced 33 failed assertions before delayed private idle and publisher alarms, then 45 with backwards wall time and stale freshness checks. Pixels and page counts were already withheld. Gate the row and preview wrapper on every access. A copy allowed offline after expiry stays pinned and loses only its freshness claim. A must-revalidate copy is withheld pending reinspection. The reader's pin preference and a second active window survive. Three parameterized tests, 161 expanded tests (37 scenes, 47 rendering, 77 core) and nine driver scenarios passed.
+- `d7b3b81` · The reader status cache had the same problem. The initial test required a separate binding for the optional window controller before it would compile. Both deadline tests then reproduced 12 issues, including the effect of an old pin control. A fresh read now validates the original grant and filters expired choices separately from the displayed document. Schedule reinspection from the original observations so a just-expired copy still gets refreshed. Four focused and 194 expanded tests (28 scenes, 116 rendering, 50 core) and nine driver scenarios passed.
+- **Inspection.** Reviewed eight ordinary Library and Continue images plus twelve reader status images in Light and Dark. Pins, a timed deadline, expiry, Reconnect, last verification, connection required and online-only states were legible. Wake kept the reading position. Private tests remained capture-free. Strict Swift lint and staged whitespace passed. Hardware authentication, physical wake and spoken concealment remain pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|WindowAuthorizationTests|RememberedLinkTests|DownloadRetentionTests|RecoveryNotificationTests|WindowLibraryTests|LinkedListTests|LibraryChangesTests|ReaderLibraryTests|ReaderRecoveryRetentionTests|ReaderMonitoringTests|WindowLinkStatusTests|LibraryStoreTests|LibraryCredentialsTests|PinEligibilityTests|PolicyRevocationTests|PublisherWithdrawalTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|WindowAuthorizationTests|RememberedLinkTests|DownloadRetentionTests|RecoveryNotificationTests|WindowLibraryTests|LinkedListTests|LibraryChangesTests|ReaderLibraryTests|ReaderRecoveryRetentionTests|ReaderMonitoringTests|WindowLinkStatusTests|LibraryStoreTests|LibraryCredentialsTests|PinEligibilityTests|PolicyRevocationTests|PublisherWithdrawalTests|WindowLinkTests|WindowLinkSettingTests|CachePolicyTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryAvailabilityTests|LibraryStorageSceneTests|LibraryBrowsingTests|LinkStatusTests|LibraryLayoutTests|LibraryWindowTests|LibraryPreviewSceneTests|LibraryKeyboardTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowLinkTests|WindowLinkSettingTests|WindowLinkStatusTests|WindowProtectionTests|ReaderLinkTests|ReaderReconnectTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|ReaderRevisionTests|SupersededLinkTests|LinkStatusTests|LinkUpdateTests|LinkManagementSceneTests|LinkCheckTests|LinkSettingsTests|PublisherWithdrawalTests|PolicyRevocationTests|ReaderOnlineUpdateTests|ReaderRecheckTests|PrivateReaderTests|LinkedListTests|OnlineOpeningTests|RevisionChoiceTests|RevokePolicyTests'
+UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkedLibraryRechecksExpiryOnWakeAndKeepsThePinReachable|ordinarySceneLinkedLibraryShowsPinsAndSavedStatusAndReopensWithoutARequest|ordinarySceneOfflineStatusFollowsThePolicyAndExpiresAtWakeWithoutReopening'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-storage offline-version bookmarks linked-refresh linked-online linked-schedule; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+Local filtered results use `.build/M4/r5-listing-delivery-*`, `r5-download-hold-*`, `r5-link-held-*`, `r5-library-status-preview` and `r5-reader-status-preview`.
