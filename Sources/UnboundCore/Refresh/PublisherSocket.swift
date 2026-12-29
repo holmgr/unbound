@@ -87,7 +87,8 @@ package struct PublisherSocket: Sendable {
 
     private func establish(_ connection: NWConnection, target: NWEndpoint) async throws {
         let signal = AsyncThrowingStream<Void, any Error>.makeStream()
-        connection.stateUpdateHandler = { state in
+        connection.stateUpdateHandler = { [observe = connection.stateUpdateHandler] state in
+            observe?(state)
             switch state {
             case .ready: signal.continuation.finish()
             case .failed(let reason), .waiting(let reason):

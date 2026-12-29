@@ -1,8 +1,49 @@
 import Foundation
+import Network
 import Testing
 import UnboundFixtures
 
 @testable import UnboundCore
+
+@Test func loopbackClientsKeepTheirFirstDecisiveState() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let socket = try await server.route.socket(for: source, automatic: false, permit: SessionPermit())
+    let endpoint = try #require(socket.endpoints.first)
+    // Drive the factory callbacks directly, without starting any connections.
+    let pending = socket.make(endpoint)
+    defer { pending.forceCancel() }
+    let advance = try #require(pending.stateUpdateHandler)
+    advance(.setup)
+    #expect(server.activity.clients.isEmpty)
+    advance(.preparing)
+    advance(.preparing)
+    let cases: [(NWConnection.State, FixtureRoute.ClientState)] = [
+        (.waiting(.posix(.EADDRINUSE)), .waitingAddressInUse),
+        (.waiting(.posix(.ENETDOWN)), .waitingOther),
+        (.failed(.posix(.EADDRINUSE)), .failedAddressInUse),
+        (.failed(.posix(.ETIMEDOUT)), .failedOther),
+        (.ready, .ready), (.cancelled, .cancelled),
+    ]
+    for (state, expected) in cases {
+        let client = socket.make(endpoint)
+        defer { client.forceCancel() }
+        let update = try #require(client.stateUpdateHandler)
+        update(state)
+        update(.cancelled)
+        update(.ready)
+        #expect(server.activity.clients[expected] == 1)
+    }
+    #expect(server.activity.clients[.preparing] == 1)
+    advance(.waiting(.posix(.EADDRINUSE)))
+    advance(.cancelled)
+    let activity = server.activity
+    #expect(activity.clients[.preparing, default: 0] == 0)
+    #expect(activity.clients[.waitingAddressInUse] == 2)
+    #expect(activity.clients.values.reduce(0, +) == cases.count + 1)
+    #expect(activity.initialPaths == 0 && activity.received == 0)
+}
 
 @Test func publisherDistinguishesAnUnusedRouteFromAReceivedRequest() async throws {
     let url = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
@@ -22,6 +63,7 @@ import UnboundFixtures
     let delivered = server.activity
     #expect(delivered.routed == 2 && delivered.created == 1)
     #expect(delivered.initialPaths == 1)
+    #expect(delivered.clients[.ready] == 1)
     #expect(delivered.admitted == 1 && delivered.rejected == 0 && delivered.received == 1)
     #expect(server.requests.count == 1)
     let redacted = !String(describing: delivered).contains("PRIVATE-SENTINEL")
@@ -46,6 +88,7 @@ import UnboundFixtures
     let stopped = server.activity
     #expect(stopped.created == 1 && stopped.admitted == 0 && stopped.received == 0)
     #expect(stopped.initialPaths == 0 && stopped.unsatisfiedPaths == 0)
+    #expect(stopped.clients.isEmpty)
     #expect(server.requests.isEmpty)
 }
 

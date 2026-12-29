@@ -5,9 +5,27 @@ import os
 
 package struct FixtureRoute: PublisherRoute {
     let port: UInt16
+    package enum ClientState: Sendable {
+        case preparing, ready, cancelled
+        case waitingAddressInUse, waitingOther, failedAddressInUse, failedOther
+
+        fileprivate init?(_ state: NWConnection.State) {
+            switch state {
+            case .preparing: self = .preparing
+            case .ready: self = .ready
+            case .cancelled: self = .cancelled
+            case .waiting(.posix(.EADDRINUSE)): self = .waitingAddressInUse
+            case .waiting: self = .waitingOther
+            case .failed(.posix(.EADDRINUSE)): self = .failedAddressInUse
+            case .failed: self = .failedOther
+            default: return nil
+            }
+        }
+    }
     fileprivate enum Event {
         case routed, created
         case firstPath(unsatisfied: Bool)
+        case client(ClientState, wasPreparing: Bool)
     }
     fileprivate let observe: @Sendable (Event) -> Void
 
@@ -34,13 +52,22 @@ package struct FixtureRoute: PublisherRoute {
             let connection = NWConnection(to: $0, using: .tcp)
             // The permit can expire between construction and start. Count only
             // the first path callback, even when the path changes later.
-            let pending = OSAllocatedUnfairLock(initialState: true)
+            let pending = OSAllocatedUnfairLock(initialState: (firstPath: true, client: ClientState?.none))
             connection.pathUpdateHandler = { path in
                 let first = pending.withLock { pending in
-                    defer { pending = false }
-                    return pending
+                    defer { pending.firstPath = false }
+                    return pending.firstPath
                 }
                 if first { observe(.firstPath(unsatisfied: path.status == .unsatisfied)) }
+            }
+            // Waiting already ends establishment. Later cancellation must not erase it.
+            connection.stateUpdateHandler = { [observe] state in
+                guard let next = ClientState(state) else { return }
+                pending.withLock { pending in
+                    if let prior = pending.client, prior != .preparing || next == .preparing { return }
+                    observe(.client(next, wasPreparing: pending.client == .preparing))
+                    pending.client = next
+                }
             }
             return connection
         }
@@ -75,6 +102,7 @@ package final class LocalPublisher: Sendable {
         package fileprivate(set) var created = 0
         package fileprivate(set) var initialPaths = 0
         package fileprivate(set) var unsatisfiedPaths = 0
+        package fileprivate(set) var clients: [FixtureRoute.ClientState: Int] = [:]
         package fileprivate(set) var admitted = 0
         package fileprivate(set) var rejected = 0
         package fileprivate(set) var received = 0
@@ -109,6 +137,9 @@ package final class LocalPublisher: Sendable {
                 case .firstPath(let unsatisfied):
                     $0.activity.initialPaths += 1
                     if unsatisfied { $0.activity.unsatisfiedPaths += 1 }
+                case .client(let next, let wasPreparing):
+                    if wasPreparing { $0.activity.clients[.preparing, default: 0] -= 1 }
+                    $0.activity.clients[next, default: 0] += 1
                 }
             }
         }
