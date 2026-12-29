@@ -83,6 +83,7 @@ extension LibraryStore {
             orphans = try record.withdraw(ids, verified: verified, generation: attempt.id, scope: scope)
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }
+                if ids.contains(record.defaultRevision) { changes.restrictListing(record.id) }
                 journaled = db.policies.restrict(
                     .withdrawn(ids, verified: verified), for: attempt.id, checkpoint: checkpoint)
                 if journaled { checkpoint(.journaledWithdrawal) }

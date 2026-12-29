@@ -13,11 +13,15 @@ import os
         access(keyPath: \.isCurrent)
         return live.withLock { $0 }
     }
+
+    fileprivate func withdraw() {
+        live.withLock { $0 = false }
+    }
 }
 
 extension ListingLifetime: ReadingSurface {
     @MainActor package func clearReading() {
-        withMutation(keyPath: \.isCurrent) { live.withLock { $0 = false } }
+        withMutation(keyPath: \.isCurrent) { withdraw() }
     }
 }
 
@@ -57,6 +61,15 @@ extension ListingLifetime: ReadingSurface {
     private func invalidate(_ document: UUID) {
         let prior = listings.withLock { $0.removeValue(forKey: document) }
         prior?.clearReading()
+    }
+
+    /// The policy journal can deny reuse before the catalog commit and
+    /// cleanup finish. Withdraw access synchronously, without calling a UI
+    /// observer from the store or holding the registry lock across a callback.
+    nonisolated func restrictListing(_ document: UUID) {
+        guard let prior = listings.withLock({ $0.removeValue(forKey: document) }) else { return }
+        prior.withdraw()
+        Task { @MainActor in prior.clearReading() }
     }
 
     package func observe(_ observer: any LibraryObserver) {
