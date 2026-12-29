@@ -23,7 +23,9 @@ For each readable PDF, use physical page numbers starting at one (⌘L). Select 
 
 Compare Reader (⌘1) with Original (⌘2). Check reading order, missing lines, footnotes, tables, figures and line breaks. Follow each warning to check its destination, then return to the passage. Record whether a needed internal reference is reachable through Contents or page navigation. Do not follow external links.
 
-For a copy restriction, verify Original alone. For a blocked open, record the obstacle and whether an authorized unlocked copy would help. Never collect passwords. Mark unavailable comparisons explicitly. A lab `crash` can mean rejected output and a `timeout` can mean slow extraction. Investigate both before attributing a crash or hang to the app.
+If the survey yields no counts but Reader opens, keep the first result and check every page for warning prompts to select the same sample. If that is impractical or a reported warning cannot be located, mark warning coverage incomplete. A lab `crash` can mean rejected output and a `timeout` can mean slow extraction. Investigate both before attributing a crash or hang to the app.
+
+For a copy restriction, verify Original alone. For a blocked open, record the obstacle and whether an authorized unlocked copy would help. Never collect passwords. Mark unavailable comparisons explicitly.
 
 ## Local worksheet
 
@@ -40,7 +42,7 @@ Page    local ID | physical page | selection reasons | warning | order and fidel
 | Grade | Observed impact |
 | --- | --- |
 | S0 | Confirmed crash or hang |
-| S1 | Silently missing text, wrong reading order or incorrect source destination |
+| S1 | Silently missing text or meaningful content (such as a diagram), wrong reading order or incorrect source destination |
 | S2 | Needless warning or blocked navigation, including a password preventing access |
 | S3 | Cosmetic defect with meaning and navigation intact |
 
