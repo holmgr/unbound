@@ -108,7 +108,7 @@ def trial(tool, case, expected):
         if case in ("existing", "case"):
             before = create(competitor, b)
             if case == "case" and not target.exists():
-                expected = b"verified"  # Distinct names on a case-sensitive volume.
+                expected = b"matches"  # Distinct names on a case-sensitive volume.
         if case == "symlink":
             target.symlink_to(source)
         with worker(tool, case, root, target, source, a, b) as child:
@@ -124,7 +124,7 @@ def trial(tool, case, expected):
         require(os.path.samestat(original, source.stat()) and source.read_bytes() == displayed
                 and stat.S_IMODE(source.stat().st_mode) == 0o600, "changed input")
         require(not (folder / "sibling").exists() and not (root / "stage").exists(), "extra file")
-        if expected == b"verified":
+        if expected == b"matches":
             require(target.read_bytes() == displayed and not target.samefile(source), "wrong revision")
         elif case == "denied" or case == "source":
             require(not target.exists(), "unexpected publication")
@@ -190,7 +190,7 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
                 reply = action if step == stop else ("approve" if step == "review" else "go")
                 child.stdin.write(reply.encode() + b"\n")
                 if step == stop or step == "complete":
-                    expected = b"verified" if not stop else (b"unconfirmed" if published else b"stopped")
+                    expected = b"matches" if not stop else (b"unconfirmed" if published else b"stopped")
                     require(receive(child) == (outcome or expected) and child.wait(timeout=5) == 0,
                             "decision " + case + " " + action)
                     break
@@ -202,9 +202,32 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
             for mode in ("compareDenied", "compare"):
                 with worker(tool, mode, root, target, source, displayed, b) as reader:
                     same = mode == "compare" and copies.get(target) == displayed
+                    if same:
+                        require(receive(reader) == b"compared", "fresh read barrier")
+                        reader.stdin.write(b"go\n")
                     require(receive(reader) == (b"matches" if same else b"unconfirmed")
                             and reader.wait(timeout=5) == 0, "fresh comparison " + mode)
             require(inspect(root, markers, copies) == sealed, "comparison changed fixture")
+
+
+def fresh_race(tool):
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name).resolve()
+        target = root / "selected" / "Copy.pdf"
+        target.parent.mkdir()
+        expected = manual(secrets.token_hex(16).encode())
+        original = create(target, expected)
+        with worker(tool, "compare", root, target, root / "body", expected, None) as reader:
+            require(receive(reader) == b"compared", "fresh read barrier")
+            retained = target.with_name("retained")
+            os.link(target, retained)
+            target.unlink()
+            replacement = create(target, expected)
+            require(not os.path.samestat(original, replacement), "distinct files")
+            reader.stdin.write(b"go\n")
+            require(receive(reader) == b"unconfirmed" and reader.wait(timeout=5) == 0, "fresh swap")
+        require(os.path.samestat(original, retained.stat()) and os.path.samestat(replacement, target.stat())
+                and retained.read_bytes() == target.read_bytes() == expected, "changed comparison files")
 
 
 def interruptions(tool):
@@ -250,11 +273,12 @@ def failures(tool):
         ("privateOffline", "stageVerified", b"coordination"),
         ("privateLate", "publish", b"collision"), ("privateRevoked", "publish", b"denied"),
         ("privateMoved", "verifyCopy", b"unconfirmed"), ("privateReplaced", "verifyCopy", b"unconfirmed"),
-        ("privateSwapped", "complete", b"unconfirmed"), ("privateLimit", "secondWrite", b"short"),
+        ("privateSwapped", "verifyCopy", b"unconfirmed"), ("privateSwapped", "complete", b"unconfirmed"),
+        ("privateLimit", "secondWrite", b"short"),
         ("privateFull", "secondWrite", b"full"), ("privateCorrupt", "verifyStage", b"mismatch"),
     ]:
         private_trial(tool, stop, case=case, outcome=outcome)
-    print("PASS 9 private coordination, collision, access, write and verification failures")
+    print("PASS 10 private coordination, collision, access, write and verification failures")
 
 
 def run():
@@ -272,8 +296,8 @@ def run():
                                 env={"HOME": build, "TMPDIR": build}, cwd=build, capture_output=True, timeout=5)
         require(result.returncode == 0, "panel URL restrictions")
         print("PASS panel build and URL restrictions (no interaction)")
-        trial(tool, "prior", b"verified")
-        trial(tool, "current", b"verified")
+        trial(tool, "prior", b"matches")
+        trial(tool, "current", b"matches")
         for case in ("existing", "case", "late", "alias", "source"):
             trial(tool, case, b"collision")
         trial(tool, "symlink", b"link")
@@ -282,7 +306,8 @@ def run():
         disclosure_controls()
         interruptions(tool)
         failures(tool)
-        print("PASS 10 fresh comparisons with no destination access or read-only access")
+        fresh_race(tool)
+        print("PASS 13 fresh comparisons including an identical replacement after reading")
 
 
 if __name__ == "__main__":

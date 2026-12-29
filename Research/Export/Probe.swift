@@ -88,12 +88,25 @@ private func readBack(_ fd: Int32) throws -> (Data, stat) {
     return (copy.prefix(count), status)
 }
 
-private func compare(_ path: String, against bytes: Data) throws -> (FileHandle, stat) {
+private func openCopy(_ path: String) throws -> FileHandle {
     let output = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
     guard output >= 0 else { throw Stop.unconfirmed }
-    let file = FileHandle(fileDescriptor: output, closeOnDealloc: true)
-    guard let (copy, status) = try? readBack(output), copy == bytes else { throw Stop.unconfirmed }
-    return (file, status)
+    return FileHandle(fileDescriptor: output, closeOnDealloc: true)
+}
+
+private func compare(_ file: FileHandle, against bytes: Data) throws -> stat {
+    guard let (copy, status) = try? readBack(file.fileDescriptor), copy == bytes
+    else { throw Stop.unconfirmed }
+    return status
+}
+
+private func checkName(_ path: String, against checked: stat) throws {
+    var status = stat()
+    guard lstat(path, &status) == 0, checked.st_ino == status.st_ino, checked.st_dev == status.st_dev,
+        checked.st_size == status.st_size,
+        checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
+        checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
+    else { throw Stop.unconfirmed }
 }
 
 private func prepare(_ source: Int32, revision: Int, key: SymmetricKey?) throws {
@@ -126,8 +139,14 @@ struct Probe {
         try require(open("selected", O_RDONLY | O_DIRECTORY) < 0 && errno == EPERM)
         try require(open("selected/sibling", O_CREAT | O_EXCL | O_WRONLY, 0o600) < 0 && errno == EPERM)
         if test == "compare" || test == "compareDenied" {
-            let (file, _) = try compare("selected/Copy.pdf", against: readEdition())
-            try file.close()
+            let path = "selected/Copy.pdf"
+            let file = try openCopy(path)
+            defer { try? file.close() }
+            let checked = try compare(file, against: readEdition())
+            print("compared")
+            fflush(nil)
+            try require(readLine() == "go")
+            try checkName(path, against: checked)
             return "matches"
         }
 
@@ -192,14 +211,8 @@ struct Probe {
         let (file, checked) = try result.get()
         defer { try? file.close() }
         try authority.check("complete")
-        guard
-            lstat(url.path, &status) == 0 && checked.st_ino == status.st_ino
-                && checked.st_dev == status.st_dev,
-            checked.st_size == status.st_size,
-            checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
-            checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
-        else { throw Stop.unconfirmed }
-        return "verified"
+        try checkName(url.path, against: checked)
+        return "matches"
     }
 
     private static func publish(_ fd: Int32, to path: String, bytes: Data, authority: inout Authority) throws
@@ -216,10 +229,13 @@ struct Probe {
             }
         }
         authority.published = true
+        // clone returns no descriptor. A swap before this open remains indistinguishable.
+        let file = try openCopy(path)
         try authority.check("published")
         try authority.check("verifyCopy")
-        let checked = try compare(path, against: bytes)
+        let checked = try compare(file, against: bytes)
+        try checkName(path, against: checked)
         try authority.check("copyVerified")
-        return checked
+        return (file, checked)
     }
 }
