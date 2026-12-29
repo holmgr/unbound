@@ -241,3 +241,28 @@ scripts/test-swift --skip-build --filter "$selection"
 Eight parallel selections in the predetermined order A B B A B A A B passed all 230 tests apiece. Every selection recorded 265 listeners and 582 each of routes, creations, initial paths, ready clients, admissions and requests, with no waits, failures, unsatisfied paths or refusals. The intervention has no demonstrated benefit. Leave networking and gates unchanged. Hosted verification and identification of the first missed request remain open.
 
 Filtered originals are in `.build/M4/r5-recovery-retained-{expanded,serial,comparison}.log`. The two exports and controls are local to `.build/M4/r31-paired.Y4v89gR2/` with `arms.diff`, `summary-1.txt` and `run-1/`. Replay that harness from its directory with `bash replay.sh 2` and an unused run number. Each comparison is retained even after a failure.
+
+## 30 December 2026 · Distinguish the first missed GET
+
+On `453cc8f`, the policy test identifies an absent first request separately from its redirect. On `4c262cf`, a Library link also needs its own request even if a previous document is still displayed. Check only for new address-in-use waits over that operation. Keep the existing request, validator, display, policy, concurrency and three-second deadline checks. Neither change alters the client or server.
+
+A separate worktree calibrated both steps on disposable exports. A real occupied loopback port required a fixed loopback interface as well as a required endpoint to reproduce the second-client failure. Earlier trials that observed a different port were excluded. The initial and redirected misses now add distinct filtered locations at PolicyRevocationTests.swift lines 192 and 193, both retaining PublisherRequests.swift line 42. A failed second open used to pass by retaining the first display. LinkedListTests.swift lines 56 and 58 now distinguish a new address-in-use wait from a miss without one. A stale wait must not classify the next request, and an error response after a received GET must not report a missing GET.
+
+Integration independently reran the disposable calibration with the two recorded test snapshots. All 43 call sites in 31 tests required a fresh GET. All 34 tests in that source passed with the temporary audit. Both 11-case matrices matched, including expected failures for a real collision, an abandoned route, and the synthetic redaction marker. All 572 archived files matched afterwards. Replay details and filtered logs use the local disposable directory and prefix `replay-20261229T234703Z-9146`. No diagnostic logs, endpoints or fixture bindings are shipped. This separates signals without assigning a cause to the earlier spontaneous failures.
+
+Strict formatting, whitespace and eight filter controls passed. The policy step passed 14 Swift tests plus policy-restart, private-lock and linked-refresh. The combined selection passed 37 rendering and 14 core tests plus seven scenarios. On `4c262cf`, oldest-first and the 22-case retention and fixture control passed. The original 77-test selection now covers 92 cases. Both parallel (19.082 s) and serial (26.473 s) passed. Filtered logs use `.build/M4/r31-detailed-*`. Full local core on the integrated candidate and hosted core remain separate requirements.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+python3 Tests/Checks/test_output.py
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PolicyRevocationTests|LinkedListTests|LocalPublisherTests|PublisherSocketTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerRetentionForgettingTheRequestedFileKeepsTheLinkSettingRetry|LocalPublisherTests|PublisherSocketTests|HTTPStreamTests|BoundLoadTests|PublisherRouteTests'
+selection='PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter "$selection"
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-online linked-schedule offline-version; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
