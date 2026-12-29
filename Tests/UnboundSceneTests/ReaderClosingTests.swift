@@ -62,6 +62,19 @@ import UnboundRendering
         try #require(diagram.position.page == 2 && !reader.hasPendingWrites)
         return diagram
     }
+    func rememberWhileMapping() async throws {
+        try #require(reader.display.hasPendingOriginalPosition && !reader.hasPendingWrites)
+        try #require(try await store.localItems(permit: reader.session.permit()).isEmpty)
+        let registration = try #require(reader.remember())
+        // Registration must not wait on the suspended PDF executor.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while reader.isRemembering {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        await registration.value
+        try #require(reader.rememberedDocument != nil && reader.display.hasPendingOriginalPosition)
+    }
     func savedReading(restoring: Bool = false) async throws -> ReadingSnapshot {
         let session = WindowSession(scope: .ordinary, id: restoring ? reader.session.id : UUID())
         defer { session.close() }
@@ -378,6 +391,106 @@ func readerClosingKeepsTheOriginalTurnAndNewStyleWithoutPromotingBackgroundInput
     let fresh = try await fixture.savedReading()
     #expect(fresh.anchor == (focused ? page : diagram.position))
     if focused { #expect(fresh.style == style) }
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func rememberingDuringOriginalMappingPreservesTheInputFocus(focused: Bool, selecting: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    try await reader.display.go(to: 2, mode: .original)
+    let diagram = try #require(reader.display.focus)
+    let text = try #require(try await reader.session.find("station log")).position
+    let chosen = selecting ? text : SourcePosition(page: 3, offset: 0)
+    var style = try #require(reader.display.reading?.style)
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        reader.checkFocus { focused }
+        if selecting {
+            try reader.display.selectInOriginal(text, from: diagram) { _ in }
+            reader.checkFocus { !focused }
+        } else {
+            reader.display.observeOriginalPage(chosen, from: diagram) { Issue.record("Page turn failed") }
+        }
+        try await fixture.rememberWhileMapping()
+        if selecting {
+            style.pointSize = 23
+            try reader.display.setStyle(style)
+            try #require(await reader.display.progress.flush() == .saved)
+        }
+        reader.checkFocus { !focused }
+        windows.close(reader)
+    }
+    #expect(await windows.finishWrites())
+    let restored = try await fixture.savedReading(restoring: true)
+    #expect(restored.anchor == chosen && restored.style == style)
+    let fresh = try await fixture.savedReading()
+    #expect(fresh.anchor == (focused ? chosen : diagram.position))
+    if focused { #expect(fresh.style == style) }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func rememberingDuringOriginalMappingKeepsASelectionMadeBeforeRegistrationReturns(focused: Bool)
+    async throws
+{
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    try await reader.display.go(to: 2, mode: .original)
+    let diagram = try #require(reader.display.focus)
+    let text = try #require(try await reader.session.find("painted scale")).position
+    let registration = try #require(reader.remember())
+    // Let registration capture the diagram and yield for the file bookmark.
+    try await Task {
+        try #require(reader.isRemembering && reader.rememberedDocument == nil)
+        reader.checkFocus { focused }
+        _ = try reader.display.selectInOriginal(text, from: diagram)
+        reader.checkFocus { !focused }
+        windows.close(reader)
+    }.value
+    #expect(await windows.finishWrites())
+    await registration.value
+    #expect(try await fixture.savedReading().anchor == (focused ? text : diagram.position))
+    #expect(try await fixture.savedReading(restoring: true).anchor == text)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func rememberingDuringOriginalMappingKeepsTheAcceptedInputInOrder(mapped: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.go(to: 2, mode: .original)
+    let diagram = try #require(reader.display.focus)
+    let page = SourcePosition(page: 3, offset: 0)
+    let text = try #require(try await reader.session.find("station log")).position
+    let selected = mapped ? text : page
+
+    // Load the same snapshot in the peer before suspending all PDF extraction.
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    let source = try reader.session.perform(.read)
+    var copy = OpenPDF(
+        data: try reader.session.originalBytes(for: source.revision), document: source.document,
+        revision: source.revision, position: diagram.position, mode: .original)
+    copy.local = try reader.session.localOpening().file
+    try await peer.open(copy)
+    let middle = try #require(try await peer.find("painted scale")).position
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        reader.display.observeOriginalPage(page, from: diagram) { Issue.record("Page turn failed") }
+        try await fixture.rememberWhileMapping()
+        try peer.perform(.move(revision: source.revision, to: middle))
+        try await fixture.store.save(peer.captureProgress(.focusedNavigation))
+        // A selection of the omitted header must fall back to the earlier turn.
+        try reader.display.selectInOriginal(selected, from: diagram) { _ in #expect(mapped) }
+    }
+    #expect(await reader.finishWrites())
+    #expect(try await fixture.savedReading().anchor == (mapped ? text : middle))
+    #expect(try await fixture.savedReading(restoring: true).anchor == selected)
 }
 
 @Test @MainActor

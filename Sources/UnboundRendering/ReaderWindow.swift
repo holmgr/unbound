@@ -298,14 +298,7 @@ public final class ReaderWindow: ReadingSurface {
             do {
                 try await self.session.rememberLocal(in: store, using: self.files)
                 try self.session.validate(grant)
-                try self.display.progress.begin(in: store)
-                // A long-running bookmark operation must not lose a page turn.
-                if let current = self.display.reading,
-                    before.anchor != current.anchor || before.mode != current.mode
-                        || before.style != current.style
-                {
-                    self.display.progress.note(self.display.isFocused() ? .focusedNavigation : .restoreWindow)
-                }
+                try self.display.trackRememberedFile(in: store, since: before)
                 try await self.refreshFiles()
                 if self.changes.offer != nil { self.changes.check() }
             } catch {

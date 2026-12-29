@@ -17,12 +17,18 @@ public final class ReadingPresentation: ReadingSurface {
         didSet {
             // Publishing another slice, redrawing or restoring the first frame
             // is never a new choice of reading position.
-            guard let prior = oldValue, let reading,
-                reading.revision == prior.revision, reading.document == progress.document,
+            guard let prior = oldValue, let reading, reading.revision == prior.revision,
                 reading.anchor != prior.anchor || reading.mode != prior.mode || reading.style != prior.style
             else { return }
+            guard reading.document == progress.document else {
+                if reading.anchor != prior.anchor {
+                    temporaryOriginalIntent =
+                        reading.mode == .original ? originalInput?.intent ?? navigationIntent : nil
+                }
+                return
+            }
             if reading.anchor != prior.anchor, let originalInput {
-                progress.note(originalInput.intent, order: originalInput.order)
+                progress.note(originalInput.intent, order: originalInput.order ?? registrationOrder)
             } else {
                 let intent: ProgressIntent =
                     reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
@@ -45,29 +51,53 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    private typealias OriginalInput = (intent: ProgressIntent, order: InputOrder)
+    private typealias OriginalInput = (intent: ProgressIntent, order: InputOrder?)
     private struct OriginalPageTurn {
         let position: SourcePosition
-        let input: OriginalInput?
+        let input: OriginalInput
         let failure: () -> Void
     }
 
     @ObservationIgnored private var originalInput: OriginalInput?
+    @ObservationIgnored private var temporaryOriginalIntent: ProgressIntent?
+    @ObservationIgnored private var registrationOrder: InputOrder?
     @ObservationIgnored private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
     private var pendingOriginalPosition: Task<UUID?, Never>?
     package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
 
+    private var navigationIntent: ProgressIntent { isFocused() ? .focusedNavigation : .restoreWindow }
+
     // A window can disappear or a peer can navigate before extraction finishes.
     // Only the notification whose position we accept should order that edit.
-    private func captureOriginalInput() -> OriginalInput? {
-        guard progress.document != nil else { return nil }
-        let intent: ProgressIntent = isFocused() ? .focusedNavigation : .restoreWindow
-        return (intent, InputOrder(intent))
+    private func captureOriginalInput() -> OriginalInput {
+        let intent = navigationIntent
+        return (intent, progress.document == nil ? nil : InputOrder(intent))
+    }
+
+    package func trackRememberedFile(
+        in store: LibraryStore, since before: (anchor: SourcePosition, mode: ReadingMode, style: ReaderStyle)
+    ) throws {
+        try progress.begin(in: store)
+        // A mapping can finish while the file bookmark is being registered.
+        if let reading,
+            before.anchor != reading.anchor || before.mode != reading.mode || before.style != reading.style
+        {
+            let intent = before.anchor == reading.anchor ? nil : temporaryOriginalIntent
+            progress.note(intent ?? navigationIntent)
+        }
+        temporaryOriginalIntent = nil
+        // Reserve a still-unmapped turn or selection after the initial save
+        // and before new peer input. Later notifications carry their own order.
+        if originalInput?.intent == .focusedNavigation || originalPageTurn?.input.intent == .focusedNavigation
+        {
+            registrationOrder = InputOrder(.focusedNavigation)
+        }
     }
 
     public func clearReading() {
         cancelOriginalPosition()
+        temporaryOriginalIntent = nil
         preparation = nil
         warningSource = nil
         isExpanding = false
@@ -294,6 +324,7 @@ extension ReadingPresentation {
 
     private func clearOriginalPosition() {
         originalInput = nil
+        registrationOrder = nil
         originalPageTurn = nil
         originalSelectionPage = nil
         pendingOriginalPosition = nil
