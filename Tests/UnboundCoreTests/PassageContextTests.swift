@@ -766,3 +766,23 @@ func aLegacyQuoteAtTheLimitDoesNotProveItWasClipped() async throws {
     let extended = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
     #expect(try await extended.resolve(legacy) == .missing(section: nil))
 }
+
+@Test @MainActor
+func aChangedSectionCannotDisappearIntoOrdinaryTextBesideTheSameClosingParagraph() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    func source(_ label: String, heading: Bool) -> SourcePDF {
+        let page = heading ? quay(label, before: nil) : quay(nil, before: label)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let point = Conflict.precedingHeading.point
+    for heading in [false, true] {
+        let original = source("North quay", heading: heading)
+        let saved = try await original.readingPage(at: 0).passage(at: point)
+        try #require(saved.quote == "Record the water level at noon.")
+        try #require(saved.section == (heading ? "North quay" : nil))
+        #expect(try await source("North quay", heading: !heading).resolve(saved) == .exact(point))
+        #expect(try await source("South quay", heading: !heading).resolve(saved) == .missing(section: nil))
+    }
+}

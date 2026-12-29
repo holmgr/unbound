@@ -74,9 +74,9 @@ public struct Passage: Codable, Equatable, Sendable {
             let changedBefore = before != nil && other.before != nil && before != other.before
             let changedAfter = after != nil && other.after != nil && after != other.after
             guard changedBefore || changedAfter else { return .compatible }
-            // Two long headings can share their entire stored label. When the
-            // preceding excerpts are both headings, their ends also have to agree.
-            if changedBefore, beforeIsHeading == true, other.beforeIsHeading == true {
+            // A section label can be clipped or restyled as ordinary text.
+            // If either predecessor is a heading, their excerpts must agree.
+            if changedBefore, beforeIsHeading == true || other.beforeIsHeading == true {
                 return .conflict
             }
 
