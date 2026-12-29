@@ -34,6 +34,7 @@ def inspect(app):
         b"unbounddriver", b"unbound-driver", b"unboundfixtures", b"loopbacktransport",
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
         b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
+        b"bookmarks.json", b"bookmarkrestart", b"offline-version.json", b"offlineversionrestart",
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
         b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
         b"linked-refresh.json", b"linked-schedule.json", b"linked-online.json", b"linkedscenario", b"reader-smoke.json",

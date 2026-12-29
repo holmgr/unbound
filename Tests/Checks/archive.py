@@ -80,12 +80,14 @@ class ArchiveChecks(unittest.TestCase):
             self.assertEqual(check(app).returncode, 1)
 
     def test_rejects_resigned_fixture_resources(self):
-        for name in ("LocalPublisher", "FixtureRoute", "https_fixture.py", "cold-restart.json",
-                     "Unbound_Ordinary_Folder", "local-restart.json", "LocalRestart",
-                     "linked-refresh.json", "linked-schedule.json", "linked-online.json", "policy-restart.json", "LinkedScenario",
-                     "linked-storage.json", "lease-restart.json", "LeaseRestart",
-                     "private-removal.json", "PrivateRemovalRestart", "RemovalFixtureOwner",
-                     "PolicyRestart", "reader-smoke.json", "Review.webloc"):
+        driver = Path(__file__).resolve().parents[2] / "Sources" / "UnboundDriver"
+        scenarios = {path.name for path in (driver / "Scenarios").glob("*.json")}
+        workers = {path.stem for path in driver.glob("*Restart.swift")}
+        self.assertIn("reader-smoke.json", scenarios)
+        self.assertIn("ColdRestart", workers)
+        other = {"LocalPublisher", "FixtureRoute", "https_fixture.py", "Unbound_Ordinary_Folder",
+                 "LinkedScenario", "RemovalFixtureOwner", "Review.webloc"}
+        for name in sorted(scenarios | workers | other):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
                 subprocess.run(["ditto", ARCHIVE, app], check=True)
