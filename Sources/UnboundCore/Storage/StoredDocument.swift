@@ -100,11 +100,13 @@ struct StoredDocument: Codable, Sendable {
         } else {
             activity = nil
         }
-        // The worker may belong to another window. Check the observer
-        // afterwards and sample publisher eligibility after both deadlines.
+        // Check both windows around the policy sample. An idle timer can
+        // be delayed, and the worker can finish during the observer check.
         try permit.require(files.scope)
         let date = now()
-        let checking = activity?.isCurrent == true
+        let workerAuthorized = activity?.isAuthorized == true
+        try permit.check()
+        let checking = workerAuthorized && activity?.isCurrent == true
         let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,

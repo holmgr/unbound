@@ -34,6 +34,11 @@ final class PublisherActivity: Sendable {
         fileprivate let id: UUID
         fileprivate weak var permit: SessionPermit?
 
+        var isAuthorized: Bool {
+            guard let permit else { return false }
+            return (try? permit.check()) != nil
+        }
+
         var isCurrent: Bool {
             guard let permit, (try? permit.checkRevocation()) != nil else { return false }
             return PublisherActivity.active.withLock { $0[id]?.permit === permit }

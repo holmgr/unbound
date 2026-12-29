@@ -47,13 +47,14 @@ public final class SessionPermit: Sendable {
         if revoked { throw .stale }
     }
 
-    /// Require the publisher to allow reuse across the window deadline
-    /// lookup. A lock during the final policy read still wins.
+    /// Bracket the policy decision with window checks. A lock or idle
+    /// deadline during the final policy read still wins, even before the
+    /// main actor delivers the lock notification.
     func permitsReuse(_ eligible: () -> Bool) throws(ReadingError) -> Bool {
         let before = eligible()
         try check()
         guard before, eligible() else { return false }
-        try checkRevocation()
+        try check()
         return true
     }
 
