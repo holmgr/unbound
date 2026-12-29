@@ -153,3 +153,21 @@ scripts/test-swift --skip-build --filter "$selection"
 ```
 
 Local filtered logs under ignored `.build/M4/` include `r4-snippet-expanded.log`, `r4-snippet-local.log`, `r4-snippet-control.log`, `r4-snippet-control-driver.log`, `r4-snippet-serial.log` and `r4-snippet-parallel.log`. Requested a disposable probe for client establishment before admission. Preserve the deadlines, existing filter and request checks. Integrated and hosted results remain pending.
+
+## 29 December 2026 · M4 client state at the listener boundary
+
+An isolated probe at `e424ed6` temporarily forwarded the existing state callback in `PublisherSocket.establish` to a bounded, test-only observer in the loopback fixture. The observer counted fixed event categories and microsecond intervals, without document or request data. The ordinary oldest-first case passed before instrumentation and after removing it. Source changes were confined to the probe checkout and removed after the trials.
+
+- **Passed under instrumentation.** The 162-test selection immediately above, three parallel runs and one serial run. The 84-test linked selection and 110-test validation selection each passed twice in parallel and once serially. Oldest-first and saved activation also passed individually. All 4,619 clients across 1,932 listeners reached ready, admission and GET receipt. Exclude one additional run because the wrapper failed after the Swift summaries.
+- **Timing.** Of 4,607 non-overlapping clients, readiness preceded admission 4,605 times and followed it twice. The median path-to-admission interval was 467 µs, p95 747 µs and maximum 6,866 µs. Twelve overlapping or incomplete intervals were excluded from this timing comparison.
+- **Deliberate failure.** Binding a second test-owned loopback endpoint to force address conflict reproduced line 40 twice. The clients entered `.waiting(.posix(.EADDRINUSE))` 184 and 192 µs after the first path observation. All twelve synthetic classifications and seven malformed or marker controls behaved as expected. This proves the observer distinguishes an early wait. It does **not** identify the cause of the two natural misses above.
+- **Pending.** No spontaneous miss with an observed client state. No change to production behavior, request count, parallel coverage or deadline. Hosted verification still pending.
+
+The disposable probe is local to the separate `t3/isolate-the-missed-loopback-admission-in` checkout. Run `bash .build/issue31-client/replay.sh 9` there once with a fresh slot to replay the controls and one parallel incident selection. It restores its own temporary edits on exit. The local aggregate files are `totals.counts` and `intervals.counts` in the same directory. To compare the original selection without the probe on a clean checkout, use the `selection` variable from the preceding section.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --no-parallel --filter "$selection"
+```
