@@ -344,6 +344,12 @@ public final class WindowSession {
                 guard await bookmarks.finish() else { throw UnsavedBookmark() }
                 continue
             }
+            // A turn or selection can still be mapping its page before
+            // there is a progress edit to flush. Temporary reads need no save.
+            if let display = surfaces.pendingOriginalWrite {
+                await display.waitForOriginalPosition()
+                continue
+            }
             guard let queue = surfaces.unfinishedProgress else { break }
             guard queue.status != .failed else { throw UnsavedProgress() }
             _ = await queue.flush()
@@ -642,6 +648,14 @@ private final class ReadingSurfaces {
 
     var hasPendingOriginalPosition: Bool {
         views.allObjects.contains { ($0 as? ReadingPresentation)?.hasPendingOriginalPosition == true }
+    }
+
+    var pendingOriginalWrite: ReadingPresentation? {
+        for case let display as ReadingPresentation in views.allObjects
+        where display.progress.document != nil && display.hasPendingOriginalPosition {
+            return display
+        }
+        return nil
     }
 
     func clear(keepingBindings: Bool = false) {

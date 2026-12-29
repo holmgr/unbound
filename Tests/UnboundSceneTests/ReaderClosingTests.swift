@@ -77,6 +77,77 @@ import UnboundRendering
     }
 }
 
+// Advance a suspended extraction queue past the work already submitted.
+// Let its main-actor continuation run before handing the held queue back.
+@MainActor private func finishQueuedExtraction() async {
+    await withCheckedContinuation { ready in
+        SourcePDF.workQueue.async {
+            SourcePDF.workQueue.suspend()
+            DispatchQueue.main.async { ready.resume() }
+        }
+        SourcePDF.workQueue.resume()
+    }
+}
+
+private enum DuringSwitch: CaseIterable { case turn, supersedeTurn, cancelOpen, failedWrite, lock }
+
+@Test(arguments: DuringSwitch.allCases) @MainActor
+private func switchingDocumentsDrainsTheLastOriginalTurn(_ action: DuringSwitch) async throws {
+    let fixture = try await ClosingFixture(scope: action == .lock ? .protected : .ordinary)
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let diagram = try await fixture.rememberDiagram()
+    let notebook = SourcePosition(page: 3, offset: 0)
+    let next = OpenPDF(data: ReferenceManual.pdf(.inserted))
+    if action == .failedWrite { try fixture.blockStorage() }
+
+    SourcePDF.workQueue.suspend()
+    let turn = Task {
+        defer { SourcePDF.workQueue.resume() }
+        // The open yields to us at inspection. Queue the turn behind the
+        // new first page, then hold its mapping while the open tries to install.
+        await finishQueuedExtraction()
+        reader.display.observeOriginalPage(notebook, from: diagram) { Issue.record("Page turn failed") }
+        await finishQueuedExtraction()
+        #expect(
+            reader.display.reading?.anchor == diagram.position && reader.display.hasPendingOriginalPosition)
+        if action == .lock {
+            reader.session.lock()
+            #expect(reader.session.isLocked && reader.display.reading == nil)
+            #expect(!reader.display.hasPendingOriginalPosition)
+        }
+        if action == .cancelOpen { reader.session.cancelOpen() }
+        if action == .supersedeTurn {
+            reader.display.observeOriginalPage(SourcePosition(page: 1, offset: 0), from: diagram) {
+                Issue.record("Later turn failed")
+            }
+        }
+    }
+    switch action {
+    case .lock:
+        await #expect(throws: ReadingError.locked) { try await reader.session.open(next) }
+        await turn.value
+        #expect(reader.session.installedOpening == nil)
+        return
+    case .turn, .supersedeTurn:
+        #expect(try await reader.session.open(next).document == next.document)
+    case .cancelOpen:
+        await #expect(throws: ReadingError.stale) { try await reader.session.open(next) }
+        #expect(await reader.finishWrites())
+        #expect(reader.display.reading?.anchor == notebook)
+    case .failedWrite:
+        await #expect(throws: UnsavedProgress.self) { try await reader.session.open(next) }
+        #expect(reader.display.reading?.anchor == notebook && reader.display.progress.status == .failed)
+        try fixture.restoreStorage()
+        reader.retryWrite()
+        #expect(try await reader.session.open(next).document == next.document)
+    }
+    await turn.value
+    let last = action == .supersedeTurn ? SourcePosition(page: 1, offset: 0) : notebook
+    #expect(try await fixture.savedReading().anchor == last)
+    #expect(try await fixture.savedReading(restoring: true).anchor == last)
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func readerClosingSavesTheLastOriginalPositionBeforeCloseOrQuit(closing: Bool, selecting: Bool) async throws {
     let fixture = try await ClosingFixture()
