@@ -27,19 +27,26 @@ case "${1:-}" in
     nightly)
         [[ $# == 1 ]] || exit 2
         status=0
+        summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+        printf '| Lane | Result | Duration |\n|---|---|---:|\n' >> "$summary"
         for lane in core app ui release address thread; do
             echo "Starting nightly $lane"
+            started=$SECONDS
             if scripts/verify "$lane"; then
+                outcome=Passed
                 echo "Passed nightly $lane"
             else
                 result=$?
                 echo "Incomplete nightly $lane (exit $result)" >&2
-                if [[ $result == 75 && $status != 1 ]]; then
-                    status=75
+                if [[ $result == 75 ]]; then
+                    outcome=Pending
+                    if [[ $status == 0 ]]; then status=75; fi
                 else
+                    outcome=Failed
                     status=1
                 fi
             fi
+            printf '| %s | %s | %ds |\n' "$lane" "$outcome" "$((SECONDS - started))" >> "$summary"
         done
         exit "$status"
         ;;
