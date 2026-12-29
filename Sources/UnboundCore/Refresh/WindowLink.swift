@@ -7,16 +7,37 @@ public final class WindowLink: ReadingSurface {
     public enum Status: Equatable { case inactive, inspecting, ready, temporary, unavailable }
     private struct Inspection {
         let lifetime: ListingLifetime
-        let item: LibraryItem
+        var item: LibraryItem
         let onlineUpdate: OnlineUpdate?
-        let choices: [RevisionChoice]
+        var choices: [RevisionChoice]
+
+        mutating func recheck(at date: Date) -> Bool {
+            guard let visible = item.forDisplay(at: date) else { return false }
+            item = visible
+            // Withdraw only expired offers while the timer is pending. The
+            // next inspection can return them with new access requirements.
+            choices.removeAll { choice in
+                guard case .offlineUntil(let deadline) = choice.reuse else { return false }
+                return date < choice.verifiedAt || date >= deadline
+            }
+            return true
+        }
     }
     private var phase = Status.inactive
+    private var grant: SessionPermit?
+    private var temporaryHost: String?
     private var inspection: Inspection?
     private var bookmarkStorage: ListingLifetime?
-    package var allowsBookmarkStorage: Bool { bookmarkStorage?.isCurrent == true }
+    private var authorized: Bool {
+        guard let grant else { return false }
+        return (try? grant.check()) != nil
+    }
+    package var allowsBookmarkStorage: Bool { authorized && bookmarkStorage?.isCurrent == true }
     private var published: Inspection? {
-        guard let inspection, inspection.lifetime.isCurrent else { return nil }
+        guard var inspection, let grant, let client,
+            (try? grant.permitsReuse({ inspection.recheck(at: client.store.now()) })) == true,
+            inspection.lifetime.isCurrent
+        else { return nil }
         return inspection
     }
     public var status: Status { phase == .ready && published == nil ? .inspecting : phase }
@@ -25,7 +46,10 @@ public final class WindowLink: ReadingSurface {
     public var choices: [RevisionChoice] {
         published?.choices.filter { $0.lifetime.isCurrent } ?? []
     }
-    public private(set) var host: String?
+    public var host: String? {
+        if phase == .temporary { return authorized ? temporaryHost : nil }
+        return item?.host
+    }
 
     public enum Setting: Sendable {
         case pin(Bool)
@@ -209,12 +233,14 @@ public final class WindowLink: ReadingSurface {
         temporaryHost: String? = nil, afterOpen: Bool = false
     ) -> Task<Void, Never>? {
         clearReading()
-        guard let reading = try? session.perform(.inspect), reading.origin != .local,
+        guard let permit = try? session.permit(),
+            let reading = try? session.perform(.inspect), reading.origin != .local,
             (try? session.bind(self, to: reading.revision)) != nil
         else { return nil }
+        grant = permit
         if reading.origin == .onlineOnly {
             phase = .temporary
-            host = temporaryHost
+            self.temporaryHost = temporaryHost
             return nil
         }
         // Stay bound to this exact reading even while an integrity scan
@@ -254,12 +280,12 @@ public final class WindowLink: ReadingSurface {
                 let now = client.store.now()
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
                 if item.reuse == .onlineOnly { self.display.progress.clearReading() }
-                self.inspection = Inspection(
+                let result = Inspection(
                     lifetime: lifetime, item: item, onlineUpdate: online, choices: choices)
+                self.inspection = result
                 self.failure = item.lastFailure
-                self.host = item.host
                 self.phase = .ready
-                self.scheduleExpiry(after: now, request: request)
+                self.scheduleExpiry(of: result, after: now, request: request)
                 if checkAfter { _ = self.startCheck(onOpen: true) }
             } catch {
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
@@ -270,12 +296,13 @@ public final class WindowLink: ReadingSurface {
         return work
     }
 
-    private func scheduleExpiry(after now: Date, request: UUID) {
-        let deadlines = choices.compactMap { choice -> Date? in
+    private func scheduleExpiry(of result: Inspection, after now: Date, request: UUID) {
+        // Even a copy that expired during inspection needs a new inspection.
+        let deadlines = result.choices.compactMap { choice -> Date? in
             if case .offlineUntil(let date) = choice.reuse { return date }
             return nil
         }
-        guard let next = (deadlines + [item?.freshUntil].compactMap { $0 }).min() else { return }
+        guard let next = (deadlines + [result.item.freshUntil].compactMap { $0 }).min() else { return }
         let interval = max(0, next.timeIntervalSince(now))
         expiry = Task { [weak self, wait] in
             do { try await wait(interval) } catch { return }
@@ -305,7 +332,8 @@ public final class WindowLink: ReadingSurface {
         failure = nil
         resetInspection()
         bookmarkStorage = nil
-        host = nil
+        grant = nil
+        temporaryHost = nil
         phase = .inactive
     }
 }

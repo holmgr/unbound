@@ -330,3 +330,67 @@ func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted(lateDelivery: B
     #expect(monitor.failure == .interrupted && server.requests.count == 1)
     #expect(display.reading?.revision == p.first.revision)
 }
+
+@Test(.libraryFixture) @MainActor
+func windowLinkWithholdsPrivateStatusBeforeTheIdleAlarmIsDelivered() async throws {
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let pending = try await p.publish(.inserted, accept: false)
+    let session = WindowSession(scope: .protected, authenticator: p.owner)
+    defer { session.close() }
+    let clock = FixtureWindowClock()
+    let protection = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let owner = try #require(protection)
+    await owner.unlock()?.value
+    try await session.openSaved(p.first.id, from: p.store)
+    let display = ReadingPresentation(session: session)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store))
+    await monitor.attach()?.value
+    clock.advance(.seconds(299), deliver: false)
+    try #require(monitor.item?.isFresh == false && monitor.host != nil && monitor.allowsBookmarkStorage)
+    try #require(monitor.choices.first?.id == pending)
+    clock.advance(.seconds(1), deliver: false)
+    try #require(owner.state == .unlocked)
+    #expect(monitor.item == nil)
+    #expect(monitor.host == nil)
+    #expect(monitor.choices.isEmpty)
+    #expect(!monitor.allowsBookmarkStorage)
+    #expect(try await p.reader.linkedItem(in: p.store).id == p.first.id)
+    owner.lock()
+    #expect(monitor.status == .inactive)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func windowLinkRechecksCurrentAndOfferedCopiesBeforeThePublisherTimer(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope, policy: "max-age=120, must-revalidate")
+    defer { p.close() }
+    _ = try await p.store.pin(p.first.id, enabled: true, permit: p.permit)
+    p.dates.advance(30)
+    _ = try await p.store.refreshManual(
+        p.first.id, .inserted, response: p.dates.response("max-age=60, must-revalidate", etag: "\"b\""),
+        permit: p.permit)
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store)) { _ in
+        try await Task.sleep(for: .seconds(300))
+    }
+    await monitor.attach()?.value
+    let choice = try #require(monitor.choices.first)
+    try #require(choice.reuse == .offlineUntil(p.dates.now.addingTimeInterval(60)))
+    let pinned = try #require(monitor.item)
+    try #require(pinned.isFresh && pinned.isPinned && pinned.pinRequested)
+
+    p.dates.advance(60)
+    #expect(monitor.choices.first?.reuse != choice.reuse)
+    #expect(monitor.item?.isPinned == true)
+    p.dates.advance(30)
+    #expect(monitor.item?.isPinned != true && monitor.item?.isFresh != true)
+    let edit = monitor.change(.pin(false), for: pinned)
+    #expect(edit == nil)
+    await edit?.value
+    await monitor.inspect()?.value
+    #expect(monitor.item?.reuse == .connectionRequired && monitor.item?.pinRequested == true)
+    #expect(monitor.choices.first?.reuse == .connectionRequired)
+    #expect(display.reading?.revision == p.first.revision)
+}
