@@ -860,3 +860,17 @@ done
 ```
 
 Local filtered results use `.build/M4/r5-listing-delivery-*`, `r5-download-hold-*`, `r5-link-held-*`, `r5-library-status-preview` and `r5-reader-status-preview`.
+
+## 30 December 2026 · R4 recheck of cross-revision text
+
+Independent review at `94434d5` ran 28 targeted tests, including earlier regressions. Legacy JSON and authenticated upgrades were checked separately. It identified a changed label losing its heading role beside an unchanged closing paragraph, and an incomplete-search concern for pages that exceed extraction limits. Keep the latter open pending its own proof.
+
+`3cda053` · The new North/South test failed in both directions. Preserve a matching restyled label. When a comparable predecessor is a heading in either revision, conflicting text requires recovery. Follow [decision 001](../decisions/001-document-lifecycle.md). Passed 88 tests and six driver scenarios, strict formatting and staged whitespace. Filtered results use `.build/M4/r4-restyled-different-*`.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in bookmarks local-restart linked-storage offline-version policy-restart private-lock; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
