@@ -1,26 +1,35 @@
 import CryptoKit
 import Foundation
 
-/// One window's review of the saved file and the personal bookmarks it would lose.
+/// One window's review of the saved file, bookmarks and interrupted saves it would lose.
 public struct LocalRemoval: Sendable {
     public let document: UUID
     public var name: String? { (try? permit.check()) == nil ? nil : filename }
     fileprivate let filename: String
     fileprivate let store: LibraryStore
     fileprivate let permit: SessionPermit
-    fileprivate let version: Data
+    fileprivate let version: LocalVersion
+}
+
+private struct LocalVersion: Equatable, Sendable {
+    let records: Data
+    let interruptions: Set<UUID>
 }
 
 extension CatalogDatabase {
     // Hash the authenticated payloads as stored. Re-encoding the revision
     // history could change dictionary order even without a new edit.
-    fileprivate func localVersion(_ id: UUID) throws -> Data {
+    fileprivate func localVersion(_ id: UUID) throws -> LocalVersion {
         guard let data = try read(id, kind: .local) else { throw StorageFailure.notFound }
         var version = Data(SHA256.hash(data: data))
         if let marks = try read(id, kind: .bookmarks) {
             version.append(contentsOf: SHA256.hash(data: marks))
         }
-        return version
+        return LocalVersion(records: version, interruptions: try recoveryMarkers(for: id))
+    }
+
+    private func recoveryMarkers(for document: UUID) throws -> Set<UUID> {
+        try Set(ids(.recovery).filter { try recoveryDocument($0) == document })
     }
 
     /// These rows are shared by local and linked documents. Authenticate each
@@ -38,7 +47,7 @@ extension CatalogDatabase {
             guard bookmarks.source == destination else { throw StorageFailure.corrupt }
             try remove(document, kind: .bookmarks)
         }
-        for marker in try ids(.recovery) where try recoveryDocument(marker) == document {
+        for marker in try recoveryMarkers(for: document) {
             try remove(marker, kind: .recovery)
         }
     }
@@ -91,12 +100,18 @@ extension LibraryStore {
 extension WindowSession {
     public func reviewLocalRemoval(_ document: UUID, in store: LibraryStore) async throws -> LocalRemoval {
         let grant = try permit()
+        try grant.require(store.scope)
+        guard await store.finishWarnings() else { throw StorageFailure.unavailable }
+        try validate(grant)
         let removal = try await store.reviewLocalRemoval(document, permit: grant)
         try validate(grant)
         return removal
     }
 
     public func confirmRemoval(_ removal: LocalRemoval) async throws {
+        try validate(removal.permit)
+        // A peer may have locked with an unfinished edit since the review.
+        guard await removal.store.finishWarnings() else { throw StorageFailure.unavailable }
         try validate(removal.permit)
         try await removal.store.eraseLocal(removal)
         try validate(removal.permit)

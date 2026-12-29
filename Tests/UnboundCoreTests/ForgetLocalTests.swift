@@ -85,6 +85,44 @@ func forgetLocalRejectsRevocationAndTheOtherLibraryWithoutDisclosingAName() asyn
 }
 
 @Test(.libraryFixture) @MainActor
+func forgetLocalRequiresNewReviewWhenALockedWindowLeavesAnInterruption() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root.appending(component: "Library"), scope: .protected)
+    let file = space.root.appending(component: "Tables.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let credentials = StorageOwner()
+    let owner = WindowSession(scope: .protected, authenticator: credentials)
+    let peer = WindowSession(scope: .protected, authenticator: credentials)
+    try await owner.unlock()
+    try await peer.unlock()
+    defer {
+        owner.close()
+        peer.close()
+    }
+    let files = LocalFiles()
+    try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try await peer.reopenLocal(document, from: store, using: files)
+    let progress = WindowProgress(session: peer)
+    try progress.begin(in: store)
+    let question = try await owner.reviewLocalRemoval(document, in: store)
+    try await peer.showPage(2)
+    progress.note(.focusedNavigation)
+    peer.lock()
+    #expect(store.hasPendingWarnings)
+    await #expect(throws: ReadingError.stale) { try await owner.confirmRemoval(question) }
+    #expect(try await store.localItems(permit: owner.permit()).count == 1)
+    #expect(try await store.recover(permit: owner.permit()).interrupted == 1)
+    let reviewed = try await owner.reviewLocalRemoval(document, in: store)
+    let unrelated = try store.identity.warning(for: UUID(), permit: owner.permit())
+    store.changes.warnings.enqueue(unrelated, in: store)
+    try await owner.confirmRemoval(reviewed)
+    #expect(try await store.localItems(permit: owner.permit()).isEmpty)
+    #expect(try await store.recover(permit: owner.permit()).interrupted == 1)
+}
+
+@Test(.libraryFixture) @MainActor
 func forgetLocalRollsBackWhenADestinationOrRecoveryRecordIsCorrupt() async throws {
     let source = try ScratchSpace()
     defer { try? source.remove() }
@@ -99,12 +137,12 @@ func forgetLocalRollsBackWhenADestinationOrRecoveryRecordIsCorrupt() async throw
     let document = try await owner.rememberLocal(in: store, using: files)
     let grant = try owner.permit()
     for kind in [CatalogKind.window, .recovery] {
+        let removal = try await owner.reviewLocalRemoval(document, in: store)
         let id = UUID()
         let managed = ManagedFiles(root: space.root, scope: .ordinary)
         try CatalogDatabase.transaction(managed, .write, permit: grant) {
             try $0.put(Data([1]), id: id, kind: kind)
         }
-        let removal = try await owner.reviewLocalRemoval(document, in: store)
         await #expect(throws: StorageFailure.corrupt) { try await owner.confirmRemoval(removal) }
         #expect(try await owner.destination(in: store) == .local(document))
         #expect(try await store.localItems(permit: grant).count == 1)
