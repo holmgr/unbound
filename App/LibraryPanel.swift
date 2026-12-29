@@ -208,7 +208,9 @@ struct LibraryPanel: View {
                         LibraryFilters(reader: reader, token: token, sidebar: false, focus: $focus)
                         Spacer(minLength: 6)
                     }
-                    LibrarySortMenu(reader: reader, token: token, target: sortTarget)
+                    LibrarySortMenu(reader: reader, token: token, target: sortTarget) { back in
+                        moveFocus(from: .sort, sidebar: sidebar, back: back)
+                    }
                     if sidebar {
                         Spacer(minLength: 6)
                         HStack(spacing: 16) {

@@ -27,7 +27,8 @@ extension OrdinaryScene {
         }
     }
 
-    func pressLibraryKey(_ key: LibraryKey, shift: Bool = false) throws {
+    func pressLibraryKey(_ key: LibraryKey, shift: Bool = false, directlyTo target: NSResponder? = nil) throws
+    {
         var modifiers: NSEvent.ModifierFlags = key == .down || key == .up ? [.function, .numericPad] : []
         if shift { modifiers.insert(.shift) }
         let characters = key == .tab && shift ? "\u{19}" : key.characters
@@ -38,7 +39,11 @@ extension OrdinaryScene {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, characters: characters, charactersIgnoringModifiers: characters,
                     isARepeat: false, keyCode: key.rawValue))
-            window.sendEvent(event)
+            if let target {
+                if type == .keyDown { target.keyDown(with: event) } else { target.keyUp(with: event) }
+            } else {
+                window.sendEvent(event)
+            }
         }
     }
 
@@ -333,6 +338,16 @@ extension FieldEditorTests {
             try await tab(to: "filter.local")
             try await scene.waitForLibraryCollection(whenOpen: "library.search")
             try scene.snapshot("library-filter-\(Int(width))")
+            // Exercise native delivery without the enclosing SwiftUI key handler.
+            try await tab(to: "sort")
+            let sort = try #require(scene.window.firstResponder as? NSPopUpButton)
+            try scene.pressLibraryKey(.tab, directlyTo: sort)
+            try await scene.settle { scene.window.firstResponder === scene.child(NSTableView.self) }
+            try await tab(to: "sort", back: true)
+            try scene.pressLibraryKey(.tab, shift: true, directlyTo: sort)
+            try await scene.settle {
+                scene.element("library.filter.local")?.isAccessibilityFocused?() == true
+            }
             try await tab(to: "sort")
             try scene.pressLibraryKey(.tab)
             try await scene.settle { scene.window.firstResponder === scene.child(NSTableView.self) }

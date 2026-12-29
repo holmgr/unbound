@@ -133,6 +133,7 @@ struct LibrarySortMenu: View {
     let reader: ReaderWindow
     let token: UUID
     let target: Target
+    let moveFocus: (Bool) -> Bool
 
     @MainActor
     final class Target {
@@ -154,7 +155,7 @@ struct LibrarySortMenu: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(Color.librarySecondary)
                 .accessibilityHidden(true)
-            SortButton(reader: reader, token: token, target: target)
+            SortButton(reader: reader, token: token, target: target, moveFocus: moveFocus)
                 .fixedSize()
         }
         .frame(minHeight: 24)
@@ -166,6 +167,7 @@ private struct SortButton: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
     let target: LibrarySortMenu.Target
+    let moveFocus: (Bool) -> Bool
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
@@ -183,13 +185,28 @@ private struct SortButton: NSViewRepresentable {
         target.button = button
         button.reader = reader
         button.token = token
+        button.moveFocus = moveFocus
         button.selectItem(at: reader.library.order == .lastRead ? 0 : 1)
     }
 
     final class Button: NSPopUpButton {
         weak var reader: ReaderWindow?
         var token: UUID?
+        var moveFocus: ((Bool) -> Bool)?
         override var acceptsFirstResponder: Bool { true }
+
+        // AppKit can deliver Tab directly to the pop-up without calling onKeyPress.
+        override func keyDown(with event: NSEvent) {
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.characters == "\t" || event.characters == "\u{19}",
+                modifiers.isEmpty || modifiers == [.shift],
+                let token, reader?.libraryID == token, window?.firstResponder === self,
+                moveFocus?(modifiers.contains(.shift) || event.characters == "\u{19}") == true
+            {
+                return
+            }
+            super.keyDown(with: event)
+        }
 
         @objc func chooseOrder() {
             guard let token else { return }
