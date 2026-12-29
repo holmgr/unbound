@@ -92,6 +92,40 @@ func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview
 }
 
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func privateStatusStopsCheckingWhenTheWorkerEndsDuringActivityLookup(preview: Bool, revoke: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let observer = try p.reader.permit()
+    let clock = ActivityClock()
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let id = p.first.id
+    let attempt = try await p.store.prepareRefresh(id, permit: worker)
+    defer { withExtendedLifetime(attempt) {} }
+    let entry = try #require(try await p.store.linkedItems(permit: observer).first)
+    try #require(try await p.store.item(id, permit: observer).isCheckingPublisher)
+    clock.armed.withLock { $0 = true }
+    let work = Task {
+        if preview {
+            return try await p.store.inspectPreview(entry, permit: observer).item
+        }
+        return try await p.store.item(id, permit: observer)
+    }
+    defer { work.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        if revoke { worker.revoke() } else { attempt.activity.finish() }
+    }
+    let item = try await work.value
+    #expect(!item.isCheckingPublisher && item.lastFailure == .interrupted)
+    try observer.check()
+    let after = try await p.store.item(id, permit: observer)
+    #expect(!after.isCheckingPublisher && after.lastFailure == .interrupted)
+}
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func libraryPreviewAbandonsQueuedPrivateWorkBeforeTakingBytes(local: Bool, cancel: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }

@@ -34,7 +34,11 @@ final class PublisherActivity: Sendable {
         else { return false }
         // A copy of the catalog can contain the same attempt identifier.
         var folder = stat()
-        return lstat(files.directory.path, &folder) == 0
-            && folder.st_dev == owner.volume && folder.st_ino == owner.inode
+        guard lstat(files.directory.path, &folder) == 0,
+            folder.st_dev == owner.volume, folder.st_ino == owner.inode
+        else { return false }
+        // Completion can race the grant and directory checks. Keep both
+        // outside the registry lock and confirm the same worker is still live.
+        return active.withLock { $0[id]?.permit === permit }
     }
 }
