@@ -500,6 +500,30 @@ func rememberingDuringOriginalMappingPreservesTheInputFocus(focused: Bool, selec
 }
 
 @Test(arguments: [false, true]) @MainActor
+func rememberingKeepsTheFocusOfAReaderSelectionBeforeRegistrationReturns(focused: Bool) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let initial = try #require(reader.display.focus)
+    let text = try #require(try await reader.session.find("upward arrow")).position
+    try #require(reader.display.reading?.mode == .reader && text != initial.position)
+    let registration = try #require(reader.remember())
+    // Let registration capture the initial passage and yield for the file bookmark.
+    try await Task {
+        try #require(reader.isRemembering && reader.rememberedDocument == nil)
+        reader.checkFocus { focused }
+        _ = try reader.display.selectInReader(text, from: initial)
+        reader.checkFocus { !focused }
+        windows.close(reader)
+    }.value
+    #expect(await windows.finishWrites())
+    await registration.value
+    #expect(try await fixture.savedReading().anchor == (focused ? text : initial.position))
+    #expect(try await fixture.savedReading(restoring: true).anchor == text)
+}
+
+@Test(arguments: [false, true]) @MainActor
 func rememberingDuringOriginalMappingKeepsASelectionMadeBeforeRegistrationReturns(focused: Bool)
     async throws
 {

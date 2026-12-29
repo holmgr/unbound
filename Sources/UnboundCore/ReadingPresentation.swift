@@ -22,8 +22,7 @@ public final class ReadingPresentation: ReadingSurface {
             else { return }
             guard reading.document == progress.document else {
                 if reading.anchor != prior.anchor {
-                    temporaryOriginalIntent =
-                        reading.mode == .original ? originalInput?.intent ?? navigationIntent : nil
+                    temporaryNavigationIntent = originalInput?.intent ?? navigationIntent
                 }
                 return
             }
@@ -69,7 +68,7 @@ public final class ReadingPresentation: ReadingSurface {
     }
 
     @ObservationIgnored private var originalInput: OriginalInput?
-    @ObservationIgnored private var temporaryOriginalIntent: ProgressIntent?
+    @ObservationIgnored private var temporaryNavigationIntent: ProgressIntent?
     @ObservationIgnored private var registrationOrder: InputOrder?
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
@@ -89,14 +88,15 @@ public final class ReadingPresentation: ReadingSurface {
         in store: LibraryStore, since before: (anchor: SourcePosition, mode: ReadingMode, style: ReaderStyle)
     ) throws {
         try progress.begin(in: store)
-        // A mapping can finish while the file bookmark is being registered.
+        // A Reader selection or Original mapping can change the passage while
+        // the bookmark is being registered. Focus may have changed since then.
         if let reading,
             before.anchor != reading.anchor || before.mode != reading.mode || before.style != reading.style
         {
-            let intent = before.anchor == reading.anchor ? nil : temporaryOriginalIntent
+            let intent = before.anchor == reading.anchor ? nil : temporaryNavigationIntent
             progress.note(intent ?? navigationIntent)
         }
-        temporaryOriginalIntent = nil
+        temporaryNavigationIntent = nil
         // Reserve a still-unmapped turn or selection after the initial save
         // and before new peer input. Later notifications carry their own order.
         if originalInput?.intent == .focusedNavigation || originalPageTurn?.input.intent == .focusedNavigation
@@ -107,7 +107,7 @@ public final class ReadingPresentation: ReadingSurface {
 
     public func clearReading() {
         cancelOriginalPosition()
-        temporaryOriginalIntent = nil
+        temporaryNavigationIntent = nil
         preparation = nil
         warningSource = nil
         isExpanding = false
