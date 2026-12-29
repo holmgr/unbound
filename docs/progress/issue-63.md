@@ -379,3 +379,41 @@ done
 ```
 
 Use the test selections in commit order above. Driver groups were first, second, first and third respectively. Local filtered logs under ignored `.build/M4/` include `r5-worker-stopped-red.log`, `r5-permit-after-clock-red.log`, `r5-grant-expanded.log`, `r5-worker-after-authorization.log`, `r5-worker-post-check.log`, `r5-cover-expanded-red.log`, `r5-cover-gate-checks.log`, `r5-row-title-red.log`, `r5-row-title-green.log` and `r5-clock-repeats.log`. Requested a fresh authorization review at `0f4a18d`. A separate subscriber notification investigation, full integrated lanes and hardware testing remain open.
+
+## 29 December 2026 · M4 last input before a command or close
+
+Independent reviews at `5d9cfe1` and `d625f86` identified R3 cases where the visible passage could still lose to earlier work. Same Mac, synthetic reference manual, isolated ordinary and private windows. Counts below are integrated, filtered Swift runs. The driver group below passed after each change. No persisted fields changed.
+
+| Revision | Failed controls and response | Local result |
+| --- | --- | --- |
+| `27031a5` | 18 failures closing or quitting before Original settled. Waiting alone lost focused progress four times. Recording focus still missed a later peer edit. Reusing the whole order lost two style changes. Wait for the accepted position on ordinary remembered windows, preserve its original focus order and capture current style. Private closure still revokes immediately. | 122 passed |
+| `fe364fa` | 12 failures when a peer chose Forget during mapping. Include pending Original input in the file reservation check and require renewed confirmation. | 158 passed |
+| `96659bd` | Ten assertions failed when a page turned during extraction of a Find destination. Recheck the request and viewport at the last point before moving. | 110 passed |
+| `e86d890` | Four failures adding a bookmark immediately after selecting text in Reader, including during neighbor preparation. Resolve the selection from the authorized slice already on screen before returning to AppKit. | 240 passed |
+| `b9119ec` | Twelve initial failures with overlapping PDFKit page and selection events. Later controls found a swallowed center change and a superseded fallback. A two-window close control failed three times before integration, then twice when the selection was rejected but its order survived. Keep the exact mapped offset or the observed page when the header is omitted. Only the accepted notification orders the edit. | 259 passed |
+
+Four Reader and eight Original timing tests each passed five consecutive runs. Inspected all 18 ordinary Reader and Bookmarks images in Light and Dark. Text, narrow recovery actions, consent, confirmation and increased contrast remained legible. The fixture with no client has Open URL disabled. After the Original changes, eight Reader and two Find previews were byte-identical to their inspected controls. No private captures. Strict formatting and staged checks passed. Live keyboard delivery, closing real windows, VoiceOver and the final integrated lanes remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderClosingTests|WindowProgressTests|ReadingHistoryTests|WindowSessionTests|PrivateProgressTests|LocalProgressTests|ViewportTests|ReaderWarningTests|ReaderRestorationTests|WindowRecoveryTests|OriginalReaderTests|WindowProtectionTests|ReaderBookmarkTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|RememberedReplacementTests|LibraryChangesTests|WindowBookmarksTests|ReaderRemovalTests|WindowFindTests|ProgressiveReadingTests|ReadingPresentationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderClosingTests|WindowProgressTests|ReadingHistoryTests|WindowSessionTests|PrivateProgressTests|LocalProgressTests|ViewportTests|ReaderWarningTests|ReaderRestorationTests|WindowRecoveryTests|OriginalReaderTests|WindowProtectionTests|ReaderBookmarkTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|RememberedReplacementTests|LibraryChangesTests|WindowBookmarksTests|ReaderRemovalTests|WindowFindTests|ProgressiveReadingTests|ReadingPresentationTests|RemovalTests|LocalReviewTests|LibraryAvailabilityTests|RememberedFileTests|ReaderLibraryTests|LibraryChangesTests|LocalRemovalTests|ReaderLibraryRemovalTests|LocalScreenTests|LibraryStorageTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowFindTests|DocumentSearchTests|ReaderWarningTests|SourceSelectionTests|OriginalReaderTests|FindSceneTests|ViewportTests|ReaderClosingTests|FileRemovalTests|WindowSessionTests|WindowProgressTests|OpeningNavigationTests|ReadingPresentationTests|ReadingWarningTests|ProgressiveReadingTests|BookmarkSceneTests|WindowReadingTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)|ReaderWarningTests|SourcePDFTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|ReaderRevisionTests|DocumentLifetimeTests|FindSceneTests|ReaderBookmarkTests|WindowBookmarksTests|ReaderRecheckTests|PrivateProgressTests|LocalProgressTests|ReaderRetentionTests|LocalScreenTests|ClosingReaderTests|ReaderClosingTests|FileRemovalTests|ForgetWindowTests|ReadingHistoryTests|LibraryChangesTests|WindowDestinationTests|InterruptedSaveTests|LocalReviewTests|NativeReaderTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)|ReaderWarningTests|SourcePDFTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|ReaderRevisionTests|DocumentLifetimeTests|FindSceneTests|ReaderBookmarkTests|WindowBookmarksTests|ReaderRecheckTests|PrivateProgressTests|LocalProgressTests|ReaderRetentionTests|LocalScreenTests|ClosingReaderTests|ReaderClosingTests|FileRemovalTests|ForgetWindowTests|ReadingHistoryTests|LibraryChangesTests|WindowDestinationTests|InterruptedSaveTests|LocalReviewTests|NativeReaderTests|PrivateGateTests|WindowProtectionTests|ReaderLibraryTests|LibraryAvailabilityTests|ReadingProgressTests|NativeSelectionTests|OriginalPageTests|LocalRemovalTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'quickBookmarkCapturesTheVisibleReaderSelectionWithoutYielding|quickBookmarkUsesAnAlreadyDrawnPassageWhileReaderExpands|turningAPageDuringFindDestinationExtractionKeepsTheNewPosition|nativeMovementDuringForgetCannotLeaveTheWindowAheadOfItsSavedPosition'
+  scripts/test-swift --skip-build --filter 'readerClosingPreservesTheOrderOfTheAcceptedOriginalInput|overlappingOriginalPageAndSelectionKeepTheMostPreciseMappedPosition|aLaterCenterSupersedesThePageBehindARejectedOriginalSelection|anOriginalSelectionDoesNotConsumeADelayedCenterChange|selectingOnTheNotebookPageBeforeTheViewportCatchesUp|readerClosingKeepsTheOriginalTurnAndNewStyleWithoutPromotingBackgroundInput|readerClosingKeepsANewerFocusedSelectionInAnotherWindow|readerClosingFollowsANewerTurnWhenAnOlderSelectionIsCancelledDuringFlush'
+done
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke local-restart bookmarks private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+scripts/ui preview reader
+scripts/ui preview bookmarks
+scripts/ui preview find
+```
+
+Local filtered output in ignored `.build/M4/` includes `r3-close-order.log`, `r3-forget-input.log`, `r3-post-visit.log`, `r3-reader-fast-red.log`, `r3-reader-order-expanded.log`, `r3-reader-fast-repeat.log`, `r3-turn-order-red.log`, `r3-turn-order-combined-red.log`, `r3-turn-order-expanded.log` and `r3-turn-order-repeat.log`.
