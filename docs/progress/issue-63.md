@@ -630,3 +630,88 @@ do
   scripts/test-swift --skip-build --filter 'savedUpdateWithdrawsOfflineReviewBeforePublisherNotification|readerSavedUpdateLater|readerRemovalDuringSavedPassageMapping|readerReinspectionCannotRestoreWithdrawnChoices|offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification|savedPassage|reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget'
 done
 ```
+
+## 29 December 2026 · M4 relative page changes during extraction
+
+- `0142a1b` · **Passed locally.** Follow-up on the five failing R3 controls. Three scene regressions produced 21 issues in the independent worktree, including standard and narrow widths, a command fired before redraw, and a failed or cancelled mapping. Previous, Next, Go commands, the counter and accessibility value use the latest valid PDFKit center. A selection without a center change does not move that page. Storage still waits for the accepted anchor. The worker verified all ten original controls, 210 related cases, five passes of 19 timing tests and four scenarios before handoff.
+- Integration retained the separate Remember and registration ordering changes from `4517ba0`. Lint caught a misplaced property on the first patch application before build. Corrected its placement and verified the zero-context patch identity, changed-file lint and staged diff. Three focused and 214 related tests passed, with all four scenarios. Five runs of 19 timing tests passed. The ordinary Reader and Find previews produced ten Light and Dark images identical to the last controls. Checked the welcome view, page text, recovery at both sizes and wrapped search result. They do not prove keyboard, menu or VoiceOver delivery on a live desktop.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'relativeNavigationStartsFromTheVisibleOriginalPage|originalPageControlsFollowTheCenterThroughCancellationFailureAndAcceptance|originalPageCommandUsesTheLatestCenterBeforeRedraw'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RelativePageTests|ReaderControlsTests|WindowContentsTests|DocumentContentsTests|ReadingPresentationTests|ReadingWarningTests|ReaderWarningTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|FindSceneTests|ReaderBookmarkTests|WindowBookmarksTests|ReaderRetentionTests|ReaderClosingTests|FileRemovalTests|NativeReaderTests|WindowProtectionTests|CoveredReaderTests|WindowAuthorizationTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke local-restart bookmarks private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+scripts/ui preview reader
+scripts/ui preview find
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'manualReaderSelectionSupersedesFindAcrossModeAndWarningReturns|fileButtonWithholdsSavedConfirmationUntilOriginalInputSettles|fileButtonKeepsRetryAvailableWhileOriginalInputIsPending|returningFromAGraphicsWarningRestoresTheExactFindSelection|quickBookmarkCapturesTheVisibleReaderSelectionWithoutYielding|quickBookmarkUsesAnAlreadyDrawnPassageWhileReaderExpands|originalFindAlignmentAndRedrawPreserveTheMatchUntilAnotherSelection|nativeMovementDuringForgetCannotLeaveTheWindowAheadOfItsSavedPosition|readerClosingPreservesTheOrderOfTheAcceptedOriginalInput|overlappingOriginalPageAndSelectionKeepTheMostPreciseMappedPosition|aLaterCenterSupersedesThePageBehindARejectedOriginalSelection|anOriginalSelectionDoesNotConsumeADelayedCenterChange|selectingOnTheNotebookPageBeforeTheViewportCatchesUp|readerClosingKeepsTheOriginalTurnAndNewStyleWithoutPromotingBackgroundInput|readerClosingKeepsANewerFocusedSelectionInAnotherWindow|readerClosingFollowsANewerTurnWhenAnOlderSelectionIsCancelledDuringFlush|relativeNavigationStartsFromTheVisibleOriginalPage|originalPageControlsFollowTheCenterThroughCancellationFailureAndAcceptance|originalPageCommandUsesTheLatestCenterBeforeRedraw'
+done
+```
+
+Local integration logs use `.build/M4/r3-relative-`.
+
+## 29 December 2026 · M4 section collisions and paragraph history
+
+Independent R4 review at `b7e50ce` found two remaining ways to follow the wrong passage. A separate persistence review confirmed the cases and recommended preserving neighbor roles only within permitted context. Same Mac, synthetic headings and repeated instructions.
+
+- `8b06da2` · **Passed.** Two failures before the fix. In either page order, a full heading and its longer extension shared all 160 characters of the stored label. Previously only the shorter heading was counted. A longer heading can now rule out uniqueness, while only a full text match can supply the section. Passed 19 focused, 173 expanded and six scenarios.
+- `26495df` · **Passed locally.** Restyling a heading as body text confirmed the wrong sole surviving copy. Reproduced 18 issues across extraction, local replacement, linked acceptance and bookmarks, four on cold activation, and two on the preceding-heading and legacy controls. The first preceding-heading fixture lacked enough body lines to classify both headings. Adding a separate body line and checking classification isolated the defect. The withdrawal check also passed before changing the implementation.
+- Optional booleans in `Passage.TextContext` record whether each saved neighbor was a title or heading. Keep the existing excerpt, section, search and uniqueness limits. [Decision 001](../decisions/001-document-lifecycle.md) now distinguishes an independent paragraph from a heading that was restyled. Historical JSON does not say whether a matching following excerpt was a heading. When the opposite excerpt contradicts the saved passage, ask for a decision if the matching role cannot be established. Using the new font or punctuation to guess risks moving to the wrong text. A preceding block with no saved section is known to have been a nonheading. This may add a recovery prompt on a genuine move of an older passage.
+- No catalog migration, backfill or new text. Coordinates-only retention erases the entire context including the new flags. Verified legacy JSON, fresh round trips, cleared progress and bookmark context under three policies, and new ordinary and protected stores after close. The default stays put until an explicit decision. Bookmarks still ask after that decision. Passed 24 focused tests, 225 expanded tests and nine scenarios. Requested independent persistence recheck. Physical authentication remains pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'aTruncatedSectionCannotCorroborateAConflictingNeighbor'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|DetachedRevisionTests|RevisionLeaseTests|SavedUpdateTests|SavedReviewTests|SavedChangeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|LocalReviewTests|LocalBookmarkTests|BookmarkSceneTests|ReaderReconnectTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'aSoleSurvivingQuoteMustNotContradictTheSavedPassage|localReplacementKeepsTheOriginalPassageUntilTheReaderChooses|aLinkedUpdateCannotChangeTheDefaultToAConflictingPassage|aBookmarkRetainsItsContextThroughRemovalAndReintroduction'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'aRestyledPrecedingHeadingCannotConfirmAnotherHeading|legacyPassagesDoNotInferTheOldHeadingRoleFromTheNewDocument'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'personalBookmarksDiscardTheQuoteButKeepTheReadersLocationOnWithdrawal'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|personalBookmarksDiscardTheQuoteButKeepTheReadersLocationOnWithdrawal|savedActivationMapsAStoredPassageAfterTheOldBodyGoesMissing'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|DetachedRevisionTests|RevisionLeaseTests|SavedUpdateTests|SavedReviewTests|SavedChangeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|LocalReviewTests|LocalBookmarkTests|BookmarkSceneTests|ReaderReconnectTests|ReadingHistoryTests|WindowProgressTests|DownloadRetentionTests|PassageStorageTests|PersonalBookmarkRecoveryTests|LocalProgressTests|WindowRecoveryTests|LinkRemovalTests|LibraryPreviewTests|PolicyRevocationTests|CatalogUpgradeTests|CatalogMigrationTests|PrivacyTests|HistoryTests|LibraryHistoryTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart reader-smoke private-lock private-removal policy-restart
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+The first change used the first six scenarios. Strict changed-file lint and staged checks passed. Local filtered logs use `.build/M4/r4-label-collision-` and `.build/M4/r4-roles-`.
+
+## 29 December 2026 · M4 passage recovery wording
+
+- `0d258f5` · **Passed locally.** R4 review found that an intact passage could fall beyond the 64-hit search bound. Do not claim that it disappeared. Distinguish an unconfirmed passage, a suggested section, one possible match and multiple choices. A saved link explains when continuing requires a connection. Kept the search bound and reader’s explicit decision. With 64 conflicts before the intended passage the old revision, position and Find selection stayed put. At hit 64 a possible match required a choice.
+- Worktree reproduction gave 24 failed assertions in six scenes. The fix passed all six, 194 related tests, the search-bound control three more times and six scenarios. Matched the integrated patch, reviewed the staged diff and passed strict Swift lint. Integration passed the same six scenes plus three more, 201 expanded cases and six scenarios. Inspected 42 ordinary images across both appearances, including narrow windows, long filenames, failure, cancellation, Later and recovery. The 40 overlapping images matched the worker’s byte for byte. No private captures. Native focus and speech remain pending.
+- Replay the following selections and the first six scenarios from the preceding section. Filtered integration logs use `.build/M4/r4-wording-`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+for scenes in 'ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|ordinarySceneLinkUpdateKeepsTheViewportAndOffersTheDeferredChoiceWithoutConnecting|ordinaryScenePreviousVersionsAskBeforeMovingFromAnInsertedChapter|ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice|ordinarySceneSavedLinkCannotPromiseToKeepReadingAnUnavailableCopy|ordinarySceneUpdateAsksBeforeUsingAnUnconfirmedPassage' 'ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearances|ordinarySceneUpdateExplainsADeletedFileAndRelinksTheActiveWindow|ordinarySceneUpdateOffersTheBeginningWhenThePassageIsGone'
+do
+  UNBOUND_PREVIEW_RUN="$(uuidgen | tr '[:upper:]' '[:lower:]')" UNBOUND_ORDINARY_PREVIEWS=1 \
+    scripts/test-swift -Xswiftc -warnings-as-errors --filter "$scenes"
+done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|DetachedRevisionTests|RevisionLeaseTests|SavedUpdateTests|SavedReviewTests|SavedChangeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|LocalReviewTests|LocalBookmarkTests|BookmarkSceneTests|ReaderReconnectTests|UpdateSceneTests|LinkUpdateTests|SavedLinkSceneTests|SavedChangeSceneTests|ReaderRecheckTests|ReaderMonitoringTests|PreviousVersionsTests|BookmarkSceneTests|BookmarkPanelTests|BookmarksPanelTests|ReaderBookmarkTests|WindowRecoveryTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|ordinarySceneLinkUpdateKeepsTheViewportAndOffersTheDeferredChoiceWithoutConnecting|ordinaryScenePreviousVersionsAskBeforeMovingFromAnInsertedChapter|ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice|ordinarySceneSavedLinkCannotPromiseToKeepReadingAnUnavailableCopy|ordinarySceneUpdateAsksBeforeUsingAnUnconfirmedPassage'
+```
+
+## 29 December 2026 · M4 local retry after saved-update validation
+
+- `c8cb5ed` · **Passed locally.** Confirmed the incomplete R2 review’s first observation. A saved update returning `304 no-store` during peer rollback could leave only Open Online. A separate worktree reproduced six failed assertions, then twelve with clock correction included. Inspect the requested destination again when validation restricts the update. A fresh Library open can retry the readable default locally. A restored window can retry its own revision if still readable, or explicitly choose a previous copy or Open Online. No implicit switch. All six scope and destination combinations retain the online update and exactly four requests.
+- Worker checks passed nine focused, 175 related, five passes of three timing controls and five driver contracts. Integration matched the patch, passed lint and staged checks, nine focused and 176 related tests plus nine scenarios. Local logs use `.build/M4/r2-saved-rollback-`. The second observation about an older retry after download removal still needs verification.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter SupersededLinkTests
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SupersededLinkTests|ReaderReconnectTests|ReaderRecheckTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|ValidatedViewTests|ReaderRevisionTests|RevisionActivationTests|RevisionChoiceTests|ReturningPublisherTests|RollbackTests|OnlineOpeningTests|OnlineConsentTests|OnlineCheckTests|ApprovedLinkTests|WindowLinkTests|NetworkOpenTests|ReaderMonitoringTests|PublisherWithdrawalTests|PolicyRevocationTests|LinkRemovalTests|SavedLinkSceneTests|ReaderRestorationTests|WindowRecoveryTests|LibraryAvailabilityTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
