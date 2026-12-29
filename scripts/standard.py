@@ -72,10 +72,11 @@ def run(command, **streams):
                     pass
 
 
-def parallel(*tasks):
+def prepare(debug):
     global stopping
-    with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-        jobs = [pool.submit(task) for task in tasks]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        products = pool.submit(build, debug)
+        jobs = [products, pool.submit(controls), pool.submit(lint)]
         try:
             for job in as_completed(jobs):
                 job.result()
@@ -84,7 +85,7 @@ def parallel(*tasks):
         except BaseException:
             stopping = True
             raise
-        return jobs[0].result()
+        return products.result()
 
 
 def quiet(command):
@@ -105,7 +106,13 @@ def controls():
         run(["python3", script]).check_returncode()
 
 
-def build():
+def lint():
+    run(["xcrun", "swift-format", "lint", "--strict", "-r", "App", "UITests", "Sources", "Tests",
+         "Package.swift"]).check_returncode()
+
+
+def build(debug):
+    run(debug).check_returncode()
     # Both commands can write to the same SwiftPM products. Keep them ordered.
     run(["swift", "build", "-Xswiftc", "-warnings-as-errors", "--product", "unbound-driver"],
         stdout=subprocess.DEVNULL).check_returncode()
@@ -125,17 +132,13 @@ def swift_tests(counts):
 def main(debug):
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupt)
-    lint = ["xcrun", "swift-format", "lint", "--strict", "-r", "App", "UITests", "Sources", "Tests", "Package.swift"]
-    driver = ["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
-              "DriverContract.test_discovery_and_locked_access"]
-    # Keep the two compilers apart and give timing-sensitive Swift fixtures
-    # the checkout to themselves, even when several worktrees run at once.
-    counts = parallel(build, controls, lambda: run(lint).check_returncode())
-    parallel(lambda: run(debug).check_returncode(), lambda: discovery(driver))
-    print("Driver discovery and scenario replay passed.")
+    counts = prepare(debug)
     swift_tests(counts)
+    discovery(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
+               "DriverContract.test_discovery_and_locked_access"])
     if stopping:
         sys.exit("Standard checks interrupted")
+    print("Driver discovery and scenario replay passed.")
 
 
 if __name__ == "__main__":

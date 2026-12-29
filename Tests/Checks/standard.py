@@ -70,37 +70,29 @@ class StandardSchedule(unittest.TestCase):
                      "Tests/Checks/test_output.py"):
             (root / name).write_text("from pathlib import Path\nPath(Path(__file__).name + '.done').touch()\n")
         (root / "Tests/Driver/contract.py").write_text("""
-import sys, time
+import sys
 from pathlib import Path
-assert Path('test_output.py.done').exists() and Path('listed').exists()
+assert Path('testing').exists()
 Path('replay').touch()
 print('PRIVATE-SENTINEL')
-deadline = time.monotonic() + 5
-while not Path('debug').exists():
-    if time.monotonic() > deadline:
-        sys.exit(4)
-    time.sleep(0.025)
-Path('replayed').touch()
 print('Ran 1 test in 0.1s\\n\\nOK', file=sys.stderr)
 """)
         scenes = runpy.run_path(str(ROOT / "scripts/standard.py"))["SCENES"]
         inventory = "\n".join(f"UnboundSceneTests.Group/{name}()" for name in scenes)
         self.stub("xcodebuild", """
 if [ "$1" = -version ]; then echo "Xcode $(cat .xcode-version)"; echo 'Build version 27C47'; exit; fi
-test -f listed
 touch debug
-await_file replay
+await_file lint
 touch compiled
 """)
         self.stub("xcrun", """
 touch lint
-await_file building
+await_file debug
 touch lint-done
 """)
         self.stub("swift", f"""
 if [ "$1" = build ]; then
-    touch building
-    await_file lint
+    test -f compiled
     touch built
     exit
 fi
@@ -114,7 +106,7 @@ UnboundRenderingTests.newCase()
 EOF
 """)
         self.stub("scripts/test-swift", """
-for marker in listed compiled replayed lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
+for marker in listed compiled lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
 do test -f "$marker"; done
 touch testing
 for n in 1 1 4; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
@@ -143,6 +135,7 @@ await_file() {
         result = self.run_suite()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.root / "testing").exists())
+        self.assertTrue((self.root / "replay").exists())
 
     def test_failed_preparation_blocks_both_suites(self):
         (self.root / "Tests/Checks/test_output.py").write_text("raise SystemExit(17)\n")
@@ -161,9 +154,14 @@ await_file() {
             time.sleep(0.02)
         self.fail("Synthetic worker survived the standard runner")
 
-    def test_driver_failure_stops_debug_build_before_swift_tests(self):
+    def test_driver_failure_fails_the_suite(self):
         with (self.root / "Tests/Driver/contract.py").open("a") as script:
             script.write("sys.exit(17)\n")
+        self.assertNotEqual(self.run_suite().returncode, 0)
+        self.assertTrue((self.root / "replay").exists())
+
+    def test_lint_failure_stops_debug_build_before_swift_tests(self):
+        self.stub("xcrun", "await_file debug\nexit 17\n")
         self.stub("xcodebuild", """
 if [ "$1" = -version ]; then echo "Xcode $(cat .xcode-version)"; echo 'Build version 27C47'; exit; fi
 sleep 30 &
@@ -180,10 +178,10 @@ wait
 (sleep 3; touch escaped) &
 echo $! > child
 touch testing
-await_file replay
 exit 17
 """)
         self.assertNotEqual(self.run_suite().returncode, 0)
+        self.assertFalse((self.root / "replay").exists())
         self.assertFalse((self.root / "escaped").exists())
         self.assert_child_stopped()
 
