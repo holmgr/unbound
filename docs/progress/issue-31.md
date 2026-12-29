@@ -171,3 +171,22 @@ scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --filter scheduledPassC
 scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --filter "$selection"
 scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --no-parallel --filter "$selection"
 ```
+
+## 29 December 2026 · Parallel activation and linked checks
+
+The readiness review in [#63](issue-63.md) exposed another natural miss. The source was `8ca520f` plus the staged activation patch committed as `d02939d` (SHA-256 of `git diff --cached --binary` was `7f6d76757a6494dc9ea45ae262e26994ccb4dcbdb6355454ee5c013b4e53bcdb`). Other development work was active. No change to connection setup, fixture admission, counts, timeouts or the test runner.
+
+- **Failed in parallel.** All 33 scenes passed, then 95 rendering cases reported 17 issues and 92 core cases reported 68. Eight reports at [PublisherRequests.swift line 40](../../Tests/UnboundCoreTests/PublisherRequests.swift) recorded more initial client paths than listener admissions. No observed unsatisfied initial path or rejection in those reports. This does not identify a socket error, prove the path was usable or distinguish each affected request. The downstream policy assertions remain failures.
+- **Passed controls.** All 220 cases serially on the same products. Oldest-first alone and nine driver scenarios passed. The two lock boundaries in the new rollback regression also passed five focused runs.
+- **Isolated comparison.** Copied the same source into a disposable export under the ignored build folder. Used the preceding observer with a new selection. Oldest-first received five GETs across two listeners. All twelve synthetic classifications and seven malformed or marker controls behaved as expected. A deliberate conflict between test-owned loopback endpoints put the client into `.waiting(.posix(.EADDRINUSE))` after 157 µs and reproduced line 40.
+- **Passed with instrumentation.** Two parallel runs and one serial run of all 220 cases. In each, 723 clients on 308 listeners reached ready, admission and GET. Median and maximum path-to-ready intervals were 323 and 4,521 µs, 302 and 6,652 µs, then 311 and 1,186 µs. No naturally failed client was observed during this comparison. The forced conflict only calibrates the observer. The cause of the natural failures and verification on hosted core remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+activation='ActivationBoundaryTests|RevisionActivationTests|RollbackTests|RevisionChoiceTests|RevisionLeaseTests|SavedActivationTests|SavedUpdateTests|SavedReviewTests|ValidatedViewTests|ReadingHistoryTests|WindowSessionTests|WindowProtectionTests|WindowDestinationTests|PrivateProgressTests|LinkRemovalTests|LinkedListTests|LibraryChangesTests|LibraryAvailabilityTests|ReaderLibraryTests|ReaderReconnectTests|ReaderRevisionTests|SupersededLinkTests|WindowLinkTests|WindowLinkSettingTests|DownloadRetentionTests|PolicyRevocationTests|LibraryPreviewTests|PublisherWithdrawalTests|LinkUpdateTests|LibraryRevisionTests|SavedLinkSceneTests|LinkManagementSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$activation"
+scripts/test-swift --skip-build --no-parallel --filter "$activation"
+scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+```
+
+Local filtered output in `.build/M4/` uses `r5-activation-expanded.log`, `r5-activation-serial.log`, `r5-activation-control.log` and `r5-activation-control-driver.log`. The transient probe in `.build/M4/issue31-activation.8AQpCw6A` keeps aggregate controls and `activation{1,2,3}.counts` under `.build/issue31-client/`. To compare with the temporary observer, from that disposable export use `bash .build/issue31-client/run.sh activation4 parallel skip` with a fresh numeric suffix. Keep the uninstrumented failure separate from passing comparisons.
