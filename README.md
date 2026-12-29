@@ -57,3 +57,7 @@ To update, quit the installed reader, confirm you have a current backup of your 
 - [PROGRESS.md](PROGRESS.md) tracks milestone status and outstanding release checks.
 - [docs/](docs/) contains design decisions, experiments and verification records.
 - [AGENTS.md](AGENTS.md) explains how to work on an issue, verify changes and commit them.
+
+## License
+
+Unbound uses the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). This covers the code, artwork, documentation, tests and fixtures to the extent the project holds the rights.
