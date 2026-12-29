@@ -127,7 +127,7 @@ extension ReaderRequest {
             document = previous.document
             restoring = previous.restoring
             notice = .superseded
-            recheckTarget = stale
+            recheckTarget = stale || restricted
         default: return nil
         }
         try Task.checkCancellation()

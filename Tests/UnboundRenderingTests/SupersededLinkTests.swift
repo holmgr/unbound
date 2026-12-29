@@ -72,9 +72,30 @@ func supersededOnlineOpeningAsksToReconnectIfTheSavedCopyNeedsValidation(scope: 
             && fixture.server.requests.last?.fields["if-none-match"] == "\"renewed\"")
 }
 
+private enum SavedOpen: Sendable {
+    case direct, library, restored, restoredAfterClockCorrection
+}
+
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
     scope: Protection, restoring: Bool
+) async throws {
+    try await checkSavedVerificationDuringPeerRollback(
+        scope: scope, source: restoring ? .restored : .direct, withdrawsUpdate: false)
+}
+
+@Test(
+    .readerFixture, arguments: [Protection.ordinary, .protected],
+    [SavedOpen.library, .restored, .restoredAfterClockCorrection])
+@MainActor private func withdrawnSavedUpdateDuringPeerRollbackKeepsTheOfflineChoice(
+    scope: Protection, source: SavedOpen
+) async throws {
+    try await checkSavedVerificationDuringPeerRollback(
+        scope: scope, source: source, withdrawsUpdate: true)
+}
+
+@MainActor private func checkSavedVerificationDuringPeerRollback(
+    scope: Protection, source: SavedOpen, withdrawsUpdate: Bool
 ) async throws {
     let fixture = try await SavedReader(
         [
@@ -84,7 +105,7 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
             .init(
                 200, headers: ["Cache-Control": "no-cache", "ETag": "\"c\""],
                 body: ReferenceManual.pdf(.deleted)),
-            .init(304),
+            .init(304, headers: withdrawsUpdate ? ["Cache-Control": "no-store"] : [:]),
         ], scope: scope, policy: "public")
     defer { fixture.close() }
     let first = try await fixture.expireDefault(online: false)
@@ -92,12 +113,15 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
         root: fixture.root, scope: scope, now: { [clock = fixture.clock] in clock.withLock { $0 ?? Date() } })
     let peer = try await fixture.manager()
     defer { peer.close() }
+    let expired = try await store.item(first.document, permit: peer.permit())
+    try #require(expired.revision != first.revision && expired.reuse == .connectionRequired)
     let client = LinkedLibrary(store: store, route: fixture.server.route)
     _ = try await client.check(first.document, permit: peer.permit())
     let review = try #require(
         try await peer.reviewSavedUpdate(first.document, in: store, includingPrevious: true))
     let previous = try #require(review.previousVersion)
     try #require(previous.id == first.revision)
+    let restoring = source == .restored || source == .restoredAfterClockCorrection
     let session = try await fixture.manager(id: restoring ? fixture.window : UUID())
     let route = InterleavedValidation(base: fixture.server.route)
     let reader = ReaderWindow(session: session, client: LinkedLibrary(store: store, route: route))
@@ -105,19 +129,31 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
         route.gate.continuation.finish()
         reader.close()
     }
-    if restoring {
-        await reader.restoreWindow(fixture.window)?.value
-    } else {
-        await reader.reopenLinked(first.document)?.value
+    switch source {
+    case .restored, .restoredAfterClockCorrection:
+        try await #require(reader.restoreWindow(fixture.window)).value
+    case .library:
+        await reader.checkLibrary()
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        let entry = try #require(reader.library.linkedItems.first)
+        try await #require(reader.openEntry(entry, from: token)).value
+    case .direct:
+        try await #require(reader.reopenLinked(first.document)).value
     }
     let update = try #require(reader.savedUpdate)
-    try #require(update.reuse == .connectionRequired && update.previousVersion?.id == first.revision)
+    let alternative = try #require(update.previousVersion)
+    try #require(update.reuse == .connectionRequired && alternative.id == first.revision)
     try await #require(reader.acceptSavedUpdate(update)).value
     try #require(reader.savedChange == .choose(.missing(section: nil)))
     let checking = try #require(reader.acceptSavedUpdate(update, resolution: .beginning))
     try await route.waitForReservation()
     // Validation has reserved C. Another window chooses A before the 304.
     try await peer.acceptSavedUpdate(previous, resolution: .beginning)
+    if source == .restoredAfterClockCorrection {
+        // B is back within its own 30-second lifetime. A remains the Library default.
+        fixture.clock.withLock { $0 = expired.verifiedAt.addingTimeInterval(15) }
+    }
     try #require(reader.isOpening && fixture.server.requests.count == 3)
     route.gate.continuation.finish()
     await checking.value
@@ -125,18 +161,39 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
         fixture.server.requests.count == 4 && fixture.server.requests.last?.fields["if-none-match"] == "\"c\""
     )
     #expect(reader.display.reading == nil && reader.acceptSavedUpdate(update) == nil)
-    if restoring {
+    #expect(reader.acceptSavedUpdate(alternative) == nil)
+    #expect(throws: ReadingError.empty) { _ = try session.perform(.inspect) }
+    if source == .restored {
         // This restored window still targets B, so the change requires a choice.
         let fresh = try #require(reader.savedUpdate)
-        #expect(fresh.id == update.id && fresh.previousVersion?.id == first.revision)
+        if withdrawsUpdate {
+            #expect(fresh.id == first.revision && fresh.isPreviousVersion && fresh.reuse == .offline)
+            #expect(reader.savedChange == .available && !reader.canRetry)
+            #expect(reader.savedOnline?.document == first.document)
+            try await #require(reader.acceptSavedUpdate(fresh, resolution: .previousPosition)).value
+            #expect(reader.display.reading?.revision == first.revision)
+            #expect(reader.display.reading?.anchor == first.anchor)
+        } else {
+            #expect(fresh.id == update.id && fresh.previousVersion?.id == first.revision)
+        }
     } else {
-        #expect(reader.savedUpdate == nil && reader.problem == .savedAccessChanged && reader.canRetry)
+        #expect(reader.savedOnline == nil)
+        #expect(reader.savedChange == nil && reader.savedUpdate == nil)
+        #expect(reader.problem == .savedAccessChanged && reader.canRetry)
         try await #require(reader.retry()).value
-        #expect(reader.display.reading?.revision == first.revision && reader.problem == nil)
+        let expected = restoring ? expired.revision : first.revision
+        #expect(reader.display.reading?.revision == expected && reader.problem == nil)
         await reader.link.inspect()?.value
-        #expect(reader.versions.update?.id == update.id)
+        if withdrawsUpdate {
+            #expect(reader.versions.update == nil && reader.link.onlineUpdate?.document == first.document)
+        } else {
+            #expect(reader.versions.update?.id == update.id)
+        }
     }
-    #expect(fixture.server.requests.count == 4)
+    let current = try await store.item(first.document, permit: peer.permit())
+    #expect(current.revision == first.revision && current.publisher == update.id)
+    #expect(current.hasOnlineUpdate == withdrawsUpdate)
+    #expect(fixture.server.requests.count == 4 && fixture.server.activity.routed == 4)
 }
 
 private enum RollbackReply: CaseIterable, Sendable {
