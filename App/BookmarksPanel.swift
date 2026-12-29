@@ -10,6 +10,7 @@ struct BookmarksPanel: View {
     @FocusState private var listFocus: Bool
     @FocusState private var removeFocus: Bool
     @State private var selection: UUID?
+    @State private var bookmarkNumbers: [UUID: Int] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,6 +41,9 @@ struct BookmarksPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
         .accessibilityElement(children: .contain)
+        .onChange(of: model.entries.map(\.id), initial: true) {
+            numberRepeatedLocations()
+        }
         .onChange(of: model.state, initial: true) {
             if model.state == .ready && !model.entries.isEmpty {
                 if !model.entries.contains(where: { $0.id == selection }) {
@@ -204,22 +208,38 @@ struct BookmarksPanel: View {
         }
     }
 
+    // Numbers identify bookmarks, not the order of PDF revisions. Keep them
+    // for this panel even when a removal or a reload changes the row indices.
+    private func numberRepeatedLocations() {
+        var seen: [SourcePosition: UUID] = [:]
+        for entry in model.entries where !entry.isCurrentVersion {
+            guard let point = entry.position, let previous = seen.updateValue(entry.id, forKey: point)
+            else { continue }
+            for id in [previous, entry.id] where bookmarkNumbers[id] == nil {
+                bookmarkNumbers[id] = bookmarkNumbers.count + 1
+            }
+        }
+    }
+
+    private func version(_ entry: PersonalBookmark) -> String {
+        if entry.isCurrentVersion { return String(localized: "Current version") }
+        if let number = bookmarkNumbers[entry.id] {
+            return String(localized: "Other version · Bookmark \(number)")
+        }
+        return String(localized: "Other version")
+    }
+
     private func location(_ entry: PersonalBookmark) -> String {
         guard let point = entry.position, let date = entry.savedAt else { return "" }
-        let version =
-            entry.isCurrentVersion ? String(localized: "Current version") : String(localized: "Other version")
         let time = date.formatted(date: .abbreviated, time: .shortened)
         return String(
-            localized: "Page \(point.page + 1) · Position \(point.offset + 1) · \(version) · \(time)")
+            localized: "Page \(point.page + 1) · Position \(point.offset + 1) · \(version(entry)) · \(time)")
     }
 
     private var bookmarks: some View {
         List(selection: $selection) {
             ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
                 if let point = entry.position, let date = entry.savedAt {
-                    let version =
-                        entry.isCurrentVersion
-                        ? String(localized: "Current version") : String(localized: "Other version")
                     HStack(spacing: 12) {
                         Button {
                             selection = entry.id
@@ -228,7 +248,7 @@ struct BookmarksPanel: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Page \(point.page + 1) · Position \(point.offset + 1)").font(.headline)
                                 Text(
-                                    "\(version) · \(date.formatted(date: .abbreviated, time: .shortened))"
+                                    "\(version(entry)) · \(date.formatted(date: .abbreviated, time: .shortened))"
                                 )
                                 .font(.callout)
                             }

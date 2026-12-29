@@ -336,3 +336,73 @@ func ordinarySceneBookmarksDistinguishRemovalOnTheSamePage() async throws {
     }
     #expect(reader.bookmarks.entries.map(\.id) == [entries[0].id])
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneBookmarksDistinguishOlderVersionsAtTheSamePosition(dark: Bool) async throws {
+    let fixture = try await PublisherScene(
+        dark: dark,
+        replies: [
+            .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
+            .init(200, headers: ["ETag": "\"c\""], body: ReferenceManual.pdf(.deleted)),
+        ])
+    defer { fixture.close() }
+    let scene = fixture.scene
+    let reader = fixture.reader
+    try await fixture.open()
+    // Both saves use the fixture's fixed clock and the unchanged first page.
+    for _ in 0..<2 {
+        await reader.addBookmark()?.value
+        await reader.link.check()?.value
+        try await scene.settle { reader.canViewUpdate }
+        let update = try #require(reader.versions.update)
+        await reader.acceptUpdate(update)?.value
+        try await scene.settle { reader.display.reading?.revision == update.id && reader.link.canCheck }
+    }
+    await reader.showBookmarks()?.value
+    try await scene.settle { scene.listRow("bookmarks.remove.1", whenOpen: "bookmarks.done") != nil }
+    let entries = reader.bookmarks.entries
+    let position = try #require(entries.first?.position)
+    try #require(entries.count == 2)
+    try #require(
+        entries.allSatisfy {
+            !$0.isCurrentVersion && $0.position == position && $0.savedAt == fixture.now
+        })
+    try scene.snapshot("bookmarks-older")
+
+    func label(_ action: String, _ index: Int) throws -> String {
+        let row = try #require(scene.listRow("bookmarks.\(action).\(index)", whenOpen: "bookmarks.done"))
+        return try #require(row.accessibilityLabel?())
+    }
+
+    let visit = try label("visit", 1)
+    let remove = try label("remove", 1)
+    #expect(try label("visit", 0) != visit)
+    #expect(try label("remove", 0) != remove)
+    try press("remove.1", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    let target = try #require(fixture.value("bookmarks.target"))
+    try scene.snapshot("bookmarks-older-confirm")
+    let time = fixture.now.formatted(date: .abbreviated, time: .shortened)
+    for text in [visit, remove, target] {
+        #expect(text.contains("Bookmark 2"))
+        #expect(text.contains("Page 1 · Position \(position.offset + 1)") && text.contains("Other version"))
+        #expect(text.contains(time) && !text.contains("Tides") && !text.contains("manuals.example.com"))
+        #expect(!entries.contains { text.contains($0.id.uuidString) })
+    }
+    try press("cancel", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.remove.1", whenOpen: "bookmarks.done") != nil }
+    #expect(try label("remove", 1) == remove)
+    try press("remove.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    let other = try #require(fixture.value("bookmarks.target"))
+    #expect(other != target)
+    try press("confirm", in: scene)
+    try await scene.settle { scene.listRow("bookmarks.remove.0", whenOpen: "bookmarks.done") != nil }
+    #expect(reader.bookmarks.entries.map(\.id) == [entries[1].id])
+    #expect(try label("visit", 0) == visit)
+    #expect(try label("remove", 0) == remove)
+    try press("remove.0", in: scene)
+    try await scene.settle { scene.element("bookmarks.confirm") != nil }
+    #expect(fixture.value("bookmarks.target") == target)
+}
