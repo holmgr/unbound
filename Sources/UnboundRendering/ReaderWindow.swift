@@ -20,14 +20,18 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var openingHost: String?
     public private(set) var isOpening = false
     public var showsDropTarget = false
-    public private(set) var problem: ReaderProblem?
+    private var reportedProblem: ReaderProblem?
+    public private(set) var problem: ReaderProblem? {
+        get { withholdingReview ? nil : reportedProblem }
+        set { reportedProblem = newValue }
+    }
     public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
     private var blockedOnSave: Bool {
         problem == .progress || problem == .bookmark || problem == .linkSettings
     }
     public var canRetry: Bool {
-        libraryID == nil && savedOnline == nil && (retrySource != nil || blockedOnSave)
+        !withholdingReview && libraryID == nil && savedOnline == nil && (retrySource != nil || blockedOnSave)
     }
     public var bookmarkDestinationForgotten: Bool { problem == .bookmark && retrySource == nil }
 
@@ -526,7 +530,11 @@ public final class ReaderWindow: ReadingSurface {
         return open(source)
     }
 
-    public private(set) var savedOnline: OnlineUpdate?
+    private var reviewedOnline: OnlineUpdate?
+    public private(set) var savedOnline: OnlineUpdate? {
+        get { withholdingReview ? nil : reviewedOnline }
+        set { reviewedOnline = newValue }
+    }
     @discardableResult public func acceptOnline(_ offer: OnlineUpdate) -> Task<Void, Never>? {
         guard !isOpening, !isRemembering, !needsLinkRetry, linkDraft == nil, libraryID == nil,
             savedChange == nil || savedUpdate?.isPreviousVersion == true,
@@ -541,7 +549,17 @@ public final class ReaderWindow: ReadingSurface {
         return open(.online(offer, restoring: nil))
     }
 
-    public private(set) var savedUpdate: SavedUpdate?
+    // Keep the ticket for cancellation and reinspection, but withdraw the
+    // entire prompt and its actions as soon as either copy is restricted.
+    // A pending Later write owns its own completion and recovery controls.
+    private var reviewedUpdate: SavedUpdate?
+    private var withholdingReview: Bool {
+        !isPostponing && !savedLaterFailed && reviewedUpdate?.isCurrent == false
+    }
+    public private(set) var savedUpdate: SavedUpdate? {
+        get { withholdingReview ? nil : reviewedUpdate }
+        set { reviewedUpdate = newValue }
+    }
     private struct SavedReview {
         let document: UUID
         let restoring: Bool
@@ -551,7 +569,7 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var reviewingLink: SavedReview?
 
     private var savedReviewTarget: SavedReview? {
-        if let savedUpdate {
+        if let savedUpdate = reviewedUpdate {
             return SavedReview(document: savedUpdate.document, restoring: savedUpdate.restoring)
         }
         if savedOnline != nil, case .linked(let document, let restoring, _) = retrySource {
@@ -625,7 +643,11 @@ public final class ReaderWindow: ReadingSurface {
         return open(.savedRevision(update, resolution))
     }
 
-    public private(set) var savedChange: SavedChangeNotice?
+    private var reviewNotice: SavedChangeNotice?
+    public private(set) var savedChange: SavedChangeNotice? {
+        get { withholdingReview ? nil : reviewNotice }
+        set { reviewNotice = newValue }
+    }
     private var savedOffer: LocalReplacement?
 
     @discardableResult
@@ -1105,7 +1127,7 @@ public final class ReaderWindow: ReadingSurface {
     public func dismissProblem() {
         guard !isPostponing else { return }
         savedLaterFailed = false
-        if savedOffer != nil || savedUpdate != nil { session.cancelOpen() }
+        if savedOffer != nil || reviewedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
         savedUpdate = nil
         savedOnline = nil

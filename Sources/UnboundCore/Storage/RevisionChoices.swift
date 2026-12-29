@@ -17,7 +17,7 @@ public struct RevisionChoice: Identifiable, Sendable {
     public let verifiedAt: Date
     public let reuse: Reuse
     // Capture on the store actor with the policy, before returning to the UI.
-    let lifetime: ListingLifetime
+    var lifetime: ListingLifetime
     let context: RevisionContext
     let downloadGeneration: UUID
 }

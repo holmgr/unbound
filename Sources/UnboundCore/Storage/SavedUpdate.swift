@@ -4,11 +4,14 @@ import Foundation
 /// URLs or quoted text are carried out of the store for review.
 public struct SavedUpdate: Identifiable, Sendable {
     let store: LibraryStore
-    private(set) var choice: RevisionChoice
+    fileprivate(set) var choice: RevisionChoice
     fileprivate var alternative: RevisionChoice?
     let ticket: OpenTicket
     package let restoring: Bool
     package var inspection: UUID { choice.inspection }
+    package var isCurrent: Bool {
+        choice.lifetime.isCurrent && alternative?.lifetime.isCurrent != false
+    }
     let expectedDefault: UUID
     let order: InputOrder?
     let preferences: InputOrder?
@@ -118,7 +121,14 @@ extension LibraryStore {
         if let review {
             previous = try record.previousReading(for: review)
             let target = try record.target(of: .saved(review))
-            guard target.response.policy.mayPin(at: now()) else { return review }
+            if !target.response.policy.mayPin(at: now()) {
+                // This was an explicit validation. Keep the same consent for
+                // a second required check, but observe the renewed policy.
+                var renewed = review
+                renewed.choice.lifetime = changes.readingLifetime(for: record.id, revision: target.id)
+                renewed.alternative = nil
+                return renewed
+            }
         } else {
             previous = try record.savedReading(restoring: restoring ? window : nil)
         }
@@ -203,7 +213,7 @@ extension WindowSession {
         }
         try require(review)
         guard let current, current.id == review.id else { throw ReadingError.stale }
-        return current.reuse == review.reuse ? review : current
+        return current
     }
 
     public func later(_ review: SavedUpdate) async throws {
