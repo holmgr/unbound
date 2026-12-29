@@ -5,10 +5,21 @@ public enum UpdatePreference: String, Codable, Sendable {
 }
 
 extension LibraryStore {
-    public func setUpdates(_ preference: UpdatePreference, for id: UUID, permit: SessionPermit) async throws {
+    public func setUpdates(
+        _ preference: UpdatePreference, for id: UUID, permit: SessionPermit,
+        expecting expected: LibraryItem? = nil
+    ) async throws {
         try permit.require(scope)
         try await writeLinkSetting(id, permit: permit, stopAutomatic: preference == .manualOnly) { db in
             var document = try db.document(id)
+            // A queued window action can outlive the displayed copy's storage
+            // permission even when another process owns the policy change.
+            if let expected {
+                guard expected.id == id, expected.reuse != .onlineOnly,
+                    let copy = document.revisions[expected.revision], copy.id == expected.revision,
+                    copy.response.policy.allowsStorage
+                else { throw ReadingError.stale }
+            }
             // The scheduler can also be running in another store or process.
             // Re-enabling future checks cannot revive the superseded request.
             if preference == .manualOnly, let automatic = document.automaticRefreshID,

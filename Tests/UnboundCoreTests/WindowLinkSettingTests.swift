@@ -101,3 +101,33 @@ func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin(sameS
     await retry.value
     #expect(link.item?.isPinned == true && link.settingFailure == nil)
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func aScheduleChangeMustStillReferToAStoredCopy(scope: Protection, withdraw: Bool) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    try await p.store.setUpdates(.manualOnly, for: p.first.id, permit: p.permit)
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store, route: server.route))
+    try await #require(monitor.attach()).value
+    let original = try #require(monitor.item)
+    try #require(original.updates == .manualOnly)
+    // A second store cannot notify this window. A queued setting must
+    // observe the durable restriction when it reaches the write transaction.
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let attempt = try await peer.prepareRefresh(original.id, permit: p.permit)
+    defer { attempt.activity.finish() }
+    let result = try await peer.validateFixture(
+        attempt, dates: p.dates, headers: ["Cache-Control": withdraw ? "no-store" : "no-cache"])
+    try #require(result == (withdraw ? .onlineOnly : .unchanged))
+    let task = try #require(monitor.change(.updates(.automatic), for: original))
+    await task.value
+    let saved = try await peer.item(original.id, permit: p.permit)
+    #expect(saved.updates == (withdraw ? .manualOnly : .automatic))
+    #expect(monitor.settingFailure == (withdraw ? .changed : nil))
+    #expect(monitor.item?.reuse == (withdraw ? .onlineOnly : .connectionRequired))
+    #expect(display.reading?.revision == original.revision && server.requests.isEmpty)
+}

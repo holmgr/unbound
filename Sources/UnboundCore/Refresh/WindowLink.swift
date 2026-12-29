@@ -71,7 +71,8 @@ public final class WindowLink: ReadingSurface {
                 case .pin(let enabled):
                     _ = try await store.pin(expected.id, enabled: enabled, permit: grant, expecting: expected)
                 case .updates(let preference):
-                    try await store.setUpdates(preference, for: expected.id, permit: grant)
+                    try await store.setUpdates(
+                        preference, for: expected.id, permit: grant, expecting: expected)
                 }
             } catch {
                 failure = error is ReadingError ? .changed : .unavailable
