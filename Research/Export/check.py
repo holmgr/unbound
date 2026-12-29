@@ -206,7 +206,7 @@ def interruptions(tool):
     print("PASS private editions, consent, grant binding and 15 lock, termination and cancellation points")
 
 
-def failures(tool):
+def disclosure_controls():
     with tempfile.TemporaryDirectory() as name:
         root = Path(name)
         (root / "selected").mkdir()
@@ -218,6 +218,19 @@ def failures(tool):
             require(problem.code == "FAIL plaintext", "scanner control")
         else:
             sys.exit("FAIL missed marker")
+        # Model storage that observes a newly created file before it is unlinked.
+        # A zero link count cannot prove privacy in a provider-controlled directory.
+        stage = root / "selected" / "empty"
+        with stage.open("xb") as writer, stage.open("rb") as observer:
+            stage.unlink()
+            require(not stage.exists() and os.fstat(writer.fileno()).st_nlink == 0, "linked control")
+            writer.write(marker)
+            writer.flush()
+            require(observer.read() == marker, "missing staging exposure control")
+        print("PASS marker detector and prior observer exposure controls")
+
+
+def failures(tool):
     for case, stop, outcome in [
         ("privateOffline", "stageVerified", b"coordination"),
         ("privateLate", "publish", b"collision"), ("privateRevoked", "publish", b"denied"),
@@ -226,7 +239,7 @@ def failures(tool):
         ("privateFull", "secondWrite", b"full"), ("privateCorrupt", "verifyStage", b"mismatch"),
     ]:
         private_trial(tool, stop, case=case, outcome=outcome)
-    print("PASS marker control and 9 private coordination, collision, access, write and verification failures")
+    print("PASS 9 private coordination, collision, access, write and verification failures")
 
 
 def run():
@@ -251,6 +264,7 @@ def run():
         trial(tool, "symlink", b"link")
         trial(tool, "denied", b"denied")
         print("PASS 9 ordinary publication trials")
+        disclosure_controls()
         interruptions(tool)
         failures(tool)
 
