@@ -12,7 +12,9 @@ enum ViewIntent: Sendable {
         case .transfer: return
         case .reconnect(let revision, let window):
             let restored = window.flatMap { record.history?.windows[$0]?.revision }
-            guard record.onlineChange == nil, record.publisher == revision,
+            // A policy withdrawal for identical bytes keeps the revision ID
+            // but requires a separate Open Online decision.
+            guard try record.pendingOnlineVersion() == nil, record.publisher == revision,
                 (restored ?? record.defaultRevision) == revision
             else { throw ReadingError.stale }
         case .update(let decision):

@@ -408,14 +408,24 @@ func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) as
 }
 
 private enum QueuedView: Sendable, CaseIterable {
-    case saved, savedAfterMoving, displayed, reopen
+    case saved, savedAfterMoving, displayed, reopen, reconnect
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], QueuedView.allCases) @MainActor
 private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
     scope: Protection, view: QueuedView
 ) async throws {
-    let replacements: [String?] = view == .savedAfterMoving ? [nil] : [nil, "public", "no-store"]
+    var replacements: [LocalPublisher.Reply?] = [nil]
+    if view != .savedAfterMoving {
+        replacements.append(.manual(.deleted, policy: "public", etag: "\"c\""))
+        replacements.append(.manual(.deleted, policy: "no-store", etag: "\"c\""))
+    }
+    let reopening = view == .reopen || view == .reconnect
+    if reopening {
+        // The publisher can withdraw storage permission without changing the revision ID.
+        replacements.append(.init(304, headers: ["Cache-Control": "no-store"]))
+        replacements.append(.manual(.original, policy: "no-store", etag: "\"a\""))
+    }
     for replacement in replacements {
         let space = try ScratchSpace()
         defer { try? space.remove() }
@@ -432,11 +442,11 @@ private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
             try await peer.unlock()
         }
         var responses: [LocalPublisher.Reply] = [
-            .manual(.original, policy: view == .reopen ? "no-cache" : "public", etag: "\"a\"")
+            .manual(.original, policy: reopening ? "no-cache" : "public", etag: "\"a\"")
         ]
-        if view != .reopen { responses.append(.manual(.inserted, policy: "no-cache", etag: "\"b\"")) }
+        if !reopening { responses.append(.manual(.inserted, policy: "no-cache", etag: "\"b\"")) }
         let initialCount = responses.count
-        responses.append(replacement.map { .manual(.deleted, policy: $0, etag: "\"c\"") } ?? .init(304))
+        responses.append(replacement ?? .init(304))
         responses.append(.init(304))
         let server = try await LocalPublisher.start(responses)
         defer { server.stop() }
@@ -449,11 +459,11 @@ private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
         let document = first.reading.document
         let grant = try peer.permit()
         required = initialCount
-        if view != .reopen { _ = try await client.check(document, permit: grant) }
+        if !reopening { _ = try await client.check(document, permit: grant) }
         let open: @MainActor () async throws -> Void
         switch view {
-        case .reopen:
-            open = { try await peer.openLinked(document, using: client) }
+        case .reopen, .reconnect:
+            open = { try await peer.openLinked(document, using: client, reconnecting: view == .reconnect) }
         case .saved, .savedAfterMoving:
             let offer = try #require(try await peer.reviewSavedUpdate(document, in: store))
             open = { try await peer.acceptSavedUpdate(offer, using: client, resolution: .beginning) }
