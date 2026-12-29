@@ -116,13 +116,17 @@ extension SourcePDF {
         else { return .missing(section: nil) }
         let limit = 64
         var candidates: [(position: SourcePosition, agreement: Passage.TextContext.Agreement)] = []
-        var headings: [SourcePosition] = []
+        var heading: SourcePosition?
+        var matchingLabels = 0
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
             for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
-                if block.isHeading, block.text == context.section, headings.count < 2 {
-                    headings.append(block.id)
+                // A longer heading can share the entire stored label. It rules
+                // out a unique section but cannot by itself prove a destination.
+                if matchingLabels < 2, block.isHeading, block.sectionLabel == context.section {
+                    matchingLabels += 1
+                    if block.text == context.section { heading = block.id }
                 }
                 let text = block.text as NSString
                 var start = 0
@@ -145,7 +149,7 @@ extension SourcePDF {
         _ = try await inspect()
         // An incomplete search cannot prove that a passage or section is unique.
         let complete = candidates.count < limit
-        let section = complete && headings.count == 1 ? headings.first : nil
+        let section = complete && matchingLabels == 1 ? heading : nil
         let matches = candidates.compactMap { $0.agreement == .conflict ? nil : $0.position }
         if candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
             return .exact(first)

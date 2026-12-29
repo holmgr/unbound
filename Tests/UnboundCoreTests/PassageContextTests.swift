@@ -293,12 +293,15 @@ func aTruncatedSectionCannotCorroborateAConflictingNeighbor() async throws {
     defer { reader.close() }
     let permit = try reader.permit()
     let prefix = String(repeating: "i", count: 160)
-    func source(_ suffix: String, before: String) -> SourcePDF {
+    func page(_ suffix: String, before: String) -> ProofPage {
         var page = ProofPage()
         page.line(prefix + suffix, y: 680, size: 10, face: .heading)
         page.line(before, y: 620, size: 6)
         page.line("Record the water level at noon.", y: 560, size: 6)
-        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+        return page
+    }
+    func source(_ suffix: String, before: String) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render([page(suffix, before: before)]), permit: permit)
     }
 
     let original = source(" North", before: "Inspect the dial.")
@@ -310,6 +313,14 @@ func aTruncatedSectionCannotCorroborateAConflictingNeighbor() async throws {
     #expect(try await changed.resolve(saved) == .missing(section: nil))
     let shortened = source("", before: "Inspect the mast.")
     #expect(try await shortened.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
+
+    // Either heading could be the clipped label, even when only one is an exact match.
+    let longer = page(" North", before: "Inspect the shore.")
+    let exact = page("", before: "Inspect the mast.")
+    for copies in [[longer, exact], [exact, longer]] {
+        let both = SourcePDF(data: SyntheticPDF.render(copies), permit: permit)
+        #expect(try await both.resolve(saved) == .missing(section: nil))
+    }
 }
 
 @Test @MainActor
