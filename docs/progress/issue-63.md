@@ -309,3 +309,73 @@ scripts/ui preview find
 ```
 
 Local filtered logs under ignored `.build/M4/` include `r3-bookmark-latest.log`, `r3-page-latest.log`, `r3-find-selection.log`, `r3-find-page.log` and `r3-final-repeats.log`. Ordinary images under `.build/OrdinaryScene/`. Requested a fresh R1/R3 review at `5d9cfe1`. Native and signed checks remain pending.
+
+## 29 December 2026 · M4 decisions during revalidation
+
+Same Mac as the baseline. Independent review at `bad42b1` found two remaining R2 paths. A publisher returning the original bytes during Open Online left Try Again bound to an obsolete offer. A peer rolling back during verification could hide the newly readable default. `22108b4` rechecks the exact Library or restoration target. It offers a local retry when permitted, asks explicitly to reconnect when required and retains separate revision choices.
+
+**Failed then passed.** The two Open Online cases reported 28 issues across ordinary and protected windows, with and without restoration. The held validation reported four issues on Library recovery. Both cases in the latter control kept the restored target distinct from the Library default. An initial build of the held control needed access to the existing test-only manager factory. No raw compiler output retained. All three tests passed, then 248 tests and seven scenarios passed. Six timing and consent cases passed five more runs. No extra GET for a newly reusable copy, no automatic validation for the restricted one. Filtered logs under ignored `.build/M4/` include `r2-renewed-access-red.log`, `r2-held-update-eligible-red.log`, `r2-recovered-now.log`, `r2-renewed-expanded.log` and `r2-renewed-repeats.log`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter SupersededLinkTests
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|SavedLinkSceneTests|ReaderWindowTests|RevisionChoiceTests|DownloadRetentionTests|LinkRemovalTests|LinkedListTests|OnlineCheckTests|LinkManagementSceneTests|RollbackTests|CatalogPressureTests|ReadingHistoryTests|RevisionMappingTests|PolicyRestartTests|ReaderRecheckTests|LinkManagementTests|ReaderRetentionTests|ReaderRestorationTests|WindowRecoveryTests|LibraryStorageTests|ReaderLibraryTests|LibraryChangesTests|LibraryAvailabilityTests|SupersededLinkTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'SupersededLinkTests|readerOnlineUpdateRequiresConsentAgainIfThePublisherOffersASavedCandidate|readerSavedUpdateAsksAgainIfTheAddressNowReturnsAnotherPDF|libraryRecoveryOffersLocalRetryAfterAPeerRollsBackDespiteAPendingUpdate'
+done
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version policy-restart cold-restart private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+**Expiry follow-up.** Review at `d625f86` found that a first eligible predecessor could expire during the integrity read. The caller rejected that one candidate and lost the next reusable copy. With a one-second-per-lookup virtual clock, the current and predecessor cases reported six failures across both scopes, including a separate update requiring validation. `0f4a18d` checks permission before the read and uses the post-read permission when choosing. Continue past an expired copy. No publisher request or change of default during review. Both focused tests, 260 expanded tests and the same seven driver scenarios passed. Five expiry and supersession cases passed five consecutive runs. Local filtered logs include `r2-previous-expiry-red-both.log`, `r2-previous-expiry-green.log`, `r2-previous-expiry-expanded.log` and `r2-expiry-repeats.log`.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'savedReviewChecksForAnAlternativeWhenTheCurrentCopyExpiresDuringVerification|savedReviewSkipsAPredecessorExpiringDuringVerification'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|SavedLinkSceneTests|ReaderWindowTests|RevisionChoiceTests|DownloadRetentionTests|LinkRemovalTests|LinkedListTests|OnlineCheckTests|LinkManagementSceneTests|RollbackTests|CatalogPressureTests|ReadingHistoryTests|RevisionMappingTests|PolicyRestartTests|ReaderRecheckTests|LinkManagementTests|ReaderRetentionTests|ReaderRestorationTests|WindowRecoveryTests|LibraryStorageTests|ReaderLibraryTests|LibraryChangesTests|LibraryAvailabilityTests|SupersededLinkTests|PolicyExpiryTests|LibraryPreviewTests|OnlineConsentTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'savedReviewChecksForAnAlternativeWhenTheCurrentCopyExpiresDuringVerification|savedReviewSkipsAPredecessorExpiringDuringVerification|SupersededLinkTests'
+done
+```
+
+Staged and strict format checks passed. Requested an independent review of R2/R4 at `0f4a18d`. Integrated, native, signed and hosted evidence remains pending.
+
+## 29 December 2026 · M4 revocation and Library rows
+
+Review at `d625f86` cleared the earlier observer revocation and end-of-publication controls. It found another timing boundary when the **worker** stopped during status lookup. The private checks used generated manuals, isolated storage, injected grants and bounded clocks. They asserted only availability. No captures, live grants or private profiles.
+
+- **Failed**. The private item and preview still reported Checking after worker revocation or completion, four failures. Holding the window clock also showed a cached cover and its page count could pass the old grant check despite revocation, two more failures. `92a1cc1` checks revocation after the deadline, consistent with the storage key check, without nesting locks. **Passed** 128 tests and seven scenarios. Two worker completion cases still failed.
+- **Passed** at `48e3d2c`. Recheck registration after looking up the worker and directory. All 89 tests and four scenarios passed. Preserve the interrupted reservation on disk.
+- **Failed**. A separate cache-policy lookup could also outlive a grant or retired listing. Seven failed assertions across a 12-way controlled matrix of image, count and position, two clocks and two withdrawal events. `6a2ba6f` evaluates policy first, then the window grant and the row lifetime. The same authority checks apply during rendering and cached access. **Passed** nine preview tests, 173 expanded tests and seven scenarios.
+- **Failed**. Withdrawing a row during deadline lookup still allowed the in-flight local position and linked title, two failures. `f89430b` checks row lifetime after the grant in both accessors. **Passed** 126 tests and six scenarios. All four timing tests passed five times. Strict lint and staged checks passed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|DeviceAuthenticatorTests|LibraryCredentialsTests|MacOwnerChallengeTests|WindowSessionTests|PrivateProgressTests|PrivateReaderTests|PrivateGateTests|PrivateLibraryTests|ReadingWarningTests|PrivateRemovalTests|WindowRecoveryTests|PublisherCheckTests|LibraryChangesTests|WindowLinkTests|privateReader|privateOpening|privateGate|privateWindows|privateLifecycle|privateFind|PolicyRevocationTests|ReaderRecheckTests|SealedWarningTests|DirectoryLeaseTests|RevisionLeaseTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|PublisherCheckTests|ScheduledPassTests|WindowProtectionTests|ReaderRecheckTests|LinkCheckTests|LinkStatusTests|LinkUpdateTests|RefreshScheduleTests|DownloadRetentionTests|CatalogPressureTests|PublisherRouteTests|PolicyRevocationTests|LinkManagementSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|DeviceAuthenticatorTests|LibraryCredentialsTests|MacOwnerChallengeTests|WindowSessionTests|PrivateProgressTests|PrivateReaderTests|PrivateGateTests|PrivateLibraryTests|ReadingWarningTests|PrivateRemovalTests|WindowRecoveryTests|PublisherCheckTests|LibraryChangesTests|WindowLinkTests|privateReader|privateOpening|privateGate|privateWindows|privateLifecycle|privateFind|PolicyRevocationTests|ReaderRecheckTests|SealedWarningTests|DirectoryLeaseTests|RevisionLeaseTests|RememberedFileTests|ReaderLibraryTests|LibraryStorageTests|LocalProgressTests|LibraryAvailabilityTests|ReaderRetentionTests|LocalBookmarkTests|DownloadRetentionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|ReaderLibraryTests|LibraryStorageTests|LocalProgressTests|LibraryAvailabilityTests|ReaderRetentionTests|LocalBookmarkTests|DownloadRetentionTests|LibraryChangesTests|RememberedFileTests|LocalReviewTests|LocalOpeningTests|LinkRemovalTests|LinkedListTests|BookmarkVisitTests|WindowSessionTests|PrivateProgressTests|PersonalBookmarkTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'withdrawnLibraryMetadataStaysHiddenAfterTheWindowDeadlineCheck|privateLinkedRowRechecksTheListingAndGrantAfterClockLookup|privateStatusStopsCheckingWhenTheWorkerEndsDuringActivityLookup|privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup'
+done
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock private-removal linked-refresh policy-restart linked-storage linked-online cold-restart
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+for scenario in linked-refresh linked-schedule policy-restart private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+for scenario in local-restart bookmarks private-lock private-removal linked-storage policy-restart
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+Use the test selections in commit order above. Driver groups were first, second, first and third respectively. Local filtered logs under ignored `.build/M4/` include `r5-worker-stopped-red.log`, `r5-permit-after-clock-red.log`, `r5-grant-expanded.log`, `r5-worker-after-authorization.log`, `r5-worker-post-check.log`, `r5-cover-expanded-red.log`, `r5-cover-gate-checks.log`, `r5-row-title-red.log`, `r5-row-title-green.log` and `r5-clock-repeats.log`. Requested a fresh authorization review at `0f4a18d`. A separate subscriber notification investigation, full integrated lanes and hardware testing remain open.
