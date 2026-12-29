@@ -72,3 +72,18 @@ scripts/test-swift --scratch-path .build/sanitizer-thread --sanitize thread --fi
 - **Passed** · Focused Thread Sanitizer selection, all 79 tests in 11.848 s.
 - **Reviewed** · Cumulative diff from `d5630c8` limited to the fixture, linked PDF tests and this log. Filtered results in `.build/issue-31/candidate-*.log` and anonymized corpus counts in `.build/Quality/`. Desktop, hardware and release checks were out of scope for these fixture diagnostics.
 - **Pending** · Hosted core on the candidate requires an authorized GitHub run. No push or hosted run in this investigation. The original cause remains open. On the next failure, compare the earliest checkpoint and request counts with the stored attempt and verification results before inferring a transport or storage problem. Keep the existing gates and production behavior. Issues [23](https://github.com/holmgr/unbound/issues/23) and [5](https://github.com/holmgr/unbound/issues/5) remain separate.
+
+## 29 December 2026 · M4 integration
+
+Replayed the fixture changes on the integration branch through `a4d23f6`. Same Mac and Xcode as [the M4 baseline](issue-63.md#29-december-2026--m4-baseline). Controlled loopback only. Added the saved-update recovery case already present on the integration branch to the prior selection.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter 'PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests'
+python3 Tests/Checks/test_output.py
+```
+
+**Passed.** One oldest-first check in 0.219 s. All 78 in 13.756 s parallel and 21.817 s serial. All six output-filter checks passed. The checkout-local filtered log is `.build/M4/linked-integration.log`.
+
+**Pending.** No new failing checkpoint to explain the earlier missing GET. Keep the investigation open for the full integrated tests and a hosted result. The production refresh policy is unchanged by the fixture work.
