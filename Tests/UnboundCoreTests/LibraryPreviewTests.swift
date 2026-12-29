@@ -14,17 +14,31 @@ private func receivedPreviewEvent(_ event: DispatchSemaphore) async -> Bool {
 }
 
 private final class ActivityClock: WindowClock {
-    let armed = OSAllocatedUnfairLock(initialState: false)
+    private let reads = OSAllocatedUnfairLock(initialState: (count: 0, pauseAt: 0))
     let inspecting = DispatchSemaphore(value: 0)
     let resume = DispatchSemaphore(value: 0)
     private let time: FixtureWindowClock?
 
     init(time: FixtureWindowClock? = nil) { self.time = time }
 
+    func pauseNext() {
+        reads.withLock { $0.pauseAt = $0.count + 1 }
+    }
+
+    // Replay the successful path with its last clock read suspended.
+    // The operation may combine checks or introduce additional ones.
+    @MainActor func pauseOnLastRead(of control: () async throws -> Void) async throws {
+        let start = reads.withLock { $0.count }
+        try await control()
+        let count = reads.withLock { $0.count } - start
+        try #require(count > 0)
+        reads.withLock { $0.pauseAt = $0.count + count }
+    }
+
     var source: WindowTimeSource {
-        let pause = armed.withLock { armed in
-            defer { armed = false }
-            return armed
+        let pause = reads.withLock {
+            $0.count += 1
+            return $0.count == $0.pauseAt
         }
         if pause {
             inspecting.signal()
@@ -40,35 +54,51 @@ private final class ActivityClock: WindowClock {
 }
 
 private enum RowValue: CaseIterable, Sendable { case image, pageCount, position }
+private enum RowDeadline: CaseIterable, Sendable { case first, last, lastBeforeExpiry }
 
-@Test(.libraryFixture, arguments: RowValue.allCases) @MainActor
-private func privateRowHonorsPublisherExpiryDuringTheWindowDeadlineCheck(_ value: RowValue) async throws {
+@Test(.libraryFixture, arguments: RowValue.allCases, RowDeadline.allCases) @MainActor
+private func privateRowHonorsPublisherExpiryDuringTheWindowDeadlineCheck(
+    _ value: RowValue, deadline: RowDeadline
+) async throws {
     let p = try await HistoryLibrary(.protected, policy: "max-age=60, must-revalidate")
     defer { p.close() }
-    let clock = ActivityClock()
+    let time = FixtureWindowClock()
+    let clock = ActivityClock(time: time)
     let permit = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
     let row = try #require(try await p.store.linkedItems(permit: permit).first)
     let inspection = try await p.store.inspectPreview(row, permit: permit)
     let cover = try #require(inspection.preview)
     let item = inspection.item
     try #require(cover.image != nil && cover.pageCount != nil && row.position(verifiedBy: item) != nil)
-    p.dates.advance(59)
-    clock.armed.withLock { $0 = true }
-    let result = Task.detached {
+    time.advance(.seconds(299), deliver: false)
+    p.dates.advance(deadline == .lastBeforeExpiry ? 58 : 59)
+    let visible: @Sendable () -> Bool = {
         switch value {
         case .image: cover.image != nil
         case .pageCount: cover.pageCount != nil
         case .position: row.position(verifiedBy: item) != nil
         }
     }
+    if deadline == .first {
+        clock.pauseNext()
+    } else {
+        try await clock.pauseOnLastRead { try #require(visible()) }
+    }
+    let result = Task.detached { visible() }
     defer { result.cancel() }
     do {
         defer { clock.resume.signal() }
         try #require(await receivedPreviewEvent(clock.inspecting))
         p.dates.advance(1)
     }
-    #expect(await result.value == false)
+    let delivered = await result.value
     try permit.check()
+    if deadline == .lastBeforeExpiry {
+        #expect(delivered)
+        p.dates.advance(1)
+    } else {
+        #expect(!delivered)
+    }
     #expect(cover.image == nil && cover.pageCount == nil && row.position(verifiedBy: item) == nil)
 }
 
@@ -85,7 +115,6 @@ private func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(
     for value in RowValue.allCases {
         let time = FixtureWindowClock()
         let clock = ActivityClock(time: time)
-        let skip = OSAllocatedUnfairLock(initialState: false)
         // Pause either the window deadline or the independent cache-policy check.
         let deadline: WindowDeadline?
         switch (checkpoint, withdrawal) {
@@ -97,27 +126,26 @@ private func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(
         let store = LibraryStore(
             root: p.space.root, scope: .protected,
             now: { [dates = p.dates] in
-                let skipOnce = skip.withLock {
-                    let armed = $0
-                    $0 = false
-                    return armed
-                }
-                if checkpoint != .window && !skipOnce { _ = clock.now }
+                if checkpoint != .window { _ = clock.now }
                 return dates.now
             })
         let entry = try #require(try await store.linkedItems(permit: permit).first)
         let cover = try #require(try await store.inspectPreview(entry, permit: permit).preview)
         if withdrawal == .idle { time.advance(.seconds(299), deliver: false) }
         try #require(cover.pageCount != nil && cover.image != nil && entry.position != nil)
-        skip.withLock { $0 = checkpoint == .finalPolicy }
-        clock.armed.withLock { $0 = true }
-        let reading = Task.detached {
+        let visible: @Sendable () -> Bool = {
             switch value {
             case .image: cover.image != nil
             case .pageCount: cover.pageCount != nil
             case .position: entry.position != nil
             }
         }
+        if checkpoint == .finalPolicy {
+            try await clock.pauseOnLastRead { try #require(visible()) }
+        } else {
+            clock.pauseNext()
+        }
+        let reading = Task.detached { visible() }
         defer { reading.cancel() }
         do {
             defer { clock.resume.signal() }
@@ -157,7 +185,7 @@ func withdrawnLibraryMetadataStaysHiddenAfterTheWindowDeadlineCheck(local: Bool)
         visible = { entry.title != nil }
     }
     try #require(visible())
-    clock.armed.withLock { $0 = true }
+    clock.pauseNext()
     let reading = Task.detached { visible() }
     defer { reading.cancel() }
     do {
@@ -182,7 +210,7 @@ func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview
     let attempt = try await p.store.prepareRefresh(id, permit: worker)
     defer { withExtendedLifetime(attempt) {} }
     let entry = try #require(try await p.store.linkedItems(permit: observer).first)
-    clock.armed.withLock { $0 = true }
+    clock.pauseNext()
     let work = Task {
         if preview {
             _ = try await p.store.inspectPreview(entry, permit: observer)
@@ -221,7 +249,7 @@ func privateStatusUsesThePolicyAtDeliveryAfterLookingUpPublisherActivity(preview
     p.dates.advance(59)
     let initial = try await p.store.item(id, permit: observer)
     try #require(initial.isFresh && initial.isPinned && initial.canPin && initial.isCheckingPublisher)
-    clock.armed.withLock { $0 = true }
+    clock.pauseNext()
     let work = Task {
         if preview {
             let inspection = try await p.store.inspectPreview(entry, permit: observer)
@@ -241,6 +269,91 @@ func privateStatusUsesThePolicyAtDeliveryAfterLookingUpPublisherActivity(preview
     #expect(result.reuse == .connectionRequired && result.freshUntil == nil && !result.isFresh)
     #expect(!result.isPinned && !result.canPin)
     #expect(result.pinRequested && result.isCheckingPublisher)
+}
+
+private enum StatusExpiry: CaseIterable, Sendable {
+    case publisherDuringWorkerCheck, publisherDuringObserverCheck, publisherThenWorker, workerOnly
+    case workerDuringObserverCheck, observerDuringWorkerCheck, simultaneous
+}
+
+@Test(.libraryFixture, arguments: [false, true], StatusExpiry.allCases) @MainActor
+private func privateStatusRechecksReuseDuringTheLastDeadlineRead(preview: Bool, expiry: StatusExpiry)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected, policy: "max-age=60, must-revalidate")
+    defer { p.close() }
+    let id = p.first.id
+    let workerTime = FixtureWindowClock()
+    let workerClock = ActivityClock(time: workerTime)
+    let observerTime = FixtureWindowClock()
+    let observerClock = ActivityClock(time: observerTime)
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(workerClock))
+    let observer = SessionPermit(key: p.owner.key, deadline: WindowDeadline(observerClock))
+    _ = try await p.store.pin(id, enabled: true, permit: observer)
+    let attempt = try await p.store.prepareRefresh(id, permit: worker)
+    defer { attempt.activity.finish() }
+    let entry = try #require(try await p.store.linkedItems(permit: observer).first)
+    let inspect: @MainActor () async throws -> (LibraryItem, Bool) = {
+        if preview {
+            let result = try await p.store.inspectPreview(entry, permit: observer)
+            return (result.item, result.preview != nil)
+        }
+        return (try await p.store.item(id, permit: observer), false)
+    }
+
+    let freshUntil = p.dates.now.addingTimeInterval(60)
+    p.dates.advance(59)
+    workerTime.advance(.seconds(299), deliver: false)
+    observerTime.advance(.seconds(299), deliver: false)
+    let holdObserver = expiry == .publisherDuringObserverCheck || expiry == .workerDuringObserverCheck
+    let clock = holdObserver ? observerClock : workerClock
+    try await clock.pauseOnLastRead {
+        let (initial, hasPreview) = try await inspect()
+        try #require(initial.isCheckingPublisher && initial.isFresh && initial.isPinned && initial.canPin)
+        try #require(hasPreview == preview)
+    }
+    let workerOnly = expiry == .workerOnly || expiry == .workerDuringObserverCheck
+    let expireWorker = expiry == .publisherThenWorker || workerOnly || expiry == .simultaneous
+    let expireObserver = expiry == .observerDuringWorkerCheck || expiry == .simultaneous
+    let work = Task { try await inspect() }
+    defer { work.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        if !workerOnly && expiry != .observerDuringWorkerCheck { p.dates.advance(1) }
+        if expireWorker { workerTime.advance(.seconds(1), deliver: false) }
+        if expireObserver { observerTime.advance(.seconds(1), deliver: false) }
+    }
+    if expireObserver {
+        await #expect(throws: ReadingError.stale) { _ = try await work.value }
+        #expect(throws: ReadingError.stale) { try observer.check() }
+        if !expireWorker { try worker.check() }
+        return
+    }
+    let (item, hasPreview) = try await work.value
+    try observer.check()
+    #expect(item.pinRequested)
+    if expireWorker {
+        #expect(throws: ReadingError.stale) { try worker.check() }
+        #expect(!item.isCheckingPublisher && item.lastFailure == .interrupted)
+    } else {
+        try worker.check()
+        #expect(item.isCheckingPublisher && item.lastFailure == nil)
+    }
+    if workerOnly {
+        #expect(item.isFresh && item.canPin && item.isPinned)
+        #expect(item.reuse == .offlineUntil(freshUntil) && item.freshUntil == freshUntil)
+        #expect(hasPreview == preview)
+    } else {
+        #expect(item.reuse == .connectionRequired)
+        #expect(item.freshUntil == nil)
+        #expect(!item.isFresh)
+        #expect(!item.isPinned)
+        #expect(!item.canPin)
+        #expect(!hasPreview)
+        let next = try await p.store.item(id, permit: observer)
+        #expect(next.reuse == .connectionRequired && !next.isPinned && !next.canPin && next.pinRequested)
+    }
 }
 
 private enum IdleChange: CaseIterable, Sendable { case observer, worker, bothExtended }
@@ -273,7 +386,7 @@ private func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(
     observerTime.advance(.seconds(299), deliver: false)
     let initial = try await store.inspectPreview(entry, permit: observer)
     try #require(initial.item.isCheckingPublisher && initial.item.isFresh && initial.preview?.pageCount == 4)
-    lookup.armed.withLock { $0 = true }
+    lookup.pauseNext()
     let work = Task {
         if preview {
             let result = try await store.inspectPreview(entry, permit: observer)
@@ -287,7 +400,7 @@ private func privateStatusRechecksIdleDeadlinesAfterTheFinalPublisherClockRead(
         defer { lookup.resume.signal() }
         try #require(await receivedPreviewEvent(lookup.inspecting))
         // Skip the earlier policy reads used to authorize the body and draw the cover.
-        publisher.armed.withLock { $0 = true }
+        publisher.pauseNext()
     }
     do {
         defer { publisher.resume.signal() }
@@ -334,7 +447,7 @@ func privateStatusStopsCheckingWhenTheWorkerEndsDuringTheFinalObserverCheck(prev
     defer { attempt.activity.finish() }
     let entry = try #require(try await p.store.linkedItems(permit: observer).first)
     try #require(try await p.store.item(id, permit: observer).isCheckingPublisher)
-    first.armed.withLock { $0 = true }
+    first.pauseNext()
     let work = Task {
         if preview {
             return try await p.store.inspectPreview(entry, permit: observer).item
@@ -347,7 +460,7 @@ func privateStatusStopsCheckingWhenTheWorkerEndsDuringTheFinalObserverCheck(prev
         try #require(await receivedPreviewEvent(first.inspecting))
         // Earlier observer checks authorize the body read. Pause only the
         // final one after the worker has been identified.
-        last.armed.withLock { $0 = true }
+        last.pauseNext()
     }
     do {
         defer { last.resume.signal() }
@@ -373,7 +486,7 @@ func privateStatusStopsCheckingWhenTheWorkerEndsDuringActivityLookup(preview: Bo
     defer { withExtendedLifetime(attempt) {} }
     let entry = try #require(try await p.store.linkedItems(permit: observer).first)
     try #require(try await p.store.item(id, permit: observer).isCheckingPublisher)
-    clock.armed.withLock { $0 = true }
+    clock.pauseNext()
     let work = Task {
         if preview {
             return try await p.store.inspectPreview(entry, permit: observer).item

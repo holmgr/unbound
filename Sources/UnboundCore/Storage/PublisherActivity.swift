@@ -33,27 +33,31 @@ final class PublisherActivity: Sendable {
     struct Observation {
         fileprivate let id: UUID
         fileprivate weak var permit: SessionPermit?
+        fileprivate let deadline: WindowDeadline.Check?
 
-        var isAuthorized: Bool {
-            guard let permit else { return false }
-            return (try? permit.check()) != nil
-        }
-
-        var isCurrent: Bool {
-            guard let permit, (try? permit.checkRevocation()) != nil else { return false }
+        func isCurrent(at instant: ContinuousClock.Instant) -> Bool {
+            guard let permit, deadline?.expired(at: instant) != true,
+                (try? permit.checkRevocation()) != nil
+            else { return false }
             return PublisherActivity.active.withLock { $0[id]?.permit === permit }
         }
     }
 
     static func observation(_ id: UUID, in files: ManagedFiles) -> Observation? {
         guard let owner = active.withLock({ $0[id] }), owner.scope == files.scope,
-            let permit = owner.permit, (try? permit.check()) != nil
+            let permit = owner.permit
         else { return nil }
+        let deadline: WindowDeadline.Check?
+        do {
+            deadline = try permit.checkedDeadline()
+        } catch {
+            return nil
+        }
         // A copy of the catalog can contain the same attempt identifier.
         var folder = stat()
         guard lstat(files.directory.path, &folder) == 0,
             folder.st_dev == owner.volume, folder.st_ino == owner.inode
         else { return nil }
-        return Observation(id: id, permit: permit)
+        return Observation(id: id, permit: permit, deadline: deadline)
     }
 }

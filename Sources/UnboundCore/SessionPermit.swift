@@ -31,10 +31,16 @@ public final class SessionPermit: Sendable {
     }
 
     public func check() throws(ReadingError) {
+        _ = try checkedDeadline()
+    }
+
+    func checkedDeadline() throws(ReadingError) -> WindowDeadline.Check? {
         // The window can lock while a worker reads the deadline. Check
         // the grant afterwards, as storageKey does, without nesting locks.
-        guard deadline?.expired != true else { throw .stale }
+        let current = deadline?.check
+        guard current?.expired(at: .now) != true else { throw .stale }
         try checkRevocation()
+        return current
     }
 
     /// Recheck for a lock after a full authorization check, without
@@ -47,14 +53,14 @@ public final class SessionPermit: Sendable {
         if revoked { throw .stale }
     }
 
-    /// Bracket the policy decision with window checks. A lock or idle
-    /// deadline during the final policy read still wins, even before the
-    /// main actor delivers the lock notification.
+    /// Finish any clock lookup before the final publisher sample. Check
+    /// the live deadline directly afterwards, even with a delayed UI timer.
     func permitsReuse(_ eligible: () -> Bool) throws(ReadingError) -> Bool {
         let before = eligible()
-        try check()
+        let current = try checkedDeadline()
         guard before, eligible() else { return false }
-        try check()
+        guard current?.expired(at: .now) != true else { throw .stale }
+        try checkRevocation()
         return true
     }
 

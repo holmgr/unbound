@@ -100,13 +100,14 @@ struct StoredDocument: Codable, Sendable {
         } else {
             activity = nil
         }
-        // Check both windows around the policy sample. An idle timer can
-        // be delayed, and the worker can finish during the observer check.
+        // Resolve both clocks first. Use one publisher date for all status
+        // fields and one monotonic instant for the two live idle deadlines.
         try permit.require(files.scope)
+        let observer = try permit.checkedDeadline()
         let date = now()
-        let workerAuthorized = activity?.isAuthorized == true
-        try permit.check()
-        let checking = workerAuthorized && activity?.isCurrent == true
+        let instant = ContinuousClock.now
+        guard observer?.expired(at: instant) != true else { throw ReadingError.stale }
+        let checking = activity?.isCurrent(at: instant) == true
         let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,
