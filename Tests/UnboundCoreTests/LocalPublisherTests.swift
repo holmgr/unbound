@@ -1,7 +1,31 @@
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test func publisherDistinguishesAnUnusedRouteFromAReceivedRequest() async throws {
+    let url = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let grant = SessionPermit()
+    _ = try await server.route.socket(for: url, automatic: true, permit: grant)
+    let unused = server.activity
+    #expect(unused.routed == 1 && unused.created == 0)
+    #expect(unused.admitted == 0 && unused.received == 0)
+    #expect(server.requests.isEmpty)
+
+    let http = PublisherHTTP(route: server.route)
+    await #expect(throws: TransportFailure.notFound) {
+        try await http.transfer(from: url, permit: grant)
+    }
+    let delivered = server.activity
+    #expect(delivered.routed == 2 && delivered.created == 1)
+    #expect(delivered.admitted == 1 && delivered.rejected == 0 && delivered.received == 1)
+    #expect(server.requests.count == 1)
+    let redacted = !String(describing: delivered).contains("PRIVATE-SENTINEL")
+    #expect(redacted)
+}
 
 @Test func isolatedLoopbackPublishersServeOnlyTheScriptedOrder() async throws {
     let source = try PublisherURL("https://manuals.example.com/guide.pdf?edition=2")
