@@ -87,12 +87,19 @@ def check(directory):
         child = subprocess.run([executable, case, *stage], cwd=directory, env=env,
                                capture_output=True, timeout=10)
         values, _, peak = child.stdout.rstrip(b"\n").rpartition(b" ")
-        if (child.returncode or child.stderr or values != expected.encode()
-                or not peak.isdigit() or len(peak) > 12 or int(peak) == 0):
-            print("FAIL", label)
-            failed = True
+        if child.returncode:
+            category = "process"
+        elif child.stderr:
+            category = "diagnostic"
+        elif values != expected.encode():
+            category = "result"
+        elif not peak.isdigit() or len(peak) > 12 or int(peak) == 0:
+            category = "measurement"
         else:
             print("PASS", label, expected, "peakRSSBytes", int(peak))
+            continue
+        print("FAIL", label, category)
+        failed = True
     if failed:
         raise SystemExit(1)
 
