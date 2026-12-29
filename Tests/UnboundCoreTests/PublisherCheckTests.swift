@@ -175,8 +175,9 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, la
         reader.close()
         other.close()
     }
+    let policy = lateDelivery ? "max-age=120, must-revalidate" : "public"
     let server = try await LocalPublisher.start([
-        .manual(.original, etag: "\"a\""), .init(success ? 304 : 404),
+        .manual(.original, policy: policy, etag: "\"a\""), .init(success ? 304 : 404),
     ])
     defer { server.stop() }
     let client = LinkedLibrary(store: store, route: server.route)
@@ -189,7 +190,8 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, la
     try await display.presentCurrent()
     let monitor = WindowLink(display: display, client: client)
     try await #require(monitor.attach()).value
-    let observer = CancelOnPublication(session: reader, monitor: monitor, lateDelivery: lateDelivery)
+    let observer = CancelOnPublication(
+        session: reader, monitor: monitor, expireOnDelivery: lateDelivery ? dates : nil)
     store.changes.observe(observer)
     dates.advance(60)
     let pause = CheckPause()
@@ -202,6 +204,7 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, la
     let local = try #require(monitor.check())
     defer { monitor.cancelCheck() }
     try await observeCheck { await store.checks.subscribers(for: id) == 2 }
+    let checkedAt = dates.now
     pause.resume()
     if success {
         #expect(try await peer.value == .unchanged)
@@ -217,7 +220,9 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, la
     #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\""])
     let item = try #require(monitor.item)
     #expect(item.lastFailure == (success ? nil : .notFound))
-    #expect(item.verifiedAt == (success ? dates.now : itemBefore.verifiedAt))
+    #expect(item.verifiedAt == (success ? checkedAt : itemBefore.verifiedAt))
+    #expect(item.reuse == (lateDelivery ? .connectionRequired : .offline))
+    #expect(item.canPin == !lateDelivery)
     #expect(monitor.failure == item.lastFailure)
     #expect(display.reading?.revision == itemBefore.revision)
 }
@@ -225,22 +230,25 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, la
 @MainActor private final class CancelOnPublication: LibraryObserver {
     let session: WindowSession
     let monitor: WindowLink
-    let lateDelivery: Bool
+    let expireOnDelivery: TestDates?
     var cancelled = false
     var delivered = false
 
-    init(session: WindowSession, monitor: WindowLink, lateDelivery: Bool) {
+    init(session: WindowSession, monitor: WindowLink, expireOnDelivery: TestDates?) {
         self.session = session
         self.monitor = monitor
-        self.lateDelivery = lateDelivery
+        self.expireOnDelivery = expireOnDelivery
     }
 
     func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
         cancelled = monitor.isChecking
         monitor.cancelCheck()
-        if lateDelivery {
+        if let expireOnDelivery {
             afterLinkInspection(of: monitor) { [self] in
                 delivered = monitor.isChecking
+                // Retaining the withdrawn snapshot would still offer Pin.
+                #expect(monitor.item?.canPin == true)
+                expireOnDelivery.advance(120)
                 monitor.publisherChanged()
             }
         }
