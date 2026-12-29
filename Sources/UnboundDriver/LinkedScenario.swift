@@ -6,7 +6,9 @@ import os
 struct LinkState {
     enum Edition: String, CaseIterable, Codable { case original, inserted, temporary }
     enum Update: String, CaseIterable, Codable { case none, available, deferred, online, onlineDeferred }
-    enum Check: String, CaseIterable, Codable { case verified, offline, interrupted, downloadLimit, failed }
+    enum Check: String, CaseIterable, Codable {
+        case verified, checking, offline, interrupted, downloadLimit, failed
+    }
     let edition: Edition
     let update: Update
     let check: Check
@@ -67,7 +69,7 @@ final class LinkedScenario {
         try session.validate(grant)
         let check: LinkState.Check
         switch item.lastFailure {
-        case nil: check = .verified
+        case nil: check = item.isCheckingPublisher ? .checking : .verified
         case .offline: check = .offline
         case .interrupted: check = .interrupted
         case .downloadLimit: check = .downloadLimit
@@ -222,6 +224,7 @@ final class LinkedScenario {
             let transfer = Task { try await client.check(document, permit: permit) }
             defer { transfer.cancel() }
             try await server.waitForRequest(1)
+            guard try await observe()?.check == .checking else { throw InputError.profileFailure }
             transfer.cancel()
             do {
                 _ = try await transfer.value

@@ -94,6 +94,73 @@ func overlappingOrdinaryChecksShareOneResponseAndOneRevision(scheduled: Bool) as
     #expect(await store.checks.subscribers(for: id) == 0)
 }
 
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func activePublisherCheckPreservesCrashRecoveryWithoutReportingAPeerFailure(scope: Protection)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let server = try await LocalPublisher.start([.manual(.inserted)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    let other = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let observer = try p.reader.permit()
+    let pause = CheckPause()
+    let work = Task { try await client.check(id, permit: p.permit, progress: pause.stop) }
+    defer {
+        pause.resume()
+        work.cancel()
+    }
+    try await observeCheck { pause.waiting }
+    let visible = try await p.reader.linkedItem(in: p.store)
+    let second = try await other.item(id, permit: observer)
+    let entry = try #require(try await other.linkedItems(permit: observer).first)
+    let preview = try await other.inspectPreview(entry, permit: observer)
+    #expect(visible.isCheckingPublisher && second.isCheckingPublisher && preview.item.isCheckingPublisher)
+    #expect(visible.lastFailure == nil && second.lastFailure == nil)
+    #expect(preview.item.lastFailure == nil && preview.preview?.pageCount == 4)
+    #expect(visible.reuse == .offline && visible.verifiedAt == p.first.verifiedAt)
+    let pinned = try await other.pin(id, enabled: true, permit: observer)
+    #expect(pinned.isPinned && pinned.isCheckingPublisher && pinned.lastFailure == nil)
+    let durable = try await other.storedLink(id, permit: observer)
+    #expect(durable.lastFailure == .interrupted && durable.consecutiveFailures == 1)
+    #expect(durable.refreshID != nil && durable.refreshID == durable.policyReservation)
+    // A cold copy has the same durable attempt ID but no live worker.
+    let copy = try ScratchSpace()
+    defer { try? copy.remove() }
+    let cold = LibraryStore(root: copy.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let folder = await p.store.files.directory
+    try FileManager.default.copyItem(at: folder, to: await cold.files.directory)
+    let interrupted = try await cold.item(id, permit: observer)
+    #expect(!interrupted.isCheckingPublisher && interrupted.lastFailure == .interrupted)
+    #expect(interrupted.isPinned)
+    #expect(server.requests.isEmpty)
+    pause.resume()
+    let result = try await work.value
+    let finished = try await other.item(id, permit: observer)
+    #expect(result == .candidate(finished.publisher) && finished.isPinned)
+    #expect(!finished.isCheckingPublisher && finished.lastFailure == nil && server.requests.count == 1)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func revokingTheWorkerLeavesItsUnacknowledgedAttemptInterrupted(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let attempt = try await p.store.prepareRefresh(id, permit: p.reader.permit())
+    #expect(try await p.store.item(id, permit: p.permit).lastFailure == nil)
+    p.reader.close()
+    let interrupted = try await p.store.item(id, permit: p.permit)
+    #expect(!interrupted.isCheckingPublisher)
+    #expect(interrupted.lastFailure == .interrupted && interrupted.revision == p.first.revision)
+    withExtendedLifetime(attempt) {}
+    p.dates.advance(299)
+    #expect(try await p.store.dueDocuments(permit: p.permit).isEmpty)
+    p.dates.advance(1)
+    #expect(try await p.store.dueDocuments(permit: p.permit) == [id])
+}
+
 @Test(.libraryFixture, arguments: [false, true]) @MainActor
 func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Bool) async throws {
     let space = try ScratchSpace()
@@ -123,6 +190,8 @@ func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Boo
     let survivor = cancelLeader ? second : first
     cancelled.cancel()
     try await observeCheck { await store.checks.subscribers(for: id) < 2 }
+    let active = try await store.item(id, permit: grant)
+    #expect(active.isCheckingPublisher && active.lastFailure == nil)
     pause.resume()
     defer { arrivals.expectAtLeast(2) }
     await #expect(throws: CancellationError.self) { try await cancelled.value }

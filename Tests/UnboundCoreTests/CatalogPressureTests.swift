@@ -40,10 +40,14 @@ func fullCatalogRejectsAPublisherCommitAndKeepsTheLastGoodPinnedVersion(scope: P
     defer { server.stop() }
     let client = LinkedLibrary(store: p.store, route: server.route)
     let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.permit)
+    #expect(try await p.store.item(p.first.id, permit: p.permit).lastFailure == nil)
     try await p.store.setCatalogPressure(true)
     await #expect(throws: StorageFailure.outOfSpace) {
         try await client.check(attempt, automatic: false, progress: { _ in })
     }
+    let failed = try await p.store.item(p.first.id, permit: p.permit)
+    #expect(!failed.isCheckingPublisher && failed.lastFailure == .interrupted)
+    withExtendedLifetime(attempt) {}
     let other = try PublisherURL("https://another.example.com/manual")
     await #expect(throws: StorageFailure.outOfSpace) { try await p.reader.openLink(other, using: client) }
     #expect(try await p.store.linkedDocument(for: other, permit: p.permit) == nil)

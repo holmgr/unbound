@@ -91,9 +91,11 @@ extension LinkedLibrary {
             delivery = try await request(attempt, conditional: false, automatic: false, progress: progress)
         } catch {
             try? await store.failed(attempt, problem: CheckFailure(error))
+            attempt.activity.finish()
             await store.changes.changedLink(offer.document, in: store)
             throw error
         }
+        attempt.activity.finish()
         await store.changes.changedLink(offer.document, in: store)
         try Task.checkCancellation()
         try offer.permit.check()

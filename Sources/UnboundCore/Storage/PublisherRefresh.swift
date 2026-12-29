@@ -7,7 +7,8 @@ public enum RefreshResult: Equatable, Sendable {
 }
 
 struct RefreshAttempt: Sendable {
-    let id = UUID()
+    let activity = PublisherActivity()
+    var id: UUID { activity.id }
     let permit: SessionPermit
     let document: UUID
     let source: PublisherURL
@@ -84,6 +85,7 @@ extension LibraryStore {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
+        let directory = lease.descriptor
         var reserving = false
         let acknowledged = { reserving = false }
         // A failed or ambiguous commit can leave a newly reserved file.
@@ -118,6 +120,9 @@ extension LibraryStore {
             record.failureStreak = min(10, record.consecutiveFailures + 1)
             record.lastFailure = .interrupted
             try db.save(record)
+            // Register before another connection can see the commit. The
+            // attempt releases the registration if the transaction fails.
+            attempt.activity.begin(directory: directory, scope: scope, permit: permit)
             return attempt
         }
     }
