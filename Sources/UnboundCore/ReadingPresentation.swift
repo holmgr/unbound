@@ -38,7 +38,7 @@ public final class ReadingPresentation: ReadingSurface {
     public private(set) var slice: ReadingSlice?
     public private(set) var focus: ReadingFocus?
     public private(set) var fileName: String?
-    public private(set) var isExpanding = false
+    public var isExpanding: Bool { preparation != nil || queuedReaderExpansion != nil }
 
     /// PDFKit reports its center before extraction can commit the new anchor.
     /// A selection alone can be on a neighboring page without moving that center.
@@ -58,7 +58,8 @@ public final class ReadingPresentation: ReadingSurface {
         progress = WindowProgress(session: session)
     }
 
-    @ObservationIgnored private var preparation: UUID?
+    private var preparation: UUID?
+    private var queuedReaderExpansion: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
     private typealias NavigationInput = (intent: ProgressIntent, order: InputOrder?)
     private struct OriginalPageTurn {
@@ -111,7 +112,7 @@ public final class ReadingPresentation: ReadingSurface {
         temporaryNavigationIntent = nil
         preparation = nil
         warningSource = nil
-        isExpanding = false
+        queuedReaderExpansion = nil
         reading = nil
         focus = nil
         slice = nil
@@ -136,7 +137,8 @@ public final class ReadingPresentation: ReadingSurface {
     ) async throws {
         cancelOriginalPosition()
         let id = UUID()
-        preparation = id
+        preparation = current.mode == .reader ? id : nil
+        if scroll { queuedReaderExpansion = nil }
         defer {
             if preparation == id {
                 if current.mode == .reader && slice == nil {
@@ -145,7 +147,6 @@ public final class ReadingPresentation: ReadingSurface {
                     slice = try? session.committedPage(for: current.revision, at: current.page.index)
                 }
                 preparation = nil
-                isExpanding = false
             }
         }
         warningSource = source
@@ -160,7 +161,6 @@ public final class ReadingPresentation: ReadingSurface {
             return
         }
         slice = previous
-        isExpanding = true
         try await session.progressiveReading(for: current.revision, keeping: previous) { next in
             guard self.preparation == id else { throw ReadingError.stale }
             self.slice = next
@@ -377,7 +377,57 @@ extension ReadingPresentation {
     /// observations after a deliberate jump, replacement or change of mode.
     public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
         try await finishOriginalPosition()
-        try await applyViewport(position, from: origin)
+        if reading?.mode == .reader {
+            if let request = try observeReaderViewport(position, from: origin) {
+                try await prepareReaderViewport(request, from: origin)
+            }
+        } else {
+            try await applyViewport(position, from: origin)
+        }
+    }
+
+    /// Commit the visible line before another command can read the old one.
+    /// Only crossing a page can require another neighborhood of text. The
+    /// request reserves preparation for this surface, never navigation.
+    package func observeReaderViewport(_ position: SourcePosition, from origin: ReadingFocus) throws -> UUID?
+    {
+        let current = try session.perform(.read)
+        try validate(current, from: origin)
+        guard current.mode == .reader, let slice else { throw ReadingError.stale }
+        guard current.anchor != position else { return nil }
+        defer { realignDuringRemoval(from: origin) }
+        reading = try session.observeReaderViewport(position, within: slice)
+        warningSource = nil
+        guard current.anchor.page != position.page else { return nil }
+        guard needsNeighbors(of: position.page, in: slice.pages, count: current.summary.pageCount) else {
+            queuedReaderExpansion = nil
+            return nil
+        }
+        if queuedReaderExpansion == nil { queuedReaderExpansion = UUID() }
+        return queuedReaderExpansion
+    }
+
+    private func needsNeighbors(of page: Int, in range: Range<Int>, count: Int) -> Bool {
+        range.lowerBound > 0 && page <= range.lowerBound + 1
+            || range.upperBound < count && page >= range.upperBound - 2
+    }
+
+    package func cancelReaderExpansion(_ request: UUID) {
+        if queuedReaderExpansion == request { queuedReaderExpansion = nil }
+    }
+
+    /// A burst of clip changes may have replaced the first visible line or
+    /// moved away from the edge while an earlier expansion was in flight.
+    package func prepareReaderViewport(_ request: UUID, from origin: ReadingFocus) async throws {
+        guard queuedReaderExpansion == request else { return }
+        queuedReaderExpansion = nil
+        let current = try session.perform(.read)
+        try validate(current, from: origin)
+        let page = current.anchor.page
+        guard current.mode == .reader, let retained = retained(for: page) else { throw ReadingError.stale }
+        if needsNeighbors(of: page, in: retained.pages, count: current.summary.pageCount) {
+            try await present(current, keeping: retained, scroll: false)
+        }
     }
 
     private func applyViewport(_ position: SourcePosition, from origin: ReadingFocus) async throws {
@@ -390,20 +440,12 @@ extension ReadingPresentation {
             warningSource = nil
             return
         }
-        let retained = retained(for: position.page)
-        let next = try await session.observeViewport(position, within: retained) {
+        let next = try await session.observeViewport(position, within: nil) {
             origin.id == self.focus?.id
         }
         guard origin.id == focus?.id else { throw ReadingError.stale }
         warningSource = nil
-        if let range = retained?.pages,
-            range.lowerBound > 0 && position.page <= range.lowerBound + 1
-                || range.upperBound < current.summary.pageCount && position.page >= range.upperBound - 2
-        {
-            try await present(next, keeping: retained, scroll: false)
-        } else {
-            reading = next
-        }
+        reading = next
     }
 
     public func visit(

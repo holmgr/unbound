@@ -469,11 +469,21 @@ public final class WindowSession {
     func selectInReader(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)
         -> ReadingSnapshot
     {
-        guard try perform(.copy).mode == .reader, !editingBlocked, let content,
+        _ = try perform(.copy)
+        let selected = try observeReaderViewport(position, within: slice)
+        navigation = UUID()
+        return selected
+    }
+
+    /// TextKit has already drawn the page. A clip change can update the
+    /// visible passage without reserving or superseding a navigation ticket.
+    func observeReaderViewport(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        guard try perform(.read).mode == .reader, !editingBlocked, let content,
             let page = try read(slice).sourcePages.first(where: { $0.index == position.page })
         else { throw .stale }
         guard page.contains(position) else { throw .invalidPosition }
-        navigation = UUID()
         content.reading.page = page
         content.reading.anchor = position
         return content.reading

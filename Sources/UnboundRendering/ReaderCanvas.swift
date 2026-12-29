@@ -79,8 +79,8 @@ private final class DocumentFocus {
     func stop() { pending?.cancel() }
 }
 
-/// Reduce a burst of clip changes to its last observation. Never cancel an
-/// expansion midway merely because the same page scrolled another line.
+/// Commit each visible line immediately. Coalesce only the extraction work
+/// needed when scrolling crosses a page or approaches the end of the slice.
 @MainActor
 private final class ViewportReporter {
     private struct Observation {
@@ -88,15 +88,13 @@ private final class ViewportReporter {
         let apply: @MainActor () async throws -> Void
     }
 
-    private var next: Observation?
+    private var next: (display: ReadingPresentation, request: UUID)?
     private var trailing: Observation?
     private var work: Task<Void, Never>?
     var focus: ReadingFocus?
 
     func select(_ position: SourcePosition, in display: ReadingPresentation, failure: () -> Void) {
         guard let focus, display.focus?.id == focus.id else { return }
-        // An older queued clip change cannot replace a selection made now.
-        next = nil
         do {
             // TextKit already shows this range. Use the new focus for subsequent
             // input without scrolling or selecting it again on the next redraw.
@@ -109,22 +107,44 @@ private final class ViewportReporter {
     }
 
     func report(_ position: SourcePosition, to display: ReadingPresentation, failure: @escaping () -> Void) {
-        guard let focus else { return }
-        next = Observation(focus: focus) { try await display.follow(position, from: focus) }
-        schedule(display, failure: failure)
+        guard let focus, display.focus?.id == focus.id else { return }
+        do {
+            guard let request = try display.observeReaderViewport(position, from: focus) else { return }
+            next = (display, request)
+            schedule(display, failure: failure)
+        } catch is CancellationError {
+        } catch ReadingError.stale {
+        } catch {
+            if display.focus?.id == focus.id { failure() }
+        }
     }
 
     func fill(
         _ view: NativeReader, after range: Range<Int>,
         in display: ReadingPresentation, failure: @escaping () -> Void
     ) {
-        guard let focus, view.needsMoreText else { return }
+        guard let focus, !view.isHiddenOrHasHiddenAncestor, view.needsMoreText else { return }
         trailing = Observation(focus: focus) { [weak view] in
-            if view?.needsMoreText == true {
+            if let view, !view.isHiddenOrHasHiddenAncestor, view.needsMoreText {
                 try await display.extendReader(after: range, from: focus)
             }
         }
         schedule(display, failure: failure)
+    }
+
+    private func dequeue() -> Observation? {
+        // A selection may have changed the focus while expansion was queued.
+        // Prepare around the current page without replaying an older anchor.
+        if let next {
+            self.next = nil
+            if let focus = next.display.focus {
+                return Observation(focus: focus) {
+                    try await next.display.prepareReaderViewport(next.request, from: focus)
+                }
+            }
+        }
+        defer { trailing = nil }
+        return trailing
     }
 
     private func schedule(_ display: ReadingPresentation, failure: @escaping () -> Void) {
@@ -132,9 +152,7 @@ private final class ViewportReporter {
         work = Task { [weak self, weak display] in
             guard let self, let display else { return }
             defer { self.work = nil }
-            while let observation = self.next ?? self.trailing, !Task.isCancelled {
-                // Commit the last visible line before calculating the new page range.
-                if self.next != nil { self.next = nil } else { self.trailing = nil }
+            while !Task.isCancelled, let observation = self.dequeue() {
                 do {
                     try await observation.apply()
                 } catch is CancellationError {
@@ -148,6 +166,7 @@ private final class ViewportReporter {
 
     func stop() {
         focus = nil
+        if let next { next.display.cancelReaderExpansion(next.request) }
         next = nil
         trailing = nil
         work?.cancel()
@@ -188,8 +207,23 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NativeReader, context: Context) {
+        view.onPosition = nil
+        view.onSelection = nil
+        view.onViewportChange = nil
+        // TextKit can put a short final page above the usual scroll limit.
+        // Constrain the clip as we cover it, before AppKit reports the same
+        // adjustment as a new scroll on return from the panel.
+        let hidden = !context.environment.isEnabled
+        if hidden && !view.isHidden {
+            let clip = view.contentView
+            let origin = clip.constrainBoundsRect(clip.bounds).origin
+            if origin != clip.bounds.origin {
+                clip.scroll(to: origin)
+                view.reflectScrolledClipView(clip)
+            }
+        }
         // SwiftUI can hide its own accessibility group while AppKit still exposes the document.
-        view.isHidden = !context.environment.isEnabled
+        view.isHidden = hidden
         let state = context.coordinator
         // SwiftUI can insert the text surface at zero width on a mode change.
         // TextKit cannot resolve a line or an insertion point until it is sized.
@@ -203,9 +237,6 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     private func update(_ view: NativeReader, state: Coordinator) {
-        view.onPosition = nil
-        view.onSelection = nil
-        view.onViewportChange = nil
         view.onOriginal = link
         let layout = Layout(pages: slice.pages, style: style, scheme: scheme, stronger: stronger)
         do {
@@ -218,10 +249,12 @@ private struct TextSurface: NSViewRepresentable {
                 try view.select(focus.position, length: focus.selectionLength)
                 state.reporter.focus = focus
             }
-            view.onPosition = { [weak reporter = state.reporter] position in
+            view.onPosition = { [weak view, weak reporter = state.reporter] position in
+                guard let view, !view.isHiddenOrHasHiddenAncestor else { return }
                 reporter?.report(position, to: display, failure: failure)
             }
-            view.onSelection = { [weak reporter = state.reporter] position in
+            view.onSelection = { [weak view, weak reporter = state.reporter] position in
+                guard let view, !view.isHiddenOrHasHiddenAncestor else { return }
                 reporter?.select(position, in: display, failure: failure)
             }
             state.keyboard.update(wantsFocus, target: view.text, owner: session, revision: slice.revision)
