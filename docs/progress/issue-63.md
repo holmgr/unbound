@@ -274,3 +274,38 @@ done
 ```
 
 Local filtered logs under ignored `.build/M4/` include `r2-mapping.log`, `r2-library-prompts.log`, `r2-library-controls.log`, `r2-library-expiry.log`, `r5-completion-red.log`, `r5-completion-green.log`, `r5-finish-repeat.log`, `r4-snippet-red.log` and `r4-snippet-simple.log`. Strict lint and staged checks passed. Further review, integrated gates and live multiwindow and assistive technology observation remain pending.
+
+## 29 December 2026 · M4 selection before navigation settles
+
+R3 review at `a1c04c6` found a quick bookmark could save the old diagram, an immediate switch to Reader could reverse a native page turn, and an older Find could replace a new selection. The isolated implementation also reproduced the pending page turn variant. Integrated with matching patch IDs.
+
+| Change | Before | Integrated |
+| --- | --- | --- |
+| `6081d4a` Delay bookmark commands until the Original position resolves | Four failures including the persisted bookmark | 43 passed |
+| `f008829` Carry the latest PDF page turn into Reader, including callbacks arriving during extraction | Five immediate, two late and one cancelled return failure | 51 passed |
+| `d625f86` Reject older Find results after navigation intent changes | Four failures | 26 passed |
+| `5d9cfe1` Check for native navigation still awaiting extraction | Three failures | 183 passed |
+
+All four driver scenarios passed after each step. Ten selected tests passed five times in the integrated checkout. Strict lint, staged checks and focused previews passed. Inspected ordinary reading, bookmark list and wrapped Find pairs in Light and Dark. Text, the selected row, the matched phrase and the Original link remained legible. These images do not verify live key delivery or PDF interaction.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'BookmarkSceneTests|ReaderBookmarkTests|WindowBookmarksTests|OriginalReaderTests|ReaderWarningTests|WindowProgressTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OriginalReaderTests|ViewportTests|ReaderWarningTests|ReadingWarningTests|ReadingPresentationTests|SourceSelectionTests|BookmarkSceneTests|WindowSessionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowFindTests|DocumentSearchTests|ReaderWarningTests|SourceSelectionTests|OriginalReaderTests|FindSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)|ReaderWarningTests|SourcePDFTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|ReaderRevisionTests|DocumentLifetimeTests|FindSceneTests|ReaderBookmarkTests|WindowBookmarksTests|ReaderRecheckTests|PrivateProgressTests|LocalProgressTests|ReaderRetentionTests|LocalScreenTests|ClosingReaderTests'
+for pass in 1 2 3 4 5
+do
+  scripts/test-swift --skip-build --filter 'bookmarkShortcutWaitsForTheSelectedPassageOnANeighboringPage|aLatePageChangeDuringAWarningReturnKeepsTheNewPage|manualPDFKitNavigationFollowsTheChosenPageBackIntoReader|anEarlierFindCannotTakeOverANewOriginalPosition|selectingOnTheNotebookPageBeforeTheViewportCatchesUp|selectingInOriginalSupersedesAWarningReturnDuringExtraction|originalFindAlignmentAndRedrawPreserveTheMatchUntilAnotherSelection|lockingOriginalDiscardsTheSelectionAndItsCallbacks|returningFromAGraphicsWarningRestoresTheExactFindSelection|scrollingOverAGraphicOrAVisibleMatchPreservesTheExactPassage'
+done
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke local-restart bookmarks private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+scripts/ui preview reader
+scripts/ui preview bookmarks
+scripts/ui preview find
+```
+
+Local filtered logs under ignored `.build/M4/` include `r3-bookmark-latest.log`, `r3-page-latest.log`, `r3-find-selection.log`, `r3-find-page.log` and `r3-final-repeats.log`. Ordinary images under `.build/OrdinaryScene/`. Requested a fresh R1/R3 review at `5d9cfe1`. Native and signed checks remain pending.
