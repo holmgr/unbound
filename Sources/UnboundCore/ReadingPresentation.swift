@@ -40,9 +40,11 @@ public final class ReadingPresentation: ReadingSurface {
     }
 
     @ObservationIgnored private var preparation: UUID?
+    @ObservationIgnored private var warningSource: ReadingFocus?
 
     public func clearReading() {
         preparation = nil
+        warningSource = nil
         isExpanding = false
         reading = nil
         focus = nil
@@ -63,7 +65,7 @@ public final class ReadingPresentation: ReadingSurface {
 
     private func present(
         _ current: ReadingSnapshot, keeping previous: ReadingSlice?,
-        match: SearchHit? = nil, scroll: Bool = true
+        match: SearchHit? = nil, scroll: Bool = true, returningTo source: ReadingFocus? = nil
     ) async throws {
         let id = UUID()
         preparation = id
@@ -78,6 +80,7 @@ public final class ReadingPresentation: ReadingSurface {
                 isExpanding = false
             }
         }
+        warningSource = source
         reading = current
         if scroll { focus = ReadingFocus(position: current.anchor, match: match) }
         guard current.mode == .reader else {
@@ -102,10 +105,28 @@ extension ReadingPresentation {
         try await present(target, keeping: retained(for: page))
     }
 
+    /// A warning opens Original for inspection. Only the immediate switch back
+    /// to Reader should restore the passage, including a still-current Find hit.
+    public func inspectOriginal(on page: Int, from origin: ReadingFocus) async throws {
+        let current = try session.perform(.read)
+        guard current.mode == .reader, focus?.id == origin.id, let slice,
+            try session.read(slice).sourcePages.contains(where: { $0.index == page && $0.warning != nil })
+        else { throw ReadingError.stale }
+        let source =
+            origin.position == current.anchor ? origin : ReadingFocus(position: current.anchor, match: nil)
+        try await session.showPage(page)
+        try await present(session.perform(.mode(.original)), keeping: nil, returningTo: source)
+    }
+
     public func setMode(_ mode: ReadingMode) async throws {
+        let source = mode == .reader ? warningSource : nil
+        if let source {
+            try await session.showPage(source.position.page, at: source.position)
+        }
         let current = try session.perform(.mode(mode))
         guard current.mode != reading?.mode else { return }
-        let selection = focus?.position == current.anchor ? focus?.match : nil
+        let origin = source ?? focus
+        let selection = origin?.position == current.anchor ? origin?.match : nil
         try await present(current, keeping: nil, match: selection)
     }
 
@@ -124,6 +145,7 @@ extension ReadingPresentation {
         guard position != current.anchor else { return }
         if current.anchor.page == position.page {
             reading = try session.perform(.move(revision: current.revision, to: position))
+            warningSource = nil
             return
         }
         let retained = retained(for: position.page)
@@ -131,6 +153,7 @@ extension ReadingPresentation {
             origin.id == self.focus?.id
         }
         guard origin.id == focus?.id else { throw ReadingError.stale }
+        warningSource = nil
         if let range = retained?.pages,
             range.lowerBound > 0 && position.page <= range.lowerBound + 1
                 || range.upperBound < current.summary.pageCount && position.page >= range.upperBound - 2

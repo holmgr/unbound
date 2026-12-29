@@ -61,7 +61,10 @@ struct ReaderScene: View {
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
                         && !reader.pages.isPresented && !isCovered && !appearanceSheet,
-                    onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
+                    onOriginal: { page in
+                        guard !isCovered, let origin = reader.display.focus else { return }
+                        move { try await reader.display.inspectOriginal(on: page, from: origin) }
+                    },
                     onFailure: reader.failedToRender
                 )
                 .overlay(alignment: .bottom) {
