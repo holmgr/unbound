@@ -60,6 +60,13 @@ def trials():
         if case not in ("cancel", "late"):
             kind, *_, loads = expected.split()
             yield case, ["publication"], f"{kind} revoked publication discarded 0 {loads}"
+    # Denied deliveries must never satisfy successful callback expectations.
+    for case in ("copy", "in-place", "fallback", "link"):
+        kind = "url" if case == "link" else "pdf"
+        failure = "callbackError" if case == "link" else "itemUnavailable"
+        yield case, ["entry", "deny"], f"{kind} revoked entry discarded 0 1"
+        yield case, ["inspection", "deny"], f"{kind} unavailable none {failure} 0 1"
+        yield case, ["publication", "deny"], f"{kind} revoked publication discarded 0 1"
 
 
 def check(directory):
@@ -82,7 +89,11 @@ def check(directory):
     for case, stage, expected in trials():
         label = "-".join([case, *stage])
         items, counts = SHAPES.get(case, (1, "1"))
-        expected = f"items={items} attachments={counts} {expected}"
+        if "deny" in stage or case in ("cancel", "provider-error", "vanished"):
+            callback = "error"
+        else:
+            callback = "none" if expected.endswith(" 0") else "success"
+        expected = f"items={items} attachments={counts} {expected} callback={callback}"
         # Never echo compiler, Foundation, provider or unexpected child diagnostics.
         child = subprocess.run([executable, case, *stage], cwd=directory, env=env,
                                capture_output=True, timeout=10)

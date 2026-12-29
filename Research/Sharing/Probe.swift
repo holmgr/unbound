@@ -31,14 +31,43 @@ private enum Stage: String, Sendable {
 }
 
 private struct Observation: Sendable {
+    private enum Callback: String {
+        case none, success, error, invalid
+    }
+
     private struct State {
         var withdrawn = false
+        var callback = Callback.none
         var summary = "unexpected"
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
     let withdrawAt: Stage?
-    var summary: String { state.withLock { $0.summary } }
+    func report(loads: Int) -> String {
+        state.withLock { "\($0.summary) \(loads) callback=\($0.callback.rawValue)" }
+    }
+
+    func recordCallback(hasValue: Bool, error: Error?) {
+        // Record only presence, before any withdrawal check or content access.
+        let callback: Callback =
+            switch (hasValue, error != nil) {
+            case (true, false): .success
+            case (false, true): .error
+            default: .invalid
+            }
+        state.withLock { $0.callback = callback }
+    }
+
+    func receivedURL(_ url: URL?, error: Error?) -> URL? {
+        recordCallback(hasValue: url != nil, error: error)
+        guard canContinue(.entry) else { return nil }
+        guard let url, error == nil else {
+            let failure = itemUnavailable(error) ? "itemUnavailable" : "callbackError"
+            publish("unavailable none \(failure) 0")
+            return nil
+        }
+        return url
+    }
 
     func withdraw() {
         state.withLock { $0.withdrawn = true }
@@ -94,6 +123,7 @@ private func measureFile(_ url: URL, source: URL, original: Data, observation: O
 }
 
 private struct Delivery: Sendable {
+    let deny: Bool
     let loads = OSAllocatedUnfairLock(initialState: 0)
     let started = DispatchSemaphore(value: 0)
     let attempted = DispatchSemaphore(value: 0)
@@ -107,7 +137,11 @@ private func offers(_ name: String, source: URL, original: Data, delivery: Deliv
     func register(_ type: String, _ bytes: Data, on item: NSItemProvider) {
         item.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { reply in
             loads.withLock { $0 += 1 }
-            reply(bytes, nil)
+            if delivery.deny {
+                reply(nil, CocoaError(.fileReadNoPermission, userInfo: [NSURLErrorKey: source]))
+            } else {
+                reply(bytes, nil)
+            }
             return nil
         }
     }
@@ -185,7 +219,11 @@ private func offers(_ name: String, source: URL, original: Data, delivery: Deliv
             forTypeIdentifier: pdf, fileOptions: inPlace ? .openInPlace : [], visibility: .ownProcess
         ) { reply in
             loads.withLock { $0 += 1 }
-            reply(source, inPlace, nil)
+            if delivery.deny {
+                reply(nil, false, CocoaError(.fileReadNoPermission, userInfo: [NSURLErrorKey: source]))
+            } else {
+                reply(source, inPlace, nil)
+            }
             return nil
         }
     }
@@ -199,7 +237,7 @@ private func itemUnavailable(_ error: Error?) -> Bool {
         && failure.code == NSItemProvider.ErrorCode.itemUnavailableError.rawValue
 }
 
-private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws -> String {
+private func probe(_ name: String, withdrawal: Stage?, deny: Bool, directory: URL) throws -> String {
     let size =
         switch name {
         case "data-over", "file-over", "data-as-file": 1_048_576
@@ -209,7 +247,7 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
     let original = fixture(size: size)
     let source = directory.appending(component: "sentinel.pdf")
     try original.write(to: source, options: .withoutOverwriting)
-    let delivery = Delivery()
+    let delivery = Delivery(deny: deny)
     let loads = delivery.loads
     let items = offers(name, source: source, original: original, delivery: delivery)
     if name == "vanished" { try FileManager.default.removeItem(at: source) }
@@ -227,7 +265,7 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
     }.joined(separator: "|")
     let types = "items=\(items.count) attachments=\(counts) \(identifiers)"
     let observation = Observation(withdrawAt: withdrawal)
-    var report: String { "\(types) \(observation.summary) \(loads.withLock { $0 })" }
+    var report: String { "\(types) \(observation.report(loads: loads.withLock { $0 }))" }
     guard groups.count == 1, let group = groups.first, group.count == 1, let provider = group.first,
         provider.registeredTypeIdentifiers.contains(UTType.pdf.identifier)
             || provider.registeredTypeIdentifiers == [UTType.url.identifier]
@@ -240,18 +278,18 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
     if provider.registeredTypeIdentifiers == [UTType.url.identifier] {
         progress = provider.loadObject(ofClass: URL.self) { url, error in
             defer { done.signal() }
-            guard observation.canContinue(.entry) else { return }
+            guard let url = observation.receivedURL(url, error: error) else { return }
             // This study neither validates publisher eligibility nor contacts the host.
-            let scheme = url?.scheme
+            let scheme = url.scheme
             guard observation.canContinue(.inspection) else { return }
-            let candidate = error == nil && scheme == "https" && url?.host != nil
+            let candidate = scheme == "https" && url.host != nil
             observation.publish((candidate ? "unvalidatedCandidate" : "reject") + " none none 0")
         }
     } else if name == "in-place" || name == "fallback" {
         progress = provider.loadInPlaceFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) {
             url, opened, error in
             defer { done.signal() }
-            guard observation.canContinue(.entry), let url, error == nil else { return }
+            guard let url = observation.receivedURL(url, error: error) else { return }
             var failure: NSError?
             var measured: String?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &failure) { file in
@@ -264,12 +302,7 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
     } else if ["copy", "file-limit", "file-over", "data-as-file", "vanished"].contains(name) {
         progress = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
             defer { done.signal() }
-            guard observation.canContinue(.entry) else { return }
-            if url == nil, itemUnavailable(error) {
-                observation.publish("unavailable none itemUnavailable 0")
-                return
-            }
-            guard let url, error == nil,
+            guard let url = observation.receivedURL(url, error: error),
                 let value = try? measureFile(
                     url, source: source, original: original, observation: observation)
             else { return }
@@ -278,6 +311,7 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
     } else {
         progress = provider.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { bytes, error in
             defer { done.signal() }
+            observation.recordCallback(hasValue: bytes != nil, error: error)
             let unavailable = bytes == nil && itemUnavailable(error)
             guard observation.canContinue(.entry, count: bytes?.count ?? 0, unavailable: unavailable)
             else { return }
@@ -324,12 +358,13 @@ private func probe(_ name: String, withdrawal: Stage?, directory: URL) throws ->
 
 private func run() throws {
     let arguments = CommandLine.arguments
-    let withdrawal = arguments.count == 3 ? Stage(rawValue: arguments[2]) : nil
-    guard arguments.count == 2 || withdrawal != nil else { exit(2) }
+    let withdrawal = arguments.count >= 3 ? Stage(rawValue: arguments[2]) : nil
+    let deny = arguments.count == 4 && arguments[3] == "deny"
+    guard arguments.count == 2 || (withdrawal != nil && (arguments.count == 3 || deny)) else { exit(2) }
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let summary = try probe(arguments[1], withdrawal: withdrawal, directory: directory)
+    let summary = try probe(arguments[1], withdrawal: withdrawal, deny: deny, directory: directory)
     var usage = rusage()
     guard getrusage(RUSAGE_SELF, &usage) == 0 else { throw CocoaError(.fileReadUnknown) }
     print(summary, usage.ru_maxrss)
