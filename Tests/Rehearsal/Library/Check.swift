@@ -25,13 +25,19 @@ extension Rehearsal {
         else { throw Failure.action }
     }
 
+    private func value(_ id: String) -> String? {
+        let value: Any? = element(id)?.accessibilityValue?()
+        return value as? String
+    }
+
     func check(inLibrary: Bool) async throws {
         let listing = reader.library
         let local = source == .local
         let retry = local ? "library.retry" : "library.retryLinks"
         let available = local ? "resume.link.0" : "resume.file.0"
         try await wait {
-            self.element(retry) != nil && self.element(available) != nil
+            self.element(retry) != nil
+                && self.value(available)?.contains(local ? "Page 3 of 5" : "Page 2") == true
         }
         guard !window.isVisible, !window.isRestorable, NSApp.activationPolicy() == .prohibited,
             element("welcome.open") == nil, element("welcome.link") == nil,
@@ -48,6 +54,10 @@ extension Rehearsal {
             try press("resume.all")
             let filter = local ? "library.filter.local" : "library.filter.linked"
             try await wait { self.element(filter) != nil && self.element(retry) != nil }
+            guard value(filter) == "Unavailable", value("library.filter.all") == "Some sources unavailable",
+                value("library.filter.pinned") == (local ? "1" : "Unavailable"),
+                value("library.results") == "1 PDF shown"
+            else { throw Failure.partial }
             try press(filter)
             try await wait { self.element("library.partial") != nil && self.element(retry) != nil }
             guard listing.results.isEmpty, element("library.noMatches") == nil,
@@ -69,7 +79,12 @@ extension Rehearsal {
             element(retry) != nil
         else { throw Failure.prematureRefresh }
         try press(retry)
-        try await wait { listing.count(.all) == 2 && self.element(retry) == nil }
+        try await wait {
+            guard listing.count(.all) == 2, self.element(retry) == nil else { return false }
+            if inLibrary { return self.value("library.results") == "1 result" }
+            return self.value("resume.link.0")?.contains("Pinned offline") == true
+                && self.value("resume.file.1")?.contains("Page 2") == true
+        }
         guard !window.isVisible, !acceptsDrop(content), listing.localItems.first?.name == "Harbor Notes.pdf",
             listing.localItems.first?.position?.page == 2, listing.recents.first?.host == "tides.example.com",
             let link = listing.pinnedLinks.first, link.position?.page == 3,
