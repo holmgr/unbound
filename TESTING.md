@@ -53,7 +53,7 @@ Only preparation runs in parallel. The harness checks and lint overlap the build
 
 The [nightly workflow](.github/workflows/nightly.yml) runs `scripts/verify nightly` on main at 02:33 UTC. Manual dispatch runs the same complete suite on the selected revision. For release, dispatch on main and compare the logged checkout SHA with the exact candidate before accepting results. Locally use a free logged-in display. Each lane runs separately in the order below and reports its outcome. Failures survive subsequent successes. Exit 75 denotes pending desktop work when nothing else failed. The job summary shows the result and duration of each completed lane. No result bundles, traces, snapshots or builds are uploaded.
 
-At 07:33 UTC a separate Linux job checks for a successful scheduled Mac job on main that UTC day. Manual runs cannot fill the gap. The owner should enable GitHub Actions failure notifications, investigate missing, pending or failed results the same day and pause affected merges. Check Actions on resuming development after inactivity because a disabled schedule also disables this check. Preserve failures and use manual dispatch for diagnosis.
+At 07:33 UTC a separate Linux job checks for a successful first attempt of the scheduled Mac job on main for the original UTC day of the check. Manual dispatch has separate concurrency. Neither manual runs nor reruns can fill the gap. Confirm the owner receives GitHub Actions failure notifications as the last editor of the cron schedule. Investigate missing, pending or failed results the same day and pause affected merges. Check Actions on resuming development after inactivity because a disabled schedule also disables this check. Preserve failures and use manual dispatch for diagnosis.
 
 | Command | Evidence |
 | --- | --- |
@@ -93,8 +93,8 @@ During migration only, the [UI workflow](.github/workflows/ui.yml) recomputes th
 Retain `standard (core)` and the existing UI workflow through the migration. The old matrix switch no longer controls App. Do not configure new UI labels or require the temporary UI policy.
 
 1. Demonstrate **Standard suite** and **App verification** on the same hosted merge revision. Keep both unconditional. Aim for four minutes from PR update to both results, including queueing. Record first-attempt failures and measure the first 20 ordinary runs before changing timeouts or parallelism.
-2. Run a complete manual nightly and observe a successful scheduled run on main. Check all six lanes, including the native inventory and four audits. A skipped job, pending desktop, missing run or partial success leaves the migration open.
-3. Require both named checks from GitHub Actions on up-to-date branches. Retain the PR requirement and administrator enforcement without requiring another approver. Verify merge blocking and successful checks on the latest revision before retiring PR core and the label workflow.
+2. Verify a complete manual nightly. After the hosted checks pass, require both named checks from GitHub Actions on up-to-date branches before merging the migration. Retain the PR requirement and administrator enforcement without requiring another approver. Confirm that outstanding checks block the merge and that the latest revision passes.
+3. Before retiring PR core and the label workflow, observe a successful scheduled run on main and confirm notification routing. Check all six lanes, including the native inventory and four audits. A skipped job, pending desktop, missing run or partial success leaves the migration open.
 
 Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound-pages/issues/21).
 
