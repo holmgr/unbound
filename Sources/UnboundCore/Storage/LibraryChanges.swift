@@ -155,6 +155,19 @@ extension ListingLifetime: ReadingSurface {
     /// authorize its own inspection of the policy for its displayed copy.
     func changedLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action? = nil) {
         invalidate(document)
+        notifyLink(document, in: store, removed: removed)
+    }
+
+    /// Recovery has already withdrawn just the retired revisions and, if
+    /// needed, the last download. Leave the current listing intact.
+    nonisolated func retiredHistory(_ documents: Set<UUID>, in store: LibraryStore) {
+        guard !documents.isEmpty else { return }
+        Task { @MainActor in
+            for document in documents { notifyLink(document, in: store, removed: nil) }
+        }
+    }
+
+    private func notifyLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action?) {
         for case let observer as any LibraryObserver in observers.allObjects {
             guard let permit = try? observer.session.permit(),
                 (try? permit.require(store.scope)) != nil
