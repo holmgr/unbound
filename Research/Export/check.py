@@ -1,6 +1,7 @@
 """Offline P3 experiment. Never accepts a document, destination or profile argument."""
 import base64
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
 import resource
@@ -20,9 +21,7 @@ SYSTEM = """(version 1)
 (import "system.sb")
 (deny network* (with no-log))
 (allow process-exec file-read* file-map-executable (literal (param "TOOL")))"""
-POLICY = SYSTEM + """
-(allow file-read* file-write* (literal (param "BODY")) (literal (param "STAGE")))
-(allow file-read* file-write* (literal (param "FILE")))"""
+POLICY = SYSTEM + '\n(allow file-read* file-write* (literal (param "STAGE")))'
 
 
 def require(ok, category):
@@ -50,9 +49,32 @@ def manual(marker):
 
 
 def create(path, data):
-    with path.open("xb") as file:
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as file:
         file.write(data)
     return path.stat()
+
+
+def encoded(data):
+    return base64.b64encode(data) + b"\n"
+
+
+def expected_edition(revision, pdf):
+    return encoded(hashlib.sha256(bytes([revision]) + pdf).digest())
+
+
+def seal(tool, root, pdf, key):
+    # A separate fixture generator, without access to the body, stage or destination.
+    result = subprocess.run(["/usr/bin/sandbox-exec", "-D", f"TOOL={tool}", "-p", SYSTEM, tool, "seal"],
+                            input=encoded(key) + encoded(pdf), cwd=root, env={"HOME": str(root), "TMPDIR": str(root)},
+                            capture_output=True, timeout=5)
+    require(result.returncode == 0 and len(result.stdout) == len(pdf) + 28, "seal fixture")
+    return result.stdout
+
+
+def unchanged(path, original, expected):
+    current = path.lstat()
+    require(os.path.samestat(original, current) and original.st_mtime_ns == current.st_mtime_ns
+            and stat.S_IMODE(current.st_mode) == 0o600 and path.read_bytes() == expected, "changed input")
 
 
 def receive(child):
@@ -69,9 +91,9 @@ def receive(child):
 
 
 @contextmanager
-def worker(tool, case, root, target, source, a, b):
-    params = dict(TOOL=tool, BODY=source, STAGE=root / "stage",
-                  FILE=source if case in ("source", "denied") else target)
+def worker(tool, case, root, target):
+    body = root / ("approved" if case.startswith("private") else "body")
+    params = dict(TOOL=tool, BODY=body, STAGE=root / "stage", FILE=target)
     args = ["/usr/bin/sandbox-exec"]
     for key, value in params.items():
         args.extend(["-D", f"{key}={value}"])
@@ -80,15 +102,18 @@ def worker(tool, case, root, target, source, a, b):
         policy = SYSTEM
     elif case == "compare":
         policy = SYSTEM + '\n(allow file-read* (literal (param "FILE")))'
-    elif case != "privateOffline":
-        policy += '\n(allow mach-lookup (global-name "com.apple.FileCoordination"))'
+    else:
+        if case != "privateNoRead":
+            policy += '\n(allow file-read* (literal (param "BODY")))'
+        if case not in ("source", "denied"):
+            policy += '\n(allow file-read* file-write* (literal (param "FILE")))'
+        if case != "privateOffline":
+            policy += '\n(allow mach-lookup (global-name "com.apple.FileCoordination"))'
     args.extend(["-p", policy, tool, case])
     with subprocess.Popen(args, cwd=root, env={"HOME": str(root), "TMPDIR": str(root)},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, bufsize=0) as child:
         try:
-            editions = (a,) if case.startswith("compare") else (a, b)
-            child.stdin.write(b"".join(base64.b64encode(pdf) + b"\n" for pdf in editions))
             yield child
             require(child.stdout.read(1) == b"", "unexpected diagnostic")
         finally:
@@ -104,6 +129,8 @@ def trial(tool, case, expected):
         target, source = folder / "Copy.pdf", root / "body"
         a, b = [manual(secrets.token_hex(16).encode()) for _ in range(2)]
         displayed = b if case == "current" else a
+        stored = b if case == "wrong" else displayed
+        original = create(source, stored)
         competitor = folder / "copy.PDF" if case == "case" else target
         if case in ("existing", "case"):
             before = create(competitor, b)
@@ -111,22 +138,22 @@ def trial(tool, case, expected):
                 expected = b"matches"  # Distinct names on a case-sensitive volume.
         if case == "symlink":
             target.symlink_to(source)
-        with worker(tool, case, root, target, source, a, b) as child:
-            require(receive(child) == b"publish", case)
-            require(not (root / "stage").exists(), "named staging")
-            original = source.stat()
-            if case == "late":
-                before = create(target, b)
-            if case == "alias":
-                os.link(source, target)
-            child.stdin.write(b"go\n")
+        with worker(tool, case, root, target) as child:
+            child.stdin.write(expected_edition(int(case == "current"), displayed))
+            if case != "wrong":
+                require(receive(child) == b"publish", case)
+                require(not (root / "stage").exists(), "named staging")
+                if case == "late":
+                    before = create(target, b)
+                if case == "alias":
+                    os.link(source, target)
+                child.stdin.write(b"go\n")
             require(receive(child) == expected and child.wait(timeout=5) == 0, case)
-        require(os.path.samestat(original, source.stat()) and source.read_bytes() == displayed
-                and stat.S_IMODE(source.stat().st_mode) == 0o600, "changed input")
+        unchanged(source, original, stored)
         require(not (folder / "sibling").exists() and not (root / "stage").exists(), "extra file")
         if expected == b"matches":
             require(target.read_bytes() == displayed and not target.samefile(source), "wrong revision")
-        elif case == "denied" or case == "source":
+        elif case in ("denied", "source", "wrong"):
             require(not target.exists(), "unexpected publication")
         elif case == "symlink":
             require(target.is_symlink() and target.samefile(source), "followed link")
@@ -162,16 +189,18 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
         markers = [secrets.token_hex(16).encode() for _ in range(2)]
         a, b = map(manual, markers)
         displayed = b if case == "privateCurrent" else a
-        sealed = None
-        with worker(tool, case, root, target, source, a, b) as child:
+        key = secrets.token_bytes(32)
+        sealed = seal(tool, root, b if case == "privateWrong" else displayed, key)
+        original = create(source, sealed)
+        approved = False
+        copies = {}
+        with worker(tool, case, root, target) as child:
             for step in BEFORE + AFTER:
                 require(receive(child) == step.encode(), "missing boundary " + step)
                 published = step in AFTER
-                copies = {target: displayed} if published else {}
-                body = inspect(root, markers, copies)
-                if sealed is None:
-                    sealed = body
-                require(body == sealed, "body changed")
+                if published:
+                    copies[target] = displayed
+                require(inspect(root, markers, copies) == sealed, "body changed")
                 if step == stop and action == "kill":
                     child.kill()
                     require(child.wait(timeout=5) == -signal.SIGKILL, "expected termination")
@@ -188,19 +217,30 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
                         copies[target] = displayed if case == "privateSwapped" else b"competing file"
                         create(target, copies[target])
                 reply = action if step == stop else ("approve" if step == "review" else "go")
-                child.stdin.write(reply.encode() + b"\n")
+                response = reply.encode() + b"\n"
+                if step == "review":
+                    approved = reply == "approve"
+                if step == "openBody" and reply == "go":
+                    require(approved, "premature body access")
+                    access = root / "approved"
+                    os.link(source, access)
+                    copies[access] = sealed
+                    response += encoded(key) + expected_edition(int(case == "privateCurrent"), displayed)
+                child.stdin.write(response)
                 if step == stop or step == "complete":
                     expected = b"matches" if not stop else (b"unconfirmed" if published else b"stopped")
                     require(receive(child) == (outcome or expected) and child.wait(timeout=5) == 0,
                             "decision " + case + " " + action)
                     break
+        unchanged(source, original, sealed)
         require(inspect(root, markers, copies) == sealed, "recovery changed source")
         if (action == "kill" and stop in ("publish", "published")) or case in (
                 "privateMoved", "privateReplaced", "privateSwapped"):
             # The harness represents a freshly authorized owner supplying the expected fixture.
             # A matching file today does not prove which actor created it.
             for mode in ("compareDenied", "compare"):
-                with worker(tool, mode, root, target, source, displayed, b) as reader:
+                with worker(tool, mode, root, target) as reader:
+                    reader.stdin.write(encoded(displayed))
                     same = mode == "compare" and copies.get(target) == displayed
                     if same:
                         require(receive(reader) == b"compared", "fresh read barrier")
@@ -217,7 +257,8 @@ def fresh_race(tool):
         target.parent.mkdir()
         expected = manual(secrets.token_hex(16).encode())
         original = create(target, expected)
-        with worker(tool, "compare", root, target, root / "body", expected, None) as reader:
+        with worker(tool, "compare", root, target) as reader:
+            reader.stdin.write(encoded(expected))
             require(receive(reader) == b"compared", "fresh read barrier")
             retained = target.with_name("retained")
             os.link(target, retained)
@@ -270,6 +311,7 @@ def disclosure_controls():
 
 def failures(tool):
     for case, stop, outcome in [
+        ("privateNoRead", "openBody", b"denied"), ("privateWrong", "openBody", b"mismatch"),
         ("privateOffline", "stageVerified", b"coordination"),
         ("privateLate", "publish", b"collision"), ("privateRevoked", "publish", b"denied"),
         ("privateMoved", "verifyCopy", b"unconfirmed"), ("privateReplaced", "verifyCopy", b"unconfirmed"),
@@ -278,7 +320,7 @@ def failures(tool):
         ("privateFull", "secondWrite", b"full"), ("privateCorrupt", "verifyStage", b"mismatch"),
     ]:
         private_trial(tool, stop, case=case, outcome=outcome)
-    print("PASS 10 private coordination, collision, access, write and verification failures")
+    print("PASS 12 private source, coordination, collision, access, write and verification failures")
 
 
 def run():
@@ -298,11 +340,12 @@ def run():
         print("PASS panel build and URL restrictions (no interaction)")
         trial(tool, "prior", b"matches")
         trial(tool, "current", b"matches")
+        trial(tool, "wrong", b"mismatch")
         for case in ("existing", "case", "late", "alias", "source"):
             trial(tool, case, b"collision")
         trial(tool, "symlink", b"link")
         trial(tool, "denied", b"denied")
-        print("PASS 9 ordinary publication trials")
+        print("PASS 10 ordinary source and publication trials")
         disclosure_controls()
         interruptions(tool)
         failures(tool)
