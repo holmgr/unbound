@@ -139,6 +139,9 @@ func readerBookmarksRefreshAnOpenListWithoutMovingTheOtherWindow(scope: Protecti
 func readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose() async throws {
     let pair = try await BookmarkReaders()
     defer { pair.close() }
+    // An unused peer's registration refresh could recreate the directory
+    // between moving the library and installing the write blocker.
+    pair.second.close()
     let reader = pair.first
     await reader.openFile(pair.file).value
     await reader.remember()?.value
@@ -224,6 +227,8 @@ func readerBookmarkExcerptsLeaveThePanelOnDismissalLockOrRestrictiveRevalidation
 func readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard() async throws {
     let pair = try await BookmarkReaders()
     defer { pair.close() }
+    // Keep the synthetic storage failure isolated from peer catalog reads.
+    pair.second.close()
     let reader = pair.first
     await reader.openFile(pair.file).value
     await reader.remember()?.value
