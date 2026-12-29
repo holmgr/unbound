@@ -6,12 +6,16 @@ import UnboundCore
 
 extension Rehearsal {
     // Stay inside this unordered window. Never send input to the desktop.
-    private func element(_ id: String) -> AnyObject? {
-        guard let view = window.contentView else { return nil }
+    private func element(_ id: String, in list: NSScrollView? = nil) -> AnyObject? {
+        guard let view = list ?? window.contentView else { return nil }
         var queue: [AnyObject] = [view]
         var seen = Set<ObjectIdentifier>()
         while let node = queue.popLast(), seen.count < 1024 {
             guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+            if list != nil, let view = node as? NSView {
+                guard !view.isHiddenOrHasHiddenAncestor else { continue }
+                queue.append(contentsOf: view.subviews)
+            }
             if node.accessibilityIdentifier?() == id { return node }
             if let children = node.accessibilityChildrenInNavigationOrder?() as NSArray? {
                 for child in children { queue.append(child as AnyObject) }
@@ -29,6 +33,23 @@ extension Rehearsal {
     private func value(_ id: String) -> String? {
         let value: Any? = element(id)?.accessibilityValue?()
         return value as? String
+    }
+
+    // As in LinkedLibrarySceneTests, only follow separately hosted row views
+    // inside the visible Library table. Keep modal checks on the navigation tree.
+    private func rowValue(_ id: String) -> String? {
+        guard element("library.done") != nil, let root = window.contentView else { return nil }
+        if let detail = value(id) { return detail }
+        var views = [root]
+        while let view = views.popLast() {
+            guard !view.isHiddenOrHasHiddenAncestor else { continue }
+            if let list = (view as? NSTableView)?.enclosingScrollView {
+                let detail: Any? = element(id, in: list)?.accessibilityValue?()
+                return detail as? String
+            }
+            views.append(contentsOf: view.subviews)
+        }
+        return nil
     }
 
     enum Interruption: CaseIterable { case lastRowRemoved, forget, manage, storage, resume, enterLink }
@@ -123,7 +144,12 @@ extension Rehearsal {
         try press(retry)
         try await wait {
             guard listing.count(.all) == 2, self.element(retry) == nil else { return false }
-            if inLibrary { return self.value("library.results") == "1 result" }
+            if inLibrary {
+                guard self.value("library.results") == "1 result" else { return false }
+                if local { return self.rowValue("library.open.0")?.contains("Page 2") == true }
+                guard let detail = self.rowValue("library.pinned.0") else { return false }
+                return detail.contains("Page 3 of 5") && detail.contains("Pinned offline")
+            }
             return self.value("resume.link.0")?.contains("Pinned offline") == true
                 && self.value("resume.file.1")?.contains("Page 2") == true
         }
