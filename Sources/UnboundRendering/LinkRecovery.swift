@@ -8,18 +8,38 @@ struct LinkRecovery {
     var offer: SavedUpdate?
     var online: OnlineUpdate?
     var notice: SavedChangeNotice?
+    var failedReconnect: FailedReconnect?
+
+    // A settings change renews the controls. Keep the failed attempt's
+    // feedback without retaining a grant or an old approval.
+    struct FailedReconnect {
+        let problem: PublisherProblem
+        let revision: UUID
+        let reuse: Reuse
+        let generation: UUID
+        let previous: UUID
+        let online: Bool
+        let attempt: Date
+        let failure: CheckFailure
+
+        func matches(_ item: LibraryItem) -> Bool {
+            item.revision == revision && item.reuse == reuse
+                && item.lastAttempt == attempt && item.lastFailure == failure
+        }
+    }
 }
 
 extension ReaderRequest {
     @MainActor
     func linkRecovery(
         _ failure: Error, session: WindowSession, store: LibraryStore?, permit: SessionPermit,
-        openingHost: String?
+        openingHost: String?, failedReconnect: LinkRecovery.FailedReconnect?
     ) async -> LinkRecovery? {
         if let store {
             do {
                 if let review = try await reviewLink(
-                    after: failure, session: session, store: store, permit: permit)
+                    after: failure, session: session, store: store, permit: permit,
+                    failedReconnect: failedReconnect)
                 {
                     return review
                 }
@@ -75,7 +95,8 @@ extension ReaderRequest {
     /// A failed restoration can review a different permitted revision. Do not
     /// try to read an expired old body, or validate the update before consent.
     @MainActor private func reviewLink(
-        after failure: Error, session: WindowSession, store: LibraryStore, permit: SessionPermit
+        after failure: Error, session: WindowSession, store: LibraryStore, permit: SessionPermit,
+        failedReconnect: LinkRecovery.FailedReconnect?
     ) async throws -> LinkRecovery? {
         let target: SavedTarget
         let notice: SavedChangeNotice
@@ -130,12 +151,15 @@ extension ReaderRequest {
         try session.validate(permit)
         let document = target.document
         let restoring = target.restoring
+        let window = restoring ? session.id : nil
         // A peer or publisher can restore access while this window is deciding.
         // Retry the saved target, never the obsolete approval. A restored
         // window may still need a different revision than the Library default.
         var reconnect: LinkRecovery?
+        var feedback: LinkRecovery.FailedReconnect?
         if recheckTarget {
-            let item = try await store.item(document, permit: permit, restoring: restoring ? session.id : nil)
+            let item = try await store.item(document, permit: permit, restoring: window)
+            if let failedReconnect, failedReconnect.matches(item) { feedback = failedReconnect }
             switch item.reuse {
             case .offline, .offlineUntil:
                 return LinkRecovery(
@@ -166,10 +190,23 @@ extension ReaderRequest {
         let host = try await store.publisherTarget(document, permit: permit).host
         if offer.isPreviousVersion {
             let online = try await session.reviewOnlineUpdate(document, in: store)
+            if let connectionFailure,
+                let item = try? await store.item(document, permit: permit, restoring: window),
+                let failure = item.lastFailure
+            {
+                feedback = LinkRecovery.FailedReconnect(
+                    problem: connectionFailure, revision: item.revision, reuse: item.reuse,
+                    generation: offer.downloadGeneration, previous: offer.id, online: online != nil,
+                    attempt: item.lastAttempt, failure: failure)
+            } else if feedback?.generation != offer.downloadGeneration || feedback?.previous != offer.id
+                || feedback?.online != (online != nil)
+            {
+                feedback = nil
+            }
             return LinkRecovery(
-                problem: .publisher(connectionFailure ?? .restricted),
+                problem: .publisher(connectionFailure ?? feedback?.problem ?? .restricted),
                 retry: .linked(target, access: .reconnect),
-                host: host, offer: offer, online: online, notice: .available)
+                host: host, offer: offer, online: online, notice: .available, failedReconnect: feedback)
         }
         return LinkRecovery(
             problem: .publisher(connectionFailure ?? .changed),

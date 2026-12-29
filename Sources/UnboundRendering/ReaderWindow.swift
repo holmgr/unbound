@@ -568,13 +568,15 @@ public final class ReaderWindow: ReadingSurface {
     private struct SavedReview {
         let target: SavedTarget
         var validating = false
+        var failedReconnect: LinkRecovery.FailedReconnect?
     }
 
+    @ObservationIgnored private var failedReconnect: LinkRecovery.FailedReconnect?
     @ObservationIgnored private var reviewingLink: SavedReview?
 
     private var savedReviewTarget: SavedReview? {
         if let savedUpdate = reviewedUpdate {
-            return SavedReview(target: SavedTarget(savedUpdate))
+            return SavedReview(target: SavedTarget(savedUpdate), failedReconnect: failedReconnect)
         }
         // A peer may restore offline access without creating an update.
         // Recheck the saved target locally, keeping other publisher errors
@@ -1027,11 +1029,12 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         if isOpening, let target = source?.savedTarget {
-            reviewingLink = SavedReview(target: target)
+            reviewingLink = SavedReview(target: target, failedReconnect: reviewingLink?.failedReconnect)
         }
         if isOpening,
             let recovery = await source?.linkRecovery(
-                failure, session: session, store: store, permit: grant, openingHost: openingHost)
+                failure, session: session, store: store, permit: grant, openingHost: openingHost,
+                failedReconnect: reviewingLink?.failedReconnect)
         {
             // Forget can commit before a submitted address gets an identity,
             // or during recovery. Keep the saved edit and retire only the
@@ -1053,6 +1056,7 @@ public final class ReaderWindow: ReadingSurface {
             guard request == id, (try? session.validate(grant)) != nil else { return }
             reconnectHost = recovery.host
             problem = recovery.problem
+            failedReconnect = recovery.failedReconnect
             savedOnline = recovery.online
             savedUpdate = recovery.offer
             savedChange = recovery.notice
@@ -1154,6 +1158,7 @@ public final class ReaderWindow: ReadingSurface {
         if savedOffer != nil || reviewedUpdate != nil { session.cancelOpen() }
         savedOffer = nil
         savedUpdate = nil
+        failedReconnect = nil
         savedOnline = nil
         savedPageUnavailable = false
         savedChange = nil

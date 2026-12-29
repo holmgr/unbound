@@ -1209,8 +1209,18 @@ func readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer(online: Bool)
     #expect(fixture.server.requests.count == (online ? 4 : 3))
 }
 
-@Test(.readerFixture, arguments: [true, false]) @MainActor
-func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bool) async throws {
+@MainActor private func finishReinspection(_ reader: ReaderWindow) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(scope: Protection, online: Bool)
+    async throws
+{
     var replies: [LocalPublisher.Reply] = [
         .init(
             200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
@@ -1221,7 +1231,7 @@ func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bo
             .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)))
     }
     replies.append(.init(404))
-    let fixture = try await SavedReader(replies, policy: "public")
+    let fixture = try await SavedReader(replies, scope: scope, policy: "public")
     defer { fixture.close() }
     let first = try await fixture.expireDefault(online: online)
     let fresh = try await fixture.cold(UUID())
@@ -1237,6 +1247,24 @@ func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bo
     }
     #expect(fresh.display.reading == nil && fresh.problem == .publisher(.missing))
     #expect(fresh.acceptSavedUpdate(before) == nil)
+    let store = try #require(fresh.library.store)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let routes = fixture.server.activity.routed
+    for preference in [UpdatePreference.automatic, .manualOnly] {
+        let prior = try #require(fresh.savedUpdate)
+        let priorOnline = fresh.savedOnline
+        try await store.setUpdates(preference, for: first.document, permit: peer.permit())
+        try await finishReinspection(fresh)
+        let current = try #require(fresh.savedUpdate)
+        #expect(current.inspection != prior.inspection && fresh.acceptSavedUpdate(prior) == nil)
+        if let priorOnline { #expect(fresh.acceptOnline(priorOnline) == nil) }
+        #expect(current.id == first.revision && current.isPreviousVersion && fresh.savedChange == .available)
+        #expect((fresh.savedOnline != nil) == online && fresh.canRetry == !online)
+        #expect(fresh.problem == .publisher(.missing))
+        #expect(fresh.reconnectHost == "manuals.example.com" && fixture.server.activity.routed == routes)
+        #expect(fresh.display.reading == nil && fixture.server.requests.count == replies.count + 1)
+    }
     let alternative = try #require(fresh.savedUpdate)
     #expect(alternative.id == first.revision && alternative.isPreviousVersion)
     await fresh.acceptSavedUpdate(alternative)?.value
@@ -1244,6 +1272,63 @@ func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bo
         await fresh.acceptSavedUpdate(alternative, resolution: .beginning)?.value
     }
     #expect(fresh.display.reading?.revision == first.revision)
+    #expect(fixture.server.requests.count == replies.count + 1)
+}
+
+@Test(.readerFixture, arguments: [true, false]) @MainActor
+func readerReconnectRetiresTheFailureAfterAPeerRestoresAccessOrReplacesTheOnlineOffer(online: Bool)
+    async throws
+{
+    var replies: [LocalPublisher.Reply] = [
+        .init(
+            200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+            body: ReferenceManual.pdf(.inserted))
+    ]
+    if online { replies.append(.init(304, headers: ["Cache-Control": "no-store"])) }
+    replies.append(.init(404))
+    replies.append(
+        online
+            ? .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.duplicated))
+            : .init(304, headers: ["Cache-Control": "public"]))
+    let fixture = try await SavedReader(replies, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    if online { try #require(try await client.check(first.document, permit: peer.permit()) == .onlineOnly) }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    if online {
+        let offer = try #require(reader.savedOnline)
+        try await #require(reader.acceptOnline(offer)).value
+    } else {
+        let offer = try #require(reader.savedUpdate)
+        try await #require(reader.reconnectInstead(of: offer)).value
+    }
+    let previous = try #require(reader.savedUpdate)
+    try #require(previous.id == first.revision && reader.problem == .publisher(.missing))
+    try await store.setUpdates(.automatic, for: first.document, permit: peer.permit())
+    try await finishReinspection(reader)
+    let current = try #require(reader.savedUpdate)
+    let oldOnline = reader.savedOnline
+    #expect(current.id == first.revision && reader.problem == .publisher(.missing))
+    #expect(current.inspection != previous.inspection && fixture.server.requests.count == replies.count)
+
+    _ = try await client.check(first.document, permit: peer.permit())
+    try await finishReinspection(reader)
+    #expect(reader.acceptSavedUpdate(current) == nil && reader.display.reading == nil)
+    if online {
+        // The previous revision is unchanged, but the online decision is new.
+        let old = try #require(oldOnline)
+        #expect(reader.acceptOnline(old) == nil && reader.savedOnline != nil)
+        #expect(reader.savedUpdate?.id == first.revision && reader.problem == .publisher(.restricted))
+    } else {
+        #expect(reader.savedUpdate == nil && reader.savedOnline == nil && reader.canRetry)
+        #expect(reader.problem == .savedAccessChanged)
+    }
     #expect(fixture.server.requests.count == replies.count + 1)
 }
 
