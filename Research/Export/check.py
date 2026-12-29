@@ -1,5 +1,6 @@
 """Offline P3 experiment. Never accepts a document, destination or profile argument."""
 import base64
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import resource
@@ -56,6 +57,26 @@ def receive(child):
     return os.read(child.stdout.fileno(), 64).strip()
 
 
+@contextmanager
+def worker(tool, case, root, target, source, a, b):
+    params = dict(TOOL=tool, BODY=source, STAGE=root / "stage",
+                  FILE=source if case in ("source", "denied") else target)
+    args = ["/usr/bin/sandbox-exec"]
+    for key, value in params.items():
+        args.extend(["-D", f"{key}={value}"])
+    args.extend(["-p", POLICY, tool, case])
+    with subprocess.Popen(args, cwd=root, env={"HOME": str(root), "TMPDIR": str(root)},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, bufsize=0) as child:
+        try:
+            child.stdin.write(base64.b64encode(a) + b"\n" + base64.b64encode(b) + b"\n")
+            yield child
+            require(child.stdout.read(1) == b"", "unexpected diagnostic")
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
 def trial(tool, case, expected):
     with tempfile.TemporaryDirectory() as name:
         root = Path(name).resolve()
@@ -71,30 +92,16 @@ def trial(tool, case, expected):
                 expected = b"verified"  # Distinct names on a case-sensitive volume.
         if case == "symlink":
             target.symlink_to(source)
-        params = dict(TOOL=tool, BODY=source, STAGE=root / "stage",
-                      FILE=source if case in ("source", "denied") else target)
-        args = ["/usr/bin/sandbox-exec"]
-        for key, value in params.items():
-            args.extend(["-D", f"{key}={value}"])
-        args.extend(["-p", POLICY, tool, case])
-        with subprocess.Popen(args, cwd=root, env={"HOME": name, "TMPDIR": name},
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, bufsize=0) as child:
-            try:
-                child.stdin.write(base64.b64encode(a) + b"\n" + base64.b64encode(b) + b"\n")
-                require(receive(child) == b"publish", case)
-                require(not (root / "stage").exists(), "named staging")
-                original = source.stat()
-                if case == "late":
-                    before = create(target, b)
-                if case == "alias":
-                    os.link(source, target)
-                child.stdin.write(b"go\n")
-                require(receive(child) == expected and child.wait(timeout=5) == 0, case)
-                require(child.stdout.read(1) == b"", "unexpected diagnostic")
-            finally:
-                if child.poll() is None:
-                    child.kill()
+        with worker(tool, case, root, target, source, a, b) as child:
+            require(receive(child) == b"publish", case)
+            require(not (root / "stage").exists(), "named staging")
+            original = source.stat()
+            if case == "late":
+                before = create(target, b)
+            if case == "alias":
+                os.link(source, target)
+            child.stdin.write(b"go\n")
+            require(receive(child) == expected and child.wait(timeout=5) == 0, case)
         require(os.path.samestat(original, source.stat()) and source.read_bytes() == displayed
                 and stat.S_IMODE(source.stat().st_mode) == 0o600, "changed input")
         require(not (folder / "sibling").exists() and not (root / "stage").exists(), "extra file")
