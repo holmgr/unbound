@@ -9,7 +9,8 @@ public final class OriginalReader: NSView, ReadingSurface {
     let pdf = SnapshotPDFView()
     private let shade = PageShade()
     private var aligning = false
-    private var lastSelection: (page: Int, range: NSRange, center: Int?)?
+    private var lastSelection: (page: Int, range: NSRange)?
+    private var lastCenter: Int?
     var onPosition: ((SourcePosition) -> Void)?
     var onSelection: ((SourcePosition) -> Void)?
 
@@ -111,8 +112,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         // A clip-view scroll alone can report the new page while its canvas is still blank.
         // Materialize the destination with PDFKit, then align the character without a second visit.
         if initial || pageIndex != position.page { pdf.go(to: page) }
-        lastSelection =
-            length > 0 ? (position.page, NSRange(location: position.offset, length: length), nil) : nil
+        lastSelection = length > 0 ? (position.page, NSRange(location: position.offset, length: length)) : nil
         pdf.currentSelection = selection
         pdf.isHidden = false
         setAccessibilityElement(true)
@@ -149,16 +149,17 @@ public final class OriginalReader: NSView, ReadingSurface {
             x = rect.midX - visible.width / 2
         }
         if x.isFinite && y.isFinite { surface.scroll(NSPoint(x: x, y: y)) }
+        lastCenter = pageIndex
     }
 
     @objc private func observePage() {
         guard !aligning, let onPosition, let owner, let current = try? owner.perform(.read),
-            let index = pageIndex
+            current.mode == .original, let index = pageIndex
         else { return }
-        // A redraw can repeat the center page after a selection on a neighbor.
-        // Only a new center should move away from that selected passage.
-        guard lastSelection?.center != index else { return }
-        lastSelection?.center = nil
+        // A redraw can repeat the center while a page or selection is mapping.
+        // Only a new center should supersede the pending position.
+        guard lastCenter != index else { return }
+        lastCenter = index
         // A quick return to the same page also cancels a queued page change.
         onPosition(index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0))
     }
@@ -191,7 +192,8 @@ public final class OriginalReader: NSView, ReadingSurface {
             guard pdf.visibleRect.intersects(pdf.convert(selection.bounds(for: page), from: page))
             else { return }
         }
-        lastSelection = (index, range, pageIndex)
+        lastSelection = (index, range)
+        lastCenter = pageIndex
         onSelection(SourcePosition(page: index, offset: range.location))
     }
 
@@ -200,6 +202,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         onPosition = nil
         onSelection = nil
         lastSelection = nil
+        lastCenter = nil
         setAccessibilityElement(false)
         pdf.isHidden = true
         pdf.revision = nil

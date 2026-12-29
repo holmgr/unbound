@@ -45,8 +45,8 @@ func scrollingIntoNewPagesKeepsTheVisibleLineAndPreparesMoreText() async throws 
     #expect(display.reading?.anchor == passage)
 }
 
-@Test(.hostedScene) @MainActor
-func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader(immediate: Bool) async throws {
     let scene = OrdinaryScene(dark: false)
     defer { scene.close() }
     let display = scene.reader.display
@@ -56,10 +56,11 @@ func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
     let pdf = try #require(scene.child(PDFView.self))
     let diagram = try #require(pdf.document?.page(at: 2))
     pdf.go(to: diagram)
-    try await scene.settle { display.reading?.anchor.page == 2 }
+    if !immediate { try await scene.settle { display.reading?.anchor.page == 2 } }
     #expect(display.reading?.mode == .original)
     try await display.setMode(.reader)
-    try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 2 }
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
+    #expect(scene.child(NativeReader.self)?.selectionStart?.page == 2)
     #expect(display.reading?.anchor.page == 2)
     #expect(scene.reader.problem == nil)
 }

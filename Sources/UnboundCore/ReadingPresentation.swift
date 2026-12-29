@@ -41,11 +41,11 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    private var pendingSelection: Task<UUID?, Never>?
-    package var hasPendingOriginalPosition: Bool { pendingSelection != nil }
+    private var pendingOriginalPosition: Task<UUID?, Never>?
+    package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
 
     public func clearReading() {
-        cancelOriginalSelection()
+        cancelOriginalPosition()
         preparation = nil
         warningSource = nil
         isExpanding = false
@@ -70,7 +70,7 @@ public final class ReadingPresentation: ReadingSurface {
         _ current: ReadingSnapshot, keeping previous: ReadingSlice?,
         match: SearchHit? = nil, scroll: Bool = true, returningTo source: ReadingFocus? = nil
     ) async throws {
-        cancelOriginalSelection()
+        cancelOriginalPosition()
         let id = UUID()
         preparation = id
         defer {
@@ -123,14 +123,20 @@ extension ReadingPresentation {
     }
 
     public func setMode(_ mode: ReadingMode) async throws {
-        if mode == .reader { try await finishSelection() }
-        let source = mode == .reader ? warningSource : nil
-        if let source {
-            try await session.showPage(source.position.page, at: source.position)
+        if mode == .reader {
+            try await finishOriginalPosition()
+            if let source = warningSource {
+                // A native page change can arrive while extracting the old
+                // passage. Let it finish without first committing the return.
+                _ = try await session.showPage(
+                    source.position.page, at: source.position, originalSelection: nil,
+                    keepingCurrentIf: { self.warningSource == nil || self.hasPendingOriginalPosition })
+                try await finishOriginalPosition()
+            }
         }
         let current = try session.perform(.mode(mode))
         guard current.mode != reading?.mode else { return }
-        let origin = source ?? focus
+        let origin = warningSource ?? focus
         let selection = origin?.position == current.anchor ? origin?.match : nil
         try await present(current, keeping: nil, match: selection)
     }
@@ -168,7 +174,7 @@ extension ReadingPresentation {
         guard current.mode == .original else { throw ReadingError.stale }
         defer { realignDuringRemoval(from: origin) }
         let next = try session.selectInOriginal(position, for: current.revision)
-        cancelOriginalSelection()
+        cancelOriginalPosition()
         return acceptSelection(next)
     }
 
@@ -184,12 +190,12 @@ extension ReadingPresentation {
         try validate(session.perform(.copy), from: origin)
         defer { realignDuringRemoval(from: origin) }
         let ticket = try session.beginOriginalSelection()
-        cancelOriginalSelection()
-        pendingSelection = Task { [weak self] in
+        cancelOriginalPosition()
+        pendingOriginalPosition = Task { [weak self] in
             guard let self, !Task.isCancelled else { return nil }
             defer {
                 if !Task.isCancelled {
-                    pendingSelection = nil
+                    pendingOriginalPosition = nil
                     realignDuringRemoval(from: origin)
                 }
             }
@@ -207,17 +213,42 @@ extension ReadingPresentation {
         }
     }
 
-    package func cancelOriginalSelection() {
-        pendingSelection?.cancel()
-        pendingSelection = nil
+    /// Record the page change before yielding. Returning to Reader must see
+    /// the latest center even if the PDF extraction queue hasn't run yet.
+    package func observeOriginalPage(
+        _ position: SourcePosition, from origin: ReadingFocus, failure: @escaping () -> Void
+    ) {
+        guard reading?.mode == .original, focus?.id == origin.id else { return }
+        cancelOriginalPosition()
+        guard reading?.anchor != position else { return }
+        pendingOriginalPosition = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return nil }
+            defer { if !Task.isCancelled { pendingOriginalPosition = nil } }
+            do {
+                try await applyViewport(position, from: origin)
+                return origin.id
+            } catch is CancellationError {
+            } catch ReadingError.stale {
+            } catch {
+                if focus?.id == origin.id { failure() }
+            }
+            return nil
+        }
     }
 
-    private func finishSelection() async throws {
-        guard let pendingSelection else { return }
-        let selected = await pendingSelection.value
-        try Task.checkCancellation()
-        guard let selected, focus?.id == selected, self.pendingSelection == nil else {
-            throw ReadingError.stale
+    private func cancelOriginalPosition() {
+        pendingOriginalPosition?.cancel()
+        pendingOriginalPosition = nil
+    }
+
+    private func finishOriginalPosition() async throws {
+        while let pending = pendingOriginalPosition {
+            let origin = focus?.id
+            let resolved = await pending.value
+            try Task.checkCancellation()
+            // A newer page observation replaces the work but keeps the focus.
+            if pending.isCancelled, focus?.id == origin { continue }
+            guard let resolved, focus?.id == resolved else { throw ReadingError.stale }
         }
     }
 
@@ -232,7 +263,11 @@ extension ReadingPresentation {
     /// Accepted viewport observations never issue a second scroll. Reject delayed
     /// observations after a deliberate jump, replacement or change of mode.
     public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
-        try await finishSelection()
+        try await finishOriginalPosition()
+        try await applyViewport(position, from: origin)
+    }
+
+    private func applyViewport(_ position: SourcePosition, from origin: ReadingFocus) async throws {
         let current = try session.perform(.read)
         try validate(current, from: origin)
         guard position != current.anchor else { return }

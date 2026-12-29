@@ -117,11 +117,13 @@ func selectingTextOnTheDiagramSupersedesTheWarningOnReturnAndReopen(
 
 private enum NotebookSelection: CaseIterable {
     case turnPage, adjacent, immediateReturn, immediateAfterTurn, omittedHeader, offscreen, turnAgain
+    case immediateAfterSecondTurn
 }
 
 @Test(.hostedScene, arguments: NotebookSelection.allCases) @MainActor
 private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: NotebookSelection) async throws {
-    let turnPage = action == .turnPage || action == .immediateAfterTurn || action == .turnAgain
+    let turnAgain = action == .turnAgain || action == .immediateAfterSecondTurn
+    let turnPage = action == .turnPage || action == .immediateAfterTurn || turnAgain
     let tall = !turnPage && action != .offscreen
     let scene = OrdinaryScene(dark: turnPage, width: tall ? 480 : 840, height: tall ? 1180 : 680)
     defer { scene.close() }
@@ -152,13 +154,22 @@ private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: Note
     try #require(display.reading?.anchor.page == 2)
     pdf.currentSelection = selection
     try #require(pdf.currentSelection?.string == phrase)
-    if action == .turnAgain {
+    if turnAgain {
         pdf.go(to: try #require(pdf.document?.page(at: 0)))
         try #require(scene.child(OriginalReader.self)?.pageIndex == 0)
-        try await scene.settle { display.reading?.anchor.page != 2 }
-        #expect(display.reading?.anchor.page == 0 && scene.reader.problem == nil)
+        if action == .turnAgain {
+            try await scene.settle { display.reading?.anchor.page != 2 }
+            #expect(display.reading?.anchor.page == 0 && scene.reader.problem == nil)
+        }
+        let redraw = Task { NotificationCenter.default.post(name: .PDFViewPageChanged, object: pdf) }
         try await display.setMode(.reader)
+        await redraw.value
+        NotificationCenter.default.post(name: .PDFViewPageChanged, object: pdf)
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: pdf)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
         #expect(try display.session.perform(.read).anchor.page == 0)
+        #expect(display.reading?.anchor.page == 0 && display.focus?.selectionLength == 0)
+        #expect(scene.child(NativeReader.self)?.selectionStart?.page == 0 && scene.reader.problem == nil)
         return
     }
     if action == .turnPage || action == .adjacent {

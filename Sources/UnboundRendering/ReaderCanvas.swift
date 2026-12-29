@@ -244,7 +244,6 @@ private struct OriginalSurface: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        let reporter = ViewportReporter()
         let keyboard = DocumentFocus()
         var focus: UUID?
         var scheme: Scheme?
@@ -289,8 +288,7 @@ private struct OriginalSurface: NSViewRepresentable {
             state.keyboard.update(wantsFocus, target: view.pdf, owner: session, revision: revision)
             view.onPosition = { [weak state] position in
                 guard let state, let origin = display.focus, state.focus == origin.id else { return }
-                display.cancelOriginalSelection()
-                state.reporter.report(position, from: origin, to: display, failure: failure)
+                display.observeOriginalPage(position, from: origin, failure: failure)
             }
             view.onSelection = { [weak state] position in
                 guard let state, let origin = display.focus, state.focus == origin.id else { return }
@@ -311,7 +309,6 @@ private struct OriginalSurface: NSViewRepresentable {
 
     static func dismantleNSView(_ view: OriginalReader, coordinator: Coordinator) {
         coordinator.keyboard.stop()
-        coordinator.reporter.stop()
         view.clearReading()
     }
 }

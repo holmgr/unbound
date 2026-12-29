@@ -45,6 +45,44 @@ func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String)
     #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
 }
 
+@Test(arguments: [false, true]) @MainActor
+func aLatePageChangeDuringAWarningReturnKeepsTheNewPage(mappingSelection: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    let page = SourcePosition(page: 0, offset: 0)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    if mappingSelection {
+        try display.selectInOriginal(notebook.position, from: diagram) { _ in
+            Issue.record("The superseded selection was applied.")
+        }
+    }
+    // Let the page notification arrive only once the mode switch suspends.
+    let turn = Task {
+        defer { gate.release() }
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Unexpected page failure") }
+    }
+    do {
+        try await display.setMode(.reader)
+    } catch ReadingError.stale {
+        Issue.record("The page change prevented the return to Reader.")
+        return
+    }
+    await turn.value
+    let current = try owner.perform(.read)
+    #expect(current.mode == .reader && current.anchor == page)
+    #expect(display.reading?.anchor == page && display.focus?.selectionLength == 0)
+}
+
 @Test @MainActor
 func originalReportsNewMappedSelectionsButIgnoresProgrammaticAlignmentAndRedraw() async throws {
     _ = NSApplication.shared

@@ -473,9 +473,10 @@ public final class WindowSession {
         try await showPage(index, at: position, originalSelection: nil)
     }
 
-    func showPage(_ index: Int, at position: SourcePosition?, originalSelection: UUID?) async throws
-        -> ReadingSnapshot
-    {
+    func showPage(
+        _ index: Int, at position: SourcePosition?, originalSelection: UUID?,
+        keepingCurrentIf superseded: () -> Bool = { false }
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         guard !editingBlocked else { throw ReadingError.stale }
         guard let source = content?.source else { throw ReadingError.empty }
@@ -487,6 +488,7 @@ public final class WindowSession {
         try validate(grant)
         guard navigation == id, !editingBlocked, let content, content.source === source
         else { throw ReadingError.stale }
+        if superseded() { return content.reading }
         let location = position ?? page.start
         guard page.contains(location) else { throw ReadingError.invalidPosition }
         if originalSelection != nil {
