@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 # Narrower fixture access than a normal process. No Powerbox or App Sandbox claim.
@@ -55,8 +56,16 @@ def create(path, data):
 
 
 def receive(child):
-    require(select.select([child.stdout], [], [], 5)[0], "worker timeout")
-    return os.read(child.stdout.fileno(), 64).strip()
+    # A pipe read can split the payload from its newline. Force short reads in every trial.
+    deadline = time.monotonic() + 5
+    data = b""
+    while not data.endswith(b"\n"):
+        remaining = max(0, deadline - time.monotonic())
+        require(select.select([child.stdout], [], [], remaining)[0], "worker timeout")
+        part = os.read(child.stdout.fileno(), 4)
+        require(part and len(data) + len(part) <= 64, "incomplete or oversized event")
+        data += part
+    return data[:-1]
 
 
 @contextmanager
@@ -66,7 +75,10 @@ def worker(tool, case, root, target, source, a, b):
     args = ["/usr/bin/sandbox-exec"]
     for key, value in params.items():
         args.extend(["-D", f"{key}={value}"])
-    args.extend(["-p", POLICY, tool, case])
+    policy = POLICY
+    if case != "privateOffline":
+        policy += '\n(allow mach-lookup (global-name "com.apple.FileCoordination"))'
+    args.extend(["-p", policy, tool, case])
     with subprocess.Popen(args, cwd=root, env={"HOME": str(root), "TMPDIR": str(root)},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, bufsize=0) as child:
@@ -207,13 +219,14 @@ def failures(tool):
         else:
             sys.exit("FAIL missed marker")
     for case, stop, outcome in [
+        ("privateOffline", "stageVerified", b"coordination"),
         ("privateLate", "publish", b"collision"), ("privateRevoked", "publish", b"denied"),
         ("privateMoved", "verifyCopy", b"unconfirmed"), ("privateReplaced", "verifyCopy", b"unconfirmed"),
         ("privateSwapped", "complete", b"unconfirmed"), ("privateLimit", "secondWrite", b"short"),
         ("privateFull", "secondWrite", b"full"), ("privateCorrupt", "verifyStage", b"mismatch"),
     ]:
         private_trial(tool, stop, case=case, outcome=outcome)
-    print("PASS marker control and 8 private collision, access, write and verification failures")
+    print("PASS marker control and 9 private coordination, collision, access, write and verification failures")
 
 
 def run():

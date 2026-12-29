@@ -5,7 +5,7 @@ import Foundation
 // Disposable subprocess only. The caller supplies two synthetic editions through a pipe.
 private enum Stop: String, Error {
     case invalid = "failed"
-    case stopped, unconfirmed, short, full, collision, link, denied, mismatch
+    case stopped, unconfirmed, short, full, collision, link, denied, mismatch, coordination
 }
 
 // Simulate a single operation. Only the harness can inject lifecycle events at the barriers.
@@ -169,11 +169,34 @@ struct Probe {
         guard try readBack(fd).0 == displayed else { throw Stop.mismatch }
         try authority.check("stageVerified")
 
-        let path = request.destination
-        try publish(fd, to: path, bytes: displayed, authority: &authority)
+        let url = URL(filePath: request.destination, directoryHint: .notDirectory).absoluteURL
+        var error: NSError?
+        var result: Result<(FileHandle, stat), Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &error) { selected in
+            result = Result {
+                guard url.absoluteString.utf8.elementsEqual(selected.absoluteString.utf8) else {
+                    throw Stop.stopped
+                }
+                return try publish(fd, to: selected.path, bytes: displayed, authority: &authority)
+            }
+        }
+        guard error == nil, let result else {
+            throw authority.published ? Stop.unconfirmed : Stop.coordination
+        }
+        let (file, checked) = try result.get()
+        defer { try? file.close() }
+        try authority.check("complete")
+        guard
+            lstat(url.path, &status) == 0 && checked.st_ino == status.st_ino
+                && checked.st_dev == status.st_dev,
+            checked.st_size == status.st_size,
+            checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
+            checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
+        else { throw Stop.unconfirmed }
     }
 
     private static func publish(_ fd: Int32, to path: String, bytes: Data, authority: inout Authority) throws
+        -> (FileHandle, stat)
     {
         let flags = UInt32(CLONE_NOFOLLOW_ANY | CLONE_NOOWNERCOPY)
         try authority.check("publish")
@@ -190,15 +213,9 @@ struct Probe {
         try authority.check("verifyCopy")
         let output = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard output >= 0 else { throw Stop.unconfirmed }
-        defer { close(output) }
+        let file = FileHandle(fileDescriptor: output, closeOnDealloc: true)
         guard let checked = try? verify(output, against: bytes) else { throw Stop.unconfirmed }
         try authority.check("copyVerified")
-        var status = stat()
-        try authority.check("complete")
-        guard lstat(path, &status) == 0 && checked.st_ino == status.st_ino && checked.st_dev == status.st_dev,
-            checked.st_size == status.st_size,
-            checked.st_ctimespec.tv_sec == status.st_ctimespec.tv_sec,
-            checked.st_ctimespec.tv_nsec == status.st_ctimespec.tv_nsec
-        else { throw Stop.unconfirmed }
+        return (file, checked)
     }
 }
