@@ -5,7 +5,7 @@ import Foundation
 public struct SavedUpdate: Identifiable, Sendable {
     let store: LibraryStore
     private(set) var choice: RevisionChoice
-    fileprivate let offlineChoice: RevisionChoice?
+    fileprivate var alternative: RevisionChoice?
     let ticket: OpenTicket
     package let restoring: Bool
     package var inspection: UUID { choice.inspection }
@@ -26,10 +26,33 @@ public struct SavedUpdate: Identifiable, Sendable {
     /// Two independent actions from the same review. Starting another open,
     /// cancelling or completing either decision invalidates the shared ticket.
     public var previousVersion: SavedUpdate? {
-        guard !isPreviousVersion, let offlineChoice else { return nil }
+        guard !isPreviousVersion, let alternative else { return nil }
         var previous = self
-        previous.choice = offlineChoice
+        previous.choice = alternative
+        previous.alternative = choice
         return previous
+    }
+
+    /// A time-limited body loses offline permission at its deadline, or
+    /// when the wall clock moves behind the response that authorized it.
+    package var previousLifetime: TimeInterval? {
+        guard let prior = isPreviousVersion ? choice : alternative,
+            case .offlineUntil(let deadline) = prior.reuse
+        else { return nil }
+        let now = store.now()
+        return now < prior.verifiedAt ? 0 : max(0, deadline.timeIntervalSince(now))
+    }
+
+    /// Keep a distinct publisher decision even if the previous version
+    /// expires while we are asking which passage to open in it.
+    package var withoutPreviousVersion: SavedUpdate? {
+        var result = self
+        if isPreviousVersion {
+            guard let alternative else { return nil }
+            result.choice = alternative
+        }
+        result.alternative = nil
+        return result
     }
 }
 
@@ -127,7 +150,8 @@ extension LibraryStore {
         }
         guard let selected = update ?? rollback else { return nil }
         return SavedUpdate(
-            store: self, choice: selected, offlineChoice: rollback, ticket: ticket, restoring: restoring,
+            store: self, choice: selected, alternative: update == nil ? nil : rollback, ticket: ticket,
+            restoring: restoring,
             expectedDefault: record.defaultRevision, order: previous?.order,
             preferences: previous?.preferenceOrder, savedPage: previous?.passage.position.page,
             hasTextContext: previous?.passage.quote != nil)

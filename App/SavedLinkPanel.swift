@@ -6,6 +6,13 @@ struct SavedLinkPanel: View {
     let reader: ReaderWindow
     let update: SavedUpdate
     let notice: SavedChangeNotice
+    @State private var clock = UUID()
+
+    private struct Availability: Equatable {
+        let revision: UUID
+        let reuse: Reuse?
+        let clock: UUID
+    }
 
     private var requiresConnection: Bool { update.reuse == .connectionRequired }
     private var offlineCopy: SavedUpdate? {
@@ -35,12 +42,10 @@ struct SavedLinkPanel: View {
                     .accessibilityIdentifier("saved.publisher")
             }
             if let offlineCopy {
-                Text(
-                    "Offline copy · Verified \(offlineCopy.verifiedAt.formatted(date: .abbreviated, time: .standard))"
-                )
-                .font(.callout)
-                .padding(.top, 4)
-                .accessibilityIdentifier("saved.verified")
+                offlineStatus(offlineCopy)
+                    .font(.callout)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("saved.verified")
             }
             if offlineCopy != nil, case .publisher(let failure) = reader.problem,
                 failure != .restricted && failure != .changed
@@ -104,6 +109,21 @@ struct SavedLinkPanel: View {
         .frame(maxWidth: 384)
         .padding(24)
         .scrollablePrompt()
+        .task(id: Availability(revision: update.id, reuse: offlineCopy?.reuse, clock: clock)) {
+            await reader.monitorSavedAvailability()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
+            _ in clock = UUID()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in clock = UUID() }
+    }
+
+    private func offlineStatus(_ copy: SavedUpdate) -> Text {
+        if case .offlineUntil(let date) = copy.reuse {
+            return Text("Offline until \(date.formatted(date: .abbreviated, time: .standard))")
+        }
+        let verified = copy.verifiedAt.formatted(date: .abbreviated, time: .standard)
+        return Text("Offline copy · Verified \(verified)")
     }
 
     @ViewBuilder private var choices: some View {

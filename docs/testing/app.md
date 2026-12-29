@@ -182,6 +182,8 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTe
 
 Use Return to Last Position in Previous Version to resume the same window's departure in the original guide at page index 1, offset 334. It must also work from the previous version's passage choices. Check that another window without its own departure does not offer it, and that choosing a publisher update withdraws that older action.
 
+For a time-limited previous version, check the exact offline deadline in the window and its accessibility tree. Let it expire with the panel open. Repeat across wake, a clock change and during passage selection. The old actions and offline claim must disappear together. The remaining update, Reconnect or Open Online still needs consent. No refresh request should occur on expiry.
+
 Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneOfflineRecovery` and inspect the `previous-*` recovery previews under `.build/OrdinaryScene` at 480 × 420 in Light and Dark. Check the same choices with Full Keyboard Access and VoiceOver on the installed build.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'openedFileIsMonitored|openedLinkIsInspected'`. Turn a page, switch to Original or fail another open while the first page's neighbors are still being prepared. File monitoring and link status must attach every time.

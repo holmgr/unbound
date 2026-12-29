@@ -376,6 +376,84 @@ enum UpdateVerification: String, CaseIterable {
     }
 }
 
+enum ExpiringPreviousVersion: String, CaseIterable {
+    case reconnect, online, publisher, choosing
+}
+
+@Test(.hostedScene, arguments: ExpiringPreviousVersion.allCases) @MainActor
+func ordinarySceneOfflineRecoveryWithdrawsOnlyTheExpiredChoice(
+    alternative: ExpiringPreviousVersion
+) async throws {
+    for dark in [false, true] {
+        let online = alternative == .online
+        let hasUpdate = alternative != .reconnect
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(
+                    200, headers: ["Cache-Control": "max-age=120, must-revalidate", "ETag": "\"a\""],
+                    body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+                .init(
+                    200, headers: ["Cache-Control": online ? "no-store" : "no-cache", "ETag": "\"c\""],
+                    body: ReferenceManual.pdf(.deleted)),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let writer = fixture.reader
+        let deadline = fixture.now.addingTimeInterval(120).formatted(date: .abbreviated, time: .standard)
+        await writer.link.check()?.value
+        let second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id)
+        try #require(await writer.finishWrites())
+        if hasUpdate {
+            await writer.link.inspect()?.value
+            await writer.link.check()?.value
+        }
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { scene.element("saved.previous") != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        let previous = try #require(offer.isPreviousVersion ? offer : offer.previousVersion)
+        let summary = try #require(scene.element("saved.verified"))
+        let value: Any? = summary.accessibilityValue?()
+        #expect(value as? String == "Offline until \(deadline)")
+        #expect(scene.element("saved.resume") != nil)
+        if alternative == .choosing {
+            try choose("saved.previous", in: scene)
+            try await scene.settle { scene.element("change.beginning") != nil }
+        }
+        if alternative == .publisher { try scene.snapshot("previous-deadline") }
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        if dark {
+            NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        } else {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        }
+        try await scene.settle { scene.element("saved.verified") == nil }
+        #expect(scene.element("saved.previous") == nil && scene.element("saved.resume") == nil)
+        #expect(scene.element("change.beginning") == nil)
+        #expect(reader.acceptSavedUpdate(previous) == nil)
+        #expect(reader.acceptSavedUpdate(previous, resolution: .previousPosition) == nil)
+        if online || !hasUpdate {
+            #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+            #expect(scene.element(online ? "open.online" : "open.retry") != nil)
+        } else {
+            #expect(reader.savedUpdate?.id == offer.id && reader.savedUpdate?.previousVersion == nil)
+            #expect(scene.element("saved.viewUpdate") != nil && scene.element("saved.later") != nil)
+            if alternative == .publisher { try scene.snapshot("previous-expired") }
+            try choose("saved.later", in: scene)
+            try await scene.settle { reader.savedUpdate == nil && !reader.isPostponing }
+        }
+        #expect(reader.display.reading == nil && fixture.server.requests.count == (hasUpdate ? 3 : 2))
+    }
+}
+
 @Test(.hostedScene, arguments: UpdateVerification.allCases) @MainActor
 func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
     verification: UpdateVerification

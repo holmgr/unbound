@@ -527,6 +527,39 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var savedUpdate: SavedUpdate?
+
+    public func monitorSavedAvailability() async {
+        await monitorSavedAvailability { try await Task.sleep(for: .seconds($0)) }
+    }
+
+    package func monitorSavedAvailability(wait: @Sendable (TimeInterval) async throws -> Void) async {
+        // SwiftUI can reuse the panel for a newer inspection of the same
+        // revision. Always check the live offer and its clock after waking.
+        while !Task.isCancelled, let update = savedUpdate, let remaining = update.previousLifetime {
+            if remaining > 0 {
+                do { try await wait(min(86_400, remaining)) } catch { return }
+                continue
+            }
+            guard (try? session.permit()) != nil else { return }
+            savedUpdate = update.withoutPreviousVersion
+            guard update.isPreviousVersion else { return }
+            savedPageUnavailable = false
+            if savedUpdate != nil {
+                savedChange = .available
+            } else {
+                session.cancelOpen()
+                savedChange = nil
+                if retrySource == nil {
+                    // A passage decision consumed the original panel. Review
+                    // the saved identity again without connecting on Retry.
+                    retrySource = .linked(update.document, restoring: update.restoring)
+                    problem = .previousVersion
+                }
+            }
+            return
+        }
+    }
+
     @discardableResult public func reconnectInstead(of update: SavedUpdate) -> Task<Void, Never>? {
         guard savedUpdate?.inspection == update.inspection, update.isPreviousVersion, !isOpening,
             case .available = savedChange, (try? session.permit()) != nil

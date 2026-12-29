@@ -225,3 +225,32 @@ func offlineReviewResumesOnlyThisWindowsDepartureWithoutConnecting(
     #expect(reader.acceptSavedUpdate(current, resolution: .previousPosition) == nil)
     #expect(fixture.server.requests.count == 2)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification(
+    scope: Protection, backwards: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted))
+        ],
+        scope: scope, policy: "max-age=120, must-revalidate")
+    defer { fixture.close() }
+    _ = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedUpdate)
+    await reader.monitorSavedAvailability { _ in throw CancellationError() }
+    #expect(reader.savedUpdate?.id == offer.id)
+    await reader.monitorSavedAvailability { [clock = fixture.clock] remaining in
+        try #require(remaining == 60)
+        clock.withLock { $0?.addTimeInterval(backwards ? -61 : remaining) }
+    }
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+    #expect(reader.problem == .publisher(.restricted) && reader.canRetry)
+    #expect(reader.acceptSavedUpdate(offer) == nil && reader.reconnectInstead(of: offer) == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+}
