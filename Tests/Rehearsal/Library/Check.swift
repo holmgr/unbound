@@ -33,10 +33,16 @@ extension Rehearsal {
         try await wait {
             self.element(retry) != nil && self.element(available) != nil
         }
-        guard !window.isVisible, listing.count(.all) == nil,
+        guard !window.isVisible, !window.isRestorable, NSApp.activationPolicy() == .prohibited,
+            element("welcome.open") == nil, element("welcome.link") == nil,
+            listing.count(.all) == nil,
             listing.count(.local) == (local ? nil : 1), listing.count(.linked) == (local ? 1 : nil),
             listing.count(.pinned) == (local ? 1 : nil), listing.recents.count == 1
         else { throw Failure.partial }
+        func acceptsDrop(_ view: NSView) -> Bool {
+            !view.registeredDraggedTypes.isEmpty || view.subviews.contains { acceptsDrop($0) }
+        }
+        guard let content = window.contentView, !acceptsDrop(content) else { throw Failure.action }
 
         if inLibrary {
             try press("resume.all")
@@ -44,7 +50,9 @@ extension Rehearsal {
             try await wait { self.element(filter) != nil && self.element(retry) != nil }
             try press(filter)
             try await wait { self.element("library.partial") != nil && self.element(retry) != nil }
-            guard listing.results.isEmpty, self.element("library.noMatches") == nil else {
+            guard listing.results.isEmpty, element("library.noMatches") == nil,
+                element("library.done") != nil, !acceptsDrop(content)
+            else {
                 throw Failure.partial
             }
         }
@@ -53,7 +61,7 @@ extension Rehearsal {
         guard listing.count(.all) == nil, element(retry) != nil else { throw Failure.prematureRefresh }
         try press(retry)
         try await wait { listing.count(.all) == 2 && self.element(retry) == nil }
-        guard !window.isVisible, listing.localItems.first?.name == "Harbor Notes.pdf",
+        guard !window.isVisible, !acceptsDrop(content), listing.localItems.first?.name == "Harbor Notes.pdf",
             listing.localItems.first?.position?.page == 2, listing.recents.first?.host == "tides.example.com",
             let link = listing.pinnedLinks.first, link.position?.page == 3,
             try await listing.inspect(link).reuse == .offline,

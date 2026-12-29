@@ -12,6 +12,31 @@ enum Failure: Error {
     case timeout(Int)
 }
 
+// Keep file and link entry out of the rehearsal. Use the existing inline Library
+// controls, with no app menu commands, file events or window toolbar attached.
+private struct FixtureScene: View {
+    let reader: ReaderWindow
+
+    var body: some View {
+        ReaderScene(reader: reader)
+            .environment(\.usesWindowToolbar, reader.libraryID == nil)
+            .environment(\.accessibilityEnabled, true)
+            .frame(minWidth: 480, minHeight: 420)
+    }
+}
+
+private final class FixtureView: NSHostingView<FixtureScene> {
+    override func layout() {
+        super.layout()
+        // SwiftUI can install a new drop destination as the panel changes.
+        func removeDrops(_ view: NSView) {
+            if !view.registeredDraggedTypes.isEmpty { view.unregisterDraggedTypes() }
+            for child in view.subviews { removeDrops(child) }
+        }
+        removeDrops(self)
+    }
+}
+
 @MainActor final class Rehearsal {
     let source: LibrarySource
     let server: LocalPublisher
@@ -45,15 +70,12 @@ enum Failure: Error {
         _ = try await store.pin(opened.reading.document, enabled: true, permit: setup.permit())
 
         reader = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: nil, client: client)
-        let host = NSHostingController(
-            rootView: ReaderScene(reader: reader).environment(\.accessibilityEnabled, true)
-                .frame(minWidth: 480, minHeight: 420))
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 880, height: 720),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isRestorable = false
         window.isReleasedWhenClosed = false
-        window.contentViewController = host
+        window.contentView = FixtureView(rootView: FixtureScene(reader: reader))
     }
 
     func wait(line: Int = #line, until ready: () -> Bool) async throws {
