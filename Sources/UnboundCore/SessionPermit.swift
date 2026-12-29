@@ -37,7 +37,9 @@ public final class SessionPermit: Sendable {
         try checkRevocation()
     }
 
-    private func checkRevocation() throws(ReadingError) {
+    /// Recheck for a lock after a full authorization check, without
+    /// consulting a potentially blocking clock again.
+    func checkRevocation() throws(ReadingError) {
         let revoked = state.withLock { state in
             if case .revoked = state.state { return true }
             return false

@@ -187,6 +187,45 @@ func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview
     #expect(try await p.store.item(id, permit: worker).isCheckingPublisher)
 }
 
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privateStatusUsesThePolicyAtDeliveryAfterLookingUpPublisherActivity(preview: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected, policy: "max-age=60, must-revalidate")
+    defer { p.close() }
+    let id = p.first.id
+    let observer = try p.reader.permit()
+    _ = try await p.store.pin(id, enabled: true, permit: observer)
+    let clock = ActivityClock()
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let attempt = try await p.store.prepareRefresh(id, permit: worker)
+    defer { attempt.activity.finish() }
+    let entry = try #require(try await p.store.linkedItems(permit: observer).first)
+    p.dates.advance(59)
+    let initial = try await p.store.item(id, permit: observer)
+    try #require(initial.isFresh && initial.isPinned && initial.canPin && initial.isCheckingPublisher)
+    clock.armed.withLock { $0 = true }
+    let work = Task {
+        if preview {
+            let inspection = try await p.store.inspectPreview(entry, permit: observer)
+            let unavailable = inspection.preview == nil
+            #expect(unavailable)
+            return inspection.item
+        }
+        return try await p.store.item(id, permit: observer)
+    }
+    defer { work.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        p.dates.advance(1)
+    }
+    let result = try await work.value
+    #expect(result.reuse == .connectionRequired && result.freshUntil == nil && !result.isFresh)
+    #expect(!result.isPinned && !result.canPin)
+    #expect(result.pinRequested && result.isCheckingPublisher)
+}
+
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func privateStatusStopsCheckingWhenTheWorkerEndsDuringActivityLookup(preview: Bool, revoke: Bool)
     async throws

@@ -47,7 +47,7 @@ extension LibraryStore {
             let (record, current) = try previewSource(entry)
             let date = now()
             if current.body == nil || !current.response.policy.mayPin(at: date) {
-                return (try record.status(in: files, permit: permit, at: date, intact: false), nil)
+                return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
             }
         }
         try await PreviewSlot.acquire(permit, checkpoint: checkpoint)
@@ -55,14 +55,14 @@ extension LibraryStore {
         let (record, current) = try previewSource(entry)
         let policy = current.response.policy
         guard current.body != nil, policy.mayPin(at: now()) else {
-            return (try record.status(in: files, permit: permit, at: now(), intact: false), nil)
+            return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
         }
         let data: Data
         do {
             checkpoint(.willReadPreview)
             data = try readEligible(current, permit: permit)
         } catch StorageFailure.notFound, StorageFailure.corrupt, ReadingError.restricted {
-            return (try record.status(in: files, permit: permit, at: now(), intact: false), nil)
+            return (try record.status(in: files, permit: permit, now: now, intact: false), nil)
         }
 
         let access = PreviewAccess(
@@ -77,9 +77,8 @@ extension LibraryStore {
             latest.downloadGeneration == record.downloadGeneration,
             revision.response.policy == policy
         else { throw ReadingError.stale }
-        let date = now()
-        let item = try latest.status(in: files, permit: permit, at: date, intact: true)
-        return (item, policy.mayPin(at: date) ? preview : nil)
+        let item = try latest.status(in: files, permit: permit, now: now, intact: true)
+        return (item, item.canPin ? preview : nil)
     }
 }
 
