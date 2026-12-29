@@ -4,7 +4,7 @@ Run commands from the repository root after [bootstrap](../../TESTING.md#bootstr
 
 ## Scenario commands
 
-`scripts/test` runs the full Debug contract using `python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete`. Every discovered case must finish successfully without skips. Only the count or a fixed failure message reaches CI. The required discovery case matches the declared scenarios to the JSON fixtures, runs each once and checks the locked trace. Use the commands below for exploration. Full Debug and optimized driver contracts run during [nightly verification](../../TESTING.md#ci-lanes).
+`scripts/test` runs the full Debug contract using `python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete`. Every discovered case must finish successfully without skips. Only the count or a fixed failure message reaches CI. The required discovery case matches the declared scenarios to the JSON fixtures, runs each once and checks the locked trace. Use the commands below for exploration. Full Debug and optimized driver contracts run during [full verification](../../TESTING.md#ci-lanes).
 
 ```sh
 swift run unbound-driver list --json

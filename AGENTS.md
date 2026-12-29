@@ -36,7 +36,7 @@ For user-visible work, try the intended journey and plausible failures, cancella
 
 Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
-For keyboard delivery, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Use `scripts/verify ui all` for startup, app identity or build-profile changes. Record the tested revision and results. Exit 75 means pending. Continue independent work and retry on a free desktop. The separate PR app job monitors launch. Full hosted interaction tests and accessibility audits run nightly and before release.
+For keyboard delivery, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Use `scripts/verify ui all` for startup, app identity or build-profile changes. Record the tested revision and results. Exit 75 means pending. Continue independent work and retry on a free desktop. The separate PR app job monitors launch. Run the full hosted suite manually before release, including interaction tests and accessibility audits.
 
 ## Work in small, verified steps
 

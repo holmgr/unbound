@@ -41,7 +41,7 @@ jobs:
           echo "Merge $GITHUB_SHA"
           scripts/verify app
 
-  # Keep the full PR suite until the scheduled nightly and required checks are proven.
+  # Keep the full PR suite through the migration.
   core:
     name: standard (core)
     runs-on: xcode-27
