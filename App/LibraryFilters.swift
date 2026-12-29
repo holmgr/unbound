@@ -132,16 +132,30 @@ struct LibraryFilters: View {
 struct LibrarySortMenu: View {
     let reader: ReaderWindow
     let token: UUID
-    let focus: FocusState<LibraryPanel.Focus?>.Binding
+    let target: Target
+
+    @MainActor
+    final class Target {
+        fileprivate weak var button: NSPopUpButton?
+
+        var isFocused: Bool {
+            guard let button else { return false }
+            return button.window?.firstResponder === button
+        }
+
+        func focus() -> Bool {
+            guard let button, let window = button.window else { return false }
+            return window.makeFirstResponder(button) && isFocused
+        }
+    }
 
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(Color.librarySecondary)
                 .accessibilityHidden(true)
-            SortButton(reader: reader, token: token)
+            SortButton(reader: reader, token: token, target: target)
                 .fixedSize()
-                .focused(focus, equals: .sort)
         }
         .frame(minHeight: 24)
     }
@@ -151,6 +165,7 @@ struct LibrarySortMenu: View {
 private struct SortButton: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
+    let target: LibrarySortMenu.Target
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
@@ -165,6 +180,7 @@ private struct SortButton: NSViewRepresentable {
     }
 
     func updateNSView(_ button: Button, context: Context) {
+        target.button = button
         button.reader = reader
         button.token = token
         button.selectItem(at: reader.library.order == .lastRead ? 0 : 1)

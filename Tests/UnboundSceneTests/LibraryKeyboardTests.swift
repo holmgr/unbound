@@ -301,6 +301,8 @@ extension FieldEditorTests {
                 if control == "sort" {
                     // A native cell does not report AX focus outside a key window.
                     let button = try #require(scene.child(NSPopUpButton.self))
+                    // A following Space must reach Sort even before the next layout pass.
+                    #expect(scene.window.firstResponder === button)
                     try await scene.settle(at: line) {
                         scene.window.firstResponder === button
                             && scene.element("library.sort") === button.cell

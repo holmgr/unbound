@@ -16,6 +16,7 @@ struct LibraryPanel: View {
         case action(UUID)
     }
     @FocusState private var focus: Focus?
+    @State private var sortTarget = LibrarySortMenu.Target()
     @AccessibilityFocusState private var heading: Bool
     @State private var countRequest: UUID?
 
@@ -69,11 +70,13 @@ struct LibraryPanel: View {
             }
             // AppKit can encode Shift-Tab as NSBackTabCharacter.
             .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { key in
-                guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
+                guard key.modifiers.isEmpty || key.modifiers == [.shift],
+                    let current = sortTarget.isFocused ? .sort : focus, current != .search
+                else {
                     return .ignored
                 }
                 let back = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
-                return moveFocus(from: focus, sidebar: sidebar, back: back) ? .handled : .ignored
+                return moveFocus(from: current, sidebar: sidebar, back: back) ? .handled : .ignored
             }
         }
         .background(.background)
@@ -125,6 +128,8 @@ struct LibraryPanel: View {
         guard let index = stops.firstIndex(of: current) else { return false }
         let next = index + (back ? -1 : 1)
         guard stops.indices.contains(next) else { return false }
+        // SwiftUI can defer or skip the native pop-up. Deliver the next key to it immediately.
+        if stops[next] == .sort { return sortTarget.focus() }
         focus = stops[next]
         return true
     }
@@ -203,7 +208,7 @@ struct LibraryPanel: View {
                         LibraryFilters(reader: reader, token: token, sidebar: false, focus: $focus)
                         Spacer(minLength: 6)
                     }
-                    LibrarySortMenu(reader: reader, token: token, focus: $focus)
+                    LibrarySortMenu(reader: reader, token: token, target: sortTarget)
                     if sidebar {
                         Spacer(minLength: 6)
                         HStack(spacing: 16) {
