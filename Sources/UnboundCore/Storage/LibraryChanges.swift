@@ -100,6 +100,12 @@ extension ListingLifetime: ReadingSurface {
         withdraw(document, includingListing: true) { _ in true }
     }
 
+    /// Retention can only select previous versions. Keep the current
+    /// reading and the publisher's offered version available.
+    nonisolated func retiredDownloads(_ revisions: Set<UUID>, in document: UUID, lastCopy: Bool) {
+        withdraw(document, includingListing: lastCopy) { revisions.contains($0) }
+    }
+
     private nonisolated func withdraw(
         _ document: UUID, includingListing: Bool, matching: @Sendable (UUID) -> Bool
     ) {

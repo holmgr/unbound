@@ -199,8 +199,9 @@ extension LibraryStore {
         defer { if !clean { needsCleanup() } }
         func committed() {
             didCommit()
-            checkpoint(.committedActivation)
-            clean = retired.remove(in: files)
+            clean = retired.remove(in: files, changes: changes) {
+                checkpoint(.committedActivation)
+            }
         }
         try CatalogDatabase.transaction(files, .write, permit: context.permit, didCommit: committed) { db in
             var document = try db.document(context.document)

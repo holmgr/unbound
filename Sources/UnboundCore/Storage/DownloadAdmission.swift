@@ -11,10 +11,10 @@ extension LibraryStore {
         var refused = false
         var committed = false
         var complete = true
-        let finish = { [files] in
+        let finish = { [files, changes] in
             committed = true
             if let (first, document) = registration { first.registered(document) }
-            complete = retired.remove(in: files)
+            complete = retired.remove(in: files, changes: changes)
         }
         let result: T
         do {
