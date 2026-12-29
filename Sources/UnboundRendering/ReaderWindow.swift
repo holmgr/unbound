@@ -364,7 +364,7 @@ public final class ReaderWindow: ReadingSurface {
             guard library.contains(entry) else { return nil }
             // Resume the default passage locally. If validation is required,
             // show the host and wait for an explicit Reconnect.
-            request = .linked(entry.id, restoring: false, access: .restore)
+            request = .linked(SavedTarget(entry.id, restoring: false))
         }
         if let token {
             // A local reinspection behind the Library yields to an explicit selection.
@@ -383,7 +383,7 @@ public final class ReaderWindow: ReadingSurface {
         guard reconnectHost != nil, problem != nil, savedChange == nil else { return nil }
         if let savedOnline { return savedOnline.document }
         switch retrySource {
-        case .linked(let id, _, .reconnect): return id
+        case .linked(let target, .reconnect): return target.document
         case .online(let offer, _): return offer.document
         default: return nil
         }
@@ -402,7 +402,7 @@ public final class ReaderWindow: ReadingSurface {
         guard store != nil, !isOpening, !isRemembering, linkDraft == nil, savedChange == nil,
             removal.prompt == nil, (try? session.permit()) != nil
         else { return nil }
-        return open(.linked(id, restoring: false, access: .selected))
+        return open(.linked(SavedTarget(id, restoring: false), access: .selected))
     }
 
     public private(set) var savedLaterFailed = false
@@ -430,7 +430,7 @@ public final class ReaderWindow: ReadingSurface {
             if (failure as? ReadingError) == .stale {
                 self.dismissProblem()
                 self.problem = .publisher(.changed)
-                self.retrySource = .linked(update.document, restoring: update.restoring)
+                self.retrySource = .linked(SavedTarget(update))
             } else if failure != nil {
                 self.savedLaterFailed = true
             } else {
@@ -541,8 +541,8 @@ public final class ReaderWindow: ReadingSurface {
             savedChange == nil || savedUpdate?.isPreviousVersion == true,
             versions.previousID == nil, offer.host != nil, (try? session.permit()) != nil
         else { return nil }
-        if savedOnline?.id == offer.id, case .linked(_, let restoring, _) = retrySource {
-            return open(.online(offer, restoring: restoring))
+        if savedOnline?.id == offer.id, case .linked(let target, _) = retrySource {
+            return open(.online(offer, restoring: target.restoring))
         }
         guard problem == nil, link.onlineUpdate?.id == offer.id, !link.isChecking,
             !link.isSavingSetting, !versions.isDeferring
@@ -562,8 +562,7 @@ public final class ReaderWindow: ReadingSurface {
         set { reviewedUpdate = newValue }
     }
     private struct SavedReview {
-        let document: UUID
-        let restoring: Bool
+        let target: SavedTarget
         var validating = false
     }
 
@@ -571,16 +570,16 @@ public final class ReaderWindow: ReadingSurface {
 
     private var savedReviewTarget: SavedReview? {
         if let savedUpdate = reviewedUpdate {
-            return SavedReview(document: savedUpdate.document, restoring: savedUpdate.restoring)
+            return SavedReview(target: SavedTarget(savedUpdate))
         }
         // A peer may restore offline access without creating an update.
         // Recheck the saved target locally, keeping other publisher errors
         // and any unfinished write attached to their original retry.
-        if case .linked(let document, let restoring, let access) = retrySource,
+        if case .linked(let target, let access) = retrySource,
             savedOnline != nil || problem == .savedAccessChanged
                 || (access == .reconnect && problem == .publisher(.restricted))
         {
-            return SavedReview(document: document, restoring: restoring)
+            return SavedReview(target: target)
         }
         return reviewingLink
     }
@@ -606,13 +605,13 @@ public final class ReaderWindow: ReadingSurface {
     /// update or previous version can uncover a different offline copy.
     @discardableResult
     public func reinspectSavedAvailability() -> Task<Void, Never>? {
-        guard let target = savedReviewTarget, !target.validating, !isPostponing, !savedLaterFailed,
+        guard let review = savedReviewTarget, !review.validating, !isPostponing, !savedLaterFailed,
             (try? session.permit()) != nil, interruptOpen()
         else { return nil }
         // Keep the identity through the asynchronous lookup. Another policy
         // change can restart it, and removal must still cancel it.
-        reviewingLink = target
-        return startOpening(.linked(target.document, restoring: target.restoring), reviewOnly: true)
+        reviewingLink = review
+        return startOpening(.linked(review.target), reviewOnly: true)
     }
 
     @discardableResult public func reconnectInstead(of update: SavedUpdate) -> Task<Void, Never>? {
@@ -694,7 +693,7 @@ public final class ReaderWindow: ReadingSurface {
         guard let store else { return nil }
         switch try await session.destination(in: store) {
         case .local(let id): return .remembered(id, restoring: true)
-        case .linked(let id): return .linked(id, restoring: true)
+        case .linked(let id): return .linked(SavedTarget(id, restoring: true))
         case nil: return nil
         }
     }
@@ -715,15 +714,28 @@ public final class ReaderWindow: ReadingSurface {
         return open(source)
     }
 
-    private func load(_ source: ReaderRequest, identified: @escaping @MainActor (UUID) -> Void) async throws
-        -> PassageMatch?
+    private func load(_ selection: ReaderRequest, identified: @escaping @MainActor (ReaderRequest) -> Void)
+        async throws -> PassageMatch?
     {
         guard let id = request else { throw ReadingError.stale }
         let grant = try session.permit()
+        var source = selection
         if case .publisher(let input) = source { openingHost = input.host }
         if case .online(let offer, _) = source { openingHost = offer.host }
-        if let document = source.linkToShow, let store {
-            let host = try await store.publisherHost(document, permit: grant)
+        if case .linked(var target, let access) = source, let store {
+            let current = try await store.publisherTarget(target.document, permit: grant)
+            try session.validate(grant)
+            guard request == id else { throw ReadingError.stale }
+            if let generation = target.generation, generation != current.generation {
+                throw ReadingError.stale
+            }
+            target.generation = current.generation
+            source = .linked(target, access: access)
+            identified(source)
+            if access != .restore { openingHost = current.host }
+        }
+        if case .savedRevision(let offer, _) = source, let store {
+            let host = try await store.publisherTarget(offer.document, permit: grant).host
             try session.validate(grant)
             guard request == id else { throw ReadingError.stale }
             openingHost = host
@@ -820,8 +832,7 @@ public final class ReaderWindow: ReadingSurface {
             // Removal can race passage mapping after the bytes leave the store.
             // A foreground validation also announces its own publisher result.
             reviewingLink = SavedReview(
-                document: offer.document, restoring: offer.restoring,
-                validating: offer.reuse == .connectionRequired)
+                target: SavedTarget(offer), validating: offer.reuse == .connectionRequired)
         }
         priorOpening = session.installedOpening
         isOpening = true
@@ -849,9 +860,8 @@ public final class ReaderWindow: ReadingSurface {
                 if destination == nil { destination = try await self.previousSource() }
                 guard let source = destination, self.request == id else { return }
                 self.pendingLocalDocument = source.localDocument
-                if case .linked(let document, let restoring, _) = source {
-                    self.reviewingLink = SavedReview(
-                        document: document, restoring: restoring, validating: true)
+                if case .linked(let target, _) = source {
+                    self.reviewingLink = SavedReview(target: target, validating: true)
                 }
                 await self.registration?.value
                 guard self.request == id else { return }
@@ -887,18 +897,13 @@ public final class ReaderWindow: ReadingSurface {
                     self.retrySource = source.original
                     return
                 }
-                let match = try await self.load(source) { document in
+                let match = try await self.load(source) { identified in
                     guard self.request == id, (try? self.session.validate(grant)) != nil else { return }
-                    if case .publisher = source {
-                        // From this point on the approval belongs to this exact
-                        // saved link. Forget must also withdraw any later retry.
-                        self.reviewingLink = SavedReview(
-                            document: document, restoring: false, validating: true)
-                        destination = .linked(document, restoring: false, access: .reconnect)
-                        return
+                    if let target = identified.savedTarget {
+                        self.reviewingLink = SavedReview(target: target, validating: true)
                     }
-                    self.pendingLocalDocument = document
-                    destination = source.reviewed(as: document)
+                    self.pendingLocalDocument = identified.localDocument
+                    destination = identified
                 }
                 guard self.request == id else { return }
                 if let match {
@@ -1017,8 +1022,8 @@ public final class ReaderWindow: ReadingSurface {
             }
             return
         }
-        if isOpening, case .linked(let document, let restoring, _) = source?.original {
-            reviewingLink = SavedReview(document: document, restoring: restoring)
+        if isOpening, let target = source?.savedTarget {
+            reviewingLink = SavedReview(target: target)
         }
         if isOpening,
             let recovery = await source?.linkRecovery(
@@ -1029,6 +1034,14 @@ public final class ReaderWindow: ReadingSurface {
             // superseded destination, even if the URL was registered again.
             if case .publisher(let input) = source, let store,
                 !(await store.accepts(input, permit: grant))
+            {
+                if request == id { session.cancelOpen() }
+                return
+            }
+            // A second store can commit a removal without notifying this
+            // window. Never renew a stale retry from its replacement record.
+            if let target = recovery.retry.savedTarget, let generation = target.generation, let store,
+                await store.removed(target.document, since: generation, permit: grant)
             {
                 if request == id { session.cancelOpen() }
                 return
@@ -1275,7 +1288,7 @@ extension ReaderWindow: LibraryObserver {
         if let removed {
             if removed == .link { library.forgotLink(document) }
             withdrawDecision(for: document, forgotten: removed == .link)
-        } else if savedReviewTarget?.document == document {
+        } else if savedReviewTarget?.target.document == document {
             reinspectSavedAvailability()
         }
         library.reloadLinks()
@@ -1287,11 +1300,11 @@ extension ReaderWindow: LibraryObserver {
 
     private func withdrawDecision(for document: UUID, forgotten: Bool) {
         let restored: Bool
-        if let target = savedReviewTarget, target.document == document {
-            restored = target.restoring
+        if let review = savedReviewTarget, review.target.document == document {
+            restored = review.target.restoring
             if reviewingLink != nil { cancelOpen() }
-        } else if case .linked(let id, let restoring, _) = retrySource, id == document {
-            restored = restoring
+        } else if case .linked(let target, _) = retrySource, target.document == document {
+            restored = target.restoring
         } else if case .online(let offer, let restoring) = retrySource, offer.document == document {
             restored = restoring == true
         } else {

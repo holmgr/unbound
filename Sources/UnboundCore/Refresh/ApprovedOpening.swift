@@ -6,6 +6,16 @@ extension WindowSession {
         _ document: UUID, using client: LinkedLibrary, restoring: Bool = false, reconnecting: Bool = false,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> ReadingSnapshot {
+        try await openLinked(
+            document, using: client, restoring: restoring, reconnecting: reconnecting,
+            generation: nil, progress: progress)
+    }
+
+    @discardableResult
+    package func openLinked(
+        _ document: UUID, using client: LinkedLibrary, restoring: Bool, reconnecting: Bool,
+        generation: UUID?, progress: @escaping @Sendable (TransferProgress) async -> Void
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(client.store.scope)
         let ticket = try beginOpen()
@@ -16,7 +26,7 @@ extension WindowSession {
         let request = try await duringOpen(ticket) {
             try await client.explicitOpen(
                 document, permit: grant, ticket: ticket, slot: slot, restoring: window,
-                reviewIn: reviewWindow, progress: progress)
+                generation: generation, reviewIn: reviewWindow, progress: progress)
         }
         try Task.checkCancellation()
         try validate(grant)
@@ -33,7 +43,7 @@ extension WindowSession {
 
     package func openApproved(
         _ input: ApprovedLink, using client: LinkedLibrary,
-        identified: (@MainActor @Sendable (UUID) -> Void)?,
+        identified: (@MainActor @Sendable (UUID, UUID) -> Void)?,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ReadingSnapshot {
         try input.validate(in: self)
@@ -72,7 +82,8 @@ extension LinkedLibrary {
         }
         let revision: UUID
         do {
-            return try await store.reopen(document, permit: permit, restoring: window)
+            return try await store.reopen(
+                document, permit: permit, restoring: window, generation: expected)
         } catch {
             switch error {
             case ReadingError.restricted, StorageFailure.notFound, StorageFailure.corrupt:
@@ -102,6 +113,7 @@ extension LinkedLibrary {
             document, permit: permit, ticket: ticket,
             intent: .reconnect(revision: revision, restoring: window),
             slot: slot, generation: expected, progress: progress)
-        return try await store.reopen(document, permit: permit, restoring: window, validation: validation)
+        return try await store.reopen(
+            document, permit: permit, restoring: window, validation: validation, generation: expected)
     }
 }

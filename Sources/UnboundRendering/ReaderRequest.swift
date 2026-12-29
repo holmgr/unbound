@@ -6,6 +6,24 @@ public enum SavedChangeNotice: Equatable {
     case choose(PassageMatch)
 }
 
+/// A saved open and all of its recovery actions belong to one download.
+/// Only a fresh selection or an unresolved restoration may start unbound.
+struct SavedTarget {
+    let document: UUID
+    let restoring: Bool
+    var generation: UUID?
+
+    init(_ document: UUID, restoring: Bool, generation: UUID? = nil) {
+        self.document = document
+        self.restoring = restoring
+        self.generation = generation
+    }
+
+    init(_ update: SavedUpdate) {
+        self.init(update.document, restoring: update.restoring, generation: update.downloadGeneration)
+    }
+}
+
 /// The request owns its source and calls the same session commands as the
 /// driver. Only the window decides when to publish a page or offer a retry.
 enum ReaderRequest {
@@ -16,7 +34,7 @@ enum ReaderRequest {
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
     case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
-    case linked(UUID, restoring: Bool, access: LinkAccess = .restore)
+    case linked(SavedTarget, access: LinkAccess = .restore)
     case savedRevision(SavedUpdate, RevisionResolution)
     case online(OnlineUpdate, restoring: Bool?)
     case remembered(UUID, restoring: Bool, relink: URL? = nil)
@@ -28,7 +46,7 @@ enum ReaderRequest {
 
     @MainActor func load(
         in session: WindowSession, files: LocalFiles, client: LinkedLibrary?, tracking: Bool,
-        identified: @escaping @MainActor (UUID) -> Void,
+        identified: @escaping @MainActor (ReaderRequest) -> Void,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> Outcome {
         let store = client?.store
@@ -36,7 +54,11 @@ enum ReaderRequest {
         case .publisher(let link):
             guard let client else { throw StorageFailure.unavailable }
             let reading = try await session.openApproved(
-                link, using: client, identified: identified, progress: progress)
+                link, using: client,
+                identified: { document, generation in
+                    let target = SavedTarget(document, restoring: false, generation: generation)
+                    identified(.linked(target, access: .reconnect))
+                }, progress: progress)
             return .displayed(reading.origin == .linked ? .remembered : .temporary)
         case .accepting(let offer, let original, let resolution):
             let result = try await session.acceptSavedChange(
@@ -66,7 +88,7 @@ enum ReaderRequest {
             }
         case .file(let url, _):
             let selection = try await session.openSelection(
-                url, using: files, matching: store, identified: identified)
+                url, using: files, matching: store, identified: { identified(self.reviewed(as: $0)) })
             return .displayed(selection.retention)
         case .online(let offer, _):
             guard let client else { throw StorageFailure.unavailable }
@@ -87,14 +109,16 @@ enum ReaderRequest {
                 // A missing page still leaves the ticket open for an explicit choice.
                 return .choose(.missing(section: nil))
             }
-        case .linked(let id, let restoring, let access):
+        case .linked(let target, let access):
             guard let client else { throw StorageFailure.unavailable }
+            guard let generation = target.generation else { throw ReadingError.stale }
             if access != .restore {
                 try await session.openLinked(
-                    id, using: client, restoring: restoring, reconnecting: access == .reconnect,
-                    progress: progress)
+                    target.document, using: client, restoring: target.restoring,
+                    reconnecting: access == .reconnect, generation: generation, progress: progress)
             } else {
-                try await session.openSaved(id, from: client.store, restoring: restoring)
+                try await session.openSaved(
+                    target.document, from: client.store, restoring: target.restoring, generation: generation)
             }
             return .displayed(.remembered)
         case .remembered(let id, let restoring, let relink):
@@ -119,10 +143,12 @@ extension ReaderRequest {
         }
     }
 
-    var linkToShow: UUID? {
+    var savedTarget: SavedTarget? {
         switch self {
-        case .linked(let document, _, let access) where access != .restore: document
-        case .savedRevision(let offer, _): offer.document
+        case .linked(let target, _): target
+        case .savedRevision(let offer, _): SavedTarget(offer)
+        case .online(let offer, .some(let restoring)):
+            SavedTarget(offer.document, restoring: restoring, generation: offer.downloadGeneration)
         default: nil
         }
     }
@@ -143,7 +169,7 @@ extension ReaderRequest {
     var original: ReaderRequest {
         if case .accepting(_, let source, _) = self { return source }
         if case .savedRevision(let offer, _) = self {
-            return .linked(offer.document, restoring: offer.restoring)
+            return .linked(SavedTarget(offer))
         }
         return self
     }

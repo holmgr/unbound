@@ -8,7 +8,7 @@ public struct OnlineUpdate: Identifiable, Sendable {
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     fileprivate let publisher: String
     fileprivate let generation: UUID
-    fileprivate let downloadGeneration: UUID
+    package let downloadGeneration: UUID
     fileprivate let permit: SessionPermit
     fileprivate let opening: UUID?
     fileprivate let store: LibraryStore

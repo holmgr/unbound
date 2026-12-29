@@ -1318,3 +1318,81 @@ func aLocalRetryRequiresFreshConsentIfOfflineAccessIsLostAgain() async throws {
     reader.dismissProblem()
     #expect(reader.retry() == nil && fixture.server.requests.count == 3)
 }
+
+private enum RetryOpening: CaseIterable { case repeatedAddress, selected, library, restoration }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], RetryOpening.allCases)
+@MainActor private func readerRetryCannotRedownloadAfterRemovalInAnotherStore(
+    scope: Protection, source: RetryOpening
+) async throws {
+    let response = LocalPublisher.Reply(
+        200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original))
+    let fixture = try await SavedReader([.init(404), response], scope: scope)
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    switch source {
+    case .repeatedAddress:
+        let address = try #require(reader.enterLink(fixture.address))
+        try await #require(reader.submitLink(address)).value
+    case .selected:
+        try await #require(reader.reopenLinked(saved.document)).value
+    case .library:
+        await reader.checkLibrary()
+        let entry = try #require(reader.library.linkedItems.first)
+        try await #require(reader.openEntry(entry)).value
+        try await #require(reader.retry()).value
+    case .restoration:
+        try await #require(reader.restoreWindow(fixture.window)).value
+        try await #require(reader.retry()).value
+    }
+    try #require(reader.canRetry && reader.problem == .publisher(.missing))
+    try #require(reader.reconnectHost == "manuals.example.com" && fixture.server.requests.count == 2)
+
+    // A separate store shares the catalog, without a shared UI notification.
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = LibraryStore(root: fixture.root, scope: scope)
+    let grant = try peer.permit()
+    let row = try #require(try await store.linkedItems(permit: grant).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.download, of: row, in: store))
+    try #require(try await store.item(saved.document, permit: grant).byteCount == 0)
+    await reader.retry()?.value
+    #expect(reader.display.reading == nil && !reader.canRetry)
+    #expect(fixture.server.requests.count == 2)
+    #expect(try await store.item(saved.document, permit: grant).byteCount == 0)
+
+    // The new explicit decision must still be able to restore the download.
+    try await #require(reader.reopenLinked(saved.document)).value
+    #expect(reader.display.reading?.revision == saved.revision)
+    #expect(fixture.server.requests.count == 3)
+    #expect(try await store.item(saved.document, permit: grant).byteCount > 0)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerReconnectOfferCannotOpenAReplacementDownload(restored: Bool) async throws {
+    let response = LocalPublisher.Reply(200, body: ReferenceManual.pdf(.original))
+    let fixture = try await SavedReader([response])
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    try #require(reader.canRetry && reader.publisherRecoveryDocument == saved.document)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = LibraryStore(root: fixture.root, scope: fixture.scope)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let row = try #require(try await store.linkedItems(permit: peer.permit()).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.download, of: row, in: store))
+    if restored {
+        let opened = try await peer.openLinked(saved.document, using: client)
+        try #require(opened.revision == saved.revision)
+    }
+    let count = restored ? 2 : 1
+    try #require(fixture.server.requests.count == count)
+    await reader.retry()?.value
+    #expect(reader.display.reading == nil && !reader.canRetry)
+    #expect(fixture.server.requests.count == count)
+}

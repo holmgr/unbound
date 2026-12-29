@@ -86,7 +86,7 @@ extension LibraryStore {
         try linkedRecord(for: source, permit: permit)?.id
     }
 
-    private func linkedRecord(for source: PublisherURL, permit: SessionPermit) throws -> StoredDocument? {
+    func linkedRecord(for source: PublisherURL, permit: SessionPermit) throws -> StoredDocument? {
         try permit.require(scope)
         try Task.checkCancellation()
         // Looking up a first, possibly no-store link must not create a profile.
@@ -102,11 +102,25 @@ extension LibraryStore {
 }
 
 extension LibraryStore {
-    /// Resolve only the host for the progress indicator. The full source
-    /// stays inside the library and the authorized transfer.
-    package func publisherHost(_ document: UUID, permit: SessionPermit) throws -> String {
+    /// Bind the reader's decision to this download without revealing the full source.
+    package func publisherTarget(_ document: UUID, permit: SessionPermit) throws
+        -> (host: String, generation: UUID)
+    {
         try CatalogDatabase.transaction(files, .read, permit: permit) {
-            try $0.document(document).source.host
+            let record = try $0.document(document)
+            return (record.source.host, record.downloadGeneration)
+        }
+    }
+
+    package func removed(_ document: UUID, since generation: UUID, permit: SessionPermit) -> Bool {
+        do {
+            return try downloadGeneration(document, permit: permit) != generation
+        } catch StorageFailure.notFound {
+            return true
+        } catch {
+            // Temporary storage failure cannot grant a new generation or
+            // permanently withdraw the option to try the same one again.
+            return false
         }
     }
 }
