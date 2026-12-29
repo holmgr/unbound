@@ -88,6 +88,36 @@ struct ReadingWarningTests {
     }
 
     @Test
+    func aCancelledOrStalePDFSelectionCannotReplaceThePassage() async throws {
+        let owner = WindowSession(scope: .ordinary)
+        defer { owner.close() }
+        let display = try await reading(owner)
+        let start = try #require(display.focus)
+        let diagram = try await inspectGraphic(in: display)
+        let original = try #require(display.focus)
+        let choice = try #require(try await owner.find("painted scale"))
+        let cancelled = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try display.selectInOriginal(choice.position, from: original)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(display.reading?.anchor == diagram && display.focus?.id == original.id)
+        try await display.setMode(.reader)
+        #expect(
+            display.reading?.anchor == start.position
+                && display.focus?.selectionLength == start.selectionLength)
+
+        _ = try await inspectGraphic(in: display)
+        let current = try #require(display.focus)
+        let selected = try display.selectInOriginal(choice.position, from: current)
+        #expect(throws: ReadingError.stale) {
+            _ = try display.selectInOriginal(diagram, from: original)
+        }
+        await #expect(throws: ReadingError.stale) { try await display.follow(diagram, from: current) }
+        #expect(display.focus?.id == selected.id && display.reading?.anchor == choice.position)
+    }
+
+    @Test
     func choosingTheSamePageOrAnotherFindHitReplacesTheWarningReturn() async throws {
         let owner = WindowSession(scope: .ordinary)
         defer { owner.close() }
@@ -120,11 +150,13 @@ struct ReadingWarningTests {
         let beforeLock = try #require(display.focus)
         await #expect(throws: ReadingError.stale) { try await other.inspectOriginal(on: 2, from: beforeLock) }
         let diagram = try await inspectGraphic(in: display)
+        let original = try #require(display.focus)
         let peerHit = try #require(other.focus)
         _ = try await inspectGraphic(in: other)
 
         privateWindow.lock()
         #expect(display.reading == nil && display.focus == nil && display.slice == nil)
+        #expect(throws: ReadingError.locked) { _ = try display.selectInOriginal(diagram, from: original) }
         await #expect(throws: ReadingError.locked) { try await display.setMode(.reader) }
         try await privateWindow.unlock()
         try await privateWindow.open(
@@ -132,6 +164,7 @@ struct ReadingWarningTests {
                 data: request.data, document: request.document, revision: request.revision,
                 position: diagram, mode: .original))
         try await display.presentCurrent()
+        #expect(throws: ReadingError.stale) { _ = try display.selectInOriginal(diagram, from: original) }
         try await display.setMode(.reader)
         #expect(display.reading?.anchor == diagram && display.focus?.selectionLength == 0)
         await #expect(throws: ReadingError.stale) {
@@ -150,9 +183,13 @@ struct ReadingWarningTests {
         let display = try await reading(owner)
         let initial = try #require(display.reading)
         _ = try await inspectGraphic(in: display)
+        let prior = try #require(display.focus)
         let replacement = try await owner.open(
             OpenPDF(data: ReferenceManual.pdf(.inserted), document: initial.document, mode: .original))
         try await display.presentCurrent()
+        #expect(throws: ReadingError.stale) {
+            _ = try display.selectInOriginal(replacement.anchor, from: prior)
+        }
         try await display.setMode(.reader)
         #expect(display.reading?.revision == replacement.revision)
         #expect(display.reading?.anchor == replacement.anchor && display.focus?.selectionLength == 0)

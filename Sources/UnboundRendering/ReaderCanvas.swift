@@ -275,6 +275,7 @@ private struct OriginalSurface: NSViewRepresentable {
 
     private func update(_ view: OriginalReader, state: Coordinator) {
         view.onPosition = nil
+        view.onSelection = nil
         do {
             if state.focus != focus.id || view.pdf.document == nil {
                 try view.display(
@@ -286,8 +287,17 @@ private struct OriginalSurface: NSViewRepresentable {
             state.scheme = scheme
             view.isDimmed = dim
             state.keyboard.update(wantsFocus, target: view.pdf, owner: session, revision: revision)
-            view.onPosition = { [weak reporter = state.reporter] position in
-                reporter?.report(position, from: focus, to: display, failure: failure)
+            view.onPosition = { [weak state] position in
+                guard let state, let origin = display.focus, state.focus == origin.id else { return }
+                state.reporter.report(position, from: origin, to: display, failure: failure)
+            }
+            view.onSelection = { [weak state] position in
+                guard let state, let origin = display.focus, state.focus == origin.id,
+                    let selected = try? display.selectInOriginal(position, from: origin)
+                else { return }
+                // Invalidate queued observations without asking PDFKit to scroll
+                // or replace the selection it just made.
+                state.focus = selected.id
             }
         } catch {
             view.clearReading()

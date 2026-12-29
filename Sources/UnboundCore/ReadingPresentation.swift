@@ -134,14 +134,33 @@ extension ReadingPresentation {
         reading = try session.perform(.style(style))
     }
 
-    /// Viewport observations never issue a second scroll. Reject delayed observations
-    /// after a deliberate jump, replacement or change of mode.
-    public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
-        let current = try session.perform(.read)
+    private func validate(_ current: ReadingSnapshot, from origin: ReadingFocus) throws {
         try Task.checkCancellation()
         guard origin.id == focus?.id, current.revision == reading?.revision,
             current.mode == reading?.mode, current.anchor == reading?.anchor
         else { throw ReadingError.stale }
+    }
+
+    /// An explicit selection supersedes Find and the warning return even when
+    /// its first character hasn't changed. PDFKit already shows the new range.
+    package func selectInOriginal(_ position: SourcePosition, from origin: ReadingFocus) throws
+        -> ReadingFocus
+    {
+        let current = try session.perform(.copy)
+        try validate(current, from: origin)
+        guard current.mode == .original else { throw ReadingError.stale }
+        reading = try session.perform(.move(revision: current.revision, to: position))
+        warningSource = nil
+        let selected = ReadingFocus(position: position, match: nil)
+        focus = selected
+        return selected
+    }
+
+    /// Viewport observations never issue a second scroll. Reject delayed observations
+    /// after a deliberate jump, replacement or change of mode.
+    public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
+        let current = try session.perform(.read)
+        try validate(current, from: origin)
         guard position != current.anchor else { return }
         if current.anchor.page == position.page {
             reading = try session.perform(.move(revision: current.revision, to: position))

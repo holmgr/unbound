@@ -8,7 +8,10 @@ public final class OriginalReader: NSView, ReadingSurface {
     private weak var owner: WindowSession?
     let pdf = SnapshotPDFView()
     private let shade = PageShade()
+    private var aligning = false
+    private var lastSelection: (page: Int, range: NSRange)?
     var onPosition: ((SourcePosition) -> Void)?
+    var onSelection: ((SourcePosition) -> Void)?
 
     var whenSized: ((OriginalReader) -> Void)?
 
@@ -65,6 +68,8 @@ public final class OriginalReader: NSView, ReadingSurface {
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(observePage), name: .PDFViewPageChanged, object: pdf)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(observeSelection), name: .PDFViewSelectionChanged, object: pdf)
     }
 
     @available(*, unavailable)
@@ -92,6 +97,10 @@ public final class OriginalReader: NSView, ReadingSurface {
             selection = match
         }
         try owner.bind(self, to: revision)
+        // Installing the document and a Find match can both notify observers.
+        // Neither is a second choice of passage.
+        aligning = true
+        defer { aligning = false }
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
         let initial = pdf.document !== doc
         if initial {
@@ -102,6 +111,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         // A clip-view scroll alone can report the new page while its canvas is still blank.
         // Materialize the destination with PDFKit, then align the character without a second visit.
         if initial || pageIndex != position.page { pdf.go(to: page) }
+        lastSelection = length > 0 ? (position.page, NSRange(location: position.offset, length: length)) : nil
         pdf.currentSelection = selection
         pdf.isHidden = false
         setAccessibilityElement(true)
@@ -141,16 +151,43 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     @objc private func observePage() {
-        guard let onPosition, let owner, let current = try? owner.perform(.read),
+        guard !aligning, let onPosition, let owner, let current = try? owner.perform(.read),
             let index = pageIndex
         else { return }
         // A quick return to the same page also cancels a queued page change.
         onPosition(index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0))
     }
 
+    @objc private func observeSelection() {
+        guard !aligning, !isHiddenOrHasHiddenAncestor, let onSelection,
+            let current = try? owner?.perform(.copy), current.mode == .original,
+            current.revision == pdf.revision, let document = pdf.document, document.allowsCopying
+        else { return }
+        guard let selection = pdf.currentSelection, selection.pages.count == 1,
+            let page = selection.pages.first, document.page(at: current.page.index) === page,
+            selection.numberOfTextRanges(on: page) == 1
+        else {
+            lastSelection = nil
+            return
+        }
+        let range = selection.range(at: 0, on: page)
+        // A delayed notification can describe the same Find highlight after layout.
+        if lastSelection?.page == current.page.index, lastSelection?.range == range { return }
+        lastSelection = (current.page.index, range)
+        // A running header or omitted line has no exact destination in Reader.
+        guard range.length > 0, range.location >= 0, range.length <= page.numberOfCharacters - range.location,
+            current.page.blocks.contains(where: { block in
+                block.fragments.contains { NSLocationInRange(range.location, $0.sourceRange) }
+            })
+        else { return }
+        onSelection(SourcePosition(page: current.page.index, offset: range.location))
+    }
+
     public func clearReading() {
         whenSized = nil
         onPosition = nil
+        onSelection = nil
+        lastSelection = nil
         setAccessibilityElement(false)
         pdf.isHidden = true
         pdf.revision = nil

@@ -7,6 +7,82 @@ import UnboundCore
 @testable import UnboundRendering
 
 @Test @MainActor
+func originalReportsNewMappedSelectionsButIgnoresProgrammaticAlignmentAndRedraw() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let request = OpenPDF(data: ReferenceManual.pdf(.original), mode: .original)
+    try await owner.open(request)
+    let match = try #require(try await owner.find("the two readings"))
+    let current = try await owner.visit(match)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    var positions: [SourcePosition] = []
+    reader.onPosition = { positions.append($0) }
+    reader.onSelection = { positions.append($0) }
+    for scheme in [Scheme.light, .dark] {
+        try reader.display(
+            current.revision, at: match.position, scheme: scheme, selecting: match.utf16Count)
+        reader.layoutSubtreeIfNeeded()
+        reader.displayIfNeeded()
+        #expect(reader.pdf.currentSelection?.string == "the two readings")
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+        #expect(positions.isEmpty)
+    }
+    let page = try #require(reader.pdf.document?.page(at: match.position.page))
+    reader.pdf.clearSelection()
+    // The repeated running header isn't present in the Reader flow.
+    reader.pdf.currentSelection = page.selection(for: NSRange(location: 0, length: 3))
+    reader.pdf.clearSelection()
+    let destination = try #require(try await owner.find("upward arrow"))
+    let range = NSRange(location: destination.position.offset, length: destination.utf16Count)
+    reader.isHidden = true
+    reader.pdf.currentSelection = page.selection(for: range)
+    reader.pdf.clearSelection()
+    reader.isHidden = false
+    #expect(positions.isEmpty)
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(reader.pdf.currentSelection?.string == "upward arrow")
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    #expect(positions == [destination.position])
+    reader.pdf.clearSelection()
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(positions == [destination.position, destination.position])
+}
+
+@Test @MainActor
+func originalNeverPublishesTextPositionsForACopyRestrictedPage() async throws {
+    _ = NSApplication.shared
+    let source = try #require(PDFDocument(data: ReferenceManual.pdf(.original)))
+    let limited = try #require(
+        source.dataRepresentation(options: [
+            PDFDocumentWriteOption.ownerPasswordOption: UUID().uuidString,
+            PDFDocumentWriteOption.userPasswordOption: "",
+            PDFDocumentWriteOption.accessPermissionsOption: NSNumber(value: 0),
+        ]))
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let current = try await owner.open(OpenPDF(data: limited))
+    try #require(!current.summary.allowsCopy && current.mode == .original)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    var positions: [SourcePosition] = []
+    reader.onPosition = { positions.append($0) }
+    reader.onSelection = { positions.append($0) }
+    try reader.display(current.revision, at: current.anchor, scheme: .dark)
+    #expect(throws: ReadingError.invalidPosition) {
+        try reader.display(current.revision, at: current.anchor, scheme: .dark, selecting: 1)
+    }
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    #expect(positions.isEmpty && reader.pdf.currentSelection == nil)
+}
+
+@Test @MainActor
 func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async throws {
     _ = NSApplication.shared
     let owner = WindowSession(scope: .ordinary)
