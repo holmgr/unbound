@@ -59,6 +59,7 @@ extension SourcePDF {
             (0...context.quote.utf16.count).contains(context.offset)
         else { return .missing(section: nil) }
         var matches: [SourcePosition] = []
+        var firstMatchSection: String?
         var contextual: [SourcePosition] = []
         var headings: [SourcePosition] = []
         for index in 0..<summary.pageCount {
@@ -79,7 +80,9 @@ extension SourcePDF {
                     if range.location == NSNotFound { break }
                     let position = block.position(atUTF16: range.location + context.offset)
                     matches.append(position)
-                    if let other = try page.passage(at: position).context,
+                    let other = try page.passage(at: position).context
+                    if matches.count == 1 { firstMatchSection = other?.section }
+                    if let other,
                         context.section == other.section, context.before == other.before,
                         context.after == other.after,
                         context.before != nil || context.after != nil
@@ -95,11 +98,17 @@ extension SourcePDF {
             }
         }
         _ = try await inspect()
+        let missing = PassageMatch.missing(section: headings.count == 1 ? headings.first : nil)
         if matches.count == 1, let first = matches.first, context.quote.count >= 12 {
+            // Deleting one section can make another copy unique. A page break
+            // can hide a heading, so require two known sections to conflict.
+            if let saved = context.section, let firstMatchSection, saved != firstMatchSection {
+                return missing
+            }
             return .exact(first)
         }
         if contextual.count == 1, let first = contextual.first { return .exact(first) }
         if !matches.isEmpty { return .ambiguous(matches) }
-        return .missing(section: headings.count == 1 ? headings.first : nil)
+        return missing
     }
 }
