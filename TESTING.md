@@ -43,7 +43,7 @@ Both modes accept all five names. `test` suppresses file export. `preview` print
 | reader | Welcome, reading, failed open and narrow recovery, eight images |
 | library | Continue Reading and Library at 480, 880 and 1200 points, compact recovery and keyboard return with and without the toolbar, twenty images |
 
-For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Request the relevant native groups for those changes. Record the intended journey, failure, cancellation and recovery observations and any missing evidence. Use the driver or temporary probes to explore uncovered states and turn confirmed defects into deterministic tests.
+For other states use the focused filters below. Keep protected scenes out of capture. Offscreen checks cannot establish keyboard delivery, window placement or composited pixels. Run the relevant native groups locally for those changes. Record the intended journey, failure, cancellation and recovery observations and any missing evidence. Use the driver or temporary probes to explore uncovered states and turn confirmed defects into deterministic tests.
 
 ### CI lanes
 
@@ -51,7 +51,7 @@ Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.y
 
 Only preparation runs in parallel. The harness checks and lint overlap the build sequence, which runs Debug, the SwiftPM driver build and test discovery in order. All three tasks must pass before the single filtered Swift test invocation starts. Driver replay follows a successful Swift run. A failure or interruption stops the remaining work. Run `python3 Tests/Checks/standard.py` to exercise ordering, cancellation, output filtering and result accounting with synthetic commands.
 
-`swift test list` discovers required products and case counts. The standard filter includes every core case and every rendering case except the real 15-second file-drop timeout. It requires the offscreen Find, same-page bookmark removal, offline recovery and Library keyboard return cases. Four capture-free lock checks also cover window concealment, reader text and accessibility, Find editor cleanup and stale Library edits. Missing selections, failed builds and incomplete summaries fail the run. Rendering limits unrelated heavy reader fixtures to eight per process while preserving simultaneous work within each case. Keep the three-second deadline and the independent core limit. The standard suite uses the [complete Debug driver contract](docs/testing/driver.md#scenario-commands). Only complete runs validate the H01–H05 report.
+`swift test list` discovers required products and case counts. The standard filter includes every core case and every rendering case except the real 15-second file-drop timeout. It requires the offscreen Find, same-page bookmark removal, offline recovery and Library keyboard return cases. Four capture-free lock checks also cover window concealment, reader text and accessibility, Find editor cleanup and stale Library edits. Missing selections, failed builds and incomplete summaries fail the run. Rendering limits unrelated heavy reader fixtures to one per active processor and at most eight per process while preserving simultaneous work within each case. Keep the three-second deadline and the independent core limit. The standard suite uses the [complete Debug driver contract](docs/testing/driver.md#scenario-commands). Only complete runs validate the H01–H05 report.
 
 Run [Full verification](.github/workflows/nightly.yml) manually in GitHub Actions on a trusted branch, or run `scripts/verify nightly` locally on a free logged-in display. The command keeps its original name for compatibility. There is no automatic schedule. Before release, dispatch on main and compare the logged checkout SHA with the exact candidate. Require all six lanes, including every native test and all four audits. A missing, skipped, pending or failed lane leaves verification incomplete.
 
@@ -59,7 +59,7 @@ Each lane runs separately in the order below. Failures survive subsequent succes
 
 | Command | Evidence |
 | --- | --- |
-| `scripts/test` | Markdown links, PR policy, selection and redaction controls, strict format, Debug app, package tests and driver with warnings as errors, selected cases and the full Debug driver contract |
+| `scripts/test` | Markdown links, selection and redaction controls, strict format, Debug app, package tests and driver with warnings as errors, selected cases and the full Debug driver contract |
 | `scripts/verify nightly` | All six complete lanes below, including all harness controls, scenes, synthetic survey sandbox, corpus and optimized checks |
 | `scripts/verify core` | Strict format lint, Swift build and test with warnings as errors, CLI integration, personal build source checks, benchmark calculation checks |
 | `scripts/verify app` | Scheme discovery, Debug and optimized DevRelease, test build, profile isolation, 15-second launch check of the isolated UITest app with fatal exceptions and suppressed output, separate raster build, local Release archive and inspection |
@@ -80,26 +80,25 @@ Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock
 
 Use the matching groups locally for native behavior. Combine groups with `scripts/verify ui library,links`. Use `scripts/verify ui all` for startup, app identity or build profiles. It also checks a fresh launch with fatal exceptions using the same UITest product before the native cases. The complete manual run gets this check from the app lane.
 
-| Label | Local group | Expected coverage |
-| --- | --- | --- |
-| `ui: reader` | `reader` | LocalReadingTests, FileEventTests and ordinary WelcomeTests including Settings |
-| `ui: library` | `library` | LibraryTests including the Library and Continue Reading audit, BookmarkTests, RememberedReadingTests and ForgetFileTests |
-| `ui: links` | `links` | LinkEntryTests including the Open URL audit, and LocalUpdateTests |
-| `ui: accessibility` | `accessibility` | All four registered audits, including both Welcome cases |
-| `ui: all` | `all` | Full discovered plan including fixture and pixel controls. Supersedes other groups |
+| Local group | Expected coverage |
+| --- | --- |
+| `reader` | LocalReadingTests, FileEventTests and ordinary WelcomeTests including Settings |
+| `library` | LibraryTests including the Library and Continue Reading audit, BookmarkTests, RememberedReadingTests and ForgetFileTests |
+| `links` | LinkEntryTests including the Open URL audit, and LocalUpdateTests |
+| `accessibility` | All four registered audits, including both Welcome cases |
+| `all` | Full discovered plan including fixture and pixel controls. Supersedes other groups |
 
-During migration only, the [UI workflow](.github/workflows/ui.yml) recomputes the [group union](scripts/ui_groups.py) on PR open, reopen, synchronization and label changes. It checks the current merge SHA and requested selection before scheduling a single hosted Mac and again before accepting results. Removing the last group supersedes outstanding native work without a Mac. An unrelated label leaves both the Mac and standard suite alone. With active groups, its policy job checks the most recent matching request, including its exact successful native job. If the request is missing from the latest 100 runs for this head, verification fails closed. Inspect the merge SHA and selection in Actions. A newer base requires an up-to-date branch and fresh results.
+The [shared selection](scripts/ui_groups.py) validates discovered classes and audit membership. Record the revision and the result of affected local checks. A busy desktop leaves native verification pending. Hosted interactive checks run only during manual full verification, so a regression can first surface after merge.
 
 ### Hosted cutover
 
-Retain `standard (core)` and the existing UI workflow through the migration. The old matrix switch no longer controls App. Do not configure new UI labels or require the temporary UI policy.
+Require **Standard suite** and **App verification** from GitHub Actions on up-to-date PRs including for administrators. Both jobs run on the merge revision and cancel superseded work. Aim for four minutes from PR update to both results, including queueing. Record first-attempt failures and measure the first 20 ordinary runs before changing timeouts or parallelism.
 
-1. Demonstrate **Standard suite** and **App verification** on the same hosted merge revision. Keep both unconditional. Aim for four minutes from PR update to both results, including queueing. Record first-attempt failures and measure the first 20 ordinary runs before changing timeouts or parallelism.
-2. Review the final manual rehearsal and resolve any test failures. Require both named checks from GitHub Actions on up-to-date branches before merging the migration. Retain the PR requirement and administrator enforcement without requiring another approver. Confirm that outstanding checks block the merge and that the latest revision passes.
+For the migration, review the final manual rehearsal and resolve test failures. Confirm both PR jobs pass on the same current merge revision and that outstanding required checks block merging. Preserve the PR requirement with zero additional approvals. See [migration evidence](docs/progress/issue-41.md).
 
 Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound-pages/issues/21).
 
-Use `python3 Tests/Checks/pr_ui.py`, `python3 Tests/Checks/standard.py` and `python3 Tests/Checks/nightly.py` for isolated policy, selection and lane failure controls.
+Run `python3 Tests/Checks/standard.py`, `python3 Tests/Checks/nightly.py` and `python3 Tests/Checks/window_tests.py` for suite selection, lane accounting and native inventory controls.
 
 ### Native desktop coordination
 
@@ -201,7 +200,7 @@ Maintain one local entry point per CI lane. Keep display-dependent tests on a lo
 | Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, View Update, rollback, ambiguous bookmarks and note recovery. Verify background work cannot move the viewport. |
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
 | UI or interaction | XCUITest critical paths, accessibility audits and visual comparisons on a pinned runner. Inspect the changed states in the running app. Only ordinary fixtures may be captured. Private rules below take precedence. |
-| Before review | Run `scripts/test`, including integration and end-to-end checks on a small corpus. Require current standard and app results. Record focused native checks and keep the temporary hosted gates through cutover. Check the cumulative diff and commit history. |
+| Before review | Run `scripts/test`, including integration and end-to-end checks on a small corpus. Require current standard and app results. Record focused native checks. Check the cumulative diff and commit history. |
 | Before release | Run the complete suite with `scripts/verify nightly`, including full corpus, restarts, interruption recovery and independent sanitizer builds. Separately run seeded stress trials, large manuals, repeated refresh and release performance measurements on reference hardware. Keep trusted TLS, hardware authentication, signing, manual accessibility and release journeys separate. See [issue 22](https://github.com/holmgr/unbound-pages/issues/22) and [issue 38](https://github.com/holmgr/unbound-pages/issues/38). |
 | Release candidate | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping export, read sample EPUBs in Apple Books and a second reader. |
 

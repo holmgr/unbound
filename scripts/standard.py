@@ -108,7 +108,7 @@ def driver_contracts():
 
 
 def controls():
-    for script in ("scripts/check-markdown.py", "Tests/Checks/pr_ui.py", "Tests/Checks/standard.py",
+    for script in ("scripts/check-markdown.py", "Tests/Checks/standard.py",
                    "Tests/Checks/test_output.py"):
         run(["python3", script]).check_returncode()
 

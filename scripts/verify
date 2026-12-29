@@ -52,7 +52,6 @@ case "${1:-}" in
         ;;
     core)
         python3 Tests/Checks/nightly.py
-        python3 Tests/Checks/pr_ui.py
         python3 Tests/Checks/standard.py
         python3 Tests/Checks/desktop.py
         python3 Tests/Checks/window_tests.py

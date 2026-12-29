@@ -110,7 +110,7 @@ class StandardSchedule(unittest.TestCase):
         for name in (".xcode-version", "scripts/test", "scripts/verify", "scripts/standard.py"):
             shutil.copy(ROOT / name, root / name)
         self.env = dict(os.environ, PATH=work.name + ":" + os.environ["PATH"])
-        for name in ("scripts/check-markdown.py", "Tests/Checks/pr_ui.py", "Tests/Checks/standard.py",
+        for name in ("scripts/check-markdown.py", "Tests/Checks/standard.py",
                      "Tests/Checks/test_output.py"):
             (root / name).write_text("from pathlib import Path\nPath(Path(__file__).name + '.done').touch()\n")
         (root / "Tests/Driver/contract.py").write_text("""
@@ -151,7 +151,7 @@ UnboundRenderingTests.newCase()
 EOF
 """)
         self.stub("scripts/test-swift", f"""
-for marker in listed compiled lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
+for marker in listed compiled lint-done check-markdown.py.done standard.py.done test_output.py.done
 do test -f "$marker"; done
 touch testing
 for n in 1 1 {len(scenes)}; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
