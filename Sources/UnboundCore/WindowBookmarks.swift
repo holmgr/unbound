@@ -29,7 +29,7 @@ package struct UnsavedBookmark: Error {
     private var session: WindowSession { display.session }
     private var pending: BookmarkEdit?
     private var consent: (passage: Passage, warning: CatalogDatabase.SealedWarning?)?
-    private var excerpts: [UUID: String] = [:]
+    private var excerpts: [UUID: BookmarkExcerpt] = [:]
     @ObservationIgnored private var reloadOnBack = false
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -161,7 +161,7 @@ package struct UnsavedBookmark: Error {
 
     public func excerpt(for entry: PersonalBookmark) -> String? {
         guard id != nil, entry.opening == session.installedOpening, entry.position != nil else { return nil }
-        return excerpts[entry.id]
+        return excerpts[entry.id]?.visible
     }
 
     public func clearFeedback(_ token: UUID) {

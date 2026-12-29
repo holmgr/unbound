@@ -24,6 +24,18 @@ public struct PersonalBookmark: Sendable, Identifiable {
     }
 }
 
+/// A panel can show a passage saved on an earlier revision. Both that
+/// source and the displayed copy must still permit quoted text.
+struct BookmarkExcerpt: Sendable {
+    fileprivate let text: String
+    fileprivate let displayed: ListingLifetime?
+    fileprivate let source: ListingLifetime?
+
+    var visible: String? {
+        displayed?.isCurrent != false && source?.isCurrent != false ? text : nil
+    }
+}
+
 struct BookmarkAccess: Sendable {
     let opening: UUID
     let permit: SessionPermit
@@ -122,15 +134,26 @@ extension WindowSession {
 }
 
 extension LibraryStore {
-    func bookmarkRows(_ access: BookmarkAccess) throws -> (rows: [PersonalBookmark], excerpts: [UUID: String])
+    func bookmarkRows(_ access: BookmarkAccess) throws
+        -> (rows: [PersonalBookmark], excerpts: [UUID: BookmarkExcerpt])
     {
         try CatalogDatabase.transaction(files, .read, permit: access.permit) { db in
             let loaded = try access.read(db)
-            var captions: [UUID: String] = [:]
+            // Register while the store still serializes the catalog read.
+            func lifetime(_ revision: UUID) -> ListingLifetime? {
+                guard access.digest == nil else { return nil }
+                return changes.readingLifetime(for: access.document, revision: revision)
+            }
+            let displayed = lifetime(access.revision)
+            var captions: [UUID: BookmarkExcerpt] = [:]
             let rows = loaded.set.entries.map { entry in
                 if loaded.text, let quote = entry.passage.quote {
                     let line = quote.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-                    if !line.isEmpty { captions[entry.id] = line }
+                    if !line.isEmpty {
+                        captions[entry.id] = BookmarkExcerpt(
+                            text: line, displayed: displayed,
+                            source: entry.revision == access.revision ? nil : lifetime(entry.revision))
+                    }
                 }
                 return PersonalBookmark(entry, access: access)
             }

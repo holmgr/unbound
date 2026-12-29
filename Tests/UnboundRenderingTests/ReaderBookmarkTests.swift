@@ -278,3 +278,89 @@ func readerBookmarkCommitStillRefreshesOtherReadersWhenTheWriterLocks(confirming
     #expect(observer.display.focus?.id == focus.id && observer.bookmarks.id == token)
     #expect(observer.bookmarks.visit(entry, from: token) == nil)
 }
+
+private enum BookmarkRestriction: CaseIterable, Sendable {
+    case displayed, earlier, validation
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], BookmarkRestriction.allCases) @MainActor
+private func publisherWithdrawalTakesEffectInAnOpenBookmarkPanel(
+    scope: Protection, restriction: BookmarkRestriction
+) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let recorded = AsyncStream.makeStream(of: StorageCheckpoint.self)
+    let resume = DispatchSemaphore(value: 0)
+    let checkpoint: StorageCheckpoint =
+        restriction == .validation ? .authorizedRestriction : .journaledWithdrawal
+    let store = LibraryStore(
+        root: directory, scope: scope, now: { Date() },
+        checkpoint: { point in
+            guard point == checkpoint else { return }
+            recorded.continuation.yield(point)
+            #expect(resume.wait(timeout: .now() + 5) == .success)
+        })
+    var responses: [LocalPublisher.Reply] = [
+        .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original))
+    ]
+    if restriction == .earlier {
+        responses.append(.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)))
+        responses.append(
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original)))
+    } else {
+        responses.append(
+            .init(304, headers: ["Cache-Control": restriction == .validation ? "no-cache" : "no-store"]))
+    }
+    let server = try await ReaderFixture.publisher(responses)
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let reader = ReaderWindow(
+        session: WindowSession(scope: scope, authenticator: BookmarkOwner()), client: client)
+    defer { reader.close() }
+    if scope == .protected { try await reader.session.unlock() }
+    let draft = try #require(reader.enterLink("https://manuals.example.com/current"))
+    try draft.choose(.manualOnly)
+    try await #require(reader.submitLink(draft)).value
+    try await reader.display.go(to: 1)
+    let focus = try #require(reader.display.focus)
+    try await reader.display.follow(SourcePosition(page: 1, offset: 334), from: focus)
+    try await #require(reader.addBookmark()).value
+    if restriction == .earlier {
+        await reader.link.inspect()?.value
+        try await #require(reader.link.check()).value
+        let update = try #require(reader.versions.update)
+        try await #require(reader.acceptUpdate(update)).value
+        try #require(reader.display.reading?.revision == update.id)
+        try await #require(reader.addBookmark()).value
+    }
+    try await #require(reader.link.inspect()).value
+    let reading = try #require(reader.display.reading)
+    try await #require(reader.showBookmarks()).value
+    let panel = reader.bookmarks
+    let current = try #require(panel.entries.first { $0.isCurrentVersion })
+    let original = try #require(panel.entries.first { restriction != .earlier || !$0.isCurrentVersion })
+    try #require(panel.excerpt(for: original) != nil && panel.excerpt(for: current) != nil)
+    try #require(reader.allowsBookmarksOnDisplayedVersion && reader.link.item?.canPin == true)
+
+    let change = Task {
+        defer { recorded.continuation.finish() }
+        _ = try await client.check(reading.document, permit: reader.session.permit())
+    }
+    defer { change.cancel() }
+    var seen = 0
+    for await _ in recorded.stream {
+        defer { resume.signal() }
+        seen += 1
+        #expect(panel.excerpt(for: original) == nil)
+        #expect((panel.excerpt(for: current) != nil) == (restriction == .earlier))
+        #expect(original.position == SourcePosition(page: 1, offset: 334))
+        #expect(reader.display.reading?.anchor == reading.anchor)
+        #expect(panel.state == .ready)
+    }
+    try await change.value
+    #expect(seen == 1)
+    try await #require(reader.link.inspect()).value
+    #expect(reader.allowsBookmarksOnDisplayedVersion == (restriction != .displayed))
+    #expect(panel.excerpt(for: original) == nil)
+    #expect(server.requests.count == responses.count)
+}
