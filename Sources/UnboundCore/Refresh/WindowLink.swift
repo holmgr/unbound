@@ -5,10 +5,22 @@ import Observation
 public final class WindowLink: ReadingSurface {
     public var scope: Protection { session.scope }
     public enum Status: Equatable { case inactive, inspecting, ready, temporary, unavailable }
-    public private(set) var status = Status.inactive
-    public private(set) var item: LibraryItem?
-    public private(set) var onlineUpdate: OnlineUpdate?
-    public private(set) var choices: [RevisionChoice] = []
+    private struct Inspection {
+        let lifetime: ListingLifetime
+        let item: LibraryItem
+        let onlineUpdate: OnlineUpdate?
+        let choices: [RevisionChoice]
+    }
+    private var phase = Status.inactive
+    private var inspection: Inspection?
+    private var published: Inspection? {
+        guard let inspection, inspection.lifetime.isCurrent else { return nil }
+        return inspection
+    }
+    public var status: Status { phase == .ready && published == nil ? .inspecting : phase }
+    public var item: LibraryItem? { published?.item }
+    public var onlineUpdate: OnlineUpdate? { published?.onlineUpdate }
+    public var choices: [RevisionChoice] { published?.choices ?? [] }
     public private(set) var host: String?
 
     public enum Setting: Sendable {
@@ -153,7 +165,7 @@ public final class WindowLink: ReadingSurface {
         // assurances now without launching a second integrity scan.
         if (isChecking || isSavingSetting) && inspecting == nil {
             resetInspection()
-            status = .inspecting
+            phase = .inspecting
         } else {
             inspect()
         }
@@ -196,11 +208,11 @@ public final class WindowLink: ReadingSurface {
             (try? session.bind(self, to: reading.revision)) != nil
         else { return nil }
         if reading.origin == .onlineOnly {
-            status = .temporary
+            phase = .temporary
             host = temporaryHost
             return nil
         }
-        status = .inspecting
+        phase = .inspecting
         return inspect(checkAfter: afterOpen && reading.reopenedOffline)
     }
 
@@ -213,12 +225,17 @@ public final class WindowLink: ReadingSurface {
             let grant = try? session.permit()
         else { return nil }
         resetInspection()
-        status = .inspecting
+        phase = .inspecting
         let request = current
         let work = Task { [weak self] in
             guard let self, self.current == request else { return }
             defer { if self.current == request { self.inspecting = nil } }
             do {
+                // Register before the first suspension. A restriction can land
+                // between any of the store reads, including the final return.
+                let reading = try self.session.perform(.inspect)
+                let lifetime = client.store.changes.readingLifetime(
+                    for: reading.document, revision: reading.revision)
                 let item = try await self.session.linkedItem(in: client.store)
                 try Task.checkCancellation()
                 let choices = try await self.session.revisionChoices(in: client.store)
@@ -228,17 +245,16 @@ public final class WindowLink: ReadingSurface {
                 let now = client.store.now()
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
                 if item.reuse == .onlineOnly { self.display.progress.clearReading() }
-                self.item = item
+                self.inspection = Inspection(
+                    lifetime: lifetime, item: item, onlineUpdate: online, choices: choices)
                 self.failure = item.lastFailure
                 self.host = item.host
-                self.choices = choices
-                self.onlineUpdate = online
-                self.status = .ready
+                self.phase = .ready
                 self.scheduleExpiry(after: now, request: request)
                 if checkAfter { _ = self.startCheck(onOpen: true) }
             } catch {
                 guard self.current == request, (try? self.session.validate(grant)) != nil else { return }
-                self.status = .unavailable
+                self.phase = .unavailable
             }
         }
         inspecting = work
@@ -265,9 +281,7 @@ public final class WindowLink: ReadingSurface {
         inspecting = nil
         expiry?.cancel()
         expiry = nil
-        item = nil
-        choices = []
-        onlineUpdate = nil
+        inspection = nil
     }
 
     public func clearReading() {
@@ -282,6 +296,6 @@ public final class WindowLink: ReadingSurface {
         failure = nil
         resetInspection()
         host = nil
-        status = .inactive
+        phase = .inactive
     }
 }

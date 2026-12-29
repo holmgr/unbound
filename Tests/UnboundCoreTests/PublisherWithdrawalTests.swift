@@ -17,6 +17,21 @@ private func cachedRow(in store: LibraryStore, permit: SessionPermit) async thro
     return (row, inspection.item, cover)
 }
 
+@MainActor private func displayedLink(in session: WindowSession, using client: LinkedLibrary) async throws
+    -> (ReadingPresentation, WindowLink, LibraryItem)
+{
+    let display = ReadingPresentation(session: session)
+    try await display.presentCurrent()
+    let link = WindowLink(display: display, client: client)
+    try await #require(link.attach()).value
+    let item = try #require(link.item)
+    let ready =
+        link.status == .ready && item.reuse == .offline && item.revision == display.reading?.revision
+        && display.slice?.revision == item.revision
+    try #require(ready)
+    return (display, link, item)
+}
+
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], ["no-store", "no-cache"]) @MainActor
 func restrictingADifferentRevisionLeavesTheReadableDefaultAvailable(scope: Protection, policy: String)
     async throws
@@ -55,13 +70,16 @@ func noStoreRevokesCachedRowsBeforePublisherNotification(scope: Protection, stat
     let owner = StorageOwner()
     let reader = WindowSession(scope: scope, authenticator: owner)
     let peer = WindowSession(scope: scope, authenticator: owner)
+    let other = WindowSession(scope: scope, authenticator: owner)
     defer {
         reader.close()
         peer.close()
+        other.close()
     }
     if scope == .protected {
         try await reader.unlock()
         try await peer.unlock()
+        try await other.unlock()
     }
     let server = try await LocalPublisher.start([
         .manual(.original, policy: "max-age=600", etag: "\"a\""),
@@ -75,7 +93,20 @@ func noStoreRevokesCachedRowsBeforePublisherNotification(scope: Protection, stat
     let opened = try await reader.openLink(link, using: client).reading
     try await store.save(reader.captureProgress(.focusedNavigation))
     let observer = try peer.permit()
+    _ = try await store.pin(opened.document, enabled: true, permit: observer)
     let (row, item, cover) = try await cachedRow(in: store, permit: observer)
+    try await peer.openSaved(opened.document, from: store)
+    let position = SourcePosition(page: 1, offset: 334)
+    try await peer.showPage(1, at: position)
+    let (display, monitor, pinned) = try await displayedLink(in: peer, using: client)
+    let (_, source, original) = try await displayedLink(in: reader, using: client)
+    try #require(pinned.isFresh && pinned.lastFailure == nil && pinned.isPinned && pinned.canPin)
+    try #require(pinned.revision == opened.revision && pinned.updates == .automatic && original.isPinned)
+    let extra = try await store.saveTestManual(
+        .original, response: dates.response("max-age=600"), permit: other.permit()
+    ).item
+    try await other.openSaved(extra.id, from: store)
+    let (_, unrelated, _) = try await displayedLink(in: other, using: client)
 
     let check = Task {
         defer { recorded.continuation.finish() }
@@ -87,7 +118,7 @@ func noStoreRevokesCachedRowsBeforePublisherNotification(scope: Protection, stat
         defer { resume.signal() }
         observed.append(point)
         // The journal already governs new reads, even if the catalog write fails.
-        // The store is still busy. Read only the peer's already published values.
+        // The store is still busy. Do not await storage or trigger another inspection.
         try peer.validate(observer)
         let showsImage = cover.image != nil
         let showsCount = cover.pageCount != nil
@@ -97,16 +128,82 @@ func noStoreRevokesCachedRowsBeforePublisherNotification(scope: Protection, stat
         #expect(!showsCount)
         #expect(!showsTitle)
         #expect(!showsPosition)
+        let current = try peer.perform(.read)
+        #expect(current.revision == opened.revision && current.anchor == position)
+        #expect(display.slice?.revision == opened.revision && display.reading?.anchor == position)
+        #expect(unrelated.status == .ready && unrelated.item?.revision == extra.revision)
+        #expect(unrelated.item?.reuse == .offline && unrelated.item?.canPin == true)
+        let visible = monitor.item
+        let withdrawn = visible == nil || visible?.reuse == .onlineOnly
+        let offersPin = visible?.isPinned == true || visible?.canPin == true
+        let canCheck = monitor.canCheck
+        #expect(monitor.status == .inspecting)
+        #expect(withdrawn)
+        #expect(!offersPin)
+        #expect(!canCheck)
+        if point == .recordedOnlinePolicy {
+            // Separate windows so one pending setting cannot mask acceptance of the other.
+            let acceptedPin = source.change(.pin(false), for: original) != nil
+            let acceptedSchedule = monitor.change(.updates(.manualOnly), for: pinned) != nil
+            #expect(!acceptedPin)
+            #expect(!acceptedSchedule)
+        }
     }
     #expect(try await check.value == .onlineOnly)
     #expect(observed == [.journaledWithdrawal, .recordedOnlinePolicy])
+    _ = await source.finishSetting()
+    _ = await monitor.finishSetting()
+    try await #require(monitor.inspect()).value
+    #expect(monitor.status == .ready && monitor.item?.reuse == .onlineOnly)
+    #expect(try peer.perform(.read).anchor == position && display.reading?.revision == opened.revision)
     let matched = server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"a\""
     #expect(matched)
     let withdrawn = cover.image == nil && cover.pageCount == nil && row.title == nil && row.position == nil
     #expect(withdrawn)
     let unchanged = try reader.perform(.read).revision == opened.revision
     #expect(unchanged)
-    #expect(try await store.item(opened.document, permit: observer).reuse == .onlineOnly)
+    let stored = try await store.item(opened.document, permit: observer)
+    #expect(stored.reuse == .onlineOnly && !stored.pinRequested)
+    #expect(stored.updates == .automatic)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func noStoreWithdrawsTheDisplayedOlderCopyWithoutUnpinningTheNewDefault(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope, policy: "max-age=600")
+    defer { p.close() }
+    let prior = try await p.manager.openSaved(p.first.id, from: p.store)
+    let newer = try await p.publish(.inserted)
+    _ = try await p.store.pin(p.first.id, enabled: true, permit: p.permit)
+    let server = try await LocalPublisher.start([
+        .init(302, headers: ["Location": "https://cdn.example.com/guide.pdf"]),
+        .manual(.original, policy: "no-store"),
+    ])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    let (display, older, saved) = try await displayedLink(in: p.manager, using: client)
+    let (_, latest, pinned) = try await displayedLink(in: p.reader, using: client)
+    try #require(saved.revision == prior.revision && saved.defaultRevision == newer && !saved.isPinned)
+    try #require(pinned.revision == newer && pinned.isPinned && saved.updates == .automatic)
+    let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.reader.permit())
+    defer { attempt.activity.finish() }
+    // The policy has committed, but check() has not delivered the change to either reader.
+    let delivery = try await client.request(attempt, conditional: true, automatic: false, progress: { _ in })
+    try #require(delivery.result == .onlineOnly)
+    let withdrawn = older.item == nil || older.item?.reuse == .onlineOnly
+    #expect(withdrawn)
+    #expect(latest.status == .ready && latest.item?.revision == newer)
+    #expect(latest.item?.isPinned == true && latest.item?.reuse == .offline)
+    #expect(try p.manager.perform(.read).revision == prior.revision)
+    #expect(display.slice?.revision == prior.revision && display.reading?.anchor == prior.anchor)
+    let acceptedSchedule = older.change(.updates(.manualOnly), for: saved) != nil
+    #expect(!acceptedSchedule)
+    _ = await older.finishSetting()
+    try await #require(older.inspect()).value
+    #expect(older.item?.reuse == .onlineOnly && older.item?.revision == prior.revision)
+    let current = try await p.store.item(p.first.id, permit: p.permit)
+    #expect(current.isPinned && current.revision == newer)
+    #expect(current.updates == .automatic)
+    #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"v1\""])
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [304, 200]) @MainActor
@@ -123,6 +220,8 @@ func revalidationRevokesCachedRowsBeforePublisherNotification(scope: Protection,
     ])
     defer { server.stop() }
     let client = LinkedLibrary(store: p.store, route: server.route)
+    let (display, monitor, original) = try await displayedLink(in: p.reader, using: client)
+    try #require(original.canPin && monitor.canCheck)
     let attempt = try await p.store.prepareRefresh(row.id, permit: p.reader.permit())
     defer { attempt.activity.finish() }
     // Stop exactly where check() regains control, before it notifies the main actor.
@@ -133,6 +232,11 @@ func revalidationRevokesCachedRowsBeforePublisherNotification(scope: Protection,
     let metadataHidden = row.title == nil && row.position(verifiedBy: item) == nil
     #expect(artworkHidden)
     #expect(metadataHidden)
+    #expect(monitor.status == .inspecting && monitor.item == nil && !monitor.canCheck)
+    #expect(display.reading?.revision == original.revision && display.reading?.anchor.page == 1)
+    try await #require(monitor.inspect()).value
+    #expect(monitor.status == .ready && monitor.item?.reuse == .connectionRequired)
+    #expect(monitor.item?.canPin == false && server.requests.count == 2)
     let latest = try #require(try await p.store.linkedItems(permit: p.permit).first)
     let fresh = try await p.store.inspectPreview(latest, permit: p.permit)
     let restricted =

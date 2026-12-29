@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// One listing generation per document and store. A policy or body change
+/// One generation for a listing or a displayed revision. A policy or body change
 /// withdraws already published values before a window starts its next read.
 /// A generation carries no document data or grant.
 @Observable package final class ListingLifetime: Sendable {
@@ -40,6 +40,12 @@ extension ListingLifetime: ReadingSurface {
     nonisolated init() {}
     let warnings = WarningWrites()
     private nonisolated let listings = OSAllocatedUnfairLock(initialState: [UUID: ListingLifetime]())
+    private struct Reading: Sendable {
+        let document: UUID
+        let revision: UUID
+        weak var lifetime: ListingLifetime?
+    }
+    private nonisolated let readings = OSAllocatedUnfairLock(initialState: [Reading]())
     @ObservationIgnored private lazy var sessions = NSHashTable<WindowSession>.weakObjects()
     private var localRemovals = Set<UUID>()
 
@@ -63,13 +69,46 @@ extension ListingLifetime: ReadingSurface {
         prior?.clearReading()
     }
 
+    // A window can still display A after B becomes the Library default.
+    // Only the windows themselves retain these revision-specific observations.
+    nonisolated func readingLifetime(for document: UUID, revision: UUID) -> ListingLifetime {
+        readings.withLock { entries in
+            entries.removeAll { $0.lifetime == nil }
+            if let current = entries.first(where: { $0.document == document && $0.revision == revision })?
+                .lifetime
+            {
+                return current
+            }
+            let lifetime = ListingLifetime()
+            entries.append(Reading(document: document, revision: revision, lifetime: lifetime))
+            return lifetime
+        }
+    }
+
     /// The policy journal can deny reuse before the catalog commit and
     /// cleanup finish. Withdraw access synchronously, without calling a UI
     /// observer from the store or holding the registry lock across a callback.
-    nonisolated func restrictListing(_ document: UUID) {
-        guard let prior = listings.withLock({ $0.removeValue(forKey: document) }) else { return }
-        prior.withdraw()
-        Task { @MainActor in prior.clearReading() }
+    nonisolated func restrictReuse(of revisions: [UUID], in record: StoredDocument) {
+        var prior = readings.withLock { entries in
+            var affected: [ListingLifetime] = []
+            entries.removeAll { entry in
+                guard let lifetime = entry.lifetime else { return true }
+                guard entry.document == record.id, revisions.contains(entry.revision) else { return false }
+                affected.append(lifetime)
+                return true
+            }
+            return affected
+        }
+        if revisions.contains(record.defaultRevision),
+            let listing = listings.withLock({ $0.removeValue(forKey: record.id) })
+        {
+            prior.append(listing)
+        }
+        guard !prior.isEmpty else { return }
+        for lifetime in prior { lifetime.withdraw() }
+        Task { @MainActor [prior] in
+            for lifetime in prior { lifetime.clearReading() }
+        }
     }
 
     package func observe(_ observer: any LibraryObserver) {

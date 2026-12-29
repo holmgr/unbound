@@ -61,8 +61,8 @@ func windowLinkSettingsPersistOnlyAcknowledgedChangesAndRejectReplayedControls()
     #expect(server.requests.isEmpty)
 }
 
-@Test(.libraryFixture) @MainActor
-func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() async throws {
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin(sameStore: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let dates = TestDates()
@@ -79,13 +79,23 @@ func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() asy
     let link = WindowLink(display: display, client: LinkedLibrary(store: store))
     await link.attach()?.value
     let first = try #require(link.item)
-    let attempt = try await store.prepareRefresh(initial.id, permit: grant)
-    _ = try await store.validateFixture(
+    // A separate store shares the catalog but cannot signal the window.
+    // Keep the storage-level stale-control check independent of observation.
+    let writer = sameStore ? store : LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let attempt = try await writer.prepareRefresh(initial.id, permit: grant)
+    _ = try await writer.validateFixture(
         attempt, dates: dates, headers: ["Cache-Control": "must-revalidate, max-age=120"])
-    let action = try #require(link.change(.pin(true), for: first))
-    await action.value
+    if sameStore {
+        #expect(link.status == .inspecting && link.item == nil && !link.canCheck)
+        #expect(link.change(.pin(true), for: first) == nil)
+        try await #require(link.inspect()).value
+    } else {
+        let action = try #require(link.change(.pin(true), for: first))
+        await action.value
+        #expect(link.settingFailure == .changed)
+    }
     let revised = try #require(link.item)
-    #expect(link.settingFailure == .changed && !revised.pinRequested)
+    #expect(!revised.pinRequested)
     #expect(revised.reuse == .offlineUntil(dates.now.addingTimeInterval(120)))
     let retry = try #require(link.change(.pin(true), for: revised))
     await retry.value

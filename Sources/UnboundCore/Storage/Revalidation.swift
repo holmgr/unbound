@@ -69,7 +69,7 @@ extension CatalogDatabase {
             guard record.policyReservation == attempt.id, record.refreshID == nil else {
                 throw ReadingError.stale
             }
-            if limited.contains(record.defaultRevision) { changes.restrictListing(record.id) }
+            changes.restrictReuse(of: limited, in: record)
             _ = policies.restrict(.requiresValidation(limited), for: attempt.id, checkpoint: checkpoint)
         }
         try save(record)
