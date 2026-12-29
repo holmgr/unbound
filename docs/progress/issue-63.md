@@ -126,3 +126,30 @@ done
 - [Export experiment](https://github.com/holmgr/unbound/issues/74) · `t3/test-safe-pdf-export-in-isolation`, `434a2fb38336a2b8964d6f7d0ce57c7e3a776bd4`, log `docs/progress/issue-74.md`. Independent review requested descriptor retention, pathname checks and independent edition and input verification. Replayed `python3 Research/Export/check.py` from an isolated export. Six groups passed including 10 ordinary trials, 15 interruption points, 12 private failure paths and 13 comparisons. The reviewer found no new blocker to the scoped experiment. An identical replacement between cloning and first open cannot prove continuous identity. Keep the managed original. No claim of atomic visibility, protected recovery, durability or live Save panel access.
 
 Strict Swift lint passed on both extracted probes with the repository’s `.swift-format` configuration. Neither experiment clears a release or privacy gate.
+
+## 29 December 2026 · M4 consent and passage review
+
+Independent review of `b382985` retained four findings. Same Mac and isolated inputs as the baseline. Local changes only.
+
+- **R2 · queued consent failed.** At `61904e2` a check from another window superseded a waiting decision. All 12 combinations of saved update, displayed update or reconnect, ordinary or protected, and stored or online-only replacement made an extra request. Six cases also recorded a failed attempt. `9b137b4` checks the selected revision, generation and saved reading in the transaction that reserves the request. An explicit transfer still requests a response. Added a moved-position control. All 99 focused tests passed on repeat, including the control that requires a separate response for an unchanged publisher. [The initial connection failures](issue-31.md#29-december-2026--connection-creation-without-publisher-admission) remain open.
+- **R4 · page boundaries failed.** A surviving duplicate with one contradictory neighbor could take over a position. The isolated regression reported 26 issues, then a quoted heading could support itself. `90754e6` and `1b947b2` require independent support for the lone conflicting neighbor. A real edit may now require a choice. Missing context alone remains compatible with a unique quote. Tests include linked defaults, local replacement, bookmark identity and restoration. Passed 76 then 77 focused tests and all five passage scenarios after each step.
+- **R2 · deadlines failed.** Six issues in the two expired-version paths and three in the ordinary scene. `dda51a0` checks the earliest offline deadline and reinspects locally after expiry, wake or clock changes. The update can become Verify and View Update and the next eligible previous version can still be used. Passed 79 focused checks. Inspected ordinary Light and Dark previews of the update before and after expiry and the expired previous version. The deadline, actions and saved position fit the narrow panel.
+- **R2 · peer changes failed.** Eight issues in four combinations of budget eviction or matching online-only bytes and ordinary or protected access. `69f4549` withdraws old actions on notification and repeats the local inspection with the window’s own authorization. Passed 139 focused tests including the new four cases.
+- **R2 · renewed access.** The ordinary scene at `69f4549` reported a storage failure in both appearances after a peer renewed the saved copy. `25b98eb` explains the change and waits for Try Again. Both new checks passed, then 68 focused tests. Repeated reinspection, cancellation, private lock and removal leave no old actions. Inspected both ordinary appearances. Three publisher responses remain three after the local reopen.
+- **Passed locally.** Strict format lint and staged diff checks. The five linked driver scenarios passed after each R2 correction. Ordinary snapshots only, under ignored `.build/OrdinaryScene/`. Test logs under `.build/M4/` include `queue-parallel-2.log`, `passage-heading.log`, `availability-broad.log`, `availability-peer-broad2.log` and `availability-renew-broad.log`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedReviewTests|SavedUpdateTests|SavedActivationTests|ReaderReconnectTests|ReaderRevisionTests|SavedLinkSceneTests|ReaderWindowTests|OnlineOpeningTests|RevisionActivationTests|RevisionChoiceTests|DownloadRetentionTests|LinkRemovalTests|WindowLinkTests|LinkedListTests|OnlineCheckTests|PolicyRevocationTests|LinkManagementSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedLinkSceneTests|ReaderReconnectTests|SavedReviewTests|RecoveryNoticeTests|ReaderWindowTests|WindowRecoveryTests|LinkRemovalTests|OnlineOpeningTests'
+UNBOUND_ORDINARY_PREVIEWS=1 UNBOUND_PREVIEW_RUN="$(uuidgen | tr '[:upper:]' '[:lower:]')" scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneOfflineRecovery'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart linked-storage linked-online policy-restart
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+**Pending.** Requested independent re-review at `25b98eb`. These checks do not establish native event timing, signed upgrade, live accessibility, real authentication or performance on reference hardware.
