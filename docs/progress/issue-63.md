@@ -153,3 +153,32 @@ done
 ```
 
 **Pending.** Requested independent re-review at `25b98eb`. These checks do not establish native event timing, signed upgrade, live accessibility, real authentication or performance on reference hardware.
+
+## 29 December 2026 · M4 retry and Original selection review
+
+Independent review at `b42690a` found four remaining races. Retested with disposable inputs on the same Mac. No changes to the catalog format or file grants.
+
+- **R1 · forgotten direct match.** Six failed assertions in isolation. After a successful identity lookup for A, a failed write to displayed B could leave A available as a temporary open on Retry even after another window forgot A. `0143ed9` carries the matched identity and listing lifetime into the pending request. A fresh explicit selection without a saved match still works. Passed 132 focused tests. The narrow interval from lookup to callback was guarded but was not separately suspended.
+- **R1 · two failed writes.** Eight issues, then 18 with the explicit discard control. `f5f1596` restarts failed progress after the bookmark is saved or discarded. Recovery keeps B open and reopening checks the retained edits. Passed 202 focused tests. Both regressions passed five repeated runs in isolation. Both commits passed all five local and private scenarios.
+- **R1 · recovery prompt.** The new scene reported four issues before `543fdb1`. The message now describes the remaining edit after the destination is forgotten. Passed 30 focused tests and the bookmarks, local restart and private removal scenarios. Inspected all 12 ordinary bookmark images including the revised message, removal confirmation and increased contrast in Light and Dark.
+- **R3 · Original.** A deferred return from a diagram could replace a new selection (eight failed assertions) or the session could ignore selection on a visible adjacent page (seven). `c130c05` and `a1c04c6` reserve the reader’s navigation intent before extraction. A later turn, lock or superseding input invalidates older callbacks. Same-page selection stays synchronous. The first step passed 138 integrated tests. The second passed all 128 checks outside the bookmark scenes and six sensitive cases on five runs. Both passed reader smoke, local restart, bookmarks and private lock. Inspected eight ordinary reader previews in both appearances. The narrow recovery message wraps without covering controls.
+- **Failed observation retained.** One failure in 139 tests at `a1c04c6`. In isolation both appearances reached the bookmark panel dismissal before Retry had finished flushing and clearing the problem. Splitting the assertion reproduced only the lingering problem. The original document, idle opener and persisted bookmark all passed. `0af7878` now waits for problem clearance within the same three-second limit and also requires Retry to disappear. Both appearances passed six repeat runs and all 139 integrated tests passed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderRestorationTests|ReaderRequestTests|ReaderWindowTests|FileRemovalTests|ReaderBookmarkTests|OpeningNavigationTests|WindowProgressTests|LocalFileTests|LocalBookmarkTests|LocalMonitorTests|RememberedFileTests|LocalProgressTests|SavedReplacementTests|RememberedReplacementTests|LocalReplacementTests|RelinkTests|LibraryChangesTests|LocalReviewTests|ForgetLocalTests|ForgetWindowTests|SavedReviewTests|ReaderReconnectTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderRestorationTests|ReaderRequestTests|ReaderWindowTests|FileRemovalTests|ReaderBookmarkTests|OpeningNavigationTests|WindowProgressTests|LocalFileTests|LocalBookmarkTests|LocalMonitorTests|RememberedFileTests|LocalProgressTests|SavedReplacementTests|RememberedReplacementTests|LocalReplacementTests|RelinkTests|LibraryChangesTests|LocalReviewTests|ForgetLocalTests|ForgetWindowTests|WindowSessionTests|PrivateReaderTests|WindowBookmarksTests|WindowReadingTests|ReaderClosingTests|ReaderRevisionTests|RecoveryNoticeTests|PersonalBookmarkTests|WindowRecoveryTests|CatalogPressureTests|ReadingHistoryTests|WindowProtectionTests|ReaderReconnectTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneBookmarksStopPromising|ordinarySceneBookmarksResumeABlocked|ReaderRetentionTests|ReaderBookmarkTests|ForgetWindowTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)|ReaderWarningTests|SourcePDFTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|WindowReadingTests|BookmarkSceneTests|ReaderRevisionTests|DocumentLifetimeTests'
+scripts/test-swift --skip-build --filter 'selectingOnTheNotebookPageBeforeTheViewportCatchesUp|selectingInOriginalSupersedesAWarningReturnDuringExtraction|originalFindAlignmentAndRedrawPreserveTheMatchUntilAnotherSelection|lockingOriginalDiscardsTheSelectionAndItsCallbacks|returningFromAGraphicsWarningRestoresTheExactFindSelection|scrollingOverAGraphicOrAVisibleMatchPreservesTheExactPassage'
+scripts/test-swift --skip-build --filter 'ordinarySceneBookmarksStopPromisingAnOpenWhenTheDestinationIsForgotten'
+scripts/ui preview bookmarks
+scripts/ui preview reader
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke local-restart bookmarks private-lock private-removal
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+**Local evidence.** Ignored `.build/M4/` logs include `r1-direct-all.log`, `r1-both.log`, `r1-copy-red.log`, `r3-cross.log`, `r1-identify.log`, `r3-repeat.log`, `r1-terminal-repeat.log` and `r3-cross-final.log`. Ordinary images under `.build/OrdinaryScene/`. Strict lint and staged checks passed. Independent re-review requested at `a1c04c6`. Live selection and keyboard delivery, real grants, hardware authentication and signed restart remain pending.
