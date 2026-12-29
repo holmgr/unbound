@@ -4,7 +4,8 @@ import Foundation
 /// URLs or quoted text are carried out of the store for review.
 public struct SavedUpdate: Identifiable, Sendable {
     let store: LibraryStore
-    let choice: RevisionChoice
+    private(set) var choice: RevisionChoice
+    fileprivate let offlineChoice: RevisionChoice?
     let ticket: OpenTicket
     package let restoring: Bool
     package var inspection: UUID { choice.inspection }
@@ -21,6 +22,15 @@ public struct SavedUpdate: Identifiable, Sendable {
     public var isDeferred: Bool { choice.isDeferred }
     public var reuse: Reuse { choice.reuse }
     public var hasPreviousPosition: Bool { choice.hasPreviousPosition }
+
+    /// Two independent actions from the same review. Starting another open,
+    /// cancelling or completing either decision invalidates the shared ticket.
+    public var previousVersion: SavedUpdate? {
+        guard !isPreviousVersion, let offlineChoice else { return nil }
+        var previous = self
+        previous.choice = offlineChoice
+        return previous
+    }
 }
 
 extension StoredDocument {
@@ -88,33 +98,36 @@ extension LibraryStore {
         let context = RevisionContext(
             permit: permit, window: window, document: document,
             displayed: previous?.revision ?? record.defaultRevision)
-        let target: StoredRevision
-        let action: RevisionChoice.Action
-        let reuse: Reuse
+        func choice(_ target: StoredRevision, action: RevisionChoice.Action, reuse: Reuse) -> RevisionChoice {
+            RevisionChoice(
+                id: target.id, action: action,
+                isDeferred: action == .viewUpdate && record.deferred?[window] == target.id,
+                hasPreviousPosition: record.history?.departures?[window]?[target.id] != nil,
+                verifiedAt: target.response.policy.verifiedAt, reuse: reuse,
+                context: context, downloadGeneration: record.downloadGeneration)
+        }
+        var update: RevisionChoice?
         if try record.canOfferUpdate(to: context) {
-            action = .viewUpdate
-            target = try record.revision(record.publisher)
-            reuse =
+            let target = try record.revision(record.publisher)
+            let reuse =
                 try hasBody(target, permit: permit)
                 ? target.response.policy.reuse(at: now()) : .connectionRequired
-        } else {
-            // A rollback is a separate recovery decision, never a publisher update.
-            guard includingPrevious, let prior = try offlineAlternative(in: record, for: context) else {
-                return nil
-            }
-            action = .rollback
-            target = prior
-            reuse = target.response.policy.reuse(at: now())
-            guard reuse != .connectionRequired && reuse != .onlineOnly else { return nil }
+            update = choice(target, action: .viewUpdate, reuse: reuse)
         }
-        let choice = RevisionChoice(
-            id: target.id, action: action,
-            isDeferred: action == .viewUpdate && record.deferred?[window] == target.id,
-            hasPreviousPosition: record.history?.departures?[window]?[target.id] != nil,
-            verifiedAt: target.response.policy.verifiedAt, reuse: reuse,
-            context: context, downloadGeneration: record.downloadGeneration)
+        // Permission to store a publisher update does not imply permission to
+        // read it offline. Keep the two actions distinct through activation.
+        var rollback: RevisionChoice?
+        if includingPrevious, update == nil || update?.reuse == .connectionRequired,
+            let prior = try offlineAlternative(in: record, for: context)
+        {
+            let reuse = prior.response.policy.reuse(at: now())
+            if reuse != .connectionRequired && reuse != .onlineOnly {
+                rollback = choice(prior, action: .rollback, reuse: reuse)
+            }
+        }
+        guard let selected = update ?? rollback else { return nil }
         return SavedUpdate(
-            store: self, choice: choice, ticket: ticket, restoring: restoring,
+            store: self, choice: selected, offlineChoice: rollback, ticket: ticket, restoring: restoring,
             expectedDefault: record.defaultRevision, order: previous?.order,
             preferences: previous?.preferenceOrder, savedPage: previous?.passage.position.page,
             hasTextContext: previous?.passage.quote != nil)

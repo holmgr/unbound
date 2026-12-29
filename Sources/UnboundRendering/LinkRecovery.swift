@@ -86,7 +86,7 @@ extension ReaderRequest {
             connectionFailure = nil
         case is TransportFailure, is LinkFailure:
             switch self {
-            case .linked, .online(_, .some): connectionFailure = PublisherProblem(failure)
+            case .linked, .online(_, .some), .savedRevision: connectionFailure = PublisherProblem(failure)
             default: return nil
             }
         default: return nil
@@ -118,7 +118,7 @@ extension ReaderRequest {
         let review = try await session.reviewSavedUpdate(
             document, in: store, restoring: restoring, includingPrevious: true)
         // Preserve the publisher error when there is no offline alternative.
-        if connectionFailure != nil, review?.isPreviousVersion != true {
+        if connectionFailure != nil, review?.isPreviousVersion != true, review?.previousVersion == nil {
             if review != nil { session.cancelOpen() }
             return nil
         }
@@ -137,7 +137,8 @@ extension ReaderRequest {
                 host: host, offer: offer, online: online, notice: .available)
         }
         return LinkRecovery(
-            problem: .publisher(.changed), retry: .linked(document, restoring: restoring),
-            host: host, offer: offer, notice: notice)
+            problem: .publisher(connectionFailure ?? .changed),
+            retry: .linked(document, restoring: restoring),
+            host: host, offer: offer, notice: connectionFailure == nil ? notice : .available)
     }
 }

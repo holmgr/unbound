@@ -178,9 +178,9 @@ Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowBookmarksTe
 
 ## Returning to a previous version
 
-Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests'`. With an expired default, look for Open Previous Version beside Reconnect or Open Online. Check cancellation, expiry after presentation, a failed connection, lock during review and explicit passage selection. Choosing the older version must send no request, change the default for future opens and preserve the publisher update. With no eligible copy the original recovery message must remain.
+Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests'`. With an expired default, look for Open Previous Version beside Reconnect, Open Online or Verify and View Update. A pending update requiring validation must leave the offline choice available, even after a 404. Verify the update separately with a 304. Check cancellation, expiry after presentation, lock during review and explicit passage selection. Choosing the older version must send no request, change the default for future opens and preserve the publisher update. With no eligible copy the original recovery message must remain.
 
-Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneOfflineRecovery` and inspect the four `previous-*` recovery previews under `.build/OrdinaryScene` at 480 × 420. Check the same choices with Full Keyboard Access and VoiceOver on the installed build.
+Run `UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneOfflineRecovery` and inspect the eight `previous-*` recovery previews under `.build/OrdinaryScene` at 480 × 420. Check the same choices with Full Keyboard Access and VoiceOver on the installed build.
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'openedFileIsMonitored|openedLinkIsInspected'`. Turn a page, switch to Original or fail another open while the first page's neighbors are still being prepared. File monitoring and link status must attach every time.
 

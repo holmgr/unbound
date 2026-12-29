@@ -538,10 +538,14 @@ public final class ReaderWindow: ReadingSurface {
     public func acceptSavedUpdate(
         _ update: SavedUpdate, resolution: RevisionResolution = .automatic
     ) -> Task<Void, Never>? {
-        guard savedUpdate?.inspection == update.inspection, !isOpening, !isRemembering, !isPostponing,
-            !savedLaterFailed,
+        guard let review = savedUpdate, !isOpening, !isRemembering, !isPostponing, !savedLaterFailed,
             (try? session.permit()) != nil
         else { return nil }
+        if review.inspection != update.inspection {
+            guard review.previousVersion?.inspection == update.inspection, case .automatic = resolution,
+                savedChange == .available || savedChange == .superseded
+            else { return nil }
+        }
         switch (savedChange, resolution) {
         case (.available, .automatic), (.superseded, .automatic), (.choose, .beginning): break
         case (.choose, .samePage)

@@ -8,6 +8,11 @@ struct SavedLinkPanel: View {
     let notice: SavedChangeNotice
 
     private var requiresConnection: Bool { update.reuse == .connectionRequired }
+    private var offlineCopy: SavedUpdate? {
+        if update.isPreviousVersion { return update }
+        if case .choose = notice { return nil }
+        return update.previousVersion
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,15 +34,15 @@ struct SavedLinkPanel: View {
                     .accessibilityValue(Text(verbatim: host))
                     .accessibilityIdentifier("saved.publisher")
             }
-            if update.isPreviousVersion {
+            if let offlineCopy {
                 Text(
-                    "Offline copy · Verified \(update.verifiedAt.formatted(date: .abbreviated, time: .standard))"
+                    "Offline copy · Verified \(offlineCopy.verifiedAt.formatted(date: .abbreviated, time: .standard))"
                 )
                 .font(.callout)
                 .padding(.top, 4)
                 .accessibilityIdentifier("saved.verified")
             }
-            if update.isPreviousVersion, case .publisher(let failure) = reader.problem,
+            if offlineCopy != nil, case .publisher(let failure) = reader.problem,
                 failure != .restricted && failure != .changed
             {
                 Text(failure.message)
@@ -98,13 +103,17 @@ struct SavedLinkPanel: View {
                 }
                 PassageButtons(match: match) { reader.acceptSavedUpdate(update, resolution: $0) }
             }
-        } else if update.isPreviousVersion {
+        } else if let offlineCopy {
             HStack(spacing: 12) {
-                Button("Open Previous Version") { reader.acceptSavedUpdate(update) }
+                Button("Open Previous Version") { reader.acceptSavedUpdate(offlineCopy) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Use this version offline and for future opens.")
                     .accessibilityIdentifier("saved.previous")
-                if let online = reader.savedOnline {
+                if !update.isPreviousVersion {
+                    Button("Verify and View Update") { reader.acceptSavedUpdate(update) }
+                        .accessibilityHint("Contact the publisher to verify the update before opening it.")
+                        .accessibilityIdentifier("saved.viewUpdate")
+                } else if let online = reader.savedOnline {
                     Button("Open Online") { reader.acceptOnline(online) }
                         .accessibilityHint("Fetch a new copy without saving your place.")
                         .accessibilityIdentifier("open.online")
@@ -136,6 +145,9 @@ struct SavedLinkPanel: View {
 
     private var explanation: LocalizedStringKey {
         switch notice {
+        case .available where update.previousVersion != nil, .superseded where update.previousVersion != nil:
+            return
+                "Open the previous version offline or connect to verify the update. New windows will use the version you open."
         case .available where update.isPreviousVersion:
             if reader.savedOnline != nil {
                 return

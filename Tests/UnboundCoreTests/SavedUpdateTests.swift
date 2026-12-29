@@ -111,6 +111,59 @@ func savedUpdateReviewIsBoundToOneOpenGrantAndReadingOrder() async throws {
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func offlineReviewOffersSeparateUpdateAndRollbackActionsUntilADecision(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    _ = try await p.store.refreshManual(
+        id, .inserted, response: p.dates.response("max-age=20, must-revalidate"), permit: p.permit)
+    let change = try #require(try await p.reader.revisionChoices(in: p.store).first)
+    try await p.reader.activate(change, in: p.store, resolution: .beginning)
+    let latest = try await p.store.refreshManual(
+        id, .deleted, response: p.dates.response("no-cache"), permit: p.permit)
+    p.reader.close()
+    let reader = WindowSession(scope: scope, id: p.reader.id, authenticator: p.owner)
+    defer { reader.close() }
+    if scope == .protected { try await reader.unlock() }
+    func review() async throws -> SavedUpdate {
+        try #require(
+            try await reader.reviewSavedUpdate(id, in: p.store, restoring: true, includingPrevious: true))
+    }
+
+    let fresh = try await review()
+    #expect(fresh.previousVersion == nil && latest == .candidate(fresh.id))
+    p.dates.advance(30)
+    let pending = try await review()
+    let previous = try #require(pending.previousVersion)
+    #expect(!pending.isPreviousVersion && pending.reuse == .connectionRequired)
+    #expect(previous.id == p.first.revision && previous.isPreviousVersion && previous.reuse == .offline)
+    #expect(previous.previousVersion == nil && previous.inspection != pending.inspection)
+    #expect(try await p.store.item(id, permit: p.permit).revision == change.id)
+    #expect(throws: ReadingError.empty) { try reader.perform(.read) }
+    await #expect(throws: ReadingError.stale) { try await p.manager.acceptSavedUpdate(previous) }
+    await #expect(throws: ReadingError.stale) { try await reader.later(previous) }
+    try await reader.later(pending)
+    await #expect(throws: ReadingError.stale) { try await reader.acceptSavedUpdate(previous) }
+    let deferred = try await review()
+    #expect(deferred.isDeferred && deferred.previousVersion?.isDeferred == false)
+    let abandoned = try #require(deferred.previousVersion)
+    if scope == .protected {
+        reader.lock()
+        try await reader.unlock()
+    } else {
+        reader.cancelOpen()
+    }
+    await #expect(throws: ReadingError.stale) { try await reader.acceptSavedUpdate(abandoned) }
+    let current = try await review()
+    let choice = try #require(current.previousVersion)
+    let result = try await reader.acceptSavedUpdate(choice, resolution: .beginning)
+    #expect(result == .displayed(p.first.revision))
+    await #expect(throws: ReadingError.stale) { try await reader.acceptSavedUpdate(current) }
+    let status = try await p.store.item(id, permit: p.permit)
+    #expect(status.revision == p.first.revision && status.publisher == pending.id)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func offlineReviewKeepsThePublisherAndWaitsForConsentWhenTheDefaultExpires(scope: Protection) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }

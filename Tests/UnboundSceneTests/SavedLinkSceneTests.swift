@@ -344,6 +344,71 @@ func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() as
     }
 }
 
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(verified: Bool) async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"c\""],
+                    body: ReferenceManual.pdf(.deleted)),
+                .init(verified ? 304 : 404),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let writer = fixture.reader
+        let first = try #require(writer.display.reading)
+        await writer.link.check()?.value
+        let second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id)
+        try #require(await writer.finishWrites())
+        await writer.link.inspect()?.value
+        await writer.link.check()?.value
+        let publisher = try #require(writer.versions.update)
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        let scene = fixture.restoredScene()
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { reader.savedUpdate != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        let fallback = try #require(offer.previousVersion)
+        #expect(offer.id == publisher.id && offer.reuse == .connectionRequired)
+        #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+        try #require(scene.element("saved.previous") != nil)
+        #expect(scene.element("saved.later") != nil && scene.element("saved.verified") != nil)
+        try scene.snapshot("previous-update")
+        try choose("saved.viewUpdate", in: scene)
+        try await scene.settle { scene.element("change.beginning") != nil }
+        #expect(fixture.server.requests.count == 3)
+        #expect(reader.acceptSavedUpdate(fallback) == nil)
+        try choose("change.beginning", in: scene)
+        if verified {
+            try await scene.settle { reader.display.reading?.revision == publisher.id }
+            #expect(fixture.server.requests.count == 4 && reader.savedUpdate == nil)
+            #expect(reader.acceptSavedUpdate(fallback) == nil)
+            continue
+        }
+        try await scene.settle { reader.problem == .publisher(.missing) && !reader.isOpening }
+        #expect(reader.display.reading == nil && fixture.server.requests.count == 4)
+        #expect(reader.acceptSavedUpdate(offer) == nil && reader.acceptSavedUpdate(fallback) == nil)
+        #expect(scene.element("saved.publisherFailure") != nil && scene.element("saved.viewUpdate") != nil)
+        try scene.snapshot("previous-update-failed")
+        try choose("saved.previous", in: scene)
+        try await scene.settle { scene.element("change.beginning") != nil }
+        try choose("change.beginning", in: scene)
+        try await scene.settle { reader.display.reading?.revision == first.revision }
+        let status = try await fixture.store.item(first.document, permit: reader.session.permit())
+        #expect(status.revision == first.revision && status.publisher == publisher.id)
+        #expect(fixture.server.requests.count == 4)
+    }
+}
+
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibraryKeepsTheSavedCopyAndOnlineUpdateLegibleDuringRecovery() async throws {
     for dark in [false, true] {
