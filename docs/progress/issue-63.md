@@ -94,3 +94,26 @@ python3 Tests/Driver/contract.py .build/debug/unbound-driver DriverContract.test
 ```
 
 **Hold at `b382985`.** An independent recheck confirmed the targeted fixes by inspection. Four additional cases need investigation. A single comparable neighbor can contradict the only surviving quote. A queued verification can outlive the reader’s decision. A publisher copy can expire with an eligible previous version, or a previous version can expire with another retained one. Peer policy or budget changes can invalidate an offline claim before the reader acts. Keep consent, activation and the release gate separate.
+
+## 29 December 2026 · M4 local navigation and removal
+
+- **R3.** A selection of “painted scale” in Original after following a graphic warning still returned to the old Find match. `fdf1f9c` distinguishes explicit, permitted single-range selections from alignment, redraw and duplicate notifications. A new range with the same first character counts. The new position survives mode changes and restoration. Passed 96 tests and four scenarios. `c31bdbb` checks scrolling through graphics without a text destination and scrolling over a still-visible Find selection. Passed 26 tests. Kept the prior anchor in these ambiguous cases. Live gestures remain pending because the offscreen wheel probe did not complete in the hosted scene. That scene reproduces the observed scroll and notification.
+- **R1.** The independent recheck at `2ff28ca` found no remaining high-priority stale-consent deletion in this app’s shared-store configuration. It identified three other risks. `bd494bd` withdraws a forgotten destination while retaining a retry for an unrelated unsaved edit. `502ffe5` associates direct replacement reviews with the saved identity during the second coordinated read. A new explicit selection remains a temporary open. The separate checkout reported 14 failed retry assertions and eight failed direct-review assertions before the fixes. Each integrated patch matched the reviewed patch. Passed 68 then 132 tests, each with three driver scenarios.
+- **R1.** At `502ffe5`, three hosted cases could move the peer window ahead of the saved position while another window held a removal transaction. After a test compile correction, all three lost the current match. `b42690a` realigns a blocked Reader selection, PDFKit page or PDFKit selection with the saved passage. This matches the pause on other edits. A cancelled deletion restores normal navigation. Checked Cancel focus after a failed write. Passed 82 focused tests, five consecutive repeats of both hosted tests and four scenarios. Inspected all eight ordinary welcome, reading, recovery and narrow previews. Both appearances kept reading and recovery actions legible. Open URL was disabled in the storeless welcome fixture. Private checks were capture-free.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)|ReaderWarningTests|SourcePDFTests|PrivateReaderTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderWarningTests|OriginalReaderTests|ViewportTests|ReadingWarningTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderRestorationTests|ReaderRequestTests|ReaderWindowTests|FileRemovalTests|ReaderBookmarkTests|OpeningNavigationTests|WindowProgressTests|ReaderReconnectTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderRestorationTests|ReaderRequestTests|ReaderWindowTests|ReaderRevisionTests|ReaderBookmarkTests|OpeningNavigationTests|FileRemovalTests|LibraryChangesTests|LocalReviewTests|WindowProgressTests|WindowBookmarksTests|ForgetLocalTests|ForgetWindowTests|SavedReplacementTests|RememberedReplacementTests|LocalReplacementTests|WindowSessionTests|SavedReviewTests|LibraryPreviewTests|ReaderLinkTests|PrivateReaderTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ViewportTests|ReaderWarningTests|OriginalReaderTests|ReadingWarningTests|ReaderCanvasTests|RemovalSceneTests|ForgetWindowTests|ForgetLocalTests|WindowSessionTests|ReadingPresentationTests|WindowProgressTests|ReaderRetentionTests|ReaderRestorationTests|FileRemovalTests|WindowFindTests'
+scripts/test-swift --skip-build --filter 'nativeMovementDuringForget|ordinarySceneRemovalShowsTheSpecific'
+scripts/ui preview reader
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke local-restart bookmarks private-lock
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+**Pending.** Requested a separate review at `b42690a`. Verify native input and accessibility, signed restart and real protection separately. No live desktop input in these checks.
