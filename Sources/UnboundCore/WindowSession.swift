@@ -450,7 +450,6 @@ public final class WindowSession {
         return current
     }
 
-    /// Only a successful explicit selection supersedes pending navigation.
     /// A passive viewport observation also uses .move and must not cancel a jump.
     func selectInOriginal(_ position: SourcePosition, for revision: UUID) throws(ReadingError)
         -> ReadingSnapshot
@@ -460,12 +459,28 @@ public final class WindowSession {
         return selected
     }
 
+    /// Reserve navigation synchronously. An earlier warning return could
+    /// otherwise commit before the selection task even starts.
+    func beginOriginalSelection() throws(ReadingError) -> UUID {
+        guard try perform(.copy).mode == .original, !editingBlocked else { throw .stale }
+        let id = UUID()
+        navigation = id
+        return id
+    }
+
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
+        try await showPage(index, at: position, originalSelection: nil)
+    }
+
+    func showPage(_ index: Int, at position: SourcePosition?, originalSelection: UUID?) async throws
+        -> ReadingSnapshot
+    {
         let grant = try permit()
         guard !editingBlocked else { throw ReadingError.stale }
         guard let source = content?.source else { throw ReadingError.empty }
-        let id = UUID()
+        if let originalSelection, navigation != originalSelection { throw ReadingError.stale }
+        let id = originalSelection ?? UUID()
         navigation = id
         let page = try await source.readingPage(at: index)
         try Task.checkCancellation()
@@ -474,6 +489,10 @@ public final class WindowSession {
         else { throw ReadingError.stale }
         let location = position ?? page.start
         guard page.contains(location) else { throw ReadingError.invalidPosition }
+        if originalSelection != nil {
+            guard content.reading.mode == .original else { throw ReadingError.stale }
+            guard page.mapsSelection(at: location.offset) else { throw ReadingError.invalidPosition }
+        }
         content.reading.page = page
         content.reading.anchor = location
         return content.reading
@@ -544,6 +563,15 @@ public final class WindowSession {
             throw .restricted
         }
         return content.reading
+    }
+}
+
+extension ReadingPage {
+    /// Running headers and omitted lines have no exact destination in Reader.
+    package func mapsSelection(at offset: Int) -> Bool {
+        blocks.contains { block in
+            block.fragments.contains { NSLocationInRange(offset, $0.sourceRange) }
+        }
     }
 }
 

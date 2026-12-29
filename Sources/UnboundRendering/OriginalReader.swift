@@ -9,7 +9,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     let pdf = SnapshotPDFView()
     private let shade = PageShade()
     private var aligning = false
-    private var lastSelection: (page: Int, range: NSRange)?
+    private var lastSelection: (page: Int, range: NSRange, center: Int?)?
     var onPosition: ((SourcePosition) -> Void)?
     var onSelection: ((SourcePosition) -> Void)?
 
@@ -111,7 +111,8 @@ public final class OriginalReader: NSView, ReadingSurface {
         // A clip-view scroll alone can report the new page while its canvas is still blank.
         // Materialize the destination with PDFKit, then align the character without a second visit.
         if initial || pageIndex != position.page { pdf.go(to: page) }
-        lastSelection = length > 0 ? (position.page, NSRange(location: position.offset, length: length)) : nil
+        lastSelection =
+            length > 0 ? (position.page, NSRange(location: position.offset, length: length), nil) : nil
         pdf.currentSelection = selection
         pdf.isHidden = false
         setAccessibilityElement(true)
@@ -154,6 +155,10 @@ public final class OriginalReader: NSView, ReadingSurface {
         guard !aligning, let onPosition, let owner, let current = try? owner.perform(.read),
             let index = pageIndex
         else { return }
+        // A redraw can repeat the center page after a selection on a neighbor.
+        // Only a new center should move away from that selected passage.
+        guard lastSelection?.center != index else { return }
+        lastSelection?.center = nil
         // A quick return to the same page also cancels a queued page change.
         onPosition(index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0))
     }
@@ -164,23 +169,30 @@ public final class OriginalReader: NSView, ReadingSurface {
             current.revision == pdf.revision, let document = pdf.document, document.allowsCopying
         else { return }
         guard let selection = pdf.currentSelection, selection.pages.count == 1,
-            let page = selection.pages.first, document.page(at: current.page.index) === page,
+            let page = selection.pages.first, page.document === document,
             selection.numberOfTextRanges(on: page) == 1
         else {
             lastSelection = nil
             return
         }
+        let index = document.index(for: page)
         let range = selection.range(at: 0, on: page)
         // A delayed notification can describe the same Find highlight after layout.
-        if lastSelection?.page == current.page.index, lastSelection?.range == range { return }
-        lastSelection = (current.page.index, range)
-        // A running header or omitted line has no exact destination in Reader.
-        guard range.length > 0, range.location >= 0, range.length <= page.numberOfCharacters - range.location,
-            current.page.blocks.contains(where: { block in
-                block.fragments.contains { NSLocationInRange(range.location, $0.sourceRange) }
-            })
+        if lastSelection?.page == index, lastSelection?.range == range { return }
+        lastSelection = nil
+        // The selected page may be visible before the viewport reports it.
+        // Another page's text mapping is checked when extraction finishes.
+        guard (0..<document.pageCount).contains(index), range.length > 0, range.location >= 0,
+            range.length <= page.numberOfCharacters - range.location
         else { return }
-        onSelection(SourcePosition(page: current.page.index, offset: range.location))
+        if index == current.page.index {
+            guard current.page.mapsSelection(at: range.location) else { return }
+        } else {
+            guard pdf.visibleRect.intersects(pdf.convert(selection.bounds(for: page), from: page))
+            else { return }
+        }
+        lastSelection = (index, range, pageIndex)
+        onSelection(SourcePosition(page: index, offset: range.location))
     }
 
     public func clearReading() {

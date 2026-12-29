@@ -115,6 +115,72 @@ func selectingTextOnTheDiagramSupersedesTheWarningOnReturnAndReopen(
     #expect(await restored.finishWrites())
 }
 
+private enum NotebookSelection: CaseIterable {
+    case turnPage, adjacent, immediateReturn, immediateAfterTurn, omittedHeader, offscreen, turnAgain
+}
+
+@Test(.hostedScene, arguments: NotebookSelection.allCases) @MainActor
+private func selectingOnTheNotebookPageBeforeTheViewportCatchesUp(_ action: NotebookSelection) async throws {
+    let turnPage = action == .turnPage || action == .immediateAfterTurn || action == .turnAgain
+    let tall = !turnPage && action != .offscreen
+    let scene = OrdinaryScene(dark: turnPage, width: tall ? 480 : 840, height: tall ? 1180 : 680)
+    defer { scene.close() }
+    let display = scene.reader.display
+    try await display.session.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let hit = try #require(try await display.session.find("the two readings"))
+    try await display.visit(hit)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 2 }
+    let pdf = try #require(scene.child(PDFView.self))
+    let page = try #require(pdf.document?.page(at: 3))
+    let header = action == .omittedHeader
+    let phrase = header ? "THE HARBOR SERIES" : "station log"
+    let range = (try #require(page.string) as NSString).range(of: phrase)
+    try #require(range.location != NSNotFound && (header ? range.location == 0 : range.location > 0))
+    let selection = try #require(page.selection(for: range))
+    let keepMatch = header || action == .offscreen
+    let chosen = keepMatch ? hit.position : SourcePosition(page: 3, offset: range.location)
+
+    // Either turn and select in one main-actor turn, or select on the visible
+    // adjacent page while the diagram is still at the center of the viewport.
+    if turnPage { pdf.go(to: page) }
+    try #require(scene.child(OriginalReader.self)?.pageIndex == (turnPage ? 3 : 2))
+    let bounds = pdf.convert(selection.bounds(for: page), from: page)
+    try #require(
+        action == .offscreen ? !pdf.visibleRect.intersects(bounds) : pdf.visibleRect.contains(bounds))
+    try #require(display.reading?.anchor.page == 2)
+    pdf.currentSelection = selection
+    try #require(pdf.currentSelection?.string == phrase)
+    if action == .turnAgain {
+        pdf.go(to: try #require(pdf.document?.page(at: 0)))
+        try #require(scene.child(OriginalReader.self)?.pageIndex == 0)
+        try await scene.settle { display.reading?.anchor.page != 2 }
+        #expect(display.reading?.anchor.page == 0 && scene.reader.problem == nil)
+        try await display.setMode(.reader)
+        #expect(try display.session.perform(.read).anchor.page == 0)
+        return
+    }
+    if action == .turnPage || action == .adjacent {
+        try await scene.settle { display.reading?.anchor.page == 3 }
+        try scene.reader.setDimming(true)
+        try await scene.settle { scene.child(OriginalReader.self)?.isDimmed == true }
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: pdf)
+        NotificationCenter.default.post(name: .PDFViewPageChanged, object: pdf)
+        await Task.yield()
+        _ = try await display.session.slice(pages: 2..<4, for: #require(display.reading).revision)
+        await Task.yield()
+        #expect(display.reading?.anchor == chosen)
+        #expect(pdf.currentSelection?.string == phrase)
+    }
+    try await display.setMode(.reader)
+    #expect(try display.session.perform(.read).anchor == chosen)
+    #expect(display.reading?.anchor == chosen)
+    #expect(display.focus?.selectionLength == (keepMatch ? hit.utf16Count : 0))
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
+    #expect(scene.child(NativeReader.self)?.selectionStart == chosen && scene.reader.problem == nil)
+}
+
 @Test(.hostedScene, arguments: ["upward arrow", "the two"]) @MainActor
 func originalFindAlignmentAndRedrawPreserveTheMatchUntilAnotherSelection(phrase: String) async throws {
     let scene = OrdinaryScene(dark: false)
@@ -173,6 +239,15 @@ func lockingOriginalDiscardsTheSelectionAndItsCallbacks() async throws {
     let range = NSRange(location: choice.position.offset, length: choice.utf16Count)
     pdf.currentSelection = pdf.document?.page(at: choice.position.page)?.selection(for: range)
     try #require(display.reading?.anchor == choice.position)
+    let notebook = try #require(try await owner.find("station log"))
+    func selectBeforeRevocation(in view: PDFView) throws {
+        let page = try #require(view.document?.page(at: notebook.position.page))
+        let range = NSRange(location: notebook.position.offset, length: notebook.utf16Count)
+        view.go(to: page)
+        view.currentSelection = page.selection(for: range)
+        try #require(view.currentSelection != nil)
+    }
+    try selectBeforeRevocation(in: pdf)
     owner.lock()
     #expect(pdf.currentSelection == nil && pdf.document == nil && display.focus == nil)
     NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: pdf)
@@ -184,6 +259,11 @@ func lockingOriginalDiscardsTheSelectionAndItsCallbacks() async throws {
     NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: pdf)
     #expect(host.child(PDFView.self)?.currentSelection == nil)
     #expect(display.reading?.anchor == reopened.anchor && display.focus?.selectionLength == 0)
+    let current = try #require(host.child(PDFView.self))
+    try selectBeforeRevocation(in: current)
+    owner.close()
+    try await host.settle { host.child(PDFView.self) == nil }
+    #expect(current.currentSelection == nil && current.document == nil && display.reading == nil)
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor

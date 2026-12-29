@@ -41,8 +41,10 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
+    @ObservationIgnored private var pendingSelection: Task<UUID?, Never>?
 
     public func clearReading() {
+        cancelOriginalSelection()
         preparation = nil
         warningSource = nil
         isExpanding = false
@@ -67,6 +69,7 @@ public final class ReadingPresentation: ReadingSurface {
         _ current: ReadingSnapshot, keeping previous: ReadingSlice?,
         match: SearchHit? = nil, scroll: Bool = true, returningTo source: ReadingFocus? = nil
     ) async throws {
+        cancelOriginalSelection()
         let id = UUID()
         preparation = id
         defer {
@@ -119,6 +122,7 @@ extension ReadingPresentation {
     }
 
     public func setMode(_ mode: ReadingMode) async throws {
+        if mode == .reader { try await finishSelection() }
         let source = mode == .reader ? warningSource : nil
         if let source {
             try await session.showPage(source.position.page, at: source.position)
@@ -162,9 +166,64 @@ extension ReadingPresentation {
         try validate(current, from: origin)
         guard current.mode == .original else { throw ReadingError.stale }
         defer { realignDuringRemoval(from: origin) }
-        reading = try session.selectInOriginal(position, for: current.revision)
+        let next = try session.selectInOriginal(position, for: current.revision)
+        cancelOriginalSelection()
+        return acceptSelection(next)
+    }
+
+    /// Accept a selection on the current page immediately. Otherwise keep
+    /// PDFKit in place until the selected page has an exact Reader mapping.
+    package func selectInOriginal(
+        _ position: SourcePosition, from origin: ReadingFocus, accepted: @escaping (ReadingFocus) -> Void
+    ) throws {
+        if position.page == reading?.page.index {
+            accepted(try selectInOriginal(position, from: origin))
+            return
+        }
+        try validate(session.perform(.copy), from: origin)
+        defer { realignDuringRemoval(from: origin) }
+        let ticket = try session.beginOriginalSelection()
+        cancelOriginalSelection()
+        pendingSelection = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return nil }
+            defer {
+                if !Task.isCancelled {
+                    pendingSelection = nil
+                    realignDuringRemoval(from: origin)
+                }
+            }
+            do {
+                let next = try await session.showPage(position.page, at: position, originalSelection: ticket)
+                let selected = acceptSelection(next)
+                accepted(selected)
+                return selected.id
+            } catch ReadingError.invalidPosition {
+                // Preserve the warning or Find origin for an omitted line.
+                return origin.id
+            } catch {
+                return nil
+            }
+        }
+    }
+
+    package func cancelOriginalSelection() {
+        pendingSelection?.cancel()
+        pendingSelection = nil
+    }
+
+    private func finishSelection() async throws {
+        guard let pendingSelection else { return }
+        let selected = await pendingSelection.value
+        try Task.checkCancellation()
+        guard let selected, focus?.id == selected, self.pendingSelection == nil else {
+            throw ReadingError.stale
+        }
+    }
+
+    private func acceptSelection(_ next: ReadingSnapshot) -> ReadingFocus {
+        reading = next
         warningSource = nil
-        let selected = ReadingFocus(position: position, match: nil)
+        let selected = ReadingFocus(position: next.anchor, match: nil)
         focus = selected
         return selected
     }
@@ -172,6 +231,7 @@ extension ReadingPresentation {
     /// Accepted viewport observations never issue a second scroll. Reject delayed
     /// observations after a deliberate jump, replacement or change of mode.
     public func follow(_ position: SourcePosition, from origin: ReadingFocus) async throws {
+        try await finishSelection()
         let current = try session.perform(.read)
         try validate(current, from: origin)
         guard position != current.anchor else { return }

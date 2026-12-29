@@ -6,7 +6,7 @@ import UnboundCore
 @testable import UnboundFixtures
 @testable import UnboundRendering
 
-@Test(arguments: ["painted scale", "At the harbor wall"]) @MainActor
+@Test(arguments: ["painted scale", "At the harbor wall", "station log"]) @MainActor
 func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String) async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
@@ -18,23 +18,29 @@ func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String)
     try await display.inspectOriginal(on: 2, from: #require(display.focus))
     let diagram = try #require(display.focus)
     let choice = try #require(try await owner.find(phrase)).position
-    try #require(choice.page == diagram.position.page && match.position.page != choice.page)
+    try #require(match.position.page != choice.page)
 
     // The selection can run on the main actor only after setMode suspends.
     let gate = ExtractionGate()
+    var selected: ReadingFocus?
     gate.close()
     let selection = Task {
         defer { gate.release() }
-        return try display.selectInOriginal(choice, from: diagram)
+        try display.selectInOriginal(choice, from: diagram) { selected = $0 }
+        if choice.page == diagram.position.page { #expect(selected?.position == choice) }
     }
     do {
         try await display.setMode(.reader)
         Issue.record("The superseded warning return completed.")
     } catch ReadingError.stale {}
-    let selected = try await selection.value
+    try await selection.value
+    // A queued observation must wait for the other page's mapping, then
+    // reject the old focus without scrolling back to the diagram.
+    await #expect(throws: ReadingError.stale) { try await display.follow(diagram.position, from: diagram) }
     let current = try owner.perform(.read)
     #expect(current.anchor == choice && current.mode == .original)
-    #expect(display.reading?.anchor == choice && display.focus?.id == selected.id)
+    #expect(display.reading?.anchor == choice && display.focus?.id == selected?.id)
+    #expect(selected?.position == choice && selected?.selectionLength == 0)
     try await display.setMode(.reader)
     #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
 }
@@ -87,6 +93,9 @@ func originalReportsNewMappedSelectionsButIgnoresProgrammaticAlignmentAndRedraw(
     reader.pdf.clearSelection()
     reader.pdf.currentSelection = page.selection(for: range)
     #expect(positions == [destination.position, destination.position])
+    reader.pdf.currentSelection = page.selection(for: NSRange(location: 0, length: 3))
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(positions == [destination.position, destination.position, destination.position])
 }
 
 @Test @MainActor

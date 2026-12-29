@@ -289,15 +289,16 @@ private struct OriginalSurface: NSViewRepresentable {
             state.keyboard.update(wantsFocus, target: view.pdf, owner: session, revision: revision)
             view.onPosition = { [weak state] position in
                 guard let state, let origin = display.focus, state.focus == origin.id else { return }
+                display.cancelOriginalSelection()
                 state.reporter.report(position, from: origin, to: display, failure: failure)
             }
             view.onSelection = { [weak state] position in
-                guard let state, let origin = display.focus, state.focus == origin.id,
-                    let selected = try? display.selectInOriginal(position, from: origin)
-                else { return }
+                guard let state, let origin = display.focus, state.focus == origin.id else { return }
                 // Invalidate queued observations without asking PDFKit to scroll
                 // or replace the selection it just made.
-                state.focus = selected.id
+                try? display.selectInOriginal(position, from: origin) { [weak state] selected in
+                    state?.focus = selected.id
+                }
             }
         } catch {
             view.clearReading()
