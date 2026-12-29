@@ -80,6 +80,16 @@ import UnboundFixtures
         return (try #require(first.versions.update), target)
     }
 
+    func viewOnFirstPage(_ offer: RevisionChoice) throws -> Task<Void, Never> {
+        let focus = try #require(first.display.focus)
+        first.display.observeOriginalPage(SourcePosition(page: 0, offset: 0), from: focus) {
+            Issue.record("Page turn failed")
+        }
+        try #require(first.display.visiblePage == 0 && first.display.hasPendingOriginalPosition)
+        try #require(first.versions.match == nil)
+        return try #require(first.acceptUpdate(offer))
+    }
+
     func restore(_ window: UUID) async throws -> ReaderWindow {
         let cold = LibraryStore(root: root, scope: store.scope)
         let session = WindowSession(scope: store.scope, id: window, authenticator: owner)
@@ -346,6 +356,93 @@ func readerRevisionKeepsAQuestionWhenAnOriginalPageTurnIsCancelled() async throw
     await use.value
     #expect(reader.display.reading?.revision == offer.id && reader.display.reading?.anchor == target)
     #expect(reader.versions.problem == nil && reader.problem == nil && pair.server.requests.count == 2)
+}
+
+@Test(.readerFixture) @MainActor
+func readerRevisionImmediateViewUsesTheNewOriginalPageAndStillAllowsLater() async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
+    ])
+    defer { pair.close() }
+    let (offer, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let view = try pair.viewOnFirstPage(offer)
+    #expect(reader.isOpening && reader.acceptUpdate(offer) == nil)
+    await view.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == SourcePosition(page: 0, offset: 0))
+    #expect(reader.display.progress.status == .saved && reader.display.reading?.revision == before.revision)
+    #expect(reader.versions.match == .missing(section: nil))
+    #expect(reader.versions.problem == nil && reader.problem == nil)
+    #expect(reader.acceptUpdate(offer, resolution: .match(target)) == nil)
+    let later = try #require(reader.versions.later(offer))
+    await later.value
+    #expect(reader.versions.update?.isDeferred == true && reader.versions.match == nil)
+    #expect(reader.display.reading?.revision == before.revision && pair.server.requests.count == 2)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerRevisionImmediateViewStopsWhenAnotherTurnWinsOrTheUserCancels(cancel: Bool) async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
+    ])
+    defer { pair.close() }
+    let (offer, _) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let view = try pair.viewOnFirstPage(offer)
+    if cancel {
+        reader.cancelOpen()
+    } else {
+        reader.display.observeOriginalPage(SourcePosition(page: 3, offset: 0), from: focus) {
+            Issue.record("Next page turn failed")
+        }
+    }
+    await view.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor.page == (cancel ? 0 : 3))
+    #expect(reader.versions.match == nil && reader.versions.problem == nil && reader.problem == nil)
+    #expect(reader.display.reading?.revision == before.revision && !reader.isOpening)
+    #expect(reader.versions.update?.id == offer.id && pair.server.requests.count == 2)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerRevisionImmediateViewHonorsPublisherSupersessionAndLock(lock: Bool) async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.duplicated)),
+            .init(304),
+            .init(200, headers: ["ETag": "\"c\""], body: ReferenceManual.pdf(.deleted), hold: lock),
+        ], scope: .protected)
+    defer { pair.close() }
+    let (offer, _) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let view = try pair.viewOnFirstPage(offer)
+    try await pair.settle { pair.server.requests.count == 4 || !reader.isOpening }
+    try #require(pair.server.requests.count == 4)
+    if lock { reader.session.lock() }
+    await view.value
+    #expect(reader.problem == nil && !reader.isOpening && !reader.canRetry)
+    #expect(reader.versions.match == nil && reader.acceptUpdate(offer) == nil)
+    if lock {
+        #expect(reader.display.reading == nil && reader.versions.update == nil)
+        #expect(reader.versions.problem == nil)
+        try await reader.session.unlock()
+        #expect(reader.acceptUpdate(offer) == nil)
+    } else {
+        let next = try #require(reader.versions.update)
+        #expect(next.id != offer.id && reader.versions.problem == .superseded)
+        #expect(reader.display.reading?.revision == before.revision)
+        #expect(reader.display.reading?.anchor.page == 0)
+    }
+    let saved = try await pair.store.item(before.document, permit: pair.second.session.permit())
+    #expect(saved.defaultRevision == before.revision)
+    #expect(pair.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\"", "\"b\""])
 }
 
 @Test(.readerFixture) @MainActor

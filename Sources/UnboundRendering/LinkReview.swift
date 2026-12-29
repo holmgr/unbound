@@ -116,6 +116,15 @@ public final class LinkReview: ReadingSurface {
         return .revision(choice, resolution, position, focus)
     }
 
+    // View Update is already available on the visible page while Original
+    // is mapping it. Only a fresh request can wait for that new anchor.
+    func pendingUpdate(for request: ReaderRequest?) -> (choice: RevisionChoice, page: Int, focus: UUID)? {
+        guard case .revision(let choice, .automatic, _, let focus) = request, choice.action == .viewUpdate,
+            display.hasPendingOriginalPosition, let page = display.visiblePage
+        else { return nil }
+        return (choice, page, focus)
+    }
+
     func choose(_ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: UUID) {
         decision = (choice.id, focus, position, match)
         if choice.action == .rollback { review = (UUID(), focus, position, choice.id) }

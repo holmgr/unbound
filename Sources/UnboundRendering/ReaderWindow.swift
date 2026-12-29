@@ -899,6 +899,7 @@ public final class ReaderWindow: ReadingSurface {
         }
         priorOpening = session.installedOpening
         isOpening = true
+        let pendingUpdate = versions.pendingUpdate(for: selection)
         let work = Task { [weak self] in
             guard let self, self.request == id else { return }
             defer {
@@ -920,6 +921,13 @@ public final class ReaderWindow: ReadingSurface {
             }
             var destination = selection
             do {
+                if let turn = pendingUpdate {
+                    await self.display.waitForOriginalPosition()
+                    guard self.request == id, !Task.isCancelled, self.display.focus?.id == turn.focus,
+                        let anchor = self.display.reading?.anchor, anchor.page == turn.page
+                    else { return }
+                    destination = .revision(turn.choice, .automatic, anchor, turn.focus)
+                }
                 if destination == nil { destination = try await self.previousSource() }
                 guard let source = destination, self.request == id else { return }
                 self.pendingLocalDocument = source.localDocument
