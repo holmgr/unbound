@@ -40,10 +40,26 @@ CASES = {
     "text-companion": "pdf|- select none none 0 0",
     "empty-first": "-|pdf select none none 0 0",
     "cancel": "pdf cancelled none itemUnavailable 0 1",
-    "late": "pdf revoked none discarded 8192 1",
+    "late": "pdf revoked entry discarded 8192 1",
     "provider-error": "pdf unavailable none itemUnavailable 0 1",
     "vanished": "pdf unavailable none itemUnavailable 0 1",
 }
+
+
+def trials():
+    for case, expected in CASES.items():
+        yield case, [], expected
+    for case in ("copy", "in-place", "fallback", "data", "link"):
+        kind = "url" if case == "link" else "pdf"
+        received = 8192 if case == "data" else 0
+        inspected = received if case in ("data", "link") else 16384
+        yield case, ["entry"], f"{kind} revoked entry discarded {received} 1"
+        yield case, ["inspection"], f"{kind} revoked inspection discarded {inspected} 1"
+    # Also cover zero-load selections, failures, and limits. Cancel and late already withdrew.
+    for case, expected in CASES.items():
+        if case not in ("cancel", "late"):
+            kind, *_, loads = expected.split()
+            yield case, ["publication"], f"{kind} revoked publication discarded 0 {loads}"
 
 
 def check(directory):
@@ -63,19 +79,20 @@ def check(directory):
     if build.returncode or build.stderr:
         raise SystemExit("FAIL build (diagnostics withheld)")
     failed = False
-    for case, expected in CASES.items():
+    for case, stage, expected in trials():
+        label = "-".join([case, *stage])
         items, counts = SHAPES.get(case, (1, "1"))
         expected = f"items={items} attachments={counts} {expected}"
         # Never echo compiler, Foundation, provider or unexpected child diagnostics.
-        child = subprocess.run([executable, case], cwd=directory, env=env,
+        child = subprocess.run([executable, case, *stage], cwd=directory, env=env,
                                capture_output=True, timeout=10)
         values, _, peak = child.stdout.rstrip(b"\n").rpartition(b" ")
         if (child.returncode or child.stderr or values != expected.encode()
                 or not peak.isdigit() or len(peak) > 12 or int(peak) == 0):
-            print("FAIL", case)
+            print("FAIL", label)
             failed = True
         else:
-            print("PASS", case, expected, "peakRSSBytes", int(peak))
+            print("PASS", label, expected, "peakRSSBytes", int(peak))
     if failed:
         raise SystemExit(1)
 
