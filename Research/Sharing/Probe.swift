@@ -52,9 +52,15 @@ private func measureFile(_ url: URL, source: URL, original: Data) throws -> Stri
     return "\(same ? "same" : "different") \(inspect(bytes, original: original))"
 }
 
-private func offers(
-    _ name: String, source: URL, original: Data, loads: OSAllocatedUnfairLock<Int>
-) -> [NSExtensionItem] {
+private struct Delivery: Sendable {
+    let loads = OSAllocatedUnfairLock(initialState: 0)
+    let started = DispatchSemaphore(value: 0)
+    let attempted = DispatchSemaphore(value: 0)
+    let lateReply = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+}
+
+private func offers(_ name: String, source: URL, original: Data, delivery: Delivery) -> [NSExtensionItem] {
+    let loads = delivery.loads
     let provider = NSItemProvider()
     provider.suggestedName = "sentinel"
     func register(_ type: String, _ bytes: Data, on item: NSItemProvider) {
@@ -81,6 +87,29 @@ private func offers(
         register(pdf, Data("<html>".utf8), on: provider)
     case "data", "data-limit", "data-over", "data-as-file":
         register(pdf, original, on: provider)
+    case "provider-error":
+        provider.registerDataRepresentation(forTypeIdentifier: pdf, visibility: .ownProcess) { reply in
+            loads.withLock { $0 += 1 }
+            reply(nil, CocoaError(.fileReadNoPermission, userInfo: [NSURLErrorKey: source]))
+            return nil
+        }
+    case "cancel", "late":
+        provider.registerDataRepresentation(forTypeIdentifier: pdf, visibility: .ownProcess) { reply in
+            loads.withLock { $0 += 1 }
+            let pending = Progress(totalUnitCount: 1)
+            let attempted = delivery.attempted
+            let send: @Sendable () -> Void = {
+                reply(original, nil)
+                attempted.signal()
+            }
+            if name == "cancel" {
+                pending.cancellationHandler = send
+            } else {
+                delivery.lateReply.withLock { $0 = send }
+            }
+            delivery.started.signal()
+            return pending
+        }
     case "multiple", "split":
         let second = NSItemProvider()
         register(pdf, original, on: provider)
@@ -107,6 +136,12 @@ private func offers(
     return [item]
 }
 
+private func itemUnavailable(_ error: Error?) -> Bool {
+    guard let failure = error as NSError? else { return false }
+    return failure.domain == NSItemProvider.errorDomain
+        && failure.code == NSItemProvider.ErrorCode.itemUnavailableError.rawValue
+}
+
 private func probe(_ name: String, directory: URL) throws -> String {
     let size =
         switch name {
@@ -117,8 +152,10 @@ private func probe(_ name: String, directory: URL) throws -> String {
     let original = fixture(size: size)
     let source = directory.appending(component: "sentinel.pdf")
     try original.write(to: source, options: .withoutOverwriting)
-    let loads = OSAllocatedUnfairLock(initialState: 0)
-    let items = offers(name, source: source, original: original, loads: loads)
+    let delivery = Delivery()
+    let loads = delivery.loads
+    let items = offers(name, source: source, original: original, delivery: delivery)
+    if name == "vanished" { try FileManager.default.removeItem(at: source) }
     let providers = items.flatMap { $0.attachments ?? [] }
     let known = [
         UTType.pdf.identifier: "pdf", UTType.url.identifier: "url", UTType.fileURL.identifier: "fileURL",
@@ -129,7 +166,8 @@ private func probe(_ name: String, directory: URL) throws -> String {
     guard providers.count == 1, let provider = providers.first else {
         return "\(types) select none none 0 \(loads.withLock { $0 })"
     }
-    let result = OSAllocatedUnfairLock(initialState: "unavailable")
+    let result = OSAllocatedUnfairLock(initialState: "unexpected")
+    let revoked = OSAllocatedUnfairLock(initialState: false)
     let done = DispatchSemaphore(value: 0)
     let progress: Progress
     if !provider.registeredTypeIdentifiers.contains(UTType.pdf.identifier) {
@@ -152,11 +190,15 @@ private func probe(_ name: String, directory: URL) throws -> String {
                     result.withLock { $0 = (opened ? "inPlace " : "fallback ") + value }
                 }
             }
-            if failure != nil { result.withLock { $0 = "unavailable" } }
+            if failure != nil { result.withLock { $0 = "uncoordinated" } }
         }
-    } else if ["copy", "file-limit", "file-over", "data-as-file"].contains(name) {
+    } else if ["copy", "file-limit", "file-over", "data-as-file", "vanished"].contains(name) {
         progress = provider.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
             defer { done.signal() }
+            if url == nil, itemUnavailable(error) {
+                result.withLock { $0 = "unavailable none itemUnavailable 0" }
+                return
+            }
             guard let url, error == nil,
                 let value = try? measureFile(url, source: source, original: original)
             else { return }
@@ -165,16 +207,49 @@ private func probe(_ name: String, directory: URL) throws -> String {
     } else {
         progress = provider.loadDataRepresentation(forTypeIdentifier: UTType.pdf.identifier) { bytes, error in
             defer { done.signal() }
+            let withdrawn = revoked.withLock { $0 }
+            if bytes == nil, itemUnavailable(error) {
+                let state = withdrawn ? "cancelled" : "unavailable"
+                result.withLock { $0 = state + " none itemUnavailable 0" }
+                return
+            }
             guard let bytes, error == nil else { return }
+            if withdrawn {
+                result.withLock { $0 = "revoked none discarded \(bytes.count)" }
+                return
+            }
             let value = inspect(bytes, original: original)
             result.withLock { $0 = "data none " + value }
+        }
+    }
+    if name == "cancel" || name == "late" {
+        guard delivery.started.wait(timeout: .now() + 4) == .success else {
+            throw CocoaError(.userCancelled)
+        }
+        revoked.withLock { $0 = true }
+        if name == "cancel" {
+            progress.cancel()
+        } else {
+            // Withdraw local interest while letting the provider complete normally.
+            let reply = delivery.lateReply.withLock { value in
+                defer { value = nil }
+                return value
+            }
+            reply?()
+        }
+        guard delivery.attempted.wait(timeout: .now() + 4) == .success else {
+            throw CocoaError(.userCancelled)
         }
     }
     guard done.wait(timeout: .now() + 4) == .success else {
         progress.cancel()
         throw CocoaError(.userCancelled)
     }
-    guard try Data(contentsOf: source) == original else { throw CocoaError(.fileReadCorruptFile) }
+    if name == "vanished" {
+        guard !FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileReadUnknown) }
+    } else {
+        guard try Data(contentsOf: source) == original else { throw CocoaError(.fileReadCorruptFile) }
+    }
     return "\(types) \(result.withLock { $0 }) \(loads.withLock { $0 })"
 }
 

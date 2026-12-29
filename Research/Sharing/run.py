@@ -25,6 +25,10 @@ CASES = {
     "alternatives": "url,pdf data none identical 8192 1",
     "multiple": "pdf/pdf select none none 0 0",
     "split": "pdf/pdf select none none 0 0",
+    "cancel": "pdf cancelled none itemUnavailable 0 1",
+    "late": "pdf revoked none discarded 8192 1",
+    "provider-error": "pdf unavailable none itemUnavailable 0 1",
+    "vanished": "pdf unavailable none itemUnavailable 0 1",
 }
 
 
