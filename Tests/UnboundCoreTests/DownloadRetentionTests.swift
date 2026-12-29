@@ -14,7 +14,7 @@ import UnboundFixtures
     let first: LibraryItem
     let permit: SessionPermit
 
-    init(_ scope: Protection = .ordinary) async throws {
+    init(_ scope: Protection = .ordinary, policy: String = "public") async throws {
         space = try ScratchSpace()
         store = LibraryStore(root: space.root, scope: scope, now: { [dates] in dates.now })
         reader = WindowSession(scope: scope, authenticator: owner)
@@ -24,7 +24,7 @@ import UnboundFixtures
             try await manager.unlock()
         }
         permit = try manager.permit()
-        first = try await store.saveTestManual(.original, response: dates.response("public"), permit: permit)
+        first = try await store.saveTestManual(.original, response: dates.response(policy), permit: permit)
             .item
         try await reader.openSaved(first.id, from: store)
         try await reader.showPage(1, at: SourcePosition(page: 1, offset: 334))

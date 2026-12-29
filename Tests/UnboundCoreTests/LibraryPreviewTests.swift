@@ -37,25 +37,67 @@ private final class ActivityClock: WindowClock {
 
 private enum RowValue: CaseIterable, Sendable { case image, pageCount, position }
 
-@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
-func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(publisher: Bool, revoke: Bool)
-    async throws
-{
-    let p = try await HistoryLibrary(.protected)
+@Test(.libraryFixture, arguments: RowValue.allCases) @MainActor
+private func privateRowHonorsPublisherExpiryDuringTheWindowDeadlineCheck(_ value: RowValue) async throws {
+    let p = try await HistoryLibrary(.protected, policy: "max-age=60, must-revalidate")
+    defer { p.close() }
+    let clock = ActivityClock()
+    let permit = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let row = try #require(try await p.store.linkedItems(permit: permit).first)
+    let inspection = try await p.store.inspectPreview(row, permit: permit)
+    let cover = try #require(inspection.preview)
+    let item = inspection.item
+    try #require(cover.image != nil && cover.pageCount != nil && row.position(verifiedBy: item) != nil)
+    p.dates.advance(59)
+    clock.armed.withLock { $0 = true }
+    let result = Task.detached {
+        switch value {
+        case .image: cover.image != nil
+        case .pageCount: cover.pageCount != nil
+        case .position: row.position(verifiedBy: item) != nil
+        }
+    }
+    defer { result.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        p.dates.advance(1)
+    }
+    #expect(await result.value == false)
+    try permit.check()
+    #expect(cover.image == nil && cover.pageCount == nil && row.position(verifiedBy: item) == nil)
+}
+
+private enum RowCheckpoint: CaseIterable, Sendable { case initialPolicy, window, finalPolicy }
+
+@Test(.libraryFixture, arguments: RowCheckpoint.allCases, [false, true]) @MainActor
+private func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(
+    checkpoint: RowCheckpoint, revoke: Bool
+) async throws {
+    let policy = checkpoint == .finalPolicy ? "max-age=60, must-revalidate" : "public"
+    let p = try await HistoryLibrary(.protected, policy: policy)
     defer { p.close() }
     for value in RowValue.allCases {
         let clock = ActivityClock()
+        let skip = OSAllocatedUnfairLock(initialState: false)
         // Pause either the window deadline or the independent cache-policy check.
-        let permit = SessionPermit(key: p.owner.key, deadline: publisher ? nil : WindowDeadline(clock))
+        let permit = SessionPermit(
+            key: p.owner.key, deadline: checkpoint == .window ? WindowDeadline(clock) : nil)
         let store = LibraryStore(
             root: p.space.root, scope: .protected,
             now: { [dates = p.dates] in
-                if publisher { _ = clock.now }
+                let skipOnce = skip.withLock {
+                    let armed = $0
+                    $0 = false
+                    return armed
+                }
+                if checkpoint != .window && !skipOnce { _ = clock.now }
                 return dates.now
             })
         let entry = try #require(try await store.linkedItems(permit: permit).first)
         let cover = try #require(try await store.inspectPreview(entry, permit: permit).preview)
         try #require(cover.pageCount != nil && cover.image != nil && entry.position != nil)
+        skip.withLock { $0 = checkpoint == .finalPolicy }
         clock.armed.withLock { $0 = true }
         let reading = Task.detached {
             switch value {

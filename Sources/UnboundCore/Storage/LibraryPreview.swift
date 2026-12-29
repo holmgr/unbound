@@ -21,10 +21,7 @@ private struct PreviewAccess: Sendable {
     var reusable: @Sendable () -> Bool = { true }
 
     func check() throws -> Bool {
-        // A window can lock or replace the row during either clock lookup.
-        let eligible = reusable()
-        try permit.check()
-        return eligible && lifetime.isCurrent && snapshot?.isCurrent != false
+        try permit.permitsReuse(reusable) && lifetime.isCurrent && snapshot?.isCurrent != false
     }
 }
 
