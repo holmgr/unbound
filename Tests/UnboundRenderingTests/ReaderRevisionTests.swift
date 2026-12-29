@@ -67,6 +67,19 @@ import UnboundFixtures
         try await settle { self.first.link.choices.first != nil && self.second.link.choices.first != nil }
     }
 
+    func reviewDuplicateInOriginal() async throws -> (RevisionChoice, SourcePosition) {
+        try await openBoth()
+        try await first.display.setMode(.original)
+        let anchor = try #require(first.display.reading?.anchor)
+        let target = SourcePosition(page: 2, offset: anchor.offset)
+        let offer = try #require(first.versions.update)
+        let review = try #require(first.acceptUpdate(offer))
+        await review.value
+        try await settle { self.first.link.status == .ready }
+        try #require(first.versions.match == .ambiguous([anchor, target]))
+        return (try #require(first.versions.update), target)
+    }
+
     func restore(_ window: UUID) async throws -> ReaderWindow {
         let cold = LibraryStore(root: root, scope: store.scope)
         let session = WindowSession(scope: store.scope, id: window, authenticator: owner)
@@ -270,6 +283,71 @@ func readerRevisionViewUpdateRequiresANewDecisionAfterTheReaderMoves() async thr
     #expect(reader.versions.match == nil && pair.server.requests.count == 2)
 }
 
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerRevisionRejectsAnOldMatchAsSoonAsOriginalTurnsThePage(queued: Bool) async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
+    ])
+    defer { pair.close() }
+    let (offer, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let first = SourcePosition(page: 0, offset: 0)
+    let pending = queued ? reader.acceptUpdate(offer, resolution: .match(target)) : nil
+    try #require((pending != nil) == queued)
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    try #require(reader.display.visiblePage == 0 && reader.display.reading?.anchor == before.anchor)
+    #expect(reader.versions.match == nil)
+    if let pending {
+        await pending.value
+    } else {
+        let stale = reader.acceptUpdate(offer, resolution: .match(target))
+        #expect(stale == nil)
+        await stale?.value
+    }
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.versions.problem == nil)
+    #expect(reader.problem == nil && !reader.isOpening)
+    #expect(reader.display.reading?.anchor == first && reader.display.reading?.revision == before.revision)
+    let same = try #require(reader.versions.update)
+    try #require(same.id == offer.id)
+
+    let review = try #require(reader.acceptUpdate(same))
+    await review.value
+    #expect(reader.versions.match == .missing(section: nil) && reader.versions.problem == nil)
+    #expect(reader.display.reading?.revision == before.revision)
+    let start = try #require(reader.acceptUpdate(same, resolution: .beginning))
+    await start.value
+    #expect(reader.display.reading?.revision == offer.id && reader.problem == nil)
+    #expect(pair.second.display.reading?.revision == before.revision && pair.server.requests.count == 2)
+}
+
+@Test(.readerFixture) @MainActor
+func readerRevisionKeepsAQuestionWhenAnOriginalPageTurnIsCancelled() async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))
+    ])
+    defer { pair.close() }
+    let (offer, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let question = try #require(reader.versions.match)
+    let anchor = try #require(reader.display.reading?.anchor)
+    let focus = try #require(reader.display.focus)
+    reader.display.observeOriginalPage(SourcePosition(page: 0, offset: 0), from: focus) {
+        Issue.record("Cancelled turn failed")
+    }
+    #expect(reader.versions.match == nil)
+    let stale = reader.acceptUpdate(offer, resolution: .beginning)
+    try #require(stale == nil)
+    reader.display.observeOriginalPage(anchor, from: focus) { Issue.record("Return failed") }
+    #expect(!reader.display.hasPendingOriginalPosition && reader.versions.match == question)
+    let use = try #require(reader.acceptUpdate(offer, resolution: .match(target)))
+    await use.value
+    #expect(reader.display.reading?.revision == offer.id && reader.display.reading?.anchor == target)
+    #expect(reader.versions.problem == nil && reader.problem == nil && pair.server.requests.count == 2)
+}
+
 @Test(.readerFixture) @MainActor
 func readerRevisionViewUpdateRejectsAReplacementDuringValidation() async throws {
     let pair = try await ReadingPair(
@@ -471,6 +549,44 @@ func readerPreviousVersionsNeedFreshConsentAndRestoreOnlyTheChoosingWindow(scope
     #expect(two.display.focus?.id == otherFocus.id)
     let item = try await pair.store.item(a.document, permit: one.session.permit())
     #expect(item.defaultRevision == a.revision && item.publisher == b.revision)
+    #expect(pair.server.requests.count == 2)
+}
+
+@Test(.readerFixture) @MainActor
+func readerPreviousVersionsWithholdTheOldQuestionWhileOriginalTurnsThePage() async throws {
+    let pair = try await ReadingPair([
+        .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))
+    ])
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let update = try #require(reader.versions.update)
+    await reader.acceptUpdate(update)?.value
+    try await pair.settle { reader.canShowPreviousVersions }
+    try await reader.display.go(to: 1, mode: .original)
+    let focus = try #require(reader.display.focus)
+    let previous = try #require(reader.versions.previous.first)
+    let token = try #require(reader.showPreviousVersions())
+    let review = try #require(reader.returnToVersion(previous, from: token))
+    await review.value
+    let question = try #require(reader.versions.previousID)
+    try #require(reader.versions.previousMatch != nil)
+
+    reader.display.observeOriginalPage(SourcePosition(page: 0, offset: 0), from: focus) {
+        Issue.record("Page turn failed")
+    }
+    try #require(reader.display.hasPendingOriginalPosition)
+    #expect(reader.versions.previousID == nil && reader.versions.previousMatch == nil)
+    #expect(!reader.versions.canReturn(to: previous) && !reader.canShowPreviousVersions)
+    #expect(reader.showPreviousVersions() == nil)
+    let stale = reader.returnToVersion(previous, from: question, resolution: .beginning)
+    #expect(stale == nil)
+    await stale?.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.problem == nil && reader.display.reading?.revision == update.id)
+    let fresh = try #require(reader.showPreviousVersions())
+    #expect(fresh != question && reader.versions.previousMatch == nil)
+    #expect(reader.returnToVersion(previous, from: question, resolution: .previousPosition) == nil)
     #expect(pair.server.requests.count == 2)
 }
 

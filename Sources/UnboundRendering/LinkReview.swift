@@ -16,9 +16,15 @@ public final class LinkReview: ReadingSurface {
 
     private var review: (id: UUID, focus: UUID, anchor: SourcePosition, target: UUID?)?
 
+    // PDFKit can show another page before extraction publishes its anchor.
+    // A cancelled turn leaves the old question valid at the same focus.
+    func isAt(_ position: SourcePosition, focus: UUID) -> Bool {
+        !display.hasPendingOriginalPosition && display.focus?.id == focus
+            && display.reading?.anchor == position
+    }
+
     public var previousID: UUID? {
-        guard let review, display.focus?.id == review.focus, display.reading?.anchor == review.anchor
-        else { return nil }
+        guard let review, isAt(review.anchor, focus: review.focus) else { return nil }
         return review.id
     }
 
@@ -36,9 +42,15 @@ public final class LinkReview: ReadingSurface {
         return decision?.match
     }
 
+    var canBeginPrevious: Bool {
+        guard !display.hasPendingOriginalPosition, previousID == nil, !hasPendingWrites,
+            let choice = previous.first
+        else { return false }
+        return isCurrent(choice)
+    }
+
     func beginPrevious() -> UUID? {
-        guard previousID == nil, !hasPendingWrites, let choice = previous.first, isCurrent(choice),
-            let focus = display.focus?.id, let page = display.reading,
+        guard canBeginPrevious, let focus = display.focus?.id, let page = display.reading,
             (try? session.bind(self, to: page.revision)) != nil
         else { return nil }
         decision = nil
@@ -84,8 +96,7 @@ public final class LinkReview: ReadingSurface {
     /// Validation may renew the inspection of the same revision. Navigation
     /// invalidates the question, even if the user later returns to that page.
     public var match: PassageMatch? {
-        guard let decision, decision.target == update?.id,
-            decision.position == display.reading?.anchor, decision.focus == display.focus?.id
+        guard let decision, decision.target == update?.id, isAt(decision.position, focus: decision.focus)
         else { return nil }
         return decision.match
     }

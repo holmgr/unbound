@@ -527,11 +527,10 @@ public final class ReaderWindow: ReadingSurface {
 
     public var canShowPreviousVersions: Bool {
         guard bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening, !isRemembering, !needsLinkRetry,
-            problem == nil, versions.previousID == nil,
-            libraryID == nil, savedChange == nil, linkDraft == nil, !pages.isPresented,
-            !confirmRemember, removal.prompt == nil, let choice = versions.previous.first
+            problem == nil, libraryID == nil, savedChange == nil, linkDraft == nil, !pages.isPresented,
+            !confirmRemember, removal.prompt == nil
         else { return false }
-        return versions.isCurrent(choice)
+        return versions.canBeginPrevious
     }
 
     @discardableResult public func showPreviousVersions() -> UUID? {
@@ -803,8 +802,9 @@ public final class ReaderWindow: ReadingSurface {
         if case .replacement(let offer, _) = source, !changes.isCurrent(offer) {
             throw ReadingError.stale
         }
-        if case .revision(let choice, _, _, let focus) = source {
-            guard display.focus?.id == focus else { throw ReadingError.stale }
+        if case .revision(let choice, _, let position, let focus) = source {
+            // Navigation can cancel a queued answer without changing the publisher's offer.
+            guard versions.isAt(position, focus: focus) else { throw CancellationError() }
             if choice.reuse == .connectionRequired { openingHost = link.host }
         }
         let outcome = try await source.load(
