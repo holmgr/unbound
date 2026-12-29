@@ -530,6 +530,15 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var savedUpdate: SavedUpdate?
+    @ObservationIgnored private var reviewingLink: (document: UUID, restoring: Bool)?
+
+    private var savedReviewTarget: (document: UUID, restoring: Bool)? {
+        if let savedUpdate { return (savedUpdate.document, savedUpdate.restoring) }
+        if savedOnline != nil, case .linked(let document, let restoring, _) = retrySource {
+            return (document, restoring)
+        }
+        return reviewingLink
+    }
 
     public func monitorSavedAvailability() async {
         await monitorSavedAvailability { try await Task.sleep(for: .seconds($0)) }
@@ -552,10 +561,13 @@ public final class ReaderWindow: ReadingSurface {
     /// update or previous version can uncover a different offline copy.
     @discardableResult
     public func reinspectSavedAvailability() -> Task<Void, Never>? {
-        guard let update = savedUpdate, !isPostponing, !savedLaterFailed,
+        guard let target = savedReviewTarget, !isPostponing, !savedLaterFailed,
             (try? session.permit()) != nil, interruptOpen()
         else { return nil }
-        return startOpening(.linked(update.document, restoring: update.restoring), reviewOnly: true)
+        // Keep the identity through the asynchronous lookup. Another policy
+        // change can restart it, and removal must still cancel it.
+        reviewingLink = target
+        return startOpening(.linked(target.document, restoring: target.restoring), reviewOnly: true)
     }
 
     @discardableResult public func reconnectInstead(of update: SavedUpdate) -> Task<Void, Never>? {
@@ -760,6 +772,7 @@ public final class ReaderWindow: ReadingSurface {
                     self.transfer = nil
                     self.openingHost = nil
                     self.request = nil
+                    self.reviewingLink = nil
                     self.pendingLocalDocument = nil
                     self.isOpening = false
                 }
@@ -937,6 +950,9 @@ public final class ReaderWindow: ReadingSurface {
             }
             return
         }
+        if isOpening, case .linked(let document, let restoring, _) = source?.original {
+            reviewingLink = (document, restoring)
+        }
         if isOpening,
             let recovery = await source?.linkRecovery(
                 failure, session: session, store: store, permit: grant, openingHost: openingHost)
@@ -1067,6 +1083,7 @@ public final class ReaderWindow: ReadingSurface {
         deferred = nil
         guard request != nil else { return true }
         request = nil
+        reviewingLink = nil
         pendingLocalDocument = nil
         transfer = nil
         openingHost = nil
@@ -1169,6 +1186,8 @@ extension ReaderWindow: LibraryObserver {
         if let removed {
             if removed == .link { library.forgotLink(document) }
             withdrawDecision(for: document, forgotten: removed == .link)
+        } else if savedReviewTarget?.document == document {
+            reinspectSavedAvailability()
         }
         library.reloadLinks()
         if display.reading?.document == document {
@@ -1179,8 +1198,9 @@ extension ReaderWindow: LibraryObserver {
 
     private func withdrawDecision(for document: UUID, forgotten: Bool) {
         let restored: Bool
-        if let update = savedUpdate, update.document == document {
-            restored = update.restoring
+        if let target = savedReviewTarget, target.document == document {
+            restored = target.restoring
+            if reviewingLink != nil { cancelOpen() }
         } else if case .linked(let id, let restoring, _) = retrySource, id == document {
             restored = restoring
         } else if case .online(let offer, let restoring) = retrySource, offer.document == document {

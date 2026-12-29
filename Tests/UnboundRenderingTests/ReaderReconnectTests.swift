@@ -569,6 +569,63 @@ extension SavedReader {
     }
 }
 
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func offlineReviewWithdrawsAnEvictedOrRestrictedCopyWhenAPeerChangesTheCatalog(
+    scope: Protection, evict: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(
+                200, headers: ["Cache-Control": "no-cache", "ETag": "\"c\""],
+                body: ReferenceManual.pdf(.deleted)),
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original)),
+        ],
+        scope: scope, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let permit = try peer.permit()
+    _ = try await client.check(first.document, permit: permit)
+    await reader.restoreWindow(fixture.window)?.value
+    let original = try #require(reader.savedUpdate)
+    let previous = try #require(original.previousVersion)
+    try #require(previous.id == first.revision && original.reuse == .connectionRequired)
+    if evict {
+        let usage = try await store.downloadUsage(permit: permit)
+        try #require(usage.count == 3)
+        let limit = try #require(DownloadLimit(bytes: (usage.bytes ?? 0) - 1))
+        try await peer.setDownloadLimit(limit, reviewing: usage)
+        #expect(try await store.downloadUsage(permit: permit).count == 2)
+    } else {
+        #expect(try await client.check(first.document, permit: permit) == .onlineOnly)
+    }
+    // Nothing from the original review remains actionable, even before
+    // this window has finished looking up the new policy.
+    #expect(reader.savedUpdate?.previousVersion == nil)
+    try #require(reader.acceptSavedUpdate(previous) == nil)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(reader.acceptSavedUpdate(original) == nil)
+    #expect(reader.acceptSavedUpdate(previous, resolution: .previousPosition) == nil)
+    if evict {
+        #expect(reader.savedUpdate?.id == original.id && reader.savedUpdate?.previousVersion == nil)
+    } else {
+        #expect(reader.savedOnline != nil && reader.savedUpdate == nil)
+    }
+    #expect(reader.display.reading == nil && fixture.server.requests.count == (evict ? 3 : 4))
+}
+
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
 @MainActor
 func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
