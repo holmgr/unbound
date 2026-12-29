@@ -62,6 +62,7 @@ extension LinkedLibrary {
         } else {
             expected = try await store.downloadGeneration(document, permit: permit)
         }
+        let revision: UUID
         do {
             return try await store.reopen(document, permit: permit, restoring: window)
         } catch {
@@ -76,6 +77,7 @@ extension LinkedLibrary {
                 guard !saved.hasOnlineUpdate, saved.publisher == saved.revision else {
                     throw ReadingError.stale
                 }
+                revision = saved.revision
                 // Let the reader decide before spending a network request on
                 // validation. Only an explicit Reconnect bypasses this offer.
                 if let reviewWindow,
@@ -89,7 +91,9 @@ extension LinkedLibrary {
         }
         try Task.checkCancellation()
         let validation = try await validateView(
-            document, permit: permit, ticket: ticket, slot: slot, generation: expected, progress: progress)
+            document, permit: permit, ticket: ticket,
+            intent: .reconnect(revision: revision, restoring: window),
+            slot: slot, generation: expected, progress: progress)
         return try await store.reopen(document, permit: permit, restoring: window, validation: validation)
     }
 }

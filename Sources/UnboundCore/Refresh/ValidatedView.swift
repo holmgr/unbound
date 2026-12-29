@@ -1,5 +1,34 @@
 import Foundation
 
+/// A queued reader may have waited behind a publisher change. Check the
+/// decision in the reservation transaction, before recording a new attempt.
+enum ViewIntent: Sendable {
+    case transfer
+    case reconnect(revision: UUID, restoring: UUID?)
+    case update(RevisionDecision)
+
+    func require(_ record: StoredDocument, in store: LibraryStore, permit: SessionPermit) throws {
+        switch self {
+        case .transfer: return
+        case .reconnect(let revision, let window):
+            let restored = window.flatMap { record.history?.windows[$0]?.revision }
+            guard record.onlineChange == nil, record.publisher == revision,
+                (restored ?? record.defaultRevision) == revision
+            else { throw ReadingError.stale }
+        case .update(let decision):
+            let choice = decision.choice
+            guard choice.context.permit === permit, choice.action == .viewUpdate else {
+                throw ReadingError.stale
+            }
+            _ = try record.target(of: choice)
+            if case .saved(let review) = decision {
+                guard review.store === store else { throw ReadingError.stale }
+                _ = try record.previousReading(for: review)
+            }
+        }
+    }
+}
+
 /// A publisher acknowledgment belongs to one open ticket. Neither a timestamp nor
 /// an automatic refresh can produce this capability for a later reader.
 struct ViewValidation: Sendable {
@@ -42,7 +71,7 @@ extension LibraryStore {
 
 extension LinkedLibrary {
     func validateView(
-        _ document: UUID, permit: SessionPermit, ticket: OpenTicket,
+        _ document: UUID, permit: SessionPermit, ticket: OpenTicket, intent: ViewIntent,
         slot: PublisherChecks.ViewSlot? = nil, generation: UUID? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ViewValidation {
@@ -57,7 +86,8 @@ extension LinkedLibrary {
             expected = try await store.downloadGeneration(document, permit: permit)
         }
         try await reservation.wait(for: document, permit: permit)
-        let attempt = try await store.prepareRefresh(document, permit: permit, downloadGeneration: expected)
+        let attempt = try await store.prepareRefresh(
+            document, permit: permit, downloadGeneration: expected, view: intent)
         switch try await check(attempt, automatic: false, progress: progress) {
         case .unchanged:
             let target = try await store.validatedRevision(for: attempt)
@@ -82,7 +112,7 @@ extension WindowSession {
         let window = restoring ? id : nil
         let request = try await duringOpen(ticket) {
             let validation = try await client.validateView(
-                document, permit: grant, ticket: ticket, slot: slot, progress: progress)
+                document, permit: grant, ticket: ticket, intent: .transfer, slot: slot, progress: progress)
             return try await client.store.reopen(
                 document, permit: grant, restoring: window, validation: validation)
         }
@@ -100,15 +130,16 @@ extension WindowSession {
         let context = choice.context
         try require(context)
         guard choice.action == .viewUpdate else { throw ReadingError.restricted }
-        let current = try captureProgress(.restoreWindow).record
+        let decision = RevisionDecision.displayed(choice, try captureProgress(.restoreWindow).record)
         let ticket = try beginOpen()
         let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
         defer { slot.finish() }
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client.validateView(
-                context.document, permit: context.permit, ticket: ticket, slot: slot,
+                context.document, permit: context.permit, ticket: ticket, intent: .update(decision),
+                slot: slot,
                 generation: choice.downloadGeneration, progress: progress)
-            return try await client.store.prepare(.displayed(choice, current), validation: validation)
+            return try await client.store.prepare(decision, validation: validation)
         }
         try requirePending(ticket)
         return try await displayRevision(

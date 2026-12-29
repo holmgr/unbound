@@ -407,6 +407,88 @@ func queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked(lock: Bool) as
     #expect(server.requests.count == (lock ? 3 : 4))
 }
 
+private enum QueuedView: Sendable, CaseIterable {
+    case saved, savedAfterMoving, displayed, reopen
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], QueuedView.allCases) @MainActor
+private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
+    scope: Protection, view: QueuedView
+) async throws {
+    let replacements: [String?] = view == .savedAfterMoving ? [nil] : [nil, "public", "no-store"]
+    for replacement in replacements {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let store = LibraryStore(root: space.root, scope: scope)
+        let owner = StorageOwner()
+        let reader = WindowSession(scope: scope, authenticator: owner)
+        let peer = WindowSession(scope: scope, authenticator: owner)
+        defer {
+            reader.close()
+            peer.close()
+        }
+        if scope == .protected {
+            try await reader.unlock()
+            try await peer.unlock()
+        }
+        var responses: [LocalPublisher.Reply] = [
+            .manual(.original, policy: view == .reopen ? "no-cache" : "public", etag: "\"a\"")
+        ]
+        if view != .reopen { responses.append(.manual(.inserted, policy: "no-cache", etag: "\"b\"")) }
+        let initialCount = responses.count
+        responses.append(replacement.map { .manual(.deleted, policy: $0, etag: "\"c\"") } ?? .init(304))
+        responses.append(.init(304))
+        let server = try await LocalPublisher.start(responses)
+        defer { server.stop() }
+        var arrivals = PublisherRequests(server)
+        var required = 1
+        defer { arrivals.expectAtLeast(required) }
+        let client = LinkedLibrary(store: store, route: server.route)
+        let first = try await reader.openLink(
+            PublisherURL("https://manuals.example.com/current"), using: client)
+        let document = first.reading.document
+        let grant = try peer.permit()
+        required = initialCount
+        if view != .reopen { _ = try await client.check(document, permit: grant) }
+        let open: @MainActor () async throws -> Void
+        switch view {
+        case .reopen:
+            open = { try await peer.openLinked(document, using: client) }
+        case .saved, .savedAfterMoving:
+            let offer = try #require(try await peer.reviewSavedUpdate(document, in: store))
+            open = { try await peer.acceptSavedUpdate(offer, using: client, resolution: .beginning) }
+        case .displayed:
+            let choice = try #require(try await reader.revisionChoices(in: store).first)
+            open = { try await reader.activate(choice, using: client, resolution: .beginning) }
+        }
+        let permit = try (view == .displayed ? peer : reader).permit()
+        let pause = CheckPause()
+        defer { pause.resume() }
+        let background = Task { try await client.check(document, permit: permit, progress: pause.stop) }
+        try await observeCheck { pause.waiting }
+        let queued = Task { try await open() }
+        try await observeCheck { await store.checks.waitingReaders(for: document) == 1 }
+        #expect(server.requests.count == initialCount)
+        if view == .savedAfterMoving {
+            try await reader.showPage(1, at: SourcePosition(page: 1, offset: 334))
+            try await store.save(reader.captureProgress(.focusedNavigation))
+        }
+        required += 1
+        pause.resume()
+        _ = try await background.value
+        if replacement == nil && view != .savedAfterMoving {
+            required += 1
+            try await queued.value
+            #expect(server.requests.count == initialCount + 2)
+        } else {
+            await #expect(throws: ReadingError.stale) { try await queued.value }
+            #expect(server.requests.count == initialCount + 1)
+            #expect(try reader.perform(.inspect).revision == first.reading.revision)
+        }
+        #expect(try await store.item(document, permit: grant).lastFailure == nil)
+    }
+}
+
 @Test(.libraryFixture) @MainActor
 func removingLinkStopsThisPublishersActiveAndQueuedChecksAndRejectsLateTransfers() async throws {
     let space = try ScratchSpace()
