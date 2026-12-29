@@ -79,6 +79,7 @@ extension ReaderRequest {
         let document: UUID
         let restoring: Bool
         let notice: SavedChangeNotice
+        let recheckTarget: Bool
         let connectionFailure: PublisherProblem?
         switch failure {
         case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition,
@@ -95,10 +96,11 @@ extension ReaderRequest {
         default: return nil
         }
         switch self {
-        case .linked(let id, let restore, _):
+        case .linked(let id, let restore, let access):
             document = id
             restoring = restore
             notice = .available
+            recheckTarget = access == .restore
         case .publisher(let link):
             guard (failure as? ReadingError) == .stale || (failure as? ReadingError) == .restricted,
                 let saved = try await link.savedDocument(in: store, for: session)
@@ -106,26 +108,37 @@ extension ReaderRequest {
             document = saved
             restoring = false
             notice = .available
+            recheckTarget = false
         case .online(let update, .some(let restore)):
             document = update.document
             restoring = restore
             notice = .superseded
+            recheckTarget = true
         case .savedRevision(let previous, _):
             document = previous.document
             restoring = previous.restoring
             notice = .superseded
+            recheckTarget = true
         default: return nil
         }
         try Task.checkCancellation()
         try session.validate(permit)
-        // A peer may have restored a readable default while leaving a separate
-        // publisher update pending. Recheck this window's actual target first.
-        if case .linked(_, _, .restore) = self, (failure as? ReadingError) == .stale {
+        // A peer or publisher can restore access while this window is deciding.
+        // Retry the saved target, never the obsolete approval. A restored
+        // window may still need a different revision than the Library default.
+        var reconnect: LinkRecovery?
+        if recheckTarget, (failure as? ReadingError) == .stale {
             let item = try await store.item(document, permit: permit, restoring: restoring ? session.id : nil)
             switch item.reuse {
             case .offline, .offlineUntil:
-                return LinkRecovery(problem: .savedAccessChanged, retry: self, host: item.host)
-            case .connectionRequired, .onlineOnly: break
+                return LinkRecovery(
+                    problem: .savedAccessChanged, retry: .linked(document, restoring: restoring),
+                    host: item.host)
+            case .connectionRequired:
+                reconnect = LinkRecovery(
+                    problem: .publisher(.restricted),
+                    retry: .linked(document, restoring: restoring, access: .reconnect), host: item.host)
+            case .onlineOnly: break
             }
         }
         let review = try await session.reviewSavedUpdate(
@@ -136,7 +149,9 @@ extension ReaderRequest {
             return nil
         }
         guard let offer = review else {
-            guard let online = try await session.reviewOnlineUpdate(document, in: store) else { return nil }
+            guard let online = try await session.reviewOnlineUpdate(document, in: store) else {
+                return reconnect
+            }
             return LinkRecovery(
                 problem: .publisher(.restricted), retry: .linked(document, restoring: restoring),
                 host: online.host, online: online)

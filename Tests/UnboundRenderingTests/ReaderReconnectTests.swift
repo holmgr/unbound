@@ -562,7 +562,7 @@ func readerOnlineUpdateRemembersLaterOnlyForTheChoosingWindowAndOnlyForThisCheck
 }
 
 extension SavedReader {
-    fileprivate func manager(id: UUID = UUID()) async throws -> WindowSession {
+    func manager(id: UUID = UUID()) async throws -> WindowSession {
         let session = WindowSession(scope: scope, id: id, authenticator: owner)
         if scope == .protected { try await session.unlock() }
         return session
