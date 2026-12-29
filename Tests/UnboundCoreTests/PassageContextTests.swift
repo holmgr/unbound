@@ -188,7 +188,7 @@ func aRestyledSectionLabelCannotCorroborateAChangedInstruction() async throws {
     #expect(try await update.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
 }
 
-@Test(arguments: [96, 103], [false, true]) @MainActor
+@Test(arguments: [96, 103, 159, 160, 161], [false, true]) @MainActor
 func aRestyledHeadingMatchingOnlyTheStoredNeighborCannotConfirmThePassage(length: Int, preceding: Bool)
     async throws
 {
@@ -223,10 +223,68 @@ func aRestyledHeadingMatchingOnlyTheStoredNeighborCannotConfirmThePassage(length
     let intended = try await original.readingPage(at: 0)
     let point = try #require(intended.blocks.first { $0.text == quote }?.id)
     let saved = try intended.passage(at: point)
-    try #require(saved.section == label && saved.quote == quote)
+    try #require(saved.section == String(label.prefix(160)) && saved.quote == quote)
     #expect(try await original.resolve(saved) == .exact(point))
-    let section = preceding ? nil : SourcePosition(page: 0, offset: 0)
+    let section = preceding || length > 160 ? nil : SourcePosition(page: 0, offset: 0)
     #expect(try await update.resolve(saved) == .missing(section: section))
+
+    // The other copy still has its original instruction.
+    let second = SourcePosition(page: 1, offset: point.offset)
+    let other = try await original.readingPage(at: 1).passage(at: second)
+    let remaining = try await update.readingPage(at: 0)
+    let destination = try #require(remaining.blocks.first { $0.text == quote }?.id)
+    #expect(try await update.resolve(other) == .exact(destination))
+}
+
+@Test @MainActor
+func aStoredHeadingAndItsSuffixNeedNotOverlap() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    // A 256-character heading left two disjoint excerpts in the saved passage.
+    let prefix = String(repeating: "i", count: 160)
+    let suffix = String(repeating: "l", count: 96)
+    let stored = Data(
+        """
+        {"position":{"page":0,"offset":257},"block":{"page":0,"offset":257},
+         "context":{"quote":"Record the water level at noon.","offset":0,
+                    "section":"\(prefix)","before":"\(suffix)","after":"Inspect the dial."}}
+        """.utf8)
+    let saved = try JSONDecoder().decode(Passage.self, from: stored)
+    func source(_ instruction: String) -> SourcePDF {
+        let page = quay(nil, before: suffix, after: instruction)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let point = SourcePosition(page: 0, offset: 97)
+    #expect(try await source("Inspect the dial.").resolve(saved) == .exact(point))
+    #expect(try await source("Inspect the mast.").resolve(saved) == .missing(section: nil))
+}
+
+@Test @MainActor
+func independentParagraphsStillConfirmAQuoteNearTheSectionLimit() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let quote = "Record the water level at noon."
+    let after = String(repeating: "a", count: 96)
+    for (headingLength, beforeLength) in [(159, 96), (160, 95), (161, 95)] {
+        let heading = String(repeating: "i", count: headingLength)
+        let before = String(repeating: "b", count: beforeLength)
+        func source(_ previous: String, _ following: String) -> SourcePDF {
+            var page = ProofPage()
+            page.line(heading, y: 680, size: 10, face: .heading)
+            page.line(previous, y: 620, size: 6)
+            page.line(quote, y: 560, size: 6)
+            page.line(following, y: 500, size: 6)
+            return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+        }
+        let page = try await source(before, after).readingPage(at: 0)
+        let point = try #require(page.blocks.first { $0.text == quote }?.id)
+        let saved = try page.passage(at: point)
+        try #require(saved.section == String(heading.prefix(160)))
+        #expect(try await source(before, "Secure the line.").resolve(saved) == .exact(point))
+        #expect(try await source("X" + before.dropFirst(), after).resolve(saved) == .exact(point))
+    }
 }
 
 @Test @MainActor

@@ -1,8 +1,11 @@
 import Foundation
 
+private let sectionLimit = 160
+private let neighborLimit = 96
+
 extension ReadingBlock {
     fileprivate var isHeading: Bool { kind == .title || kind == .heading }
-    fileprivate var sectionLabel: String { String(text.prefix(160)) }
+    fileprivate var sectionLabel: String { String(text.prefix(sectionLimit)) }
 }
 
 private enum Neighbor {
@@ -10,8 +13,8 @@ private enum Neighbor {
 
     func excerpt(_ text: String) -> String {
         switch self {
-        case .before: String(text.suffix(96))
-        case .after: String(text.prefix(96))
+        case .before: String(text.suffix(neighborLimit))
+        case .after: String(text.prefix(neighborLimit))
         }
     }
 }
@@ -53,6 +56,11 @@ public struct Passage: Codable, Equatable, Sendable {
             func independent(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
                 guard let block, !block.isHeading else { return false }
                 guard let heading = section ?? other.section else { return true }
+                // A saved section at the limit may be only a prefix. A full preceding
+                // excerpt could be the same heading's suffix, even with no overlap.
+                if side == .before, section?.count == sectionLimit, snippet.count == neighborLimit {
+                    return false
+                }
                 // Only the stored excerpt corroborates a match. Extra words
                 // outside it cannot distinguish a restyled section label.
                 return block.sectionLabel != heading && side.excerpt(heading) != snippet
