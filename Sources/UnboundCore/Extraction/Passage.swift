@@ -5,6 +5,17 @@ extension ReadingBlock {
     fileprivate var sectionLabel: String { String(text.prefix(160)) }
 }
 
+private enum Neighbor {
+    case before, after
+
+    func excerpt(_ text: String) -> String {
+        switch self {
+        case .before: String(text.suffix(96))
+        case .after: String(text.prefix(96))
+        }
+    }
+}
+
 /// A PDF location remains usable if policy forbids retaining any of the textual context.
 public struct Passage: Codable, Equatable, Sendable {
     public let position: SourcePosition
@@ -39,13 +50,19 @@ public struct Passage: Codable, Equatable, Sendable {
 
             // A repeated section can disappear, leaving its heading unique. Even if restyled
             // as ordinary text, the same label is not an independent neighboring paragraph.
-            func independent(_ block: ReadingBlock?) -> Bool {
+            func independent(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
                 guard let block, !block.isHeading else { return false }
-                let label = block.sectionLabel
-                return label != section && label != other.section
+                guard let heading = section ?? other.section else { return true }
+                // Only the stored excerpt corroborates a match. Extra words
+                // outside it cannot distinguish a restyled section label.
+                return block.sectionLabel != heading && side.excerpt(heading) != snippet
             }
-            if let before, before == other.before, independent(previous) { return .compatible }
-            if let after, after == other.after, independent(next) { return .compatible }
+            if let before, before == other.before, independent(previous, matching: before, on: .before) {
+                return .compatible
+            }
+            if let after, after == other.after, independent(next, matching: after, on: .after) {
+                return .compatible
+            }
             return .conflict
         }
     }
@@ -76,8 +93,8 @@ extension ReadingPage {
         let context = Passage.TextContext(
             quote: value.substring(with: window), offset: offset - window.location,
             section: blocks[...i].last(where: \.isHeading)?.sectionLabel,
-            before: i > 0 ? String(blocks[i - 1].text.suffix(96)) : nil,
-            after: i + 1 < blocks.count ? String(blocks[i + 1].text.prefix(96)) : nil)
+            before: i > 0 ? Neighbor.before.excerpt(blocks[i - 1].text) : nil,
+            after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil)
         return Passage(position: position, block: block.id, bounds: box, context: context)
     }
 }

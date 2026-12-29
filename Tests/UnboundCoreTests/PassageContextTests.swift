@@ -188,6 +188,47 @@ func aRestyledSectionLabelCannotCorroborateAChangedInstruction() async throws {
     #expect(try await update.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
 }
 
+@Test(arguments: [96, 103], [false, true]) @MainActor
+func aRestyledHeadingMatchingOnlyTheStoredNeighborCannotConfirmThePassage(length: Int, preceding: Bool)
+    async throws
+{
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let quote = "Record the water level at noon."
+    let label = "N" + String(repeating: "i", count: length - 2) + "S"
+    func page(_ instruction: String, restyled: Bool = false) -> ProofPage {
+        var page = ProofPage()
+        if preceding && restyled {
+            page.line("Earlier " + label, y: 680, size: 6)
+        } else {
+            page.line(label, y: 680, size: 10, face: .heading)
+        }
+        if !preceding { page.line(instruction, y: 620, size: 6) }
+        page.line(quote, y: 560, size: 6)
+        if preceding {
+            page.line(instruction, y: 500, size: 6)
+        } else if restyled {
+            page.line(label + " (continued)", y: 500, size: 6)
+        } else {
+            page.line(label, y: 500, size: 10, face: .heading)
+        }
+        return page
+    }
+    let original = SourcePDF(
+        data: SyntheticPDF.render([page("Inspect the dial."), page("Inspect the mast.")]),
+        permit: permit)
+    let update = SourcePDF(
+        data: SyntheticPDF.render([page("Inspect the mast.", restyled: true)]), permit: permit)
+    let intended = try await original.readingPage(at: 0)
+    let point = try #require(intended.blocks.first { $0.text == quote }?.id)
+    let saved = try intended.passage(at: point)
+    try #require(saved.section == label && saved.quote == quote)
+    #expect(try await original.resolve(saved) == .exact(point))
+    let section = preceding ? nil : SourcePosition(page: 0, offset: 0)
+    #expect(try await update.resolve(saved) == .missing(section: section))
+}
+
 @Test @MainActor
 func aTruncatedSectionCannotCorroborateAConflictingNeighbor() async throws {
     let reader = WindowSession(scope: .ordinary)
