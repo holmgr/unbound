@@ -782,3 +782,38 @@ done
 ```
 
 Local filtered output uses `.build/M4/r2-generation-*` and `.build/M4/r2-menu-progress-*`.
+
+## 30 December 2026 · M4 idle deadlines and publisher expiry
+
+The cumulative reviewer at `b8a1ebc` identified a gap after the policy sample. An isolated worker delayed the last worker or observer clock lookup at 299 seconds of idle time. With a 60-second must-revalidate policy crossing expiry, the effective pin, freshness and preview could disagree with the durable interruption. A retained cover, page count or position could also escape for one more read. Nine parameter combinations produced 36 failed assertions in five worker runs and on integration. Adding simultaneous and opposite-window expiry raised this to 38. A 58-to-59 second control remains eligible.
+
+- `d628991` and `32155b8` · **Passed locally.** Keep an active extension made while reading publisher policy. Separate acquisition of the clock from a direct reading of its time source. The same 62 tests and four scenarios passed before and after the refactor. The refactor alone still failed the 38 delivery assertions.
+- `61e8e4f` · **Passed locally.** · Independent architectural advice recommended resolving the clocks before taking the final publisher sample. Use one date for each status and one continuous instant immediately afterwards for both windows’ live idle deadlines. The virtual clocks keep independent synchronized instants. A revoked or expired observer receives nothing. An expired or completed worker stops explaining the pending check without withdrawing the observer’s still-permitted content. Preserve final cancellation, registration, revocation and listing checks. Reordering two arbitrarily blocking lookups alone would move the race to the other clock. Accessors still check each later use.
+- **Verification.** Nine focused tests passed six times including the first build. The expanded 322 tests and eleven driver scenarios passed. Strict lint and staged whitespace passed. Hardware lock timing, real authentication and live window review remain pending under #22.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|WindowAuthorizationTests|DeviceAuthenticatorTests|WindowLinkStatusTests|PublisherCheckTests|RememberedLinkTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateRowHonorsPublisherExpiryDuringTheWindowDeadlineCheck|privateLinkedRowRechecksTheListingAndGrantAfterClockLookup|withdrawnLibraryMetadataStaysHiddenAfterTheWindowDeadlineCheck|privateStatus'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryPreviewTests|WindowProtectionTests|WindowAuthorizationTests|DeviceAuthenticatorTests|WindowLinkStatusTests|PublisherCheckTests|RememberedLinkTests|PrivateReaderTests|PrivateRemovalTests|WindowSessionTests|WindowLinkTests|LibraryCredentialsTests|LibraryStoreTests|LibraryChangesTests|WindowLibraryTests|LinkedListTests|ReaderLibraryTests|ReaderReconnectTests|ReaderBookmarkTests|LibrarySceneTests|ReaderProtectionTests|PublisherWithdrawalTests|ReaderRecheckTests|LinkRemovalTests|PinEligibilityTests|OfflineLibraryTests|PublisherRefreshTests|NetworkRefreshTests|CachePolicyTests|PolicyRevocationTests|PolicyJournalTests|WindowRecoveryTests|DownloadRetentionTests|ReaderMonitoringTests|WindowLinkSettingTests|RevalidationTests|SavedUpdateTests|RecoveryTests|CatalogDatabaseTests|CatalogMigrationTests|CatalogPressureTests|LinkedOpenTests|NetworkOpenTests|LibraryAvailabilityTests|LibraryBrowsingTests|LibraryRevisionTests|LibraryStorageSceneTests|LibraryKeyboardTests'
+```
+
+The independent timing review at `61e8e4f` accepted the order of the clock checks, worker registration, cancellation and extension controls. It requested two further checks in consumers. A cached Library status can outlive a timer, and a listing can retire during the final status lookup. The end-to-end checkpoint remains open.
+
+## 30 December 2026 · M4 recovery of surplus history
+
+- **Reproduction.** Hold A while accepting B, C and D. When B–D expire the older A remains available offline. Release its last holder. Store recovery retires A and the prior decision immediately disappears. Both ordinary and private windows failed to offer Reconnect. A separate observer test showed no notice after commit or late lock. The integration run reproduced six reader and two store failures. Rolling back the transaction correctly retained A.
+- `92d32b0` · **Passed targeted checks.** Announce only the affected identities to authorized windows on this store after commit. Keep a still-valid listing and the shared default intact. A suspended window must not receive the old choice. Reconnect is explicit, with no transfer during reinspection. The first implementation failed Swift concurrency checking because a closure captured the mutable cleanup state. Moving notification onto the existing change observer with just the affected IDs and store resolved the build. Ten focused checks passed. Both new tests passed five additional runs. Strict lint and staged whitespace passed.
+- **Failed expanded parallel verification.** The 230-test selection had 36 rendering and 34 core issues. With identical products, 230 passed serially. The unchanged parallel comparison had 99 rendering and 35 core issues. The three scene checks passed in all three runs. The first and second parallel runs recorded three and four address-in-use waits respectively at the missing-admission boundary. [#31](issue-31.md) tracks the investigation. The eleven driver scenarios below passed separately. The serial result does not clear the parallel failure.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'recoveryNotifiesOnlyAuthorizedPeersOfCommittedRetirements|recoveryReplacesTheLastOfflineRollbackWithAnExplicitReconnect|DownloadRetentionTests'
+selection='RecoveryNotificationTests|ReaderRecoveryRetentionTests|RecoveryTests|DownloadRetentionTests|DownloadLimitTests|DownloadUsageTests|WindowRecoveryTests|RecoveryNoticeTests|CatalogPressureTests|ReaderReconnectTests|SavedActivationTests|SavedReviewTests|SavedUpdateTests|ReaderRecheckTests|RevisionActivationTests|ActivationBoundaryTests|WindowLinkTests|WindowLinkStatusTests|LibraryPreviewTests|WindowProtectionTests|PolicyRevocationTests|PublisherWithdrawalTests|LinkRemovalTests|WindowLibraryTests|LinkedListTests|SupersededLinkTests|ReaderLibraryTests|LibraryChangesTests|RememberedLinkTests|PrivateRemovalTests|ReaderRetentionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+Local filtered comparisons under `.build/M4/` use `r5-clock-*`, `r5-final-clocks-*` and `r5-recovery-retained-*`.
