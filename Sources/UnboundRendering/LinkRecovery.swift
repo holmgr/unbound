@@ -100,7 +100,7 @@ extension ReaderRequest {
             document = id
             restoring = restore
             notice = .available
-            recheckTarget = access == .restore
+            recheckTarget = access == .restore || access == .reconnect
         case .publisher(let link):
             guard (failure as? ReadingError) == .stale || (failure as? ReadingError) == .restricted,
                 let saved = try await link.savedDocument(in: store, for: session)
