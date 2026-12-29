@@ -17,11 +17,16 @@ public struct Passage: Codable, Equatable, Sendable {
         let after: String?
 
         func conflicts(with other: Self?) -> Bool {
-            if let section, let found = other?.section, section != found { return true }
-            // A page break can hide context and an insertion can change one neighbor.
-            guard let before, let after, let previous = other?.before, let next = other?.after
-            else { return false }
-            return before != previous && after != next
+            guard let other else { return false }
+            if let section, let found = other.section, section != found { return true }
+            let canCompareBefore = before != nil && other.before != nil
+            let canCompareAfter = after != nil && other.after != nil
+            if canCompareBefore && canCompareAfter {
+                return before != other.before && after != other.after
+            }
+            // At a page break, only a shared heading can corroborate an edited lone neighbor.
+            if let section, section == other.section { return false }
+            return (canCompareBefore && before != other.before) || (canCompareAfter && after != other.after)
         }
     }
 

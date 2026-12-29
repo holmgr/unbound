@@ -5,11 +5,11 @@ import Testing
 @testable import UnboundFixtures
 
 private func quay(
-    _ heading: String?, before: String = "Inspect the dial.", after: String? = "Close the cover."
+    _ heading: String?, before: String? = "Inspect the dial.", after: String? = "Close the cover."
 ) -> ProofPage {
     var page = ProofPage()
     if let heading { page.line(heading, y: 680, size: 24, face: .heading) }
-    page.line(before, y: 620)
+    if let before { page.line(before, y: 620) }
     page.line("Record the water level at noon.", y: 560)
     if let after { page.line(after, y: 500) }
     return page
@@ -17,16 +17,34 @@ private func quay(
 
 // Equal-length headings and paragraphs put the survivor at the old coordinates.
 private enum Conflict: CaseIterable, Sendable {
-    case heading, neighbors
+    case heading, neighbors, beforeOnly, afterOnly
+
+    var intended: ProofPage {
+        switch self {
+        case .heading, .neighbors: quay("North quay")
+        case .beforeOnly: quay(nil, after: nil)
+        case .afterOnly: quay(nil, before: nil)
+        }
+    }
 
     var survivor: ProofPage {
         switch self {
         case .heading: quay("South quay")
         case .neighbors: quay("North quay", before: "Inspect the mast.", after: "Secure the line.")
+        case .beforeOnly: quay(nil, before: "Inspect the mast.", after: nil)
+        case .afterOnly: quay(nil, before: nil, after: "Secure the line.")
         }
     }
 
-    var original: Data { SyntheticPDF.render([quay("North quay"), survivor]) }
+    var point: SourcePosition {
+        switch self {
+        case .heading, .neighbors: firstPoint
+        case .beforeOnly: SourcePosition(page: 0, offset: 25)
+        case .afterOnly: SourcePosition(page: 0, offset: 7)
+        }
+    }
+
+    var original: Data { SyntheticPDF.render([intended, survivor]) }
     var update: Data { SyntheticPDF.render([survivor]) }
     var recovery: PassageMatch {
         .missing(section: self == .neighbors ? SourcePosition(page: 0, offset: 0) : nil)
@@ -42,13 +60,17 @@ private func aSoleSurvivingQuoteMustNotContradictTheSavedPassage(conflict: Confl
     let permit = try reader.permit()
     let original = SourcePDF(data: conflict.original, permit: permit)
     let update = SourcePDF(data: conflict.update, permit: permit)
-    let saved = try await original.readingPage(at: 0).passage(at: firstPoint)
-    let other = try await original.readingPage(at: 1).passage(at: SourcePosition(page: 1, offset: 36))
+    let saved = try await original.readingPage(at: 0).passage(at: conflict.point)
+    let second = SourcePosition(page: 1, offset: conflict.point.offset)
+    let other = try await original.readingPage(at: 1).passage(at: second)
     try #require(saved.quote == "Record the water level at noon." && saved.quote == other.quote)
-    try #require(saved.section == "North quay")
-    try #require(other.section == (conflict == .heading ? "South quay" : "North quay"))
-    #expect(try await original.resolve(saved) == .exact(firstPoint))
-    #expect(try await update.resolve(other) == .exact(firstPoint))
+    switch conflict {
+    case .heading: try #require(saved.section == "North quay" && other.section == "South quay")
+    case .neighbors: try #require(saved.section == "North quay" && other.section == saved.section)
+    case .beforeOnly, .afterOnly: try #require(saved.section == nil && other.section == nil)
+    }
+    #expect(try await original.resolve(saved) == .exact(conflict.point))
+    #expect(try await update.resolve(other) == .exact(conflict.point))
     #expect(try await update.resolve(saved) == conflict.recovery)
 }
 
@@ -65,6 +87,48 @@ func conflictingNeighborsStillRequireRecoveryWithoutHeadings() async throws {
     try #require(saved.quote == "Record the water level at noon." && saved.section == nil)
     #expect(try await original.resolve(saved) == .exact(point))
     #expect(try await update.resolve(saved) == .missing(section: nil))
+}
+
+@Test(arguments: [Conflict.beforeOnly, .afterOnly], [false, true]) @MainActor
+private func oneMissingSideCannotCorroborateAConflict(conflict: Conflict, headed: Bool) async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let page = quay(headed ? "North quay" : nil)
+    let full = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    let partial = SourcePDF(data: conflict.update, permit: permit)
+    let point = headed ? firstPoint : Conflict.beforeOnly.point
+    let both = try await full.readingPage(at: 0).passage(at: point)
+    let one = try await partial.readingPage(at: 0).passage(at: conflict.point)
+    try #require(both.quote == "Record the water level at noon." && both.quote == one.quote)
+    #expect(try await full.resolve(one) == .missing(section: nil))
+    #expect(try await partial.resolve(both) == .missing(section: nil))
+}
+
+@Test @MainActor
+func anUnheadedQuoteCanMoveWithOneMatchingNeighborOrNoComparableNeighbors() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    func source(_ page: ProofPage) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+
+    let point = Conflict.beforeOnly.point
+    let saved = try await source(quay(nil)).readingPage(at: 0).passage(at: point)
+    let changedBefore = source(quay(nil, before: "Inspect the mast."))
+    let changedAfter = source(quay(nil, after: "Secure the line."))
+    #expect(try await changedBefore.resolve(saved) == .exact(point))
+    #expect(try await changedAfter.resolve(saved) == .exact(point))
+
+    let end = source(Conflict.beforeOnly.intended)
+    let start = source(Conflict.afterOnly.intended)
+    let last = try await end.readingPage(at: 0).passage(at: point)
+    let first = try await start.readingPage(at: 0).passage(at: Conflict.afterOnly.point)
+    #expect(try await start.resolve(last) == .exact(first.position))
+    #expect(try await end.resolve(first) == .exact(last.position))
+    let standalone = source(quay(nil, before: nil, after: nil))
+    #expect(try await standalone.resolve(saved) == .exact(first.position))
 }
 
 @Test @MainActor
@@ -121,14 +185,14 @@ private func localReplacementKeepsTheOriginalPassageUntilTheReaderChooses(confli
     let reader = WindowSession(scope: .ordinary)
     defer { reader.close() }
     let original = try await reader.openFile(file, using: files)
-    try await reader.showPage(0, at: firstPoint)
+    try await reader.showPage(0, at: conflict.point)
     let document = try await reader.rememberLocal(in: store, using: files)
     try replaceFile(file, contents: conflict.update)
     let offer = try #require(try await reader.replacement(using: files))
     let result = try await reader.acceptReplacement(offer, using: files)
     #expect(result == .needsChoice(conflict.recovery))
     let current = try reader.perform(.read)
-    #expect(current.revision == original.revision && current.anchor == firstPoint)
+    #expect(current.revision == original.revision && current.anchor == conflict.point)
     #expect(try await store.localFile(document, permit: reader.permit()).current == original.revision)
 }
 
@@ -146,7 +210,7 @@ private func aLinkedUpdateCannotChangeTheDefaultToAConflictingPassage(conflict: 
     try await store.append(conflict.original, to: link.ticket)
     let item = try await store.finishLink(link).item
     try await reader.openSaved(item.id, from: store)
-    try await reader.showPage(0, at: firstPoint)
+    try await reader.showPage(0, at: conflict.point)
     let attempt = try await store.prepareRefresh(item.id, permit: permit)
     let transfer = try await store.startResponse(attempt, response: dates.response("public", etag: "\"b\""))
     try await store.append(conflict.update, to: transfer.ticket)
@@ -156,7 +220,7 @@ private func aLinkedUpdateCannotChangeTheDefaultToAConflictingPassage(conflict: 
     let result = try await reader.activate(update, in: store)
     #expect(result == .needsChoice(conflict.recovery))
     let current = try reader.perform(.read)
-    #expect(current.revision == item.revision && current.anchor == firstPoint)
+    #expect(current.revision == item.revision && current.anchor == conflict.point)
     #expect(try await store.item(item.id, permit: permit).revision == item.revision)
 }
 
@@ -171,7 +235,7 @@ private func aBookmarkRetainsItsContextThroughRemovalAndReintroduction(conflict:
     let reader = WindowSession(scope: .ordinary)
     defer { reader.close() }
     try await reader.openFile(file, using: files)
-    try await reader.showPage(0, at: firstPoint)
+    try await reader.showPage(0, at: conflict.point)
     _ = try await reader.rememberLocal(in: store, using: files)
     let saved = try await reader.addBookmark(in: store)
     try replaceFile(file, contents: conflict.update)
@@ -182,18 +246,18 @@ private func aBookmarkRetainsItsContextThroughRemovalAndReintroduction(conflict:
     let visit = try await reader.visit(mark, in: store)
     #expect(try reader.perform(.read).anchor == start)
     let kept = try #require(try await reader.bookmarks(in: store).first)
-    #expect(kept.id == saved.id && !kept.isCurrentVersion && kept.position == firstPoint)
+    #expect(kept.id == saved.id && !kept.isCurrentVersion && kept.position == conflict.point)
     try #require(visit == .needsChoice(conflict.recovery))
     #expect(try await reader.visit(kept, in: store, resolution: .beginning) == .displayed)
 
     // Both copies are back, but the original passage is now second.
-    try replaceFile(file, contents: SyntheticPDF.render([conflict.survivor, quay("North quay")]))
+    try replaceFile(file, contents: SyntheticPDF.render([conflict.survivor, conflict.intended]))
     let restored = try #require(try await reader.replacement(using: files))
     try await reader.acceptReplacement(restored, using: files, resolution: .beginning)
     let recovered = try #require(try await reader.bookmarks(in: store).first)
     #expect(recovered.id == saved.id)
     #expect(try await reader.visit(recovered, in: store) == .displayed)
-    #expect(try reader.perform(.read).anchor == SourcePosition(page: 1, offset: 36))
+    #expect(try reader.perform(.read).anchor == SourcePosition(page: 1, offset: conflict.point.offset))
 }
 
 @Test @MainActor
