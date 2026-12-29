@@ -20,7 +20,9 @@ public final class WindowLink: ReadingSurface {
     public var status: Status { phase == .ready && published == nil ? .inspecting : phase }
     public var item: LibraryItem? { published?.item }
     public var onlineUpdate: OnlineUpdate? { published?.onlineUpdate }
-    public var choices: [RevisionChoice] { published?.choices ?? [] }
+    public var choices: [RevisionChoice] {
+        published?.choices.filter { $0.lifetime.isCurrent } ?? []
+    }
     public private(set) var host: String?
 
     public enum Setting: Sendable {

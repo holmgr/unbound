@@ -131,6 +131,7 @@ extension LibraryStore {
                 isDeferred: action == .viewUpdate && record.deferred?[window] == target.id,
                 hasPreviousPosition: record.history?.departures?[window]?[target.id] != nil,
                 verifiedAt: target.response.policy.verifiedAt, reuse: reuse,
+                lifetime: changes.readingLifetime(for: record.id, revision: target.id),
                 context: context, downloadGeneration: record.downloadGeneration)
         }
         var update: RevisionChoice?

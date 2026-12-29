@@ -16,6 +16,8 @@ public struct RevisionChoice: Identifiable, Sendable {
     public let hasPreviousPosition: Bool
     public let verifiedAt: Date
     public let reuse: Reuse
+    // Capture on the store actor with the policy, before returning to the UI.
+    let lifetime: ListingLifetime
     let context: RevisionContext
     let downloadGeneration: UUID
 }
@@ -92,6 +94,7 @@ extension LibraryStore {
                 hasPreviousPosition: record.history?.departures?[context.window]?[id] != nil,
                 verifiedAt: policy.verifiedAt,
                 reuse: available ? policy.reuse(at: now()) : .connectionRequired,
+                lifetime: changes.readingLifetime(for: record.id, revision: target.id),
                 context: context, downloadGeneration: record.downloadGeneration)
         }
     }

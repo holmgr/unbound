@@ -41,6 +41,12 @@ func restrictingADifferentRevisionLeavesTheReadableDefaultAvailable(scope: Prote
     let update = try await p.publish(.inserted, accept: false)
     let (row, item, cover) = try await cachedRow(in: p.store, permit: p.permit)
     try #require(row.revision == p.first.revision && row.revision != update)
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    let (display, monitor, original) = try await displayedLink(in: p.reader, using: client)
+    let offered = try #require(monitor.choices.first)
+    try #require(offered.id == update && offered.action == .viewUpdate && offered.reuse == .offline)
     let attempt = try await p.store.prepareRefresh(row.id, permit: p.reader.permit())
     defer { attempt.activity.finish() }
     let result = try await p.store.validateFixture(
@@ -51,6 +57,15 @@ func restrictingADifferentRevisionLeavesTheReadableDefaultAvailable(scope: Prote
         && row.position(verifiedBy: item) != nil
     #expect(unchanged)
     #expect(try await p.store.item(row.id, permit: p.permit).reuse == .offline)
+    #expect(monitor.status == .ready && monitor.item?.reuse == .offline)
+    #expect(display.reading?.revision == original.revision && monitor.choices.isEmpty)
+    try await #require(monitor.inspect()).value
+    if policy == "no-store" {
+        #expect(monitor.choices.isEmpty && monitor.onlineUpdate != nil)
+    } else {
+        #expect(monitor.choices.first?.id == update && monitor.choices.first?.reuse == .connectionRequired)
+    }
+    #expect(server.requests.isEmpty)
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [304, 200]) @MainActor
@@ -184,6 +199,8 @@ func noStoreWithdrawsTheDisplayedOlderCopyWithoutUnpinningTheNewDefault(scope: P
     let (_, latest, pinned) = try await displayedLink(in: p.reader, using: client)
     try #require(saved.revision == prior.revision && saved.defaultRevision == newer && !saved.isPinned)
     try #require(pinned.revision == newer && pinned.isPinned && saved.updates == .automatic)
+    let rollback = try #require(latest.choices.first)
+    try #require(rollback.id == prior.revision && rollback.action == .rollback && rollback.reuse == .offline)
     let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.reader.permit())
     defer { attempt.activity.finish() }
     // The policy has committed, but check() has not delivered the change to either reader.
@@ -193,6 +210,7 @@ func noStoreWithdrawsTheDisplayedOlderCopyWithoutUnpinningTheNewDefault(scope: P
     #expect(withdrawn)
     #expect(latest.status == .ready && latest.item?.revision == newer)
     #expect(latest.item?.isPinned == true && latest.item?.reuse == .offline)
+    #expect(latest.choices.isEmpty)
     #expect(try p.manager.perform(.read).revision == prior.revision)
     #expect(display.slice?.revision == prior.revision && display.reading?.anchor == prior.anchor)
     let acceptedSchedule = older.change(.updates(.manualOnly), for: saved) != nil
