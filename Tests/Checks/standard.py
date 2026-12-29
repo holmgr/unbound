@@ -1,4 +1,6 @@
 """Exercise the standard runner without starting real builds or reader fixtures."""
+import contextlib
+import io
 import os
 from pathlib import Path
 import runpy
@@ -43,6 +45,7 @@ class StandardChecks(unittest.TestCase):
 
     def test_complete_contract_rejects_empty_skipped_and_failed_runs(self):
         # Exercise the actual runner with an isolated module containing synthetic contracts.
+        from types import SimpleNamespace
         from unittest.mock import patch
         with patch.object(sys, "argv", ["contract.py", "unused"]):
             complete = runpy.run_path(str(ROOT / "Tests/Driver/contract.py"))["complete"]
@@ -52,7 +55,8 @@ class StandardChecks(unittest.TestCase):
                 pass
 
             def test_restart(self):
-                pass
+                print("PRIVATE-SENTINEL")
+                print("PRIVATE-SENTINEL", file=sys.stderr)
 
         class Skipped(Pair):
             def test_restart(self):
@@ -60,17 +64,28 @@ class StandardChecks(unittest.TestCase):
 
         class Failed(Pair):
             def test_restart(self):
+                super().test_restart()
                 self.fail("PRIVATE-SENTINEL")
 
         class NoDiscovery(unittest.TestCase):
             def test_restart(self):
                 pass
 
-        self.assertEqual(complete(Pair), 2)
-        for suite in (unittest.TestCase, NoDiscovery, Skipped, Failed):
-            with self.subTest(suite=suite), self.assertRaises(SystemExit) as failure:
-                complete(suite)
-            self.assertNotIn("PRIVATE-SENTINEL", str(failure.exception))
+        class DiscoveryOnly(unittest.TestCase):
+            def test_discovery_and_locked_access(self):
+                pass
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            required = {"test_discovery_and_locked_access", "test_restart"}
+            module = SimpleNamespace(DriverContract=Pair, Additional=NoDiscovery)
+            self.assertEqual(complete(module, required), 3)
+            for suite in (unittest.TestCase, NoDiscovery, DiscoveryOnly, Skipped, Failed):
+                with self.subTest(suite=suite):
+                    with self.assertRaises(SystemExit) as failure:
+                        complete(SimpleNamespace(DriverContract=suite), required)
+                    self.assertNotIn("PRIVATE-SENTINEL", str(failure.exception))
+        self.assertNotIn("PRIVATE-SENTINEL", output.getvalue())
 
     def test_incomplete_or_failed_modules_and_interruption_fail_closed(self):
         check = self.runner["check_results"]
