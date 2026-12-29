@@ -84,8 +84,11 @@ extension ReaderRequest {
         case ReadingError.stale, ReadingError.restricted, ReadingError.invalidPosition,
             StorageFailure.notFound, StorageFailure.corrupt:
             connectionFailure = nil
-        case is TransportFailure, is LinkFailure:
+        case is TransportFailure, is LinkFailure, is PDFReadError, StorageFailure.downloadLimit,
+            StorageFailure.outOfSpace:
             switch self {
+            case .linked(_, _, .restore): return nil
+            case .savedRevision(let offer, _) where offer.reuse != .connectionRequired: return nil
             case .linked, .online(_, .some), .savedRevision: connectionFailure = PublisherProblem(failure)
             default: return nil
             }

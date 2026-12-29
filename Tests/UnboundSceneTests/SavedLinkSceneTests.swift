@@ -344,8 +344,32 @@ func ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction() as
     }
 }
 
-@Test(.hostedScene, arguments: [false, true]) @MainActor
-func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(verified: Bool) async throws {
+enum UpdateVerification: String, CaseIterable {
+    case verified, missing, malformed, overLimit
+
+    var reply: LocalPublisher.Reply {
+        switch self {
+        case .verified: .init(304)
+        case .missing: .init(404)
+        case .malformed: .init(200, body: Data("%PDF-1.7\nbroken".utf8))
+        case .overLimit: .init(200, body: ScaleManual.text())
+        }
+    }
+
+    var problem: PublisherProblem? {
+        switch self {
+        case .verified: nil
+        case .missing: .missing
+        case .malformed: .unreadable
+        case .overLimit: .downloadLimit
+        }
+    }
+}
+
+@Test(.hostedScene, arguments: UpdateVerification.allCases) @MainActor
+func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(
+    verification: UpdateVerification
+) async throws {
     for dark in [false, true] {
         let fixture = try await PublisherScene(
             dark: dark,
@@ -357,7 +381,7 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(v
                 .init(
                     200, headers: ["Cache-Control": "no-cache", "ETag": "\"c\""],
                     body: ReferenceManual.pdf(.deleted)),
-                .init(verified ? 304 : 404),
+                verification.reply,
             ])
         defer { fixture.close() }
         try await fixture.open()
@@ -371,6 +395,12 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(v
         await writer.link.inspect()?.value
         await writer.link.check()?.value
         let publisher = try #require(writer.versions.update)
+        if verification == .overLimit {
+            let usage = try await fixture.store.downloadUsage(permit: writer.session.permit())
+            let bytes = try #require(usage.bytes)
+            let exact = try #require(DownloadLimit(bytes: bytes))
+            try await writer.session.setDownloadLimit(exact, reviewing: usage)
+        }
         fixture.clock.withLock { $0.addTimeInterval(60) }
         let scene = fixture.restoredScene()
         defer { scene.close() }
@@ -382,23 +412,24 @@ func ordinarySceneOfflineRecoveryKeepsAPreviousVersionBesideAnUnverifiedUpdate(v
         #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
         try #require(scene.element("saved.previous") != nil)
         #expect(scene.element("saved.later") != nil && scene.element("saved.verified") != nil)
-        try scene.snapshot("previous-update")
+        if verification == .verified { try scene.snapshot("previous-update") }
         try choose("saved.viewUpdate", in: scene)
         try await scene.settle { scene.element("change.beginning") != nil }
         #expect(fixture.server.requests.count == 3)
         #expect(reader.acceptSavedUpdate(fallback) == nil)
         try choose("change.beginning", in: scene)
-        if verified {
+        guard let problem = verification.problem else {
             try await scene.settle { reader.display.reading?.revision == publisher.id }
             #expect(fixture.server.requests.count == 4 && reader.savedUpdate == nil)
             #expect(reader.acceptSavedUpdate(fallback) == nil)
             continue
         }
-        try await scene.settle { reader.problem == .publisher(.missing) && !reader.isOpening }
+        try await scene.settle { reader.problem != nil && !reader.isOpening }
+        #expect(reader.problem == .publisher(problem))
         #expect(reader.display.reading == nil && fixture.server.requests.count == 4)
         #expect(reader.acceptSavedUpdate(offer) == nil && reader.acceptSavedUpdate(fallback) == nil)
         #expect(scene.element("saved.publisherFailure") != nil && scene.element("saved.viewUpdate") != nil)
-        try scene.snapshot("previous-update-failed")
+        try scene.snapshot("previous-update-\(verification.rawValue)")
         try choose("saved.previous", in: scene)
         try await scene.settle { scene.element("change.beginning") != nil }
         try choose("change.beginning", in: scene)

@@ -37,6 +37,7 @@ extension PublisherProblem {
         case .untrusted: "The publisher’s secure connection couldn’t be verified. Check the address."
         case .destination: "The link leads to an unsupported address. Use a direct public HTTPS link."
         case .incomplete: "The download was interrupted. Try again to get the complete PDF."
+        case .unreadable: "The publisher didn’t return a readable PDF. Check the link or try again later."
         case .downloadLimit:
             "This download would exceed the limit. Raise it or remove other downloads, then try again."
         case .outOfSpace: "This Mac is low on space. Free up space and try again."
