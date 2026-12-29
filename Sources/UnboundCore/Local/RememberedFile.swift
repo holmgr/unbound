@@ -7,7 +7,7 @@ public struct RememberedFile: Identifiable, Sendable {
     public let revision: UUID
     public let lastRead: Date
     public var name: String { (try? permit.check()) == nil ? "" : filename }
-    public var position: SavedPosition? { lifetime.isCurrent && (try? permit.check()) != nil ? saved : nil }
+    public var position: SavedPosition? { (try? permit.check()) != nil && lifetime.isCurrent ? saved : nil }
     let permit: SessionPermit
     package let lifetime: ListingLifetime
     fileprivate let filename: String

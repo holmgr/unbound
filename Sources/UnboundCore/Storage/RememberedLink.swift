@@ -14,7 +14,7 @@ public struct RememberedLink: Identifiable, Sendable {
     public let hasOnlineUpdate: Bool
     public var hasDownloads: Bool { (try? permit.check()) != nil && downloaded }
     fileprivate let downloaded: Bool
-    public var title: String? { lifetime.isCurrent && (try? permit.check()) != nil ? name : nil }
+    public var title: String? { (try? permit.check()) != nil && lifetime.isCurrent ? name : nil }
     public var host: String? { (try? permit.check()) == nil ? nil : publisher }
     public var position: SavedPosition? {
         guard policy.mayPin(at: now()), (try? permit.check()) != nil, lifetime.isCurrent else { return nil }

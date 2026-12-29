@@ -75,6 +75,41 @@ func privateLinkedRowRechecksTheListingAndGrantAfterClockLookup(publisher: Bool,
     }
 }
 
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func withdrawnLibraryMetadataStaysHiddenAfterTheWindowDeadlineCheck(local: Bool) async throws {
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let clock = ActivityClock()
+    let permit = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let lifetime: ListingLifetime
+    let visible: @Sendable () -> Bool
+    if local {
+        let file = p.space.root.appending(component: "Chart.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let files = LocalFiles()
+        try await p.reader.openFile(file, using: files)
+        try await p.reader.rememberLocal(in: p.store, using: files)
+        let entry = try #require(try await p.store.localItems(permit: permit).first)
+        lifetime = entry.lifetime
+        visible = { entry.position != nil }
+    } else {
+        let entry = try #require(try await p.store.linkedItems(permit: permit).first)
+        lifetime = entry.lifetime
+        visible = { entry.title != nil }
+    }
+    try #require(visible())
+    clock.armed.withLock { $0 = true }
+    let reading = Task.detached { visible() }
+    defer { reading.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        lifetime.clearReading()
+    }
+    #expect(await reading.value == false)
+    #expect(!visible())
+}
+
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview: Bool, cancel: Bool)
     async throws
