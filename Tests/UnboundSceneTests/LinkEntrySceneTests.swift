@@ -234,7 +234,7 @@ extension OrdinaryScene {
             name, labels: ["link.instructions", "link.publisherHint", "link.schedule", "link.storageHint"])
     }
 
-    fileprivate func checkTextContrast(_ name: String, labels: [String]) throws {
+    func checkTextContrast(_ name: String, labels: [String], minimum: CGFloat = 4.5) throws {
         let native = try snapshot(name)
         // Draw directly into a 1× bitmap. Scaling down an existing Retina image changes the ink.
         let size = view.bounds.size
@@ -253,12 +253,12 @@ extension OrdinaryScene {
             var local = view.convert(window.convertFromScreen(frame), from: nil)
             if !view.isFlipped { local.origin.y = size.height - local.maxY }
             for bitmap in [standard, native] {
-                try checkInk(in: frame, against: bitmap, excludingLeading: 0, trailing: 0)
+                try checkInk(in: frame, against: bitmap, excludingLeading: 0, trailing: 0, minimum: minimum)
                 let scale = CGFloat(bitmap.pixelsWide) / size.width
                 let pixels = local.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
                 let crop = try #require(bitmap.cgImage?.cropping(to: pixels))
                 let ratio = try NSBitmapImageRep(cgImage: crop).textContrast()
-                #expect(ratio >= 4.5)
+                #expect(ratio >= minimum)
                 readings.append("\(id) \(scale)x \(ratio)")
             }
         }

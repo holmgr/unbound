@@ -50,7 +50,6 @@ struct OpenPDFControls: View {
 struct WelcomeView: View {
     let reader: ReaderWindow
     let visible: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let recents = reader.library.recents
@@ -95,14 +94,14 @@ struct WelcomeView: View {
                 .padding(.top, 14)
             Text("Drop a PDF or link here, or paste a link (⌘V).")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("welcome.drop")
             if !reader.filesUnavailable && !reader.library.linksUnavailable
                 && reader.recovery.state != .unavailable
             {
                 Text("Choose Remember This PDF while reading to pick up where you left off.")
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+                    .foregroundStyle(.primary)
                     .frame(maxWidth: 330)
                     .padding(.top, 8)
                     .accessibilityIdentifier("welcome.remember")
