@@ -341,6 +341,12 @@ extension FieldEditorTests {
             // Exercise native delivery without the enclosing SwiftUI key handler.
             try await tab(to: "sort")
             let sort = try #require(scene.window.firstResponder as? NSPopUpButton)
+            // Reverse direction immediately, before visiting the table.
+            try scene.pressLibraryKey(.tab, shift: true, directlyTo: sort)
+            try await scene.settle {
+                scene.element("library.filter.local")?.isAccessibilityFocused?() == true
+            }
+            try await tab(to: "sort")
             try scene.pressLibraryKey(.tab, directlyTo: sort)
             try await scene.settle { scene.window.firstResponder === scene.child(NSTableView.self) }
             try await tab(to: "sort", back: true)
