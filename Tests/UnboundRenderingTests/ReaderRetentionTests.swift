@@ -129,6 +129,185 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
     reader.close()
 }
 
+@MainActor private final class RetainedSelection {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let file: URL
+    let other: URL
+    let root: URL
+    let store: LibraryStore
+    let owner: WindowSession
+    let reader: ReaderWindow
+    let document: UUID
+
+    init(_ scope: Protection, publisher: LocalPublisher? = nil) async throws {
+        let identity = FileOwner()
+        file = directory.appending(component: "Gauge.pdf")
+        other = directory.appending(component: "Another.pdf")
+        root = directory.appending(component: "store")
+        let store = LibraryStore(root: root, scope: scope)
+        self.store = store
+        owner = WindowSession(scope: scope, authenticator: identity)
+        let session = WindowSession(scope: scope, authenticator: identity)
+        if let publisher {
+            let client = LinkedLibrary(store: store, route: publisher.route)
+            reader = ReaderWindow(session: session, client: client)
+        } else {
+            reader = ReaderWindow(session: session, store: store)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try ReferenceManual.pdf(.original).write(to: file)
+        try ReferenceManual.pdf(.inserted).write(to: other)
+        if scope == .protected {
+            try await owner.unlock()
+            try await session.unlock()
+        }
+        let files = LocalFiles()
+        try await owner.openFile(file, using: files)
+        document = try await owner.rememberLocal(in: store, using: files)
+    }
+
+    func blockStorage() throws {
+        try FileManager.default.moveItem(at: root, to: directory.appending(component: "aside"))
+        try Data([1]).write(to: root)
+    }
+
+    func restoreStorage() throws {
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: directory.appending(component: "aside"), to: root)
+    }
+
+    func forget() async throws {
+        let removal = try await owner.reviewLocalRemoval(document, in: store)
+        try await owner.confirmRemoval(removal)
+    }
+
+    func finish() {
+        reader.close()
+        owner.close()
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+private enum BlockedSelection: CaseIterable, Sendable {
+    case progress, bookmark, acceptingChange
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], BlockedSelection.allCases) @MainActor
+private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditRetry(
+    scope: Protection, selection: BlockedSelection
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    reader.display.isFocused = { true }
+    await reader.openFile(pair.other).value
+    await reader.remember()?.value
+    let current = try #require(reader.rememberedDocument)
+    if selection == .acceptingChange {
+        try ReferenceManual.pdf(.inserted).write(to: pair.file)
+        await reader.openFile(pair.file).value
+        try #require(reader.savedChange == .available)
+    }
+    if selection == .bookmark {
+        try await reader.display.go(to: 2)
+        try #require(await reader.finishWrites())
+        try pair.blockStorage()
+        await reader.addBookmark()?.value
+        try #require(reader.bookmarks.state == .failed(.save))
+    } else {
+        try pair.blockStorage()
+        try await reader.display.go(to: 2)
+        try #require(await reader.display.progress.flush() == .failed)
+    }
+    let before = try #require(reader.display.reading?.anchor)
+    if selection == .acceptingChange {
+        await reader.acceptSavedChange()?.value
+    } else {
+        await reader.reopenLocal(pair.document).value
+    }
+    let problem: ReaderProblem = selection == .bookmark ? .bookmark : .progress
+    try #require(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
+    try pair.restoreStorage()
+    try await pair.forget()
+    #expect(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
+    #expect(reader.relinkTarget == nil && !reader.removedDestination)
+    if selection == .progress {
+        try pair.blockStorage()
+        await reader.retry()?.value
+        #expect(reader.problem == .progress && reader.canRetry && reader.hasPendingWrites)
+        try pair.restoreStorage()
+    }
+    let retry = try #require(reader.retry())
+    let opening = reader.isOpening
+    #expect(!opening)
+    await retry.value
+    let clear = reader.problem == nil && !reader.canRetry && reader.relinkTarget == nil
+    #expect(clear)
+    #expect(!reader.hasPendingWrites && reader.bookmarks.id == nil)
+    #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == before)
+    #expect(try await pair.store.localItems(permit: reader.session.permit()).map(\.id) == [current])
+    await reader.reopenLocal(current).value
+    #expect(reader.display.reading?.anchor == before)
+    if selection == .bookmark {
+        let saved = try await reader.session.bookmarks(in: pair.store)
+        #expect(saved.count == 1 && saved.first?.position == before)
+    }
+}
+
+@Test(.readerFixture) @MainActor
+func readerRetentionForgettingTheRequestedFileKeepsTheLinkSettingRetry() async throws {
+    let publisher = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    defer { publisher.stop() }
+    let pair = try await RetainedSelection(.ordinary, publisher: publisher)
+    defer { pair.finish() }
+    let reader = pair.reader
+    let draft = try #require(reader.enterLink("https://manuals.example.com/book"))
+    try draft.choose(.manualOnly)
+    await reader.submitLink(draft)?.value
+    await reader.link.inspect()?.value
+    let item = try #require(reader.link.item)
+    try await reader.display.go(to: 1)
+    try #require(await reader.finishWrites())
+    let before = try #require(reader.display.reading?.anchor)
+    try pair.blockStorage()
+    await reader.link.change(.pin(true), for: item)?.value
+    await reader.reopenLocal(pair.document).value
+    try #require(reader.problem == .linkSettings && reader.needsLinkRetry)
+    try pair.restoreStorage()
+    try await pair.forget()
+    #expect(reader.canRetry && reader.relinkTarget == nil)
+    let retry = try #require(reader.retry())
+    let opening = reader.isOpening
+    #expect(!opening)
+    await retry.value
+    #expect(reader.problem == nil && !reader.canRetry && reader.relinkTarget == nil)
+    #expect(reader.display.reading?.document == item.id && reader.display.reading?.anchor == before)
+    #expect(!reader.hasPendingWrites && reader.link.item?.isPinned == true)
+    #expect(publisher.requests.count == 1)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRetentionForgettingALiveReplacementWithdrawsItsFailedRetry(scope: Protection) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    await reader.reopenLocal(pair.document).value
+    try ReferenceManual.pdf(.inserted).write(to: pair.file)
+    await reader.changes.check()?.value
+    try #require(reader.changes.hasOffer)
+    try pair.blockStorage()
+    let opening = try #require(reader.acceptChange(.beginning))
+    await opening.value
+    try #require(reader.canRetry && reader.problem == .unavailable)
+    try pair.restoreStorage()
+    try await pair.forget()
+    #expect(reader.display.reading == nil && reader.removedDestination)
+    let clear = reader.problem == nil && !reader.canRetry && reader.relinkTarget == nil
+    try #require(clear)
+    #expect(reader.retry() == nil && reader.acceptChange() == nil)
+    #expect(try await pair.store.localItems(permit: reader.session.permit()).isEmpty)
+}
+
 @Test @MainActor
 func readerRetentionRecognizesAnExplicitOpenButKeepsCopiesAndChangesSeparate() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

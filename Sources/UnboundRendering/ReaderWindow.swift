@@ -23,7 +23,10 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var problem: ReaderProblem?
     public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
-    public var canRetry: Bool { retrySource != nil && savedOnline == nil }
+    private var blockedOnSave: Bool {
+        problem == .progress || problem == .bookmark || problem == .linkSettings
+    }
+    public var canRetry: Bool { savedOnline == nil && (retrySource != nil || blockedOnSave) }
 
     private let preferences: ReaderPreferences
 
@@ -607,9 +610,7 @@ public final class ReaderWindow: ReadingSurface {
 
     public var relinkTarget: UUID? {
         if let savedOffer { return savedOffer.document }
-        if case .remembered(let id, _, _) = retrySource, let problem, problem != .progress,
-            problem != .linkSettings, problem != .bookmark
-        {
+        if case .remembered(let id, _, _) = retrySource, problem != nil, !blockedOnSave {
             return id
         }
         guard problem == nil, changes.notice == .moved || changes.notice == .removed else { return nil }
@@ -868,7 +869,13 @@ public final class ReaderWindow: ReadingSurface {
     {
         savedOffer = offer
         savedChange = notice
-        retrySource = source
+        // A direct selection acquires a saved identity only at review. Keep
+        // it if acceptance is later blocked by an edit in this window.
+        if case .file(let file, _) = source {
+            retrySource = .file(file, reviewed: offer.document)
+        } else {
+            retrySource = source
+        }
         problem = .changed
     }
 
@@ -979,7 +986,7 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func retry() -> Task<Void, Never>? {
-        guard savedOnline == nil, let retrySource else { return nil }
+        guard canRetry else { return nil }
         if problem == .bookmark, let token = bookmarks.id {
             guard let saving = retryBookmark(token) else { return nil }
             return Task { [weak self] in
@@ -1010,7 +1017,15 @@ public final class ReaderWindow: ReadingSurface {
         }
         if problem == .progress { display.progress.retry() }
         if problem == .linkSettings { retryWrite() }
-        return open(retrySource)
+        if let retrySource { return open(retrySource) }
+        // The destination was forgotten. Finish only the displayed edit and
+        // leave its retry available if storage is still unavailable.
+        return Task { [weak self, problem, opening = session.installedOpening] in
+            guard let self, await self.finishWrites(), self.session.installedOpening == opening,
+                self.problem == problem, self.retrySource == nil
+            else { return }
+            self.dismissProblem()
+        }
     }
 
     public func dismissProblem() {
@@ -1195,9 +1210,13 @@ extension ReaderWindow: LibraryObserver {
             removedDestination = true
             confirmRemember = false
         }
-        if relinkTarget == document {
+        if retrySource?.localDocument == document {
             if display.reading == nil { removedDestination = true }
-            dismissProblem()
+            if blockedOnSave, display.reading?.document != document {
+                retrySource = nil
+            } else {
+                dismissProblem()
+            }
         }
     }
 }

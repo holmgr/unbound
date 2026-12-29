@@ -11,7 +11,7 @@ public enum SavedChangeNotice: Equatable {
 enum ReaderRequest {
     enum LinkAccess { case restore, selected, reconnect }
 
-    case file(URL)
+    case file(URL, reviewed: UUID? = nil)
     case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
@@ -62,7 +62,7 @@ enum ReaderRequest {
             case .needsChoice(let match): return .choose(match)
             case .displayed: return .displayed(.remembered)
             }
-        case .file(let url):
+        case .file(let url, _):
             let selection = try await session.openSelection(url, using: files, matching: store)
             return .displayed(selection.retention)
         case .online(let offer, _):
@@ -103,6 +103,7 @@ enum ReaderRequest {
 extension ReaderRequest {
     var localDocument: UUID? {
         switch self {
+        case .file(_, let reviewed): reviewed
         case .remembered(let document, _, _): document
         case .accepting(let offer, _, _), .replacement(let offer, _): offer.document
         default: nil
@@ -118,13 +119,13 @@ extension ReaderRequest {
     }
 
     var webLocation: URL? {
-        guard case .file(let file) = self, file.pathExtension.lowercased() == "webloc" else { return nil }
+        guard case .file(let file, _) = self, file.pathExtension.lowercased() == "webloc" else { return nil }
         return file
     }
 
     var selection: URL? {
         switch self {
-        case .file(let file): file
+        case .file(let file, _): file
         case .remembered(_, _, let url): url
         default: nil
         }
@@ -147,8 +148,8 @@ extension ReaderRequest {
         in session: WindowSession, files: LocalFiles, store: LibraryStore
     ) async throws -> LocalReplacement? {
         switch self {
-        case .file(let file):
-            try await session.reviewSavedChange(choosing: file, in: store, using: files)
+        case .file(let file, let reviewed):
+            try await session.reviewSavedChange(reviewed, choosing: file, in: store, using: files)
         case .remembered(let id, let restoring, let relink):
             try await session.reviewSavedChange(
                 id, choosing: relink, in: store, using: files, restoring: restoring)
