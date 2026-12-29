@@ -129,3 +129,27 @@ scripts/verify core
 ```
 
 Staged diff and strict Swift format checks passed. Ignored local evidence under `.build/M4/` in `publisher-path.log`, `publisher-path-driver.log`, `publisher-path-baseline.log` and `publisher-path-core.log`.
+
+## 29 December 2026 · M4 client path without admission
+
+At `e424ed6` plus the passage-only changes committed as `49502f7` on the same Mac. No overlapping integration build or known worker builds on either parallel run. The two unchanged selections and their controls used synthetic loopback only.
+
+- **Failed twice.** The 26 scene cases passed each time. The 62 rendering cases reported 17 issues then 31. The 75 core cases reported seven issues then four. Each run recorded one missing request at [PublisherRequests.swift line 40](../../Tests/UnboundCoreTests/PublisherRequests.swift). The listener had more initial path callbacks than admissions, no observed unsatisfied initial path and no recorded rejection. The filtered log kept the location, not the elapsed milliseconds or underlying connection state. The aggregate counters cannot associate each missing request with a specific client. No assertion named passage matching. Neither result clears the release gate.
+- **Passed controls between runs.** 44 local cases, the oldest-first case (0.179 s), six driver scenarios and 83 serial tests covering every implicated suite plus passage context. Same products and deadlines. These controls narrow the failure, without establishing a cause or ruling out a production problem.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection='PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReaderRevisionTests|ReaderBookmarkTests|ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage|DetachedRevisionTests|RevisionLeaseTests|SavedUpdateTests|SavedReviewTests|SavedChangeSceneTests|SavedLinkSceneTests|LibraryRevisionTests|LocalReviewTests|LocalBookmarkTests|BookmarkSceneTests|ReaderReconnectTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift --skip-build --filter 'PassageContextTests|PassageTests|RevisionMappingTests|BookmarkVisitTests|PersonalBookmarkTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|WindowBookmarksTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart reader-smoke
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+scripts/test-swift --skip-build --no-parallel --filter 'SavedReviewTests|ReaderRevisionTests|ReaderReconnectTests|RevisionLeaseTests|SavedActivationTests|SavedUpdateTests|RollbackTests|PassageContextTests'
+scripts/test-swift --skip-build --filter "$selection"
+```
+
+Local filtered logs under ignored `.build/M4/` include `r4-snippet-expanded.log`, `r4-snippet-local.log`, `r4-snippet-control.log`, `r4-snippet-control-driver.log`, `r4-snippet-serial.log` and `r4-snippet-parallel.log`. Requested a disposable probe for client establishment before admission. Preserve the deadlines, existing filter and request checks. Integrated and hosted results remain pending.
