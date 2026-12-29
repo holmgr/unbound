@@ -22,12 +22,12 @@ public final class ReadingPresentation: ReadingSurface {
             else { return }
             guard reading.document == progress.document else {
                 if reading.anchor != prior.anchor {
-                    temporaryNavigationIntent = originalInput?.intent ?? navigationIntent
+                    temporaryNavigationIntent = navigationInput?.intent ?? navigationIntent
                 }
                 return
             }
-            if reading.anchor != prior.anchor, let originalInput {
-                progress.note(originalInput.intent, order: originalInput.order ?? registrationOrder)
+            if reading.anchor != prior.anchor, let navigationInput {
+                progress.note(navigationInput.intent, order: navigationInput.order ?? registrationOrder)
             } else {
                 let intent: ProgressIntent =
                     reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
@@ -60,14 +60,14 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var preparation: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    private typealias OriginalInput = (intent: ProgressIntent, order: InputOrder?)
+    private typealias NavigationInput = (intent: ProgressIntent, order: InputOrder?)
     private struct OriginalPageTurn {
         let position: SourcePosition
-        let input: OriginalInput
+        let input: NavigationInput
         let failure: () -> Void
     }
 
-    @ObservationIgnored private var originalInput: OriginalInput?
+    @ObservationIgnored private var navigationInput: NavigationInput?
     @ObservationIgnored private var temporaryNavigationIntent: ProgressIntent?
     @ObservationIgnored private var registrationOrder: InputOrder?
     private var originalPageTurn: OriginalPageTurn?
@@ -78,8 +78,8 @@ public final class ReadingPresentation: ReadingSurface {
     private var navigationIntent: ProgressIntent { isFocused() ? .focusedNavigation : .restoreWindow }
 
     // A window can disappear or a peer can navigate before extraction finishes.
-    // Only the notification whose position we accept should order that edit.
-    private func captureOriginalInput() -> OriginalInput {
+    // Only the input whose position we accept should order that edit.
+    private func captureNavigationInput() -> NavigationInput {
         let intent = navigationIntent
         return (intent, progress.document == nil ? nil : InputOrder(intent))
     }
@@ -99,7 +99,8 @@ public final class ReadingPresentation: ReadingSurface {
         temporaryNavigationIntent = nil
         // Reserve a still-unmapped turn or selection after the initial save
         // and before new peer input. Later notifications carry their own order.
-        if originalInput?.intent == .focusedNavigation || originalPageTurn?.input.intent == .focusedNavigation
+        if navigationInput?.intent == .focusedNavigation
+            || originalPageTurn?.input.intent == .focusedNavigation
         {
             registrationOrder = InputOrder(.focusedNavigation)
         }
@@ -130,6 +131,7 @@ public final class ReadingPresentation: ReadingSurface {
 
     private func present(
         _ current: ReadingSnapshot, keeping previous: ReadingSlice?,
+        input: NavigationInput? = nil,
         match: SearchHit? = nil, scroll: Bool = true, returningTo source: ReadingFocus? = nil
     ) async throws {
         cancelOriginalPosition()
@@ -147,7 +149,11 @@ public final class ReadingPresentation: ReadingSurface {
             }
         }
         warningSource = source
+        // Only this committed destination uses the jump's order. Later input
+        // during neighbor preparation must capture its own focus and order.
+        navigationInput = input
         reading = current
+        navigationInput = nil
         if scroll { focus = ReadingFocus(position: current.anchor, match: match) }
         guard current.mode == .reader else {
             slice = nil
@@ -166,9 +172,10 @@ extension ReadingPresentation {
     public func go(to page: Int, mode: ReadingMode? = nil) async throws {
         let current = try session.perform(.read)
         if mode == .reader && !current.summary.allowsCopy { throw ReadingError.restricted }
+        let input = captureNavigationInput()
         var target = try await session.showPage(page)
         if let mode { target = try session.perform(.mode(mode)) }
-        try await present(target, keeping: retained(for: page))
+        try await present(target, keeping: retained(for: page), input: input)
     }
 
     /// A warning opens Original for inspection. Only the immediate switch back
@@ -267,7 +274,7 @@ extension ReadingPresentation {
         // fallback in case the selected text is absent from Reader.
         pendingOriginalPosition?.cancel()
         originalSelectionPage = position.page
-        originalInput = captureOriginalInput()
+        navigationInput = captureNavigationInput()
         pendingOriginalPosition = Task { [weak self] in
             guard let self, !Task.isCancelled else { return nil }
             defer {
@@ -299,7 +306,7 @@ extension ReadingPresentation {
         _ position: SourcePosition, from origin: ReadingFocus, failure: @escaping () -> Void
     ) {
         guard reading?.mode == .original, focus?.id == origin.id else { return }
-        let turn = OriginalPageTurn(position: position, input: captureOriginalInput(), failure: failure)
+        let turn = OriginalPageTurn(position: position, input: captureNavigationInput(), failure: failure)
         if originalSelectionPage == position.page {
             // Centering the selected page confirms it without losing the exact offset.
             originalPageTurn = turn
@@ -316,7 +323,7 @@ extension ReadingPresentation {
     }
 
     private func applyOriginalPage(_ turn: OriginalPageTurn, from origin: ReadingFocus) async -> UUID? {
-        originalInput = turn.input
+        navigationInput = turn.input
         do {
             try await applyViewport(turn.position, from: origin)
             return origin.id
@@ -334,7 +341,7 @@ extension ReadingPresentation {
     }
 
     private func clearOriginalPosition() {
-        originalInput = nil
+        navigationInput = nil
         registrationOrder = nil
         originalPageTurn = nil
         originalSelectionPage = nil

@@ -223,6 +223,65 @@ func readerClosingKeepsANewerFocusedSelectionInAnotherWindow() async throws {
     #expect(try await fixture.savedReading(restoring: true).anchor == earlier)
 }
 
+private enum DuringGo: CaseIterable { case selectInPeer, loseFocus, gainFocus }
+
+@Test(arguments: DuringGo.allCases) @MainActor
+private func delayedGoKeepsTheOriginalFocusAndYieldsToALaterPeerSelection(_ action: DuringGo) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    await reader.remember()?.value
+    let initial = try #require(reader.display.reading?.anchor)
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: fixture.store)
+    defer { peer.close() }
+    await peer.reopenLocal(try #require(reader.rememberedDocument)).value
+    let origin = try #require(peer.display.focus)
+    let text = try #require(try await peer.session.find("upward arrow")).position
+    try #require(initial == origin.position && text != initial && text.page != 3)
+    let windows = fixture.trackingReader()
+    windows.attach(peer)
+
+    reader.checkFocus { action != .gainFocus }
+    let ticket = reader.session.navigation
+    SourcePDF.workQueue.suspend()
+    let jump = Task { try await reader.display.go(to: 3) }
+    do {
+        defer { SourcePDF.workQueue.resume() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while reader.session.navigation == ticket {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        try #require(reader.display.reading?.anchor == initial)
+        reader.checkFocus { false }
+        if action == .selectInPeer {
+            peer.checkFocus { true }
+            _ = try peer.display.selectInReader(text, from: origin)
+            peer.checkFocus { false }
+        }
+        // Returning focus alone must not make the older jump a new navigation.
+        reader.checkFocus { action != .loseFocus }
+    }
+    try await jump.value
+    #expect(await windows.finishWrites())
+    let destination = try #require(reader.display.reading?.anchor)
+    #expect(destination.page == 3)
+    #expect(try await fixture.savedReading(restoring: true).anchor == destination)
+    let fresh = try await fixture.savedReading()
+    switch action {
+    case .selectInPeer:
+        #expect(peer.display.reading?.anchor == text)
+        #expect(fresh.anchor == text)
+        // A subsequent selection in the first window has its own, newer order.
+        let later = try #require(try await reader.session.find("station log")).position
+        _ = try reader.display.selectInReader(later, from: #require(reader.display.focus))
+        #expect(await windows.finishWrites())
+        #expect(try await fixture.savedReading().anchor == later)
+    case .loseFocus: #expect(fresh.anchor == destination)
+    case .gainFocus: #expect(fresh.anchor == initial)
+    }
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func readerClosingPreservesTheOrderOfTheAcceptedOriginalInput(turnFirst: Bool, mapped: Bool) async throws {
     let fixture = try await ClosingFixture()
