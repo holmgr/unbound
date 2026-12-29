@@ -202,3 +202,39 @@ func windowLinkRejectsLateChecksAfterCancellationOrLock(lock: Bool) async throws
         #expect(monitor.failure == nil && server.requests.count == 3)
     }
 }
+
+@Test(.libraryFixture) @MainActor
+func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let server = try await LocalPublisher.start([.init(200, body: Data([1]), hold: true)])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: client)
+    try await #require(monitor.attach()).value
+    let local = try #require(monitor.check())
+    defer { monitor.cancelCheck() }
+    try await server.waitForRequest(1)
+    let id = p.first.id
+    let peer = Task { try await client.check(id, permit: p.permit) }
+    defer { peer.cancel() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while await p.store.checks.subscribers(for: id) != 2, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await p.store.checks.subscribers(for: id) == 2)
+    monitor.cancelCheck()
+    await local.value
+    #expect(monitor.item?.isCheckingPublisher == true && !monitor.isChecking)
+    #expect(monitor.failure == nil && monitor.publisherCheckInProgress)
+    #expect(!monitor.canCheck && monitor.check() == nil)
+    #expect(await p.store.checks.subscribers(for: id) == 1)
+    peer.cancel()
+    await #expect(throws: CancellationError.self) { try await peer.value }
+    try await #require(monitor.inspect()).value
+    #expect(!monitor.publisherCheckInProgress && monitor.canCheck)
+    #expect(monitor.failure == .interrupted && server.requests.count == 1)
+    #expect(display.reading?.revision == p.first.revision)
+}

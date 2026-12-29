@@ -84,13 +84,17 @@ public final class WindowLink: ReadingSurface {
     }
 
     public var canCheck: Bool {
-        guard status == .ready, let item, !isChecking, !isSavingSetting, item.reuse != .onlineOnly else {
+        guard status == .ready, let item, !publisherCheckInProgress, !isSavingSetting,
+            item.reuse != .onlineOnly
+        else {
             return false
         }
         return !item.hasOnlineUpdate && (try? session.permit()) != nil
     }
     public private(set) var failure: CheckFailure?
+    /// Only a subscribing window owns a Cancel action.
     public var isChecking: Bool { checkID != nil }
+    public var publisherCheckInProgress: Bool { isChecking || item?.isCheckingPublisher == true }
     private var checkID: UUID?
     @ObservationIgnored private var checkWork: Task<Void, Never>?
 
@@ -126,7 +130,10 @@ public final class WindowLink: ReadingSurface {
             guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             // Even reserving a request can fail, e.g. if the disk is full.
             // Show that failure even when no new attempt could be recorded.
-            if let failure { self.failure = failure }
+            // Leaving a shared request does not interrupt the remaining subscribers.
+            if let failure, failure != .interrupted || self.item?.isCheckingPublisher != true {
+                self.failure = failure
+            }
             self.checkID = nil
             self.checkWork = nil
         }
