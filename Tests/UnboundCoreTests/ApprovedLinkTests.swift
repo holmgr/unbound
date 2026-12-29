@@ -57,14 +57,19 @@ func approvedNoCacheEntryValidatesEachReuseAndNoStoreNeverRegisters() async thro
     defer { reader.close() }
     let address = "https://manuals.example.com/book"
     let request = try LinkDraft(in: reader, text: address).submit()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     let transient = try await reader.openApproved(request, using: client)
     #expect(transient.origin == .onlineOnly && space.files.isEmpty)
+    defer { arrivals.expectAtLeast(2) }
     let initial = try await reader.openApproved(request, using: client)
     #expect(initial.origin == .linked)
+    defer { arrivals.expectAtLeast(3) }
     let second = try await reader.openApproved(request, using: client)
     #expect(second.document == initial.document && second.revision == initial.revision)
     #expect(server.requests.count == 3)
     #expect(server.requests.last?.fields["if-none-match"] == "\"a\"")
+    defer { arrivals.expectAtLeast(4) }
     await #expect(throws: ReadingError.stale) { try await reader.openApproved(request, using: client) }
     #expect(try reader.perform(.inspect).revision == initial.revision)
     #expect(try await reader.revisionChoices(in: store).count == 1)
@@ -219,6 +224,8 @@ private func overlappingApprovedViewsReuseOnlyWhatTheWinnerAllows(scope: Protect
     let two = try LinkDraft(in: b, text: source).submit()
     let verifying = FirstOpenPause()
     let connecting = FirstOpenPause()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     let first = Task {
         try await a.openApproved(one, using: LinkedLibrary(store: store, route: server.route)) { event in
             if event == .verifying { await verifying.stop() }
@@ -229,6 +236,7 @@ private func overlappingApprovedViewsReuseOnlyWhatTheWinnerAllows(scope: Protect
         first.cancel()
     }
     try await verifying.observe()
+    defer { arrivals.expectAtLeast(policy == "public" ? 1 : 2) }
     let second = Task {
         try await b.openApproved(two, using: LinkedLibrary(store: peer, route: server.route)) { event in
             if event == .connecting { await connecting.stop() }

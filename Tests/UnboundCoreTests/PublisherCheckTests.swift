@@ -106,6 +106,8 @@ func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Boo
     defer { reader.close() }
     try await reader.unlock()
     let grant = try reader.permit()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     let id = try await reader.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
         .reading.document
     let pause = CheckPause()
@@ -122,6 +124,7 @@ func cancellingOneCheckUnsubscribesWithoutInterruptingTheOther(cancelLeader: Boo
     cancelled.cancel()
     try await observeCheck { await store.checks.subscribers(for: id) < 2 }
     pause.resume()
+    defer { arrivals.expectAtLeast(2) }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
     #expect(try await survivor.value == .unchanged)
     #expect(server.requests.count == 2)
@@ -216,6 +219,8 @@ func checksUseTwoSlotsAndValidateQueuedPreferencesAtDispatch() async throws {
     await #expect(throws: CancellationError.self) { try await abandoned.value }
     pause.resume()
     hold.resume()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(2) }
     _ = try await first.value
     _ = try await second.value
     #expect(try await background.value == nil)
@@ -586,6 +591,7 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     let client = LinkedLibrary(store: store, route: server.route, timeout: 25)
     let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
     let received = OSAllocatedUnfairLock(initialState: false)
+    var arrivals = PublisherRequests(server)
     let download = Task {
         try await client.check(id, permit: p.permit, automatic: true) { event in
             if case .receiving(let bytes, _) = event, bytes == body.count { received.withLock { $0 = true } }
@@ -593,6 +599,7 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     }
     defer { download.cancel() }
     let arrived: Void? = try? await observeCheck { received.withLock { $0 } }
+    arrivals.expectAtLeast(1)
     #expect(server.requests.count == 1)
     try #require(arrived != nil, "The fixture must deliver the PDF before stalling")
     try await peer.setUpdates(.manualOnly, for: id, permit: p.reader.permit())
@@ -602,6 +609,7 @@ func switchingOffAutomaticUpdatesInAnotherStoreInterruptsAnIdleConnection(scope:
     #expect(server.requests.count == 1)
     #expect(try await p.reader.revisionChoices(in: peer).isEmpty)
     #expect(!p.space.files.contains { $0.pathExtension == "partial" || $0.pathExtension == "policy" })
+    defer { arrivals.expectAtLeast(2) }
     let explicit = try await client.check(id, permit: p.permit)
     let offer = try #require(try await p.reader.revisionChoices(in: peer).first)
     #expect(explicit == .candidate(offer.id) && server.requests.count == 2)
@@ -649,6 +657,8 @@ func removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore(
     defer { pause.resume() }
     let pending: Task<ReadingSnapshot, any Error>
     let original: ReadingSnapshot
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     if joining {
         pending = Task { try await b.openApproved(two, using: client, progress: pause.stop) }
         try await observeCheck { pause.waiting }
@@ -671,6 +681,7 @@ func removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore(
     let detached = try await peer.item(id, permit: b.permit())
     #expect(detached.reuse == .connectionRequired && detached.updates == .manualOnly)
     // Approval given after removal can explicitly restore the same identity.
+    defer { arrivals.expectAtLeast(2) }
     let restored = try await b.openLinked(id, using: client)
     #expect(restored.revision == original.revision && server.requests.count == 2)
     #expect(try await peer.item(id, permit: b.permit()).updates == .manualOnly)
@@ -704,6 +715,8 @@ func removingADownloadInvalidatesChecksQueuedInAnotherStore(scope: Protection, a
     defer { renewed.cancel() }
     try await observeCheck { await peer.checks.subscribers(for: id) == 2 }
     held.finish()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(2) }
     await #expect(throws: ReadingError.stale) { try await pending.value }
     #expect(try await renewed.value == .unchanged)
     #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == nil)
@@ -727,6 +740,8 @@ func removingALinkOrDownloadCancelsAManualCheckBeforeTheNextRequest(
     let route = ConsentRoute(server.route, at: action == .link ? .connecting : .redirect)
     defer { route.pause.resume() }
     let client = LinkedLibrary(store: peer, route: route)
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(action == .link ? 0 : 1) }
     let pending = Task { try await client.check(id, permit: p.permit, progress: route.progress) }
     defer { pending.cancel() }
     try await observeCheck { route.pause.waiting }

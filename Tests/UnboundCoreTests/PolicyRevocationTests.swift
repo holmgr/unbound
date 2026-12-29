@@ -175,6 +175,7 @@ private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
             .init(304, headers: ["Cache-Control": directive]),
         ])
         defer { server.stop() }
+        var arrivals = PublisherRequests(server)
         let client = LinkedLibrary(store: p.store, route: server.route)
         if obstacle == .sharedAndFull {
             try await p.store.setCatalogPressure(true)
@@ -185,6 +186,7 @@ private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
             let result = try? await client.check(pending, automatic: false, progress: { _ in })
             #expect(result == (directive == "no-store" ? .onlineOnly : .unchanged))
         }
+        arrivals.expectAtLeast(2)
         #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"v1\"")
         #expect(try p.reader.perform(.read).revision == p.first.revision)
         await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
