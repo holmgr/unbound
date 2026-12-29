@@ -98,10 +98,13 @@ def quiet(command):
     return result.stdout
 
 
-def discovery(command):
-    result = run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if result.returncode or not re.search(rb"(?m)^Ran 1 test in [0-9.]+s\n\nOK\n?$", result.stderr):
-        sys.exit("Driver discovery failed or did not complete (details withheld)")
+def driver_contracts():
+    result = run(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver", "--complete"],
+                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    passed = re.fullmatch(rb"Driver contracts passed: ([1-9][0-9]*)\n", result.stderr)
+    if result.returncode or not passed:
+        sys.exit("Driver contract failed or incomplete (details withheld)")
+    print(f"Driver contracts passed: {int(passed[1])}")
 
 
 def controls():
@@ -138,11 +141,9 @@ def main(debug):
         signal.signal(sig, interrupt)
     counts = prepare(debug)
     swift_tests(counts)
-    discovery(["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
-               "DriverContract.test_discovery_and_locked_access"])
+    driver_contracts()
     if stopping:
         sys.exit("Standard checks interrupted")
-    print("Driver discovery and scenario replay passed.")
 
 
 if __name__ == "__main__":

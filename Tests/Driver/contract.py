@@ -496,5 +496,22 @@ class DriverContract(unittest.TestCase):
         self.assertTrue(all(trace == traces[0] for trace in traces))
 
 
+def complete(case):
+    # Keep unittest tracebacks and driver payloads out of public job logs.
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(case)
+    count = suite.countTestCases()
+    if not any(test.id().endswith(".test_discovery_and_locked_access") for test in suite):
+        sys.exit("Driver discovery missing")
+    result = unittest.TestResult()
+    suite.run(result)
+    if (result.testsRun != count or result.skipped or result.expectedFailures
+            or not result.wasSuccessful()):
+        sys.exit("Driver contract failed or incomplete (details withheld)")
+    return count
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--complete"]:
+        print(f"Driver contracts passed: {complete(DriverContract)}", file=sys.stderr)
+    else:
+        unittest.main()

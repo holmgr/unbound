@@ -57,7 +57,7 @@ case "${1:-}" in
         xcrun swift-format lint --strict -r App UITests Sources Tests Package.swift
         swift build -Xswiftc -warnings-as-errors
         scripts/test-swift -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
-        python3 Tests/Driver/contract.py .build/debug/unbound-driver
+        python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
         python3 Tests/Checks/measurements.py
         python3 Tests/Checks/test_output.py
         ;;
@@ -116,7 +116,7 @@ case "${1:-}" in
     release)
         swift build -c release -Xswiftc -warnings-as-errors
         scripts/test-swift -c release -Xswiftc -warnings-as-errors 2>&1 | python3 scripts/measurements.py "$1"
-        python3 Tests/Driver/contract.py .build/release/unbound-driver
+        python3 Tests/Driver/contract.py .build/release/unbound-driver --complete
         python3 Tests/Checks/driver_lifetime.py .build/release/unbound-driver
         ;;
     *)
