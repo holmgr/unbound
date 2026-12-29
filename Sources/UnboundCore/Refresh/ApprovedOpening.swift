@@ -28,6 +28,14 @@ extension WindowSession {
         _ input: ApprovedLink, using client: LinkedLibrary,
         progress: @escaping @Sendable (TransferProgress) async -> Void = { _ in }
     ) async throws -> ReadingSnapshot {
+        try await openApproved(input, using: client, identified: nil, progress: progress)
+    }
+
+    package func openApproved(
+        _ input: ApprovedLink, using client: LinkedLibrary,
+        identified: (@MainActor @Sendable (UUID) -> Void)?,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
+    ) async throws -> ReadingSnapshot {
         try input.validate(in: self)
         let grant = try permit()
         try grant.require(client.store.scope)
@@ -38,7 +46,7 @@ extension WindowSession {
         let request = try await duringOpen(ticket) {
             try await client.download(
                 input.source, permit: grant, ticket: ticket, updates: input.updates, slot: slot,
-                reviewIn: window,
+                reviewIn: window, identified: identified,
                 progress: progress
             ).0
         }

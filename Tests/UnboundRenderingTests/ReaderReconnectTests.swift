@@ -826,11 +826,68 @@ func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
     #expect(fixture.server.requests.count == 2)
 }
 
+private enum CachedOpening: CaseIterable { case repeatedAddress, library, restoration }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], CachedOpening.allCases)
+@MainActor private func readerForgettingACachedLinkDuringOpeningWithdrawsTheRetry(
+    scope: Protection, source: CachedOpening
+) async throws {
+    let fixture = try await SavedReader(
+        [.init(200, body: ReferenceManual.pdf(.inserted))], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let grant = try peer.permit()
+    let eligibilityChecked = OSAllocatedUnfairLock(initialState: false)
+    let store = LibraryStore(root: fixture.root, scope: scope) {
+        eligibilityChecked.withLock { $0 = true }
+        return Date()
+    }
+    let entry = try #require(try await store.linkedItems(permit: grant).first)
+    let removal = try await peer.reviewRemoval(.link, of: entry, in: store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let reader = ReaderWindow(session: try await fixture.manager(id: fixture.window), client: client)
+    defer { reader.close() }
+
+    // Let the store match the approved address and return its offline bytes.
+    // Forget the link in another window before extraction can take a lease.
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    eligibilityChecked.withLock { $0 = false }
+    let opening: Task<Void, Never>
+    switch source {
+    case .repeatedAddress:
+        let draft = try #require(reader.enterLink(fixture.address))
+        opening = try #require(reader.submitLink(draft))
+    case .library: opening = try #require(reader.reopenLinked(saved.document))
+    case .restoration: opening = try #require(reader.restoreWindow(fixture.window))
+    }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while !eligibilityChecked.withLock({ $0 }) {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(reader.isOpening && fixture.server.requests.count == 1)
+    try await peer.confirmRemoval(removal)
+    #expect(reader.openingHost == nil && !reader.isOpening)
+    gate.release()
+    await opening.value
+    #expect(reader.removedDestination == (source == .restoration))
+    #expect(reader.problem == nil && reader.reconnectHost == nil && !reader.canRetry)
+    let retry = reader.retry()
+    #expect(retry == nil)
+    await retry?.value
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 1)
+    #expect(try await store.linkedItems(permit: grant).isEmpty)
+}
+
 @Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bool) async throws {
     let fixture = try await SavedReader([.init(404)])
     defer { fixture.close() }
-    _ = try await fixture.save()
+    let saved = try await fixture.save()
     let reader = try await fixture.cold()
     let manager = try await fixture.manager()
     defer {
@@ -845,6 +902,7 @@ func readerRemovalWithdrawsTheReconnectOfferForAForgottenURL(repeatedAddress: Bo
         await reader.restoreWindow(fixture.window)?.value
     }
     #expect(reader.canRetry)
+    #expect(reader.publisherRecoveryDocument == saved.document)
     let entry = try #require(try await store.linkedItems(permit: manager.permit()).first)
     try await manager.confirmRemoval(manager.reviewRemoval(.link, of: entry, in: store))
     #expect(reader.reconnectHost == nil && reader.problem == nil)

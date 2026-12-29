@@ -35,6 +35,7 @@ extension LinkedLibrary {
     func download(
         _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
         slot: PublisherChecks.ViewSlot? = nil, reviewIn window: UUID? = nil,
+        identified: (@MainActor @Sendable (UUID) -> Void)? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
@@ -43,6 +44,7 @@ extension LinkedLibrary {
         switch try await store.firstTarget(source, permit: permit) {
         case .saved(let id, let generation):
             if let slot {
+                await identified?(id)
                 return (
                     try await explicitOpen(
                         id, permit: permit, ticket: ticket, slot: slot, generation: generation,
@@ -63,6 +65,7 @@ extension LinkedLibrary {
         defer { first.finish() }
         await progress(.connecting)
         let winner = try await first.enter()
+        if let winner { await identified?(winner) }
         try await store.confirmFirstTarget(source, winner: winner, permit: permit)
         if let winner {
             guard let slot else { throw StorageFailure.conflict }
@@ -83,6 +86,7 @@ extension LinkedLibrary {
             switch try await sink.finish() {
             case .stored(let link):
                 let installed = try await store.finishLink(link)
+                await identified?(installed.item.id)
                 var opening = installed.opening
                 opening.origin = .linked
                 opening.firstView = FirstLinkView(

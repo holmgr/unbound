@@ -685,7 +685,7 @@ public final class ReaderWindow: ReadingSurface {
         return open(source)
     }
 
-    private func load(_ source: ReaderRequest, identified: @MainActor (UUID) -> Void) async throws
+    private func load(_ source: ReaderRequest, identified: @escaping @MainActor (UUID) -> Void) async throws
         -> PassageMatch?
     {
         guard let id = request else { throw ReadingError.stale }
@@ -819,6 +819,10 @@ public final class ReaderWindow: ReadingSurface {
                 if destination == nil { destination = try await self.previousSource() }
                 guard let source = destination, self.request == id else { return }
                 self.pendingLocalDocument = source.localDocument
+                if case .linked(let document, let restoring, _) = source {
+                    self.reviewingLink = SavedReview(
+                        document: document, restoring: restoring, validating: true)
+                }
                 await self.registration?.value
                 guard self.request == id else { return }
                 guard await self.bookmarks.finish() else { throw UnsavedBookmark() }
@@ -854,7 +858,15 @@ public final class ReaderWindow: ReadingSurface {
                     return
                 }
                 let match = try await self.load(source) { document in
-                    guard self.request == id else { return }
+                    guard self.request == id, (try? self.session.validate(grant)) != nil else { return }
+                    if case .publisher = source {
+                        // From this point on the approval belongs to this exact
+                        // saved link. Forget must also withdraw any later retry.
+                        self.reviewingLink = SavedReview(
+                            document: document, restoring: false, validating: true)
+                        destination = .linked(document, restoring: false, access: .reconnect)
+                        return
+                    }
                     self.pendingLocalDocument = document
                     destination = source.reviewed(as: document)
                 }

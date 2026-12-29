@@ -28,14 +28,15 @@ enum ReaderRequest {
 
     @MainActor func load(
         in session: WindowSession, files: LocalFiles, client: LinkedLibrary?, tracking: Bool,
-        identified: @MainActor (UUID) -> Void,
+        identified: @escaping @MainActor (UUID) -> Void,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> Outcome {
         let store = client?.store
         switch self {
         case .publisher(let link):
             guard let client else { throw StorageFailure.unavailable }
-            let reading = try await session.openApproved(link, using: client, progress: progress)
+            let reading = try await session.openApproved(
+                link, using: client, identified: identified, progress: progress)
             return .displayed(reading.origin == .linked ? .remembered : .temporary)
         case .accepting(let offer, let original, let resolution):
             let result = try await session.acceptSavedChange(
