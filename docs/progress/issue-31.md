@@ -190,3 +190,26 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpO
 ```
 
 Local filtered output in `.build/M4/` uses `r5-activation-expanded.log`, `r5-activation-serial.log`, `r5-activation-control.log` and `r5-activation-control-driver.log`. The transient probe in `.build/M4/issue31-activation.8AQpCw6A` keeps aggregate controls and `activation{1,2,3}.counts` under `.build/issue31-client/`. To compare with the temporary observer, from that disposable export use `bash .build/issue31-client/run.sh activation4 parallel skip` with a fresh numeric suffix. Keep the uninstrumented failure separate from passing comparisons.
+
+## 29 December 2026 · Distinguish client states on the normal verification path
+
+**Investigation still open.** A separate quiet probe on `d02939d` collected observations in memory and reported details only on a miss. The initial unmodified pilot omitted the fallback icon from its temporary export and failed one scene assertion. The probe also needed a compile correction. Both failures are preserved. With the exact asset restored, oldest-first passed before and after instrumentation. Four parallel activation selections and two parallel passage selections passed (1,222 tests). All 3,722 clients across 1,566 listeners reached ready, admission and GET. No dropped observation or rejection. Both forced misses reached the old line 40, one with an address-in-use wait and one still preparing. All twelve state controls and ten malformed or marker controls behaved as expected. Logging overhead fell, but the observer can still affect scheduling. This comparison does not explain the natural failures.
+
+- **Change.** `b3ff237` preserves the factory callback and counts a loopback client's first decisive state. `f9715bc` reports a single bounded observation on missing admission. The fixture tests first failed on missing observation and callback forwarding. Kept the three-second deadline, counts, scheduling, policy assertions, output filter and normal transport intact. No URL, underlying error description or request data is printed.
+- **Interpretation.** [PublisherRequests.swift](../../Tests/UnboundCoreTests/PublisherRequests.swift) uses distinct locations for waiting or failed with address in use, waiting or failed for another reason, more ready clients than admissions, cancellation, preparation and no additional state. Specific errors take priority. Concurrent clients are aggregated per listener. A state seen on that listener cannot be attributed to an individual missing request.
+- **Controls.** 21 focused checks, nine linked and protected driver scenarios and strict lint passed. At `f9715bc` oldest-first passed alone, then the original 77-test selection (now 89 cases) passed in parallel and serially. In a separate disposable export the injection test failed as intended with 17 issues. All sixteen classifications matched the expected filtered locations and the synthetic marker was withheld.
+- **Integration.** `d53b24b` includes [#59](https://github.com/holmgr/unbound/pull/59) at `800dede` and uses the shared rendering fixture admission check for the new retention regression. Oldest-first passed in 0.295 s. The retention regression and 21 focused checks passed. The same 89 tests passed in 19.532 s parallel and 21.384 s serial. Local `scripts/verify core` passed (202 scenes, 204 rendering, 495 core and 3 other Swift cases, 24 driver contracts and repository checks). `scripts/test` passed with 706 Swift cases and all 24 driver contracts.
+- **Pending.** No spontaneous admission failure with a classified state in these runs. No hosted result for this candidate. See the [CI lanes](../../TESTING.md#ci-lanes) for the current hosted coverage after #59. Passing controls cannot substitute for either missing result.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection=$(sed -n '9p' docs/progress/issue-31.md | cut -d"'" -f2)
+scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerRetentionForgettingTheRequestedFileKeepsTheLinkSettingRetry|LocalPublisherTests|PublisherSocketTests|HTTPStreamTests|BoundLoadTests|PublisherRouteTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter "$selection"
+scripts/verify core
+scripts/test
+```
+
+Local filtered comparisons use `.build/M4/r31-integrated-*` and `.build/M4/r31-merged-*`. The quiet study retains `.build/issue31-quiet/README.md`, `summary.txt` and `replay.sh 1` in its worktree. The disposable classification export under `.build/M4/issue31-client-control.5n2WBCMo` contains the applied `boundary-control.patch` and `classified.log`. There, `scripts/test-swift -Xswiftc -warnings-as-errors --jobs 3 --no-parallel --filter diagnosticBoundaryControl` is expected to fail. Do not apply that injection to the candidate.
