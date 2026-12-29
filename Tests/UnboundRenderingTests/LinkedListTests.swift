@@ -369,6 +369,54 @@ func linkedListFollowsARollbackWhenTheWriterLocksAtCommit(stop: StorageCheckpoin
     #expect(p.server.requests.count == 2)
 }
 
+@Test(
+    .readerFixture, arguments: [StorageCheckpoint.willCommitLinkSetting, .committedLinkSetting],
+    [false, true])
+@MainActor
+func linkedListFollowsOnlyCommittedSettingsAfterTheWriterLocks(stop: StorageCheckpoint, unpin: Bool)
+    async throws
+{
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(.protected, checkpoint: { if $0 == stop { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = try p.reader.session.permit()
+    _ = try await p.store.pin(id, enabled: true, permit: writer)
+    try await p.store.setUpdates(.automatic, for: id, permit: writer)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let entry = try #require(list.pinnedLinks.first)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(entry), in: list)
+    let saved = try #require(row.item)
+    try #require(saved.isPinned && saved.updates == .automatic)
+    gate.armed.withLock { $0 = true }
+    let writing = Task {
+        if unpin {
+            _ = try await p.store.pin(id, enabled: false, permit: writer, expecting: saved)
+        } else {
+            try await p.store.setUpdates(.manualOnly, for: id, permit: writer)
+        }
+    }
+    try await gate.lockWriter(p)
+    await #expect(throws: ReadingError.stale) { try await writing.value }
+    let committed = stop == .committedLinkSetting
+    let current = try await p.store.item(id, permit: p.welcome.session.permit())
+    try #require(current.isPinned == !(committed && unpin))
+    try #require(current.updates == (committed && !unpin ? .manualOnly : .automatic))
+    #expect(list.contains(entry) == !committed)
+    #expect((row.item == nil) == committed)
+    if committed {
+        try await p.waitForList {
+            guard let fresh = list.linkedItems.first else { return false }
+            return fresh.pinRequested == current.pinRequested && fresh.updates == current.updates
+        }
+        #expect(list.pinnedLinks.isEmpty == unpin)
+    }
+    #expect(p.server.requests.count == 1)
+}
+
 @Test(.readerFixture) @MainActor
 func linkedListExpiresTheVisiblePinAndWithdrawsItsStatusOnLock() async throws {
     let p = try await ListProfile(.protected, policy: "max-age=120, must-revalidate")

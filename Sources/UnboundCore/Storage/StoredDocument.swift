@@ -243,10 +243,39 @@ extension LibraryStore {
         } catch StorageFailure.corrupt { return false } catch StorageFailure.notFound { return false }
     }
 
+    func writeLinkSetting<Value: Sendable>(
+        _ id: UUID, permit: SessionPermit, stopAutomatic: Bool = false,
+        _ update: (CatalogDatabase) throws -> Value
+    ) async throws -> Value {
+        // A lock after COMMIT withdraws the writer's result, but cannot undo
+        // the setting or leave an authorized reader following the old policy.
+        var committed = false
+        let result = Result {
+            try CatalogDatabase.transaction(
+                files, .write, permit: permit,
+                didCommit: {
+                    committed = true
+                    checkpoint(.committedLinkSetting)
+                }
+            ) { db in
+                let value = try update(db)
+                checkpoint(.willCommitLinkSetting)
+                return value
+            }
+        }
+        if committed {
+            if stopAutomatic { await checks.stopAutomatic(for: id) }
+            await changes.changedLink(id, in: self)
+        }
+        let value = try result.get()
+        try permit.check()
+        return value
+    }
+
     public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit, expecting expected: LibraryItem? = nil)
         async throws -> LibraryItem
     {
-        let item = try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+        try await writeLinkSetting(id, permit: permit) { db in
             var record = try db.document(id)
             let current = try record.revision(record.defaultRevision)
             if let expected {
@@ -272,9 +301,6 @@ extension LibraryStore {
             try db.save(record)
             return try record.status(in: files, permit: permit, now: now, intact: intact)
         }
-        await changes.changedLink(id, in: self)
-        try permit.check()
-        return item
     }
 
     func readEligible(_ revision: StoredRevision, permit: SessionPermit) throws -> Data {
