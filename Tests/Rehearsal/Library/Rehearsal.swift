@@ -16,11 +16,12 @@ enum Failure: Error {
 // controls, with no app menu commands, file events or window toolbar attached.
 private struct FixtureScene: View {
     let reader: ReaderWindow
+    let checking: Bool
 
     var body: some View {
         ReaderScene(reader: reader)
             .environment(\.usesWindowToolbar, reader.libraryID == nil)
-            .environment(\.accessibilityEnabled, true)
+            .transformEnvironment(\.accessibilityEnabled) { if checking { $0 = true } }
             .frame(minWidth: 480, minHeight: 420)
     }
 }
@@ -75,7 +76,8 @@ private final class FixtureView: NSHostingView<FixtureScene> {
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isRestorable = false
         window.isReleasedWhenClosed = false
-        window.contentView = FixtureView(rootView: FixtureScene(reader: reader))
+        window.contentView = FixtureView(
+            rootView: FixtureScene(reader: reader, checking: NSApp.activationPolicy() == .prohibited))
     }
 
     func wait(line: Int = #line, until ready: () -> Bool) async throws {
@@ -114,25 +116,48 @@ private final class FixtureView: NSHostingView<FixtureScene> {
 }
 
 @main @MainActor enum LibraryRehearsal {
-    static func main() async {
-        guard CommandLine.arguments.dropFirst() == ["--check"] else { exit(2) }
-        _ = NSApplication.shared.setActivationPolicy(.prohibited)
-        do {
-            for source in [LibrarySource.local, .linked] {
-                for library in [false, true] {
-                    try await run(source, inLibrary: library)
-                }
-            }
-            print("Passed both listing failures and retries on Continue Reading and Library.")
-        } catch {
-            let code = (error as? Failure).map { String(describing: $0) } ?? "fixture"
-            print("Library rehearsal failed (\(code)).")
-            exit(1)
+    // Foundation can ignore TMPDIR. Keep even an interrupted trial inside the
+    // launcher's disposable directory, beside this standalone executable.
+    static let scratch = Bundle.main.bundleURL
+
+    static func main() {
+        let manual: LibrarySource?
+        switch Array(CommandLine.arguments.dropFirst()) {
+        case ["--check"]: manual = nil
+        case ["--manual", "local"]: manual = .local
+        case ["--manual", "linked"]: manual = .linked
+        default: exit(2)
         }
+        guard scratch.lastPathComponent.hasPrefix("unbound-library-") else { exit(2) }
+        if manual != nil, !inheritedDesktopLease() { exit(75) }
+        let app = NSApplication.shared
+        let policy: NSApplication.ActivationPolicy = manual == nil ? .prohibited : .regular
+        guard app.activationPolicy() == policy || app.setActivationPolicy(policy) else { exit(1) }
+        Task {
+            do {
+                if let manual {
+                    try await run(manual) { await $0.present() }
+                } else {
+                    for source in [LibrarySource.local, .linked] {
+                        for library in [false, true] {
+                            try await run(source) { try await $0.check(inLibrary: library) }
+                        }
+                    }
+                    print("Passed both listing failures and retries on Continue Reading and Library.")
+                }
+                exit(0)
+            } catch {
+                let code = (error as? Failure).map { String(describing: $0) } ?? "fixture"
+                print("Library rehearsal failed (\(code)).")
+                exit(1)
+            }
+        }
+        if manual == nil { RunLoop.main.run() } else { app.run() }
+        exit(1)
     }
 
-    static func run(_ source: LibrarySource, inLibrary: Bool) async throws {
-        let directory = URL.temporaryDirectory.appending(component: UUID().uuidString)
+    static func run(_ source: LibrarySource, action: (Rehearsal) async throws -> Void) async throws {
+        let directory = scratch.appending(component: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = try await LocalPublisher.start([
@@ -145,6 +170,6 @@ private final class FixtureView: NSHostingView<FixtureScene> {
             trial.window.close()
         }
         try await trial.begin()
-        try await trial.check(inLibrary: inLibrary)
+        try await action(trial)
     }
 }

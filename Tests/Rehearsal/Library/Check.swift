@@ -57,8 +57,17 @@ extension Rehearsal {
             }
         }
 
-        try restore()
-        guard listing.count(.all) == nil, element(retry) != nil else { throw Failure.prematureRefresh }
+        let responder = window.firstResponder
+        let menu = rehearsalMenu()
+        guard
+            let index = menu.items.firstIndex(where: {
+                $0.keyEquivalent == "r" && $0.keyEquivalentModifierMask == [.command, .shift]
+            })
+        else { throw Failure.action }
+        menu.performActionForItem(at: index)
+        guard !menu.items[index].isEnabled, window.firstResponder === responder, listing.count(.all) == nil,
+            element(retry) != nil
+        else { throw Failure.prematureRefresh }
         try press(retry)
         try await wait { listing.count(.all) == 2 && self.element(retry) == nil }
         guard !window.isVisible, !acceptsDrop(content), listing.localItems.first?.name == "Harbor Notes.pdf",

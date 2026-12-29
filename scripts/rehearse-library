@@ -8,8 +8,8 @@ import tempfile
 
 
 def main(args):
-    if args != ["--check"]:
-        print("usage: scripts/rehearse-library --check", file=sys.stderr)
+    if args not in (["--check"], ["--manual", "local"], ["--manual", "linked"]):
+        print("usage: scripts/rehearse-library --check | --manual local|linked", file=sys.stderr)
         return 2
     os.chdir(Path(__file__).resolve().parents[1])
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
@@ -27,7 +27,12 @@ def main(args):
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
                         "-warnings-as-errors", "-I", ".build/debug", *sources, *objects,
                         "-o", host], check=True)
-        return subprocess.run([host, *args], env=dict(os.environ, TMPDIR=scratch), timeout=45).returncode
+        command = [host, *args]
+        checking = args == ["--check"]
+        if not checking:
+            command = [sys.executable, "scripts/desktop.py", "ui", *command]
+        return subprocess.run(command, env=dict(os.environ, TMPDIR=scratch),
+                              timeout=45 if checking else None).returncode
 
 
 if __name__ == "__main__":
