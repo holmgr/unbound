@@ -48,6 +48,11 @@ extension ReaderRequest {
                     problem: .publisher(.restricted),
                     retry: .linked(document, restoring: restoring, access: .reconnect), host: item.host)
             }
+            if let item, (failure as? ReadingError) == .stale, item.reuse != .onlineOnly {
+                // A peer or clock change can restore access to the default.
+                // Leave the local open to the reader, without implying a disk failure.
+                return LinkRecovery(problem: .savedAccessChanged, retry: self, host: item.host)
+            }
             return LinkRecovery(problem: .publisher(.storage), retry: self)
         case .publisher(let link):
             let problem: ReaderProblem

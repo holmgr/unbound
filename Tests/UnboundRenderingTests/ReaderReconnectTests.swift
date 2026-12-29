@@ -628,6 +628,47 @@ func offlineReviewWithdrawsAnEvictedOrRestrictedCopyWhenAPeerChangesTheCatalog(
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
 @MainActor
+func readerReinspectionCannotRestoreWithdrawnChoices(
+    scope: Protection, action: LinkRemoval.Action
+) async throws {
+    let fixture = try await SavedReader(
+        [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted))], scope: scope)
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = try #require(reader.library.store)
+    await reader.restoreWindow(fixture.window)?.value
+    let old = try #require(reader.savedUpdate)
+    let cancelled = try #require(reader.reinspectSavedAvailability())
+    if scope == .protected {
+        reader.session.lock()
+        try await reader.session.unlock()
+    } else {
+        reader.cancelOpen()
+    }
+    await cancelled.value
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil && !reader.isOpening)
+    #expect(reader.acceptSavedUpdate(old) == nil && reader.reinspectSavedAvailability() == nil)
+    await reader.restoreWindow(fixture.window)?.value
+    let current = try #require(reader.savedUpdate)
+    let entry = try #require(try await store.linkedItems(permit: peer.permit()).first)
+    let removal = try await peer.reviewRemoval(action, of: entry, in: store)
+    let first = try #require(reader.reinspectSavedAvailability())
+    let latest = try #require(reader.reinspectSavedAvailability())
+    try await peer.confirmRemoval(removal)
+    await first.value
+    await latest.value
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil && !reader.isOpening)
+    #expect(reader.removedDestination == (action == .link))
+    #expect(reader.problem == nil && reader.acceptSavedUpdate(current) == nil && reader.retry() == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
+@MainActor
 func readerRemovalInvalidatesOnlyTheOldSavedUpdateAndItsRetainedButton(
     scope: Protection, action: LinkRemoval.Action
 ) async throws {

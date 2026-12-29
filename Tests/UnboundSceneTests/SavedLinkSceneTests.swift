@@ -381,6 +381,50 @@ enum ExpiringPreviousVersion: String, CaseIterable {
 }
 
 @Test(.hostedScene) @MainActor
+func ordinarySceneOfflineRecoveryWaitsForConsentWhenAnotherWindowRenewsTheSavedCopy() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(
+                    200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.inserted)),
+                .init(304, headers: ["Cache-Control": "public, max-age=600"]),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        let writer = fixture.reader
+        let id = writer.session.id.uuidString
+        await writer.link.check()?.value
+        let second = try #require(writer.versions.update)
+        await writer.acceptUpdate(second)?.value
+        try #require(writer.display.reading?.revision == second.id)
+        try #require(await writer.finishWrites())
+        writer.close()
+        fixture.clock.withLock { $0.addTimeInterval(60) }
+        let scene = OrdinaryScene(
+            dark: dark, width: 480, height: 420, restoration: .constant(id), client: fixture.client)
+        defer { scene.close() }
+        let reader = scene.reader
+        try await scene.settle { scene.element("saved.previous") != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        let peer = WindowSession(scope: .ordinary)
+        defer { peer.close() }
+        try #require(try await fixture.client.check(offer.document, permit: peer.permit()) == .unchanged)
+        try await scene.settle { scene.element("open.retry") != nil && !reader.isOpening }
+        #expect(reader.savedUpdate == nil && reader.acceptSavedUpdate(offer) == nil)
+        #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+        let message: Any? = scene.element("open.problem")?.accessibilityValue?()
+        #expect(message as? String == "Access to the saved copy changed. Try opening it again.")
+        try scene.snapshot("saved-copy-renewed")
+        try choose("open.retry", in: scene)
+        try await scene.settle { reader.display.reading?.revision == second.id && !reader.isOpening }
+        #expect(reader.problem == nil && fixture.server.requests.count == 3)
+    }
+}
+
+@Test(.hostedScene) @MainActor
 func ordinarySceneOfflineRecoveryRechecksTheUpdatesOwnDeadline() async throws {
     for dark in [false, true] {
         let fixture = try await PublisherScene(

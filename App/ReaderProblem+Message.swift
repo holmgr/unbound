@@ -13,6 +13,7 @@ extension ReaderProblem {
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
         case .webLocation:
             "This web location can’t be opened. Check the file or enter a public HTTPS link with Open URL."
+        case .savedAccessChanged: "Access to the saved copy changed. Try opening it again."
         case .publisher(let failure): failure.message
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
