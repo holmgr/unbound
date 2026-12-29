@@ -31,3 +31,39 @@ At `f34d8a7`, keep the checker usable independently of the source tree and deriv
 - **Still under investigation.** A diagram detour can lose a Find result, a pending update can hide an eligible offline copy, and a live refresh can be described as interrupted in another window.
 
 At `4a11fef`, `scripts/render-lab` passed `ordinary`, `protected`, `storage`, `network` and `read-memory`. Inspected the six ordinary images. Original retained the blue and yellow gauge. TextKit showed the selected passage and graphic link in Dark. The WebKit dark image showed the opening, consistent with the [existing trial](../renderer-trial.md). Protected probes covered lock, exit and SIGKILL without images. Storage covered lock, staging, rename, commit and the large file. Network covered lock, staging and commit. Twenty cached reads peaked at 110.82 MB with closed medians of 5.817 MB in all four groups. This measures the read path only. The renderer and reference hardware gates remain open.
+
+## 29 December 2026 · Independent review follow-through
+
+**Offline recovery and Reader.** On `eb11853`, an expired default hid an earlier eligible PDF whenever a downloaded update required verification. The new scene failed at the missing previous-version action. With `3f3ce6a`, the earlier PDF opens by explicit consent without a request, a failed 404 offers fresh choices and a 304 can validate the publisher update. Reviewed both appearances at 480 × 420 before and after the failed request. At `62b9048`, the [restart worker](../../Sources/UnboundDriver/OfflineVersionRestart.swift) exercised two independent catalogs. Only the writer had a publisher. After SIGKILL and expiry the inspector could choose the original offline, preserving the publisher pointer. This covered both an online-only change and an unverified download deferred before restart. The worker did not yet assert Later after rollback.
+
+Ten failed assertions on the earlier Reader implementation covered same-page and adjacent-page warning detours from Find. With `173644a`, the warning link and mode picker restored the selected range, its visible source line and keyboard focus. The return target belongs to that window and clears on lock or replacement. Closing in Original still restores the viewed page. The isolated implementation run inspected ten ordinary Light and Dark previews. Private tests remained capture-free.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|SavedReviewTests|SavedLinkSceneTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|RollbackTests'
+python3 Tests/Driver/contract.py .build/debug/unbound-driver DriverContract.test_offline_version_restart_preserves_a_pending_online_update DriverContract.test_discovery_and_locked_access
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReadingWarningTests|returningFromAGraphicsWarning|ReadingPresentationTests|WindowFindTests|DocumentSearchTests|WindowProgressTests|ProgressiveReadingTests|BookmarkVisitTests|ReaderCanvasTests|OriginalReaderTests|ViewportTests|ReaderRestorationTests|SourceSelectionTests|StyleSceneTests|FieldEditorTests|privateReader(Reopens|Clears|Survives)'
+```
+
+Passed 65 recovery and 75 warning-related tests. Driver replay included `offline-version`, `linked-refresh`, `linked-online`, `linked-storage`, `policy-restart`, `lease-restart`, `reader-smoke`, `local-restart`, `bookmarks` and `private-lock`.
+
+**Recheck at `173644a`.** An independent reviewer found the older bookmark labels distinguishable. Further tests needed for a surviving quote with both neighbors changed, intentional Original selection, retaining Later through rollback, returning to the earlier version’s own saved position, expiring offline offers and recovering after a malformed publisher PDF. Keep the release decision open.
+
+**Forget PDF.** A separate independent review of `b24754c` confirmed protection of committed edits. It identified interrupted saves, retryable edits in peer windows and coordinated reopens as further risks.
+
+- At `173644a`, a peer’s private lock between review and confirmation lost the saved record. `e467264` finishes queued sealed warnings and compares the matching interruption IDs in the deletion transaction. A new marker requires fresh consent. An unrelated marker survives. All 31 focused tests passed.
+- At `e467264`, three of four failed bookmark or progress writes lost the opportunity to retry. The private bookmark already had a sealed warning. A held commit also allowed new edits. `def07ef` checks the windows sharing that store and reserves just the selected document until commit or failure. A cancelled transaction restores editing. Another PDF stays usable. The offscreen scene caught focus loss when the destructive button disappeared after retry. Restoring Cancel focus passed in both appearances. Inspected the unsaved, unavailable and changed states. Passed 155 related tests, then five narrow retests.
+- The blocked-read regression exposed 16 issues across two tests. A deferred reopen also failed two assertions after an inconclusive invocation with no completed test. `f011d35` and `df5af26` cancel only matching active and deferred saved reads. `2ff28ca` checks that another remembered document survives. Over-broad cancellation failed two assertions in the isolated implementation run. All eight variants passed ten consecutive runs there. Integration passed 67, 25 and 29 focused tests in turn.
+- The app shares one store per library. [Window notifications](../../Sources/UnboundCore/Storage/LibraryChanges.swift) are scoped to that store. Transactional comparisons cover changes written by a second store. No claim of live notification across processes. Independent recheck requested through `2ff28ca`. Live VoiceOver, native keyboard delivery and real protection remain pending.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ForgetLocalTests|ForgetWindowTests|RecoveryNoticeTests|FileRemovalTests|LinkRemovalTests|InterruptedSaveTests|WindowProgressTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileRemovalTests|ForgetLocalTests|ForgetWindowTests|PersonalBookmarkTests|LibraryPreviewTests|LibraryChangesTests|LinkedListTests|LibraryAvailabilityTests|LibraryKeyboardTests|PrivateReaderTests|RemovalSceneTests|RestorationTests|ForgetLocalTests|ForgetWindowTests|RecoveryNoticeTests|FileRemovalTests|LinkRemovalTests|InterruptedSaveTests|WindowProgressTests|ReaderBookmarkTests|WindowBookmarksTests|WindowProgressTests|ReaderRetentionTests|LocalReviewTests|OpeningNavigationTests|WindowSessionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderRestorationTests|ReaderRequestTests|FileRemovalTests|LibraryChangesTests|LocalReviewTests|OpeningNavigationTests|readerSavedChange|readerLockDrops|forgetLocal|forgetWindow|relink|ordinarySceneRemoval|ordinarySceneForgetting|ordinarySceneSavedChange|ordinarySceneContinue|ordinarySceneRestoresOnly|ordinarySceneIgnoresInvalidRestorationText'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock private-removal
+do
+  .build/debug/unbound-driver run "$scenario" --json
+done
+```
+
+The driver cases above passed on the removal changes. Scoped strict formatting, Markdown and diff checks passed. All fixtures were synthetic. Earlier failed runs remain recorded.
