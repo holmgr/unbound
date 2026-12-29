@@ -339,8 +339,8 @@ public final class ReaderWindow: ReadingSurface {
     public func openDocument(_ document: RecentDocument, from token: UUID? = nil) -> Task<Void, Never>? {
         // Continue Reading stays visible during an open. Let open(_:) supersede
         // a pending read or defer the choice until a committed view is installed.
-        guard token == libraryID, !isRemembering, linkDraft == nil,
-            savedChange == nil, removal.prompt == nil, token != nil || display.reading == nil,
+        guard token == libraryID, !isRemembering, linkDraft == nil, removal.prompt == nil,
+            token != nil || (savedChange == nil && display.reading == nil),
             (try? session.permit()) != nil
         else { return nil }
         let request: ReaderRequest
@@ -355,9 +355,10 @@ public final class ReaderWindow: ReadingSurface {
             request = .linked(entry.id, restoring: false, access: .restore)
         }
         if let token {
-            guard !isOpening, browse(.select(document.id), from: token), dismissLibrary(token) else {
-                return nil
-            }
+            // A local reinspection behind the Library yields to an explicit selection.
+            guard !isOpening || reviewingLink != nil,
+                browse(.select(document.id), from: token), dismissLibrary(token)
+            else { return nil }
         }
         return open(request)
     }
@@ -397,7 +398,8 @@ public final class ReaderWindow: ReadingSurface {
     private var postponement: Task<Void, Never>?
     @discardableResult
     public func postponeSavedUpdate(_ update: SavedUpdate) -> Task<Void, Never>? {
-        guard savedUpdate?.inspection == update.inspection, !update.isDeferred, !update.isPreviousVersion,
+        guard libraryID == nil, savedUpdate?.inspection == update.inspection,
+            !update.isDeferred, !update.isPreviousVersion,
             !isPostponing, !isOpening, let grant = try? session.permit()
         else { return nil }
         savedLaterFailed = false
@@ -591,8 +593,8 @@ public final class ReaderWindow: ReadingSurface {
     public func acceptSavedUpdate(
         _ update: SavedUpdate, resolution: RevisionResolution = .automatic
     ) -> Task<Void, Never>? {
-        guard let review = savedUpdate, !isOpening, !isRemembering, !isPostponing, !savedLaterFailed,
-            (try? session.permit()) != nil
+        guard libraryID == nil, let review = savedUpdate, !isOpening, !isRemembering,
+            !isPostponing, !savedLaterFailed, (try? session.permit()) != nil
         else { return nil }
         if review.inspection != update.inspection {
             guard review.previousVersion?.inspection == update.inspection,
@@ -769,9 +771,11 @@ public final class ReaderWindow: ReadingSurface {
         dismissProblem()
         guard let grant = try? session.permit() else { return Task {} }
         let id = UUID()
-        management.clear()
-        storage.clear()
-        libraryID = nil
+        if !reviewOnly {
+            management.clear()
+            storage.clear()
+            libraryID = nil
+        }
         request = id
         pendingLocalDocument = selection?.localDocument
         if case .savedRevision(let offer, _) = selection {

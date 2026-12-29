@@ -624,6 +624,79 @@ func readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice(
 }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func peerReinspectionKeepsAnUnrelatedLibraryConfirmationAndSelection(
+    scope: Protection, online: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(304, headers: ["Cache-Control": "no-store"]),
+            .init(200, body: ReferenceManual.pdf(.inserted)),
+            .init(
+                200, headers: ["Cache-Control": online ? "no-store" : "public"],
+                body: ReferenceManual.pdf(.deleted)),
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let original = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let other = try await peer.openLink(
+        PublisherURL(fixture.address + "&other"), using: client, updates: .manualOnly
+    ).reading.document
+    await reader.checkLibrary()
+    await reader.restoreWindow(fixture.window)?.value
+    let old = try #require(reader.savedOnline)
+    try #require(reader.savedChange == nil && reader.publisherRecoveryDocument == original.document)
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let row = try #require(reader.library.linkedItems.first { $0.id == other })
+    try #require(reader.browse(.select(other), from: panel))
+    let management = try #require(reader.manageLink(row, from: panel))
+    await reader.management.review(.link, from: management)?.value
+    let prompt = try #require(reader.management.prompt)
+
+    _ = try await client.check(original.document, permit: peer.permit())
+    #expect(reader.savedOnline?.id != old.id && reader.acceptOnline(old) == nil)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(reader.libraryID == panel && reader.management.id == management)
+    #expect(reader.management.prompt?.id == prompt.id && reader.management.entry?.id == other)
+    #expect(reader.library.selected(in: reader.library.results) == other)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 4)
+    if online {
+        let current = try #require(reader.savedOnline)
+        #expect(reader.acceptOnline(current) == nil)
+        peer.close()
+        let confirm = try #require(reader.management.confirm(prompt.id))
+        await confirm.value
+        #expect(reader.management.id == nil && !reader.library.linkedItems.contains { $0.id == other })
+        try #require(reader.savedOnline?.id == current.id)
+        let remaining = try #require(reader.library.linkedItems.first { $0.id == original.document })
+        let pending = try #require(reader.reinspectSavedAvailability())
+        let selected = try #require(reader.openEntry(remaining, from: panel))
+        await pending.value
+        await selected.value
+        #expect(reader.libraryID == nil && reader.publisherRecoveryDocument == original.document)
+        #expect(reader.savedOnline != nil && reader.acceptOnline(current) == nil)
+    } else {
+        let update = try #require(reader.savedUpdate)
+        #expect(reader.acceptSavedUpdate(update) == nil && reader.postponeSavedUpdate(update) == nil)
+        try #require(reader.management.cancel(prompt.id) && reader.management.back(management))
+        let opening = try #require(reader.openEntry(row, from: panel))
+        await opening.value
+        #expect(reader.display.reading?.document == other && reader.libraryID == nil)
+        #expect(reader.savedChange == nil && reader.problem == nil && reader.acceptSavedUpdate(update) == nil)
+    }
+    #expect(reader.acceptOnline(old) == nil && fixture.server.requests.count == 4)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func offlineReviewWithdrawsAnEvictedOrRestrictedCopyWhenAPeerChangesTheCatalog(
     scope: Protection, evict: Bool
 ) async throws {
