@@ -21,7 +21,7 @@ Each milestone comprises several small commits. Demonstrate its exit criteria on
 
 ### 0 · Validate the architecture before building the library
 
-Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](https://github.com/holmgr/unbound-pages/issues). Build disposable experiments using synthetic data. Follow the decisions indexed in [ARCHITECTURE.md](ARCHITECTURE.md) and measure against [TESTING.md](TESTING.md). Do not freeze a production schema or renderer until the relevant experiment passes.
+Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](https://github.com/holmgr/unbound/issues). Build disposable experiments using synthetic data. Follow the decisions indexed in [ARCHITECTURE.md](ARCHITECTURE.md) and measure against [TESTING.md](TESTING.md). Do not freeze a production schema or renderer until the relevant experiment passes.
 
 1. Bootstrap the shared application layer and driver. Pin stable Xcode, use macOS 14 as the initial deployment floor, configure sandboxed app and package targets, shared schemes, test plans and macOS CI. Verify runner support for the floor or use a dedicated Mac. Record reproducible commands.
 2. Build a paired reference manual fixture. Demonstrate one passage surviving typography changes, live dark appearance and a Reader → Original → Reader round trip. Run the same command sequence without a window where applicable.
@@ -58,7 +58,7 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 ### 4 · Protect reading state and prepare the reader release
 
-- Feature the latest saved PDF in Continue Reading and keep three more actions visible during compact recovery. Use a searchable Library list with source filters, last-read and title sorting, and per-window return to the same document. Show saved positions and on-demand previews only for authorized content. Keep previews in memory. See [issue 42](https://github.com/holmgr/unbound-pages/issues/42).
+- Feature the latest saved PDF in Continue Reading and keep three more actions visible during compact recovery. Use a searchable Library list with source filters, last-read and title sorting, and per-window return to the same document. Show saved positions and on-demand previews only for authorized content. Keep previews in memory. See [issue 42](https://github.com/holmgr/unbound/issues/42).
 - Add bookmarks and refine position recovery after revision changes. Show a previous revision when available. Make rollback explicit. Preserve unresolved anchors and avoid silently attaching them to similar text.
 - Observe first-time readers opening a URL, going offline, accepting an update and recovering from failure. Repair friction, retest and complete the release checks in [TESTING.md](TESTING.md).
 - Integrate the supplied [Unbound icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.

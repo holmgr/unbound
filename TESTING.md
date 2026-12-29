@@ -96,7 +96,7 @@ Require **Standard suite** and **App verification** from GitHub Actions on up-to
 
 For the migration, review the final manual rehearsal and resolve test failures. Confirm both PR jobs pass on the same current merge revision and that outstanding required checks block merging. Preserve the PR requirement with zero additional approvals. See [migration evidence](docs/progress/issue-41.md).
 
-Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound-pages/issues/21).
+Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound/issues/21).
 
 Run `python3 Tests/Checks/standard.py`, `python3 Tests/Checks/nightly.py` and `python3 Tests/Checks/window_tests.py` for suite selection, lane accounting and native inventory controls.
 
@@ -201,7 +201,7 @@ Maintain one local entry point per CI lane. Keep display-dependent tests on a lo
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
 | UI or interaction | XCUITest critical paths, accessibility audits and visual comparisons on a pinned runner. Inspect the changed states in the running app. Only ordinary fixtures may be captured. Private rules below take precedence. |
 | Before review | Run `scripts/test`, including integration and end-to-end checks on a small corpus. Require current standard and app results. Record focused native checks. Check the cumulative diff and commit history. |
-| Before release | Run the complete suite with `scripts/verify nightly`, including full corpus, restarts, interruption recovery and independent sanitizer builds. Separately run seeded stress trials, large manuals, repeated refresh and release performance measurements on reference hardware. Keep trusted TLS, hardware authentication, signing, manual accessibility and release journeys separate. See [issue 22](https://github.com/holmgr/unbound-pages/issues/22) and [issue 38](https://github.com/holmgr/unbound-pages/issues/38). |
+| Before release | Run the complete suite with `scripts/verify nightly`, including full corpus, restarts, interruption recovery and independent sanitizer builds. Separately run seeded stress trials, large manuals, repeated refresh and release performance measurements on reference hardware. Keep trusted TLS, hardware authentication, signing, manual accessibility and release journeys separate. See [issue 22](https://github.com/holmgr/unbound/issues/22) and [issue 38](https://github.com/holmgr/unbound/issues/38). |
 | Release candidate | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping export, read sample EPUBs in Apple Books and a second reader. |
 
 - Use controlled clocks, deterministic workers and observable conditions. Avoid arbitrary sleeps. Exercise real platform adapters in integration tests. Keep test data isolated and clean up temporary files.
