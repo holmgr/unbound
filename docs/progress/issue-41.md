@@ -146,3 +146,40 @@ Ran `swift test -Xswiftc -warnings-as-errors list` and `scripts/test-swift --ski
 Compared the original scheduling and hosted setup with two serial storage queues for independent reader cases and a separate ReaderWindow for collection preparation. Kept the eight-case bound, real files, loopback requests, deadlines, hosted interactions and assertions. All 16 paired commands passed. Median elapsed seconds per copy for the filtered command were 20.98 → 17.23 at one, 27.58 → 23.77 at two and 41.03 → 36.48 at four. Each export used separate products. All 21 collection consumers passed with the alternate writer in 41.96 s. The saved-passage contract passed separately with each writer. Sharing immutable ScaleManual bytes alone passed one Rendering run in 11.34 s.
 
 A separate Rendering run with Instruments during four clean builds failed in 30.06 s. The sample harness retained only the failing summary. Cause unresolved. Investigate the first missed event under load for issue 31. Evaluate the collection writer first. Require same-library ordering evidence before changing executors. Full experimental standard, mixed and edited worktree runs remain pending. No runner, test or release gate changed.
+
+## 29 December 2026 · M4 · Library collection writer
+
+At `31e7c62`, extended the saved-passage test to check positions for all six entries, including the hidden position of the expired link. At `857ac03`, moved collection preparation into its own fixture. Each call creates a new clock, store, temporary root, loopback publisher and reader. The reader closes before the test hosts its own windows. The six documents, requests, navigation, persistence, manual update choice, pinning and three-second readiness bound remain. The writer no longer needs a SwiftUI window. Other hosted writers, including recovery, are unchanged. No extra storage queues or changes to test selection.
+
+Ran `scripts/test-swift -Xswiftc -warnings-as-errors --filter libraryCollectionReopensTheSavedAlmanacPassageWithoutPublisherContact` before and after the refactor. Both passed. The same command with the filter for all 21 collection consumers passed in 60.21 s before and 41.74 s after. Checked that all 21 test names matched and that the other seven files changed only at construction. Independent read-only review found no actionable issue with the change, cleanup or coverage.
+
+### Full standard command
+
+Ran `scripts/test` from four detached worktrees on the M2 Pro, each with its own build products. Started concurrent commands together, timing through exit. For warm comparisons all checkouts had up-to-date products. One batch per version and count, plus a second original single-worktree sample. All warm runs passed. Values are median seconds per checkout. A passing run includes 435 Core, 153 Rendering and four Scene tests plus driver discovery and replay.
+
+| Worktrees | Hosted total | New total | Hosted Scenes | New Scenes |
+| --- | --- | --- | --- | --- |
+| 1 | 55.37 | 53.40 | 8.00 | 5.72 |
+| 2 | 75.33 | 67.81 | 8.42 | 6.10 |
+| 4 | 114.78 | 110.82 | 9.46 | 7.39 |
+
+The change saved about two seconds in Scenes. Core alone varied by 5.24 s at two worktrees. The small samples cannot attribute the full command difference to this fixture. The 30 s goal remains open.
+
+| New writer batch | Individual seconds | Passed |
+| --- | --- | --- |
+| Two mixed, warm then clean | 66.32, 111.93 | 2/2 |
+| Four mixed, warm pair then clean pair | 105.97, 105.88, 175.19, 174.95 | 4/4 |
+| One app edit | 53.38 | 1/1 |
+| Two fixture edits | 77.70, 76.18 | 2/2 |
+| Two app source restorations | 75.72, 75.72 | 2/2 |
+| Four simultaneous app edits | 113.21, 113.25, 116.43, 111.23 | 1/4 |
+
+Mixed runs started half the checkouts without a build directory. Used the reversible scheduler edit described above for app edits. For the two fixture edits added an explicit dictionary type to the fresh cache headers. Restored all sources. Local filtered logs and individual measurements are under `.build/pr57/library/` with the aggregate in `results.csv`.
+
+### Four simultaneous edits
+
+The new writer's first four-edit batch failed at ReaderBookmarkTests line 138, LocalReviewTests line 226 and PublisherCheckTests line 605, respectively in worktrees 0, 1 and 3. All four Scene selections passed. Failed commands exited 1 without driver replay. The hosted control passed all four edits in 117.26–117.94 s. Earlier logs also contain LocalReviewTests line 226 and PublisherCheckTests line 605. Lines 138 and 605 identify test declarations and do not locate the throwing operations. All three cases passed when selected together in all four worktrees on each revision with `scripts/test-swift --skip-build --filter 'readerBookmarksBlockReplacementOnFailedWriteAndRetryDuringClose|localReviewOnReturnChecksAnUncoordinatedEditAndPreservesDeferral|removingADownloadInvalidatesAnOlderForegroundRequestWaitingInAnotherStore'`.
+
+Ran two additional four-way comparisons with both revisions under the same load. Swapped which worktrees used which writer in the second comparison. All eight preparation runs and all eight edited runs passed. Median edited totals for the new and hosted writer respectively were 115.53 and 117.34 s, then 117.80 and 119.71 s. Corresponding Scene medians were 6.63 and 9.26 s, then 6.91 and 9.53 s.
+
+With all four worktrees back on the new writer, all four preparation runs passed and all four app edits passed in 117.93–118.41 s. Counting both homogeneous four-edit batches, five of eight commands passed. Across the complete matrix, all 66 Scene selections passed. The full command passed 36/39 with the new writer and 27/27 with the hosted writer across different workload mixes. The observer saw no test helper or UITest app in front during the monitored batches. The earlier failures remain unresolved for [issue 31](https://github.com/holmgr/unbound-pages/issues/31). These observations do not establish equal reliability. Keep the existing gates, assertions and timeouts. No production or native UI change. Hosted and nightly requirements remain open.
