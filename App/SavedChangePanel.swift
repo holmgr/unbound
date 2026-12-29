@@ -76,9 +76,9 @@ struct SavedChangePanel: View {
         case .superseded:
             "The file or your saved position changed during review. Open the latest PDF to look for your passage again and use this version next time."
         case .choose(.ambiguous):
-            "Your saved passage appears in several places. Choose the page to return to next time."
+            "Choose a possible match or start at the beginning. Unbound will save your place for next time."
         case .choose(.missing(nil)):
-            "Your passage isn’t in the update. You can start at the beginning or locate the previous PDF."
+            "Unbound couldn’t match your passage. Start at the beginning or locate the original PDF."
         case .choose(let match): match.explanation
         }
     }

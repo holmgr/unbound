@@ -1,8 +1,9 @@
 import AppKit
 import Testing
 import UnboundCore
-import UnboundFixtures
 import UnboundRendering
+
+@testable import UnboundFixtures
 
 @MainActor private func press(_ id: String, in scene: OrdinaryScene) throws {
     let button = try #require(scene.element(id))
@@ -125,4 +126,70 @@ func ordinarySceneUpdateOffersTheBeginningWhenThePassageIsGone() async throws {
         }
         #expect(scene.reader.display.reading?.revision != first)
     }
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneUpdateAsksBeforeUsingAnUnconfirmedPassage(dark: Bool) async throws {
+    func page(_ instruction: String) -> ProofPage {
+        var page = ProofPage()
+        page.line("North quay", y: 680, size: 24, face: .heading)
+        page.line("Record the water level at noon.", y: 560)
+        page.line(instruction, y: 500)
+        return page
+    }
+
+    let intended = page("Close the cover.")
+    let conflict = page("Secure the line.")
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    try SyntheticPDF.render([intended]).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
+    defer { scene.close() }
+    let reader = scene.reader
+    await reader.openFile(file).value
+    let hit = try #require(try await reader.session.find("Record the water level at noon."))
+    try await reader.display.visit(hit)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart == hit.position }
+    let original = try #require(reader.display.reading)
+
+    func review(_ pages: [ProofPage]) async throws -> String {
+        try SyntheticPDF.render(pages).write(to: file, options: .atomic)
+        await reader.changes.check()?.value
+        try await scene.settle { scene.element("change.view") != nil }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.beginning") != nil }
+        #expect(reader.display.reading?.revision == original.revision)
+        #expect(reader.display.reading?.anchor == hit.position)
+        #expect(scene.child(NativeReader.self)?.selectionStart == hit.position)
+        return try #require(scene.documentValue("change.explanation"))
+    }
+
+    // The intended passage still exists, beyond the 64 conflicting copies the search examined.
+    let rejected = Array(repeating: conflict, count: 63)
+    let unconfirmed = try await review(rejected + [conflict, intended])
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(unconfirmed.contains("couldn’t match") && unconfirmed.contains("keep reading"))
+    #expect(scene.element("change.match.0") == nil && scene.element("change.section") == nil)
+    try scene.snapshot("update-search-limit")
+    try press("change.later", in: scene)
+    try await scene.settle { reader.changes.notice == .later }
+
+    // A heading alone can offer a section, without establishing proximity to the passage.
+    let section = try await review([conflict])
+    #expect(section.contains("couldn’t match") && section.contains("suggested section"))
+    try scene.checkVisibleButtons(["change.section", "change.beginning", "change.later"])
+    try scene.snapshot("update-section")
+    try press("change.later", in: scene)
+    try await scene.settle { reader.changes.notice == .later }
+
+    // Even a full match at the limit is only a choice. The second lies outside the search.
+    let possible = try await review(rejected + [intended, intended])
+    let candidate = SourcePosition(page: 63, offset: hit.position.offset)
+    #expect(reader.changes.notice == .choose(.ambiguous([candidate])))
+    #expect(possible.contains("a possible match"))
+    #expect(scene.element("change.match.1") == nil)
+    try scene.snapshot("update-possible-match")
+    try press("change.match.0", in: scene)
+    try await scene.settle { reader.display.reading?.revision != original.revision && !reader.isOpening }
+    #expect(reader.display.reading?.anchor == candidate)
 }

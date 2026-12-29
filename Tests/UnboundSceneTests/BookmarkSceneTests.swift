@@ -122,10 +122,10 @@ func ordinarySceneBookmarksShowFailedQuickAddsUntilRetryOrDiscard(discard: Bool)
     #expect(!reader.hasPendingWrites)
 }
 
-@Test(.hostedScene, arguments: [false, true]) @MainActor
-func ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage(duplicate: Bool) async throws {
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage(duplicate: Bool, dark: Bool) async throws {
     let fixture = try await PublisherScene(
-        dark: duplicate,
+        dark: dark,
         replies: [
             .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
             .init(
@@ -161,7 +161,13 @@ func ordinarySceneBookmarksAskBeforeChoosingAnUnresolvedPassage(duplicate: Bool)
     try press("visit.0", in: scene)
     try await scene.settle { scene.element("bookmarks.choice") != nil }
     #expect(reader.display.reading?.anchor == before)
-    try scene.snapshot("bookmarks-choice")
+    let message = try #require(scene.documentValue("bookmarks.explanation"))
+    if duplicate {
+        #expect(message.contains("possible matches"))
+    } else {
+        #expect(message.contains("couldn’t match") && message.contains("cancel to keep your place"))
+    }
+    try scene.snapshot(duplicate ? "bookmarks-choice" : "bookmarks-unmatched")
     let target = try #require(scene.element(duplicate ? "change.match.1" : "change.beginning"))
     try #require(target.accessibilityPerformPress?() == true)
     try await scene.settle { reader.bookmarks.id == nil }

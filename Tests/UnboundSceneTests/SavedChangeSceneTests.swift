@@ -45,6 +45,18 @@ func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async 
         try await scene.settle {
             scene.element("saved.accept") == nil && scene.element("welcome.open") != nil
         }
+        try ReferenceManual.pdf(.deleted).write(to: file)
+        await scene.reader.reopenLocal(document).value
+        try await scene.settle { scene.element("saved.accept") != nil }
+        try #require(try reviewButton("saved.accept", in: scene).accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("change.beginning") != nil }
+        let message = try #require(scene.documentValue("saved.explanation"))
+        #expect(message.contains("couldn’t match") && message.contains("locate the original PDF"))
+        try scene.checkVisibleButtons(["change.beginning", "saved.locate", "saved.cancel"])
+        try scene.snapshot("saved-unmatched")
+        try #require(try reviewButton("saved.cancel", in: scene).accessibilityPerformPress?() == true)
+        try await scene.settle { scene.element("welcome.open") != nil && scene.reader.display.reading == nil }
+        try ReferenceManual.pdf(.inserted).write(to: file)
         await scene.reader.openFile(file).value
         try await scene.settle { scene.element("saved.accept") != nil }
         let accept = try reviewButton("saved.accept", in: scene)
@@ -58,6 +70,8 @@ func ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice() async 
         let updated = try reviewButton("saved.accept", in: scene)
         #expect(updated.accessibilityPerformPress?() == true)
         try await scene.settle { scene.element("change.match.1") != nil }
+        let matches = try #require(scene.documentValue("saved.explanation"))
+        #expect(matches.contains("possible match") && matches.contains("next time"))
         try scene.snapshot("saved-matches")
         #expect(scene.reader.display.reading == nil && scene.element("saved.accept") == nil)
         _ = try reviewButton("change.beginning", in: scene)

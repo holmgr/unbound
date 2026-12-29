@@ -124,7 +124,7 @@ struct PreviousVersionsPanel: View {
 
     private func explanation(_ match: PassageMatch) -> LocalizedStringKey {
         if case .missing(nil) = match {
-            return "This passage isn’t in that version. Choose where to start or cancel to keep reading."
+            return "Unbound couldn’t match your passage. Choose where to start or cancel to keep reading."
         }
         return match.explanation
     }

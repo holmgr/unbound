@@ -50,6 +50,7 @@ func ordinarySceneLinkUpdateKeepsTheViewportAndOffersTheDeferredChoiceWithoutCon
         try pressUpdate("link.update.view", in: scene)
         try await scene.settle { scene.element("change.match.1") != nil }
         #expect(reader.display.reading?.revision == a)
+        #expect(scene.documentValue("change.explanation")?.contains("possible matches") == true)
         try scene.snapshot("link-choose")
         try pressUpdate("link.update.keep", in: scene)
         try await scene.settle { scene.element("change.match.1") == nil }
@@ -221,10 +222,10 @@ func ordinaryScenePreviousVersionsExplainAnExpiredCopyWithoutContactingThePublis
     #expect(reader.display.focus?.id == focus.id && fixture.server.requests.count == 2)
 }
 
-@Test(.hostedScene) @MainActor
-func ordinaryScenePreviousVersionsAskBeforeMovingFromAnInsertedChapter() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinaryScenePreviousVersionsAskBeforeMovingFromAnInsertedChapter(dark: Bool) async throws {
     let fixture = try await PublisherScene(
-        dark: false,
+        dark: dark,
         replies: [
             .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
             .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
@@ -247,6 +248,8 @@ func ordinaryScenePreviousVersionsAskBeforeMovingFromAnInsertedChapter() async t
     try await scene.settle { scene.element("previous.match.0") != nil }
     try pressUpdate("previous.match.0", in: scene)
     try await scene.settle { scene.element("previous.question") != nil }
+    let message = try #require(scene.documentValue("previous.question"))
+    #expect(message.contains("couldn’t match") && message.contains("cancel to keep reading"))
     #expect(
         reader.display.reading?.revision == page.revision && reader.display.reading?.anchor == page.anchor)
     #expect(scene.element("previous.match.0") == nil)

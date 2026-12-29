@@ -101,11 +101,14 @@ struct FileUpdateBar: View {
 extension PassageMatch {
     var explanation: LocalizedStringKey {
         switch self {
-        case .ambiguous: "This passage appears more than once. Where would you like to continue?"
+        case .ambiguous(let points) where points.count == 1:
+            "Unbound found a possible match. Where would you like to continue?"
+        case .ambiguous:
+            "Unbound found multiple possible matches. Where would you like to continue?"
         case .missing(nil):
-            "Your passage isn’t in the update. You can start at the beginning or keep this version."
+            "Unbound couldn’t match your passage. Start at the beginning or keep reading this version."
         case .missing(.some):
-            "Your passage is missing. Continue at the nearest section or start at the beginning."
+            "Unbound couldn’t match your passage. Try the suggested section or start at the beginning."
         case .exact: "Continue at the matching passage."
         }
     }

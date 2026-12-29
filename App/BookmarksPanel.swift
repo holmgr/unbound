@@ -145,13 +145,12 @@ struct BookmarksPanel: View {
             if let entry = model.target {
                 Text("Choose where to read").font(.title3.bold())
                     .accessibilityIdentifier("bookmarks.choice")
-                if case .missing(nil) = match {
-                    Text(
-                        "This passage is missing from this version. You can start at the beginning or cancel to keep your place."
-                    )
-                } else {
-                    Text(match.explanation)
-                }
+                Text(
+                    match == .missing(section: nil)
+                        ? "Unbound couldn’t match the bookmarked passage. Start at the beginning or cancel to keep your place."
+                        : match.explanation
+                )
+                .accessibilityIdentifier("bookmarks.explanation")
                 Text("Your original bookmark will stay unchanged.")
                 PassageButtons(match: match) { model.visit(entry, from: token, resolution: $0) }
             }

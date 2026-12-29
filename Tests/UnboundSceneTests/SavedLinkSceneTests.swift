@@ -107,6 +107,48 @@ func ordinarySceneSavedLinkDoesNotOfferAMissingPageTwiceOrSilentlyStartElsewhere
     }
 }
 
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func ordinarySceneSavedLinkCannotPromiseToKeepReadingAnUnavailableCopy(dark: Bool, online: Bool)
+    async throws
+{
+    let fixture = try await PublisherScene(
+        dark: dark,
+        replies: [
+            .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": online ? "no-cache" : "public"],
+                body: ReferenceManual.pdf(.deleted)),
+            .init(304),
+        ])
+    defer { fixture.close() }
+    try await fixture.open()
+    try await fixture.reader.display.go(to: 1)
+    try #require(await fixture.reader.finishWrites())
+    fixture.reader.close()
+
+    // Keep the saved quote, but leave no copy open or available for reading.
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    let permit = try peer.permit()
+    let entry = try #require(try await fixture.store.linkedItems(permit: permit).first)
+    try await peer.confirmRemoval(peer.reviewRemoval(.download, of: entry, in: fixture.store))
+    _ = try await fixture.client.check(entry.id, permit: permit)
+    let scene = fixture.restoredScene()
+    defer { scene.close() }
+    try await scene.settle { scene.element("saved.viewUpdate") != nil }
+    try #require(scene.reader.savedUpdate?.hasTextContext == true)
+    try choose("saved.viewUpdate", in: scene)
+    try await scene.settle { scene.element("change.beginning") != nil }
+    let message = try #require(scene.documentValue("saved.explanation"))
+    #expect(message.contains("couldn’t match") && message.contains("cancel to keep your place"))
+    #expect(message.contains("Reconnect") == online)
+    #expect(scene.reader.display.reading == nil && scene.element("saved.samePage") == nil)
+    try scene.snapshot(online ? "saved-link-unmatched-online" : "saved-link-unmatched")
+    try choose("saved.cancel", in: scene)
+    try await scene.settle { scene.element("welcome.open") != nil }
+    #expect(scene.reader.display.reading == nil && fixture.server.requests.count == (online ? 3 : 2))
+}
+
 @Test(.hostedScene) @MainActor
 func ordinarySceneSavedLinkDefersARestrictedUpdateWithoutRevalidatingIt() async throws {
     for dark in [false, true] {

@@ -209,6 +209,10 @@ struct SavedLinkPanel: View {
             }
             return
                 "Your place was saved without the passage text. The same page may show a different passage in this version."
+        case .choose(.missing(nil)):
+            return requiresConnection
+                ? "Unbound couldn’t match your saved passage. Reconnect to start at the beginning or cancel to keep your place."
+                : "Unbound couldn’t match your saved passage. Start at the beginning or cancel to keep your place."
         case .choose(let match): return match.explanation
         case .superseded:
             return requiresConnection
