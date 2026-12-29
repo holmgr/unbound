@@ -450,6 +450,16 @@ public final class WindowSession {
         return current
     }
 
+    /// Only a successful explicit selection supersedes pending navigation.
+    /// A passive viewport observation also uses .move and must not cancel a jump.
+    func selectInOriginal(_ position: SourcePosition, for revision: UUID) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        let selected = try perform(.move(revision: revision, to: position))
+        navigation = UUID()
+        return selected
+    }
+
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
         let grant = try permit()

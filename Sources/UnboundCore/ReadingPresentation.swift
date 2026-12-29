@@ -162,7 +162,7 @@ extension ReadingPresentation {
         try validate(current, from: origin)
         guard current.mode == .original else { throw ReadingError.stale }
         defer { realignDuringRemoval(from: origin) }
-        reading = try session.perform(.move(revision: current.revision, to: position))
+        reading = try session.selectInOriginal(position, for: current.revision)
         warningSource = nil
         let selected = ReadingFocus(position: position, match: nil)
         focus = selected

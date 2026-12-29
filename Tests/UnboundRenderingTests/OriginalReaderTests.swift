@@ -6,6 +6,39 @@ import UnboundCore
 @testable import UnboundFixtures
 @testable import UnboundRendering
 
+@Test(arguments: ["painted scale", "At the harbor wall"]) @MainActor
+func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let choice = try #require(try await owner.find(phrase)).position
+    try #require(choice.page == diagram.position.page && match.position.page != choice.page)
+
+    // The selection can run on the main actor only after setMode suspends.
+    let gate = ExtractionGate()
+    gate.close()
+    let selection = Task {
+        defer { gate.release() }
+        return try display.selectInOriginal(choice, from: diagram)
+    }
+    do {
+        try await display.setMode(.reader)
+        Issue.record("The superseded warning return completed.")
+    } catch ReadingError.stale {}
+    let selected = try await selection.value
+    let current = try owner.perform(.read)
+    #expect(current.anchor == choice && current.mode == .original)
+    #expect(display.reading?.anchor == choice && display.focus?.id == selected.id)
+    try await display.setMode(.reader)
+    #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
+}
+
 @Test @MainActor
 func originalReportsNewMappedSelectionsButIgnoresProgrammaticAlignmentAndRedraw() async throws {
     _ = NSApplication.shared
