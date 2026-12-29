@@ -93,6 +93,7 @@ struct WelcomeView: View {
                 .controlSize(.large)
                 .padding(.top, 14)
             Text("Drop a PDF or link here, or paste a link (⌘V).")
+                .font(.body.weight(.medium))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("welcome.drop")
