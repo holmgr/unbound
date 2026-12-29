@@ -375,6 +375,7 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(report, invoke("run", "policy-restart"))
         self.assertEqual(report["state"], "empty")
         self.assertEqual(report["trace"], [
+            {"command": "recoverCheck", "state": "empty"},
             {"command": "recoverJournal", "state": "empty"},
             {"command": "recoverWithdrawal", "state": "empty"},
             {"command": "recoverPurge", "state": "empty"},
@@ -383,6 +384,11 @@ class DriverContract(unittest.TestCase):
                 {"command": "recoverJournal", "expect": {"error": "restricted"}}],
                scope="protected")
         custom([{"command": "recoverPurge", "expect": {"error": "locked"}}],
+               scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverCheck", "expect": {"error": "restricted"}}],
+               scope="protected")
+        custom([{"command": "recoverCheck", "expect": {"error": "locked"}}],
                scope="protected")
         custom([{"command": "unlock"},
                 {"command": "recoverWithdrawal", "expect": {"error": "restricted"}}],

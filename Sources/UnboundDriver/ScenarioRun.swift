@@ -119,7 +119,8 @@ struct ScenarioRun {
             .runSchedule, .limitToUsage, .standardLimit, .checkOverLimit, .addBookmark, .visitBookmark,
             .removeBookmark:
             try await links.apply(operation)
-        case .recoverJournal, .recoverWithdrawal, .recoverPurge, .recoverLease, .recoverPrivateRename,
+        case .recoverCheck, .recoverJournal, .recoverWithdrawal, .recoverPurge, .recoverLease,
+            .recoverPrivateRename,
             .recoverPrivateKeyDeletion, .recoverPrivateCleanup:
             try await ColdRestart.run(operation, profile: profile, session: session)
         case .recoverLocal, .recoverBookmarks:
