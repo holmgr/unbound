@@ -187,6 +187,12 @@ private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
             #expect(result == (directive == "no-store" ? .onlineOnly : .unchanged))
         }
         arrivals.expectAtLeast(2)
+        // This listener serves only the initial GET and its redirect, in order.
+        switch server.activity.received {
+        case 0: Issue.record("Missing initial policy check GET")
+        case 1: Issue.record("Missing redirected policy check GET")
+        default: break
+        }
         #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"v1\"")
         #expect(try p.reader.perform(.read).revision == p.first.revision)
         await #expect(throws: ReadingError.restricted) { try await p.manager.open(prepared) }
