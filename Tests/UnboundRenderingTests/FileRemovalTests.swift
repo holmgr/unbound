@@ -49,6 +49,92 @@ import UnboundRendering
 }
 
 @Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerRemovalRequiresFreshConsentAfterPendingOriginalInput(scope: Protection, selecting: Bool)
+    async throws
+{
+    let f = try await RemovalFixture(scope)
+    defer { f.finish() }
+    let peer = ReaderWindow(session: WindowSession(scope: scope, authenticator: f.owner), store: f.store)
+    defer { peer.close() }
+    if scope == .protected { try await peer.session.unlock() }
+    await peer.reopenLocal(f.document).value
+    peer.checkFocus { true }
+    try await peer.display.go(to: 2, mode: .original)
+    try #require(await peer.display.progress.flush() == .saved)
+    let diagram = try #require(peer.display.focus)
+    let text = try #require(try await peer.session.find("station log")).position
+    try #require(diagram.position.page == 2 && text.page == 3 && text.offset > 0)
+    let token = try await f.ask()
+    let removal = f.reader.removal
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    let decision: Task<Void, Never>
+    let chosen = selecting ? text : SourcePosition(page: 3, offset: 0)
+    if selecting {
+        // A click can queue confirmation just before the peer's selection.
+        // The reservation itself still has to recheck the peer.
+        decision = try #require(removal.confirm(token))
+        try peer.display.selectInOriginal(chosen, from: diagram) { _ in }
+    } else {
+        peer.display.observeOriginalPage(chosen, from: diagram) { Issue.record("Page turn failed") }
+        decision = try #require(removal.confirm(token))
+    }
+    try #require(peer.display.hasPendingOriginalPosition && peer.display.progress.status == .saved)
+    await decision.value
+    #expect(removal.state == .unsaved && removal.confirm(token) == nil)
+    #expect(peer.display.reading?.anchor == diagram.position && peer.display.hasPendingOriginalPosition)
+    let before = try await f.store.localItems(permit: peer.session.permit())
+    try #require(before.first?.position?.page == 3)
+    removal.cancel()
+    gate.release()
+    await peer.display.waitForOriginalPosition()
+    try #require(await peer.finishWrites())
+    #expect(peer.display.reading?.anchor == chosen)
+    let after = try await f.store.localItems(permit: peer.session.permit())
+    #expect(after.first?.position?.page == 4)
+    let fresh = try await f.ask()
+    #expect(fresh != token && removal.confirm(token) == nil)
+    await removal.confirm(fresh)?.value
+    #expect(removal.prompt == nil && peer.display.reading == nil && !peer.hasPendingWrites)
+    peer.display.observeOriginalPage(chosen, from: diagram) { Issue.record("Stale callback") }
+    #expect(!peer.display.hasPendingOriginalPosition && !peer.hasPendingWrites)
+    #expect(try await f.store.localItems(permit: peer.session.permit()).isEmpty)
+    #expect(try Data(contentsOf: f.file) == ReferenceManual.pdf(.original))
+}
+
+@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRemovalIgnoresACancelledOrRevokedOriginalTurn(scope: Protection) async throws {
+    let f = try await RemovalFixture(scope)
+    defer { f.finish() }
+    let reviewer = WindowSession(scope: scope, authenticator: f.owner)
+    defer { reviewer.close() }
+    if scope == .protected { try await reviewer.unlock() }
+    let reader = f.reader
+    try await reader.display.go(to: 2, mode: .original)
+    try #require(await reader.display.progress.flush() == .saved)
+    let diagram = try #require(reader.display.focus)
+    let review = try await reviewer.reviewLocalRemoval(f.document, in: f.store)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    reader.display.observeOriginalPage(SourcePosition(page: 3, offset: 0), from: diagram) {
+        Issue.record("Cancelled page turn failed")
+    }
+    try #require(reader.display.hasPendingOriginalPosition)
+    if scope == .protected {
+        reader.session.lock()
+    } else {
+        reader.display.observeOriginalPage(diagram.position, from: diagram) { Issue.record("Return failed") }
+    }
+    try #require(!reader.display.hasPendingOriginalPosition)
+    try await reviewer.confirmRemoval(review)
+    gate.release()
+    #expect(!reader.hasPendingWrites && reader.display.reading == nil)
+    #expect(try await f.store.localItems(permit: reviewer.permit()).isEmpty)
+}
+
+@Test(arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func readerRemovalPreservesAnotherWindowsRetryableEdit(scope: Protection, bookmark: Bool) async throws {
     let f = try await RemovalFixture(scope)
     defer { f.finish() }

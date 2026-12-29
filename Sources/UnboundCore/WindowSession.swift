@@ -181,7 +181,10 @@ public final class WindowSession {
 
     func hasUnfinishedEdits(for document: UUID, in store: LibraryStore) -> Bool {
         guard usesLocal(document, in: store) else { return false }
+        // A native selection or turn can precede its progress edit. Check
+        // synchronously before Forget reserves the document against edits.
         return registering != nil || surfaces.unfinishedBookmarks != nil || surfaces.unfinishedProgress != nil
+            || surfaces.hasPendingOriginalPosition
     }
 
     func didForgetLocal(_ document: UUID, in store: LibraryStore) {
@@ -621,6 +624,10 @@ private final class ReadingSurfaces {
             if queue.status == .saving || queue.status == .failed { return queue }
         }
         return nil
+    }
+
+    var hasPendingOriginalPosition: Bool {
+        views.allObjects.contains { ($0 as? ReadingPresentation)?.hasPendingOriginalPosition == true }
     }
 
     func clear(keepingBindings: Bool = false) {
