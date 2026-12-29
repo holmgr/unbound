@@ -83,20 +83,26 @@ extension LibraryStore {
     }
 
     private func offlineAlternative(in record: StoredDocument, for context: RevisionContext) throws
-        -> StoredRevision?
+        -> (revision: StoredRevision, reuse: Reuse)?
     {
-        let current = try record.revision(context.displayed)
-        if current.response.policy.mayPin(at: now()), try hasBody(current, permit: context.permit) {
-            return nil
+        // Verification can run across a deadline. Test before reading, then
+        // keep looking if this copy is no longer reusable after the read.
+        func verifiedReuse(_ revision: StoredRevision) throws -> Reuse? {
+            let policy = revision.response.policy
+            guard policy.mayPin(at: now()), try hasBody(revision, permit: context.permit) else { return nil }
+            let reuse = policy.reuse(at: now())
+            switch reuse {
+            case .offline, .offlineUntil: return reuse
+            case .onlineOnly, .connectionRequired: return nil
+            }
         }
+        if try verifiedReuse(record.revision(context.displayed)) != nil { return nil }
         // A restored window can predate the current default and both
         // retained predecessors. Look for one usable copy before limiting the UI.
         for id in try record.retainedRollbacks(for: context) {
             try Task.checkCancellation()
             let previous = try record.revision(id)
-            if previous.response.policy.mayPin(at: now()), try hasBody(previous, permit: context.permit) {
-                return previous
-            }
+            if let reuse = try verifiedReuse(previous) { return (previous, reuse) }
         }
         return nil
     }
@@ -134,10 +140,7 @@ extension LibraryStore {
         if includingPrevious, update == nil || update?.reuse == .connectionRequired,
             let prior = try offlineAlternative(in: record, for: context)
         {
-            let reuse = prior.response.policy.reuse(at: now())
-            if reuse != .connectionRequired && reuse != .onlineOnly {
-                rollback = choice(prior, action: .rollback, reuse: reuse)
-            }
+            rollback = choice(prior.revision, action: .rollback, reuse: prior.reuse)
         }
         guard let selected = update ?? rollback else { return nil }
         return SavedUpdate(

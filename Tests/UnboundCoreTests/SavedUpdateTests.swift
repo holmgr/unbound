@@ -171,6 +171,79 @@ func offlineReviewOffersSeparateUpdateAndRollbackActionsUntilADecision(scope: Pr
     #expect(superseding.id != pending.id && !superseding.isDeferred)
 }
 
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func savedReviewChecksForAnAlternativeWhenTheCurrentCopyExpiresDuringVerification(scope: Protection)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    _ = try await p.store.refreshManual(
+        id, .inserted, response: p.dates.response("max-age=5, must-revalidate"), permit: p.permit)
+    let update = try #require(try await p.reader.revisionChoices(in: p.store).first)
+    try await p.reader.activate(update, in: p.store, resolution: .beginning)
+    let saved = try await p.store.item(id, permit: p.permit)
+    try #require(saved.revision == update.id && saved.canPin)
+    let clock = TestDates()
+    clock.advance(4)
+    let store = LibraryStore(
+        root: p.space.root, scope: scope,
+        now: {
+            defer { clock.advance(1) }
+            return clock.now
+        })
+    #expect(try await store.hasOfflineAlternative(for: saved, window: p.manager.id, permit: p.permit))
+    #expect(try await store.item(id, permit: p.permit).revision == update.id)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func savedReviewSkipsAPredecessorExpiringDuringVerification(scope: Protection, pending: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    // A remains usable. Accept B and C while fresh, then let C expire first.
+    for (edition, age) in [(ReferenceManual.inserted, 60), (.duplicated, 5)] {
+        _ = try await p.store.refreshManual(
+            id, edition, response: p.dates.response("max-age=\(age), must-revalidate"), permit: p.permit)
+        let change = try #require(try await p.reader.revisionChoices(in: p.store).first)
+        try await p.reader.activate(change, in: p.store, resolution: .beginning)
+    }
+    if pending {
+        _ = try await p.store.refreshManual(
+            id, .deleted, response: p.dates.response("no-cache"), permit: p.permit)
+    }
+    let original = try await p.store.storedLink(id, permit: p.permit)
+    let b = try #require(original.previousDefaults?.first)
+    let clock = TestDates()
+    // Advance one second per policy lookup. After inspecting optional D
+    // and expired C, B is still usable at 59 seconds, but not after verification.
+    clock.advance(pending ? 57 : 58)
+    let policy = try original.revision(b).response.policy
+    try #require(policy.mayPin(at: clock.now))
+    let store = LibraryStore(
+        root: p.space.root, scope: scope,
+        now: {
+            defer { clock.advance(1) }
+            return clock.now
+        })
+    let reader = WindowSession(scope: scope, authenticator: p.owner)
+    defer { reader.close() }
+    if scope == .protected { try await reader.unlock() }
+    let review = try #require(try await reader.reviewSavedUpdate(id, in: store, includingPrevious: true))
+    let choice = try #require(review.isPreviousVersion ? review : review.previousVersion)
+    #expect(choice.id == p.first.revision && choice.reuse == .offline)
+    #expect(review.isPreviousVersion != pending)
+    if pending { #expect(review.id == original.publisher && review.reuse == .connectionRequired) }
+    #expect(policy.reuse(at: clock.now) == .connectionRequired)
+    #expect(throws: ReadingError.empty) { try reader.perform(.read) }
+    #expect(try await p.store.storedLink(id, permit: p.permit).defaultRevision == original.defaultRevision)
+    let result = try await reader.acceptSavedUpdate(choice, resolution: .beginning)
+    #expect(result == .displayed(p.first.revision))
+    #expect(try await p.store.storedLink(id, permit: p.permit).publisher == original.publisher)
+}
+
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
 func restoredReviewFindsTheRetainedOfflineCopyBehindTwoExpiredDefaults(scope: Protection, online: Bool)
     async throws
