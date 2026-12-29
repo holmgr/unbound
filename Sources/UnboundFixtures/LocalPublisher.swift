@@ -5,7 +5,10 @@ import os
 
 package struct FixtureRoute: PublisherRoute {
     let port: UInt16
-    fileprivate enum Event { case routed, created }
+    fileprivate enum Event {
+        case routed, created
+        case firstPath(unsatisfied: Bool)
+    }
     fileprivate let observe: @Sendable (Event) -> Void
 
     package func destination(for source: PublisherURL) async throws -> URL {
@@ -28,7 +31,18 @@ package struct FixtureRoute: PublisherRoute {
             host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
         return PublisherSocket(endpoints: [endpoint]) {
             observe(.created)
-            return NWConnection(to: $0, using: .tcp)
+            let connection = NWConnection(to: $0, using: .tcp)
+            // The permit can expire between construction and start. Count only
+            // the first path callback, even when the path changes later.
+            let pending = OSAllocatedUnfairLock(initialState: true)
+            connection.pathUpdateHandler = { path in
+                let first = pending.withLock { pending in
+                    defer { pending = false }
+                    return pending
+                }
+                if first { observe(.firstPath(unsatisfied: path.status == .unsatisfied)) }
+            }
+            return connection
         }
     }
     package func checkPeer(_ address: String?) throws {
@@ -59,6 +73,8 @@ package final class LocalPublisher: Sendable {
     package struct Activity: Sendable {
         package fileprivate(set) var routed = 0
         package fileprivate(set) var created = 0
+        package fileprivate(set) var initialPaths = 0
+        package fileprivate(set) var unsatisfiedPaths = 0
         package fileprivate(set) var admitted = 0
         package fileprivate(set) var rejected = 0
         package fileprivate(set) var received = 0
@@ -90,6 +106,9 @@ package final class LocalPublisher: Sendable {
                 switch event {
                 case .routed: $0.activity.routed += 1
                 case .created: $0.activity.created += 1
+                case .firstPath(let unsatisfied):
+                    $0.activity.initialPaths += 1
+                    if unsatisfied { $0.activity.unsatisfiedPaths += 1 }
                 }
             }
         }

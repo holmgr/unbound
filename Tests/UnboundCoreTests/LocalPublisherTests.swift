@@ -21,10 +21,32 @@ import UnboundFixtures
     }
     let delivered = server.activity
     #expect(delivered.routed == 2 && delivered.created == 1)
+    #expect(delivered.initialPaths == 1)
     #expect(delivered.admitted == 1 && delivered.rejected == 0 && delivered.received == 1)
     #expect(server.requests.count == 1)
     let redacted = !String(describing: delivered).contains("PRIVATE-SENTINEL")
     #expect(redacted)
+}
+
+@Test func revokingAfterSocketCreationCanPreventConnectionStartup() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test")
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let grant = SessionPermit()
+    let base = try await server.route.socket(for: source, automatic: false, permit: grant)
+    let socket = PublisherSocket(endpoints: base.endpoints) { endpoint in
+        let connection = base.make(endpoint)
+        grant.revoke()
+        return connection
+    }
+    let request = URLRequest(url: source.url)
+    await #expect(throws: ReadingError.stale) {
+        try await socket.stream(request, source: source, limit: 64, timeout: 3, permit: grant) { _ in }
+    }
+    let stopped = server.activity
+    #expect(stopped.created == 1 && stopped.admitted == 0 && stopped.received == 0)
+    #expect(stopped.initialPaths == 0 && stopped.unsatisfiedPaths == 0)
+    #expect(server.requests.isEmpty)
 }
 
 @Test func isolatedLoopbackPublishersServeOnlyTheScriptedOrder() async throws {

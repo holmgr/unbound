@@ -21,11 +21,23 @@ struct PublisherRequests {
         } else if activity.admitted > activity.received {
             Issue.record("Connection admitted without a GET by \(ms) ms")
         } else if activity.created > activity.admitted {
-            Issue.record("Client connection created without admission by \(ms) ms")
+            recordMissingAdmission(activity, by: ms)
         } else if activity.routed > activity.created {
             Issue.record("Route requested without connection creation by \(ms) ms")
         } else {
             Issue.record("No further publisher route requested by \(ms) ms")
+        }
+    }
+
+    // The first path update shows that a client started. Admission is
+    // recorded separately. Both counts describe the listener as a whole.
+    private func recordMissingAdmission(_ activity: LocalPublisher.Activity, by ms: Int64) {
+        if activity.initialPaths <= activity.admitted {
+            Issue.record("Client created without another path update or admission by \(ms) ms")
+        } else if activity.unsatisfiedPaths > 0 {
+            Issue.record("Missing admission with an unsatisfied initial client path by \(ms) ms")
+        } else {
+            Issue.record("Client path observed without admission by \(ms) ms")
         }
     }
 }
