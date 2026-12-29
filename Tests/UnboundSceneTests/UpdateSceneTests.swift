@@ -98,16 +98,26 @@ func ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages() async thr
         try await scene.settle { scene.element("change.match.1") != nil }
         try scene.snapshot("original-matches")
 
-        SourcePDF.workQueue.suspend()
-        defer { SourcePDF.workQueue.resume() }
-        pdf.go(to: first)
-        try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
-        #expect(reader.display.reading?.anchor.page == 1 && reader.display.hasPendingOriginalPosition)
-        #expect(scene.element("change.match.1") == nil && scene.element("change.beginning") == nil)
-        try scene.snapshot("original-update-pending")
-        pdf.go(to: second)
-        try await scene.settle { scene.element("change.match.1") != nil }
-        #expect(!reader.display.hasPendingOriginalPosition && reader.problem == nil)
+        do {
+            SourcePDF.workQueue.suspend()
+            defer { SourcePDF.workQueue.resume() }
+            pdf.go(to: first)
+            try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
+            #expect(reader.display.reading?.anchor.page == 1 && reader.display.hasPendingOriginalPosition)
+            #expect(scene.element("change.match.1") == nil && scene.element("change.beginning") == nil)
+            try scene.snapshot("original-update-pending")
+            pdf.go(to: second)
+            try await scene.settle { scene.element("change.match.1") != nil }
+            #expect(!reader.display.hasPendingOriginalPosition && reader.problem == nil)
+            pdf.go(to: first)
+            try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
+            try press("change.view", in: scene)
+            try await scene.settle { reader.isOpening }
+        }
+        try await scene.settle { scene.element("change.beginning") != nil }
+        #expect(reader.display.reading?.anchor.page == 0 && reader.problem == nil)
+        #expect(reader.changes.notice == .choose(.missing(section: nil)))
+        try scene.snapshot("original-update-reviewed")
     }
 }
 

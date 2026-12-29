@@ -952,6 +952,10 @@ public final class ReaderWindow: ReadingSurface {
                     self.retrySource = source.original
                     return
                 }
+                if case .replacement(let offer, .automatic) = source {
+                    try await self.changes.finishPageTurn(for: offer)
+                    guard self.request == id else { return }
+                }
                 let saved = await self.display.progress.flush()
                 guard self.request == id else { return }
                 try self.session.validate(grant)

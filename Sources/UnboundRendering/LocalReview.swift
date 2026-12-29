@@ -15,12 +15,18 @@ public final class LocalReview: ReadingSurface {
 
     // Scrolling can change only the anchor. Returning to the same passage
     // after a jump can change only the focus. Both belong to the question.
+    private enum ReviewPosition: Equatable {
+        case settled(SourcePosition)
+        case turningTo(Int)
+    }
     private var review:
-        (display: ReadingPresentation, anchor: SourcePosition, focus: UUID, match: PassageMatch?)?
+        (display: ReadingPresentation, position: ReviewPosition, focus: UUID, match: PassageMatch?)?
     private var atReviewedPassage: Bool {
         // Original may already show a different page before the anchor changes.
-        guard let review, !review.display.hasPendingOriginalPosition else { return false }
-        return review.display.reading?.anchor == review.anchor && review.display.focus?.id == review.focus
+        guard let review, case .settled(let anchor) = review.position,
+            !review.display.hasPendingOriginalPosition
+        else { return false }
+        return review.display.reading?.anchor == anchor && review.display.focus?.id == review.focus
     }
 
     public var notice: Notice {
@@ -150,8 +156,26 @@ public final class LocalReview: ReadingSurface {
         case (.match(let point), .choose(.missing(let section))) where section == point: break
         default: return nil
         }
-        if !atReviewedPassage { review = (display, anchor, focus, nil) }
+        if display.hasPendingOriginalPosition {
+            guard case .automatic = resolution, let page = display.visiblePage else { return nil }
+            review = (display, .turningTo(page), focus, nil)
+        } else if !atReviewedPassage {
+            review = (display, .settled(anchor), focus, nil)
+        }
         return .replacement(offer, resolution)
+    }
+
+    // View Update is available as soon as PDFKit turns the page. Capture
+    // its actual anchor before saving progress or mapping the replacement.
+    func finishPageTurn(for change: LocalReplacement) async throws {
+        guard let review, case .turningTo(let page) = review.position else { return }
+        await review.display.waitForOriginalPosition()
+        try Task.checkCancellation()
+        guard offer?.matches(change) == true, self.review?.position == review.position,
+            review.display.focus?.id == review.focus, let anchor = review.display.reading?.anchor,
+            anchor.page == page
+        else { throw ReadingError.stale }
+        self.review?.position = .settled(anchor)
     }
 
     func isCurrent(_ change: LocalReplacement) -> Bool {

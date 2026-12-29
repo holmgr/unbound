@@ -245,6 +245,57 @@ func localReviewWithholdsChoicesUntilAnOriginalPageTurnSettles() async throws {
 }
 
 @Test(.readerFixture) @MainActor
+func localReviewUsesTheVisibleOriginalPageForAnImmediateNewReview() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let remember = try #require(reader.remember())
+    await remember.value
+    try #require(reader.display.progress.status == .saved)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    _ = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    try #require(reader.display.hasPendingOriginalPosition && reader.changes.notice == .available)
+
+    // View Update is already visible. One press should review the new page.
+    let review = try #require(reader.acceptChange())
+    await review.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == first && reader.display.reading?.revision == original.revision)
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(reader.problem == nil && !reader.isOpening)
+    #expect(reader.display.progress.status == .saved)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func localReviewDropsAnImmediateReviewAfterAnotherTurnOrCancellation(cancel: Bool) async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    _ = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+    let last = SourcePosition(page: 3, offset: 0)
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    let review = try #require(reader.acceptChange())
+    if cancel {
+        reader.cancelOpen()
+    } else {
+        reader.display.observeOriginalPage(last, from: focus) { Issue.record("Next page turn failed") }
+    }
+    await review.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == (cancel ? first : last))
+    #expect(reader.display.reading?.revision == original.revision && reader.changes.notice == .available)
+    #expect(reader.problem == nil && !reader.isOpening)
+}
+
+@Test(.readerFixture) @MainActor
 func localReviewRechecksAQueuedMatchAfterANewSelectionAtTheSameAnchor() async throws {
     let fixture = try await ReviewFixture()
     defer { fixture.remove() }
