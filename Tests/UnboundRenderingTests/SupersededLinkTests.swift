@@ -504,3 +504,73 @@ private struct InterleavedValidation: PublisherRoute {
 
     func checkPeer(_ address: String?) throws { try base.checkPeer(address) }
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerReconnectBeforeRollbackAsksBeforeOpeningAnotherRevision(scope: Protection, restoring: Bool)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(304, headers: ["Cache-Control": "public"]),
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let waiting = OSAllocatedUnfairLock(initialState: false)
+    let resume = DispatchSemaphore(value: 0)
+    let store = LibraryStore(
+        root: fixture.root, scope: scope,
+        now: { [clock = fixture.clock] in clock.withLock { $0 ?? Date() } },
+        checkpoint: { point in
+            guard point == .willCommitActivation else { return }
+            waiting.withLock { $0 = true }
+            #expect(resume.wait(timeout: .now() + 6) == .success)
+        })
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let expired = try await store.item(first.document, permit: peer.permit())
+    let rollback = try #require(
+        try await peer.reviewSavedUpdate(first.document, in: store, includingPrevious: true))
+    let reader = ReaderWindow(
+        session: try await fixture.manager(id: restoring ? fixture.window : UUID()),
+        client: LinkedLibrary(store: store, route: fixture.server.route))
+    defer { reader.close() }
+    if restoring {
+        try await #require(reader.restoreWindow(fixture.window)).value
+    } else {
+        await reader.checkLibrary()
+        let entry = try #require(reader.library.linkedItems.first)
+        try await #require(reader.openEntry(entry)).value
+    }
+    let previous = try #require(reader.savedUpdate)
+    try #require(previous.id == first.revision && previous.isPreviousVersion)
+    try #require(expired.revision != first.revision && fixture.server.requests.count == 2)
+
+    // B is still the target when the reader chooses Reconnect. A peer's
+    // pending rollback to A commits before the store handles that action.
+    let work = Task { try await peer.acceptSavedUpdate(rollback, resolution: .beginning) }
+    let reconnect: Task<Void, Never>
+    do {
+        defer { resume.signal() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !waiting.withLock({ $0 }) {
+            guard .now < deadline else { throw TransportFailure.timedOut }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        reconnect = try #require(reader.reconnectInstead(of: previous))
+    }
+    _ = try await work.value
+    await reconnect.value
+    if restoring {
+        #expect(reader.display.reading?.revision == expired.revision && reader.problem == nil)
+        #expect(fixture.server.requests.count == 3)
+    } else {
+        #expect(reader.display.reading == nil && reader.problem == .savedAccessChanged && reader.canRetry)
+        #expect(fixture.server.requests.count == 2)
+        try await #require(reader.retry()).value
+        #expect(reader.display.reading?.revision == first.revision && reader.problem == nil)
+        #expect(fixture.server.requests.count == 2)
+    }
+}

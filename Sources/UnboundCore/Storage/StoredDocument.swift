@@ -336,7 +336,7 @@ extension LibraryStore {
 
     func reopen(
         _ document: UUID, permit: SessionPermit, restoring window: UUID? = nil,
-        validation: ViewValidation? = nil, generation: UUID? = nil
+        validation: ViewValidation? = nil, generation: UUID? = nil, expecting expectedRevision: UUID? = nil
     ) throws -> OpenPDF {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
@@ -345,6 +345,9 @@ extension LibraryStore {
         if let generation, generation != record.downloadGeneration { throw ReadingError.stale }
         let restored = window.flatMap { record.history?.windows[$0] }
         let revision = try record.revision(restored?.revision ?? record.defaultRevision)
+        // A peer can roll back between the reader's decision and this read.
+        // Restoring a window still targets that window's own saved revision.
+        if let expectedRevision, revision.id != expectedRevision { throw ReadingError.stale }
         let progress = restored ?? record.history?.focused[revision.id]
         if let progress {
             guard progress.revision == revision.id, progress.style.isValid else {
@@ -403,15 +406,17 @@ extension WindowSession {
     }
 
     @discardableResult
-    package func openSaved(_ document: UUID, from store: LibraryStore, restoring: Bool, generation: UUID?)
-        async throws -> ReadingSnapshot
-    {
+    package func openSaved(
+        _ document: UUID, from store: LibraryStore, restoring: Bool, generation: UUID?,
+        expecting revision: UUID? = nil
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         let ticket = try beginOpen()
         let request: OpenPDF
         do {
             request = try await store.reopen(
-                document, permit: grant, restoring: restoring ? id : nil, generation: generation)
+                document, permit: grant, restoring: restoring ? id : nil, generation: generation,
+                expecting: revision)
         } catch let failure as StorageFailure {
             // The body can go missing after another window verified it. Retire
             // that inspection before publishing recovery or accepting a retry.

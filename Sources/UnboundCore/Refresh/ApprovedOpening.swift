@@ -14,7 +14,8 @@ extension WindowSession {
     @discardableResult
     package func openLinked(
         _ document: UUID, using client: LinkedLibrary, restoring: Bool, reconnecting: Bool,
-        generation: UUID?, progress: @escaping @Sendable (TransferProgress) async -> Void
+        generation: UUID?, expecting revision: UUID? = nil,
+        progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(client.store.scope)
@@ -26,7 +27,7 @@ extension WindowSession {
         let request = try await duringOpen(ticket) {
             try await client.explicitOpen(
                 document, permit: grant, ticket: ticket, slot: slot, restoring: window,
-                generation: generation, reviewIn: reviewWindow, progress: progress)
+                generation: generation, expecting: revision, reviewIn: reviewWindow, progress: progress)
         }
         try Task.checkCancellation()
         try validate(grant)
@@ -71,7 +72,8 @@ extension LinkedLibrary {
     /// and never infer network permission from a stored window identifier.
     func explicitOpen(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket, slot: PublisherChecks.ViewSlot,
-        restoring window: UUID? = nil, generation: UUID? = nil, reviewIn reviewWindow: UUID? = nil,
+        restoring window: UUID? = nil, generation: UUID? = nil, expecting expectedRevision: UUID? = nil,
+        reviewIn reviewWindow: UUID? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> OpenPDF {
         let expected: UUID
@@ -83,13 +85,15 @@ extension LinkedLibrary {
         let revision: UUID
         do {
             return try await store.reopen(
-                document, permit: permit, restoring: window, generation: expected)
+                document, permit: permit, restoring: window, generation: expected, expecting: expectedRevision
+            )
         } catch {
             switch error {
             case ReadingError.restricted, StorageFailure.notFound, StorageFailure.corrupt:
                 // Require a readable catalog. A local integrity failure is
                 // repairable only for a known source and a missing/bad body.
                 let saved = try await store.item(document, permit: permit, restoring: window)
+                if let expectedRevision, saved.revision != expectedRevision { throw ReadingError.stale }
                 guard saved.reuse == .connectionRequired else { throw error }
                 // A check now describes the publisher's new revision. It cannot
                 // authorize the older default. Review the saved offer first.
@@ -114,6 +118,7 @@ extension LinkedLibrary {
             intent: .reconnect(revision: revision, restoring: window),
             slot: slot, generation: expected, progress: progress)
         return try await store.reopen(
-            document, permit: permit, restoring: window, validation: validation, generation: expected)
+            document, permit: permit, restoring: window, validation: validation, generation: expected,
+            expecting: revision)
     }
 }

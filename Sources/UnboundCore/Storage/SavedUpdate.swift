@@ -9,6 +9,7 @@ public struct SavedUpdate: Identifiable, Sendable {
     let ticket: OpenTicket
     package let restoring: Bool
     package var downloadGeneration: UUID { choice.downloadGeneration }
+    package var displayedRevision: UUID { choice.context.displayed }
     package var inspection: UUID { choice.inspection }
     package var isCurrent: Bool {
         choice.lifetime.isCurrent && alternative?.lifetime.isCurrent != false

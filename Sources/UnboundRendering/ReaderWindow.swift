@@ -729,13 +729,16 @@ public final class ReaderWindow: ReadingSurface {
         if case .publisher(let input) = source { openingHost = input.host }
         if case .online(let offer, _) = source { openingHost = offer.host }
         if case .linked(var target, let access) = source, let store {
-            let current = try await store.publisherTarget(target.document, permit: grant)
+            let current = try await store.publisherTarget(
+                target.document, permit: grant, restoring: target.restoring ? session.id : nil)
             try session.validate(grant)
             guard request == id else { throw ReadingError.stale }
             if let generation = target.generation, generation != current.generation {
                 throw ReadingError.stale
             }
+            if let revision = target.revision, revision != current.revision { throw ReadingError.stale }
             target.generation = current.generation
+            target.revision = current.revision
             source = .linked(target, access: access)
             identified(source)
             if access != .restore { openingHost = current.host }

@@ -12,19 +12,23 @@ struct SavedTarget {
     let document: UUID
     let restoring: Bool
     var generation: UUID?
+    var revision: UUID?
 
-    init(_ document: UUID, restoring: Bool, generation: UUID? = nil) {
+    init(_ document: UUID, restoring: Bool, generation: UUID? = nil, revision: UUID? = nil) {
         self.document = document
         self.restoring = restoring
         self.generation = generation
+        self.revision = revision
     }
 
     init(_ update: SavedUpdate) {
-        self.init(update.document, restoring: update.restoring, generation: update.downloadGeneration)
+        self.init(
+            update.document, restoring: update.restoring, generation: update.downloadGeneration,
+            revision: update.displayedRevision)
     }
 
     init(_ entry: RememberedLink) {
-        self.init(entry.id, restoring: false, generation: entry.downloadGeneration)
+        self.init(entry.id, restoring: false, generation: entry.downloadGeneration, revision: entry.revision)
     }
 }
 
@@ -115,14 +119,18 @@ enum ReaderRequest {
             }
         case .linked(let target, let access):
             guard let client else { throw StorageFailure.unavailable }
-            guard let generation = target.generation else { throw ReadingError.stale }
+            guard let generation = target.generation, let revision = target.revision else {
+                throw ReadingError.stale
+            }
             if access != .restore {
                 try await session.openLinked(
                     target.document, using: client, restoring: target.restoring,
-                    reconnecting: access == .reconnect, generation: generation, progress: progress)
+                    reconnecting: access == .reconnect, generation: generation,
+                    expecting: revision, progress: progress)
             } else {
                 try await session.openSaved(
-                    target.document, from: client.store, restoring: target.restoring, generation: generation)
+                    target.document, from: client.store, restoring: target.restoring,
+                    generation: generation, expecting: revision)
             }
             return .displayed(.remembered)
         case .remembered(let id, let restoring, let relink):

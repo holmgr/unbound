@@ -103,12 +103,13 @@ extension LibraryStore {
 
 extension LibraryStore {
     /// Bind the reader's decision to this download without revealing the full source.
-    package func publisherTarget(_ document: UUID, permit: SessionPermit) throws
-        -> (host: String, generation: UUID)
+    package func publisherTarget(_ document: UUID, permit: SessionPermit, restoring window: UUID? = nil)
+        throws -> (host: String, generation: UUID, revision: UUID)
     {
         try CatalogDatabase.transaction(files, .read, permit: permit) {
             let record = try $0.document(document)
-            return (record.source.host, record.downloadGeneration)
+            let restored = window.flatMap { record.history?.windows[$0]?.revision }
+            return (record.source.host, record.downloadGeneration, restored ?? record.defaultRevision)
         }
     }
 

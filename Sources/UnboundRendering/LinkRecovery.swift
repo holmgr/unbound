@@ -98,7 +98,7 @@ extension ReaderRequest {
         after failure: Error, session: WindowSession, store: LibraryStore, permit: SessionPermit,
         failedReconnect: LinkRecovery.FailedReconnect?
     ) async throws -> LinkRecovery? {
-        let target: SavedTarget
+        var target: SavedTarget
         let notice: SavedChangeNotice
         let recheckTarget: Bool
         let connectionFailure: PublisherProblem?
@@ -123,8 +123,7 @@ extension ReaderRequest {
             target = saved
             notice = .available
             switch access {
-            case .selected: recheckTarget = false
-            case .restore: recheckTarget = stale
+            case .selected, .restore: recheckTarget = stale
             case .reconnect:
                 // A no-store response can withdraw the requested revision
                 // while a peer makes a different Library default readable.
@@ -159,6 +158,7 @@ extension ReaderRequest {
         var feedback: LinkRecovery.FailedReconnect?
         if recheckTarget {
             let item = try await store.item(document, permit: permit, restoring: window)
+            target.revision = item.revision
             if let failedReconnect, failedReconnect.matches(item) { feedback = failedReconnect }
             switch item.reuse {
             case .offline, .offlineUntil:
@@ -188,6 +188,7 @@ extension ReaderRequest {
                 host: online.host, online: online)
         }
         let host = try await store.publisherTarget(document, permit: permit).host
+        target.revision = offer.displayedRevision
         if offer.isPreviousVersion {
             let online = try await session.reviewOnlineUpdate(document, in: store)
             if let connectionFailure,
