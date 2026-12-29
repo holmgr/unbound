@@ -109,12 +109,19 @@ extension LibraryStore {
 
     fileprivate func savedUpdate(
         _ document: UUID, window: UUID, restoring: Bool, permit: SessionPermit, ticket: OpenTicket,
-        includingPrevious: Bool
+        includingPrevious: Bool, renewing review: SavedUpdate? = nil
     ) throws -> SavedUpdate? {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
         }
-        let previous = try record.savedReading(restoring: restoring ? window : nil)
+        let previous: ReadingRecord?
+        if let review {
+            previous = try record.previousReading(for: review)
+            let target = try record.target(of: .saved(review))
+            guard target.response.policy.mayPin(at: now()) else { return review }
+        } else {
+            previous = try record.savedReading(restoring: restoring ? window : nil)
+        }
         let context = RevisionContext(
             permit: permit, window: window, document: document,
             displayed: previous?.revision ?? record.defaultRevision)
@@ -180,6 +187,22 @@ extension WindowSession {
         guard review.choice.context.window == id else { throw ReadingError.stale }
         try requirePending(review.ticket)
         try Task.checkCancellation()
+    }
+
+    /// Validation can make this exact update reusable while mapping a passage.
+    /// Keep the open ticket and the original action if it still needs a connection.
+    package func savedPassageOffer(_ review: SavedUpdate) async throws -> SavedUpdate {
+        try require(review)
+        guard review.reuse == .connectionRequired, !review.isPreviousVersion else { return review }
+        let context = review.choice.context
+        let current = try await duringOpen(review.ticket) {
+            try await review.store.savedUpdate(
+                review.document, window: context.window, restoring: review.restoring,
+                permit: context.permit, ticket: review.ticket, includingPrevious: false, renewing: review)
+        }
+        try require(review)
+        guard let current, current.id == review.id else { throw ReadingError.stale }
+        return current.reuse == review.reuse ? review : current
     }
 
     public func later(_ review: SavedUpdate) async throws {

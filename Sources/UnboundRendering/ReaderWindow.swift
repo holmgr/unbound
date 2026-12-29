@@ -876,8 +876,11 @@ public final class ReaderWindow: ReadingSurface {
                     case .replacement(let offer, _): self.changes.choose(match, for: offer)
                     case .revision(let choice, _, let position, let focus):
                         self.versions.choose(match, for: choice, position: position, focus: focus)
-                    case .savedRevision(let offer, _):
-                        self.savedUpdate = offer
+                    case .savedRevision(let offer, let resolution):
+                        let current = try await self.session.savedPassageOffer(offer)
+                        guard self.request == id else { return }
+                        self.savedUpdate = current
+                        if case .samePage = resolution { self.savedPageUnavailable = true }
                         self.savedChange = .choose(match)
                         self.reconnectHost = self.openingHost
                         self.problem = .publisher(.changed)
@@ -950,18 +953,6 @@ public final class ReaderWindow: ReadingSurface {
         if source?.webLocation != nil {
             problem = .webLocation
             retrySource = source
-            return
-        }
-        if case .savedRevision(let offer, .samePage) = source, isOpening,
-            (failure as? ReadingError) == .invalidPosition
-        {
-            // The ticket remains valid. Do not send the reader through the
-            // same page choice again or invent a nearest page.
-            savedUpdate = offer
-            savedPageUnavailable = true
-            savedChange = .choose(.missing(section: nil))
-            reconnectHost = openingHost
-            problem = .publisher(.changed)
             return
         }
         if case .savedRevision(let offer, _) = source, offer.isPreviousVersion, isOpening {

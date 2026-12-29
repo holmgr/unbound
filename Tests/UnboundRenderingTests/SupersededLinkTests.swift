@@ -1,9 +1,9 @@
 import Foundation
 import Testing
 import UnboundCore
-import UnboundFixtures
 import os
 
+@testable import UnboundFixtures
 @testable import UnboundRendering
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
@@ -205,6 +205,166 @@ func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(scope: Protect
     let current = try await store.item(first.document, permit: peer.permit())
     #expect(current.revision == first.revision && current.publisher == expired.revision)
     #expect(fixture.server.requests.count == 3)
+}
+
+extension SavedReader {
+    fileprivate convenience init(duplicatedUpdateIn scope: Protection, validation: String) async throws {
+        try await self.init(
+            [
+                .init(
+                    200, headers: ["Cache-Control": "no-cache", "ETag": "\"b\""],
+                    body: ReferenceManual.pdf(.duplicated)),
+                .init(304, headers: ["Cache-Control": validation]),
+                .init(304),
+            ], scope: scope, policy: "public")
+    }
+
+    // Remove only the original download, leaving its saved passage available for mapping.
+    fileprivate func replaceDownload(_ document: UUID, in store: LibraryStore, using peer: WindowSession)
+        async throws
+    {
+        let permit = try peer.permit()
+        let entry = try #require(try await store.linkedItems(permit: permit).first)
+        try #require(entry.id == document)
+        try await peer.confirmRemoval(peer.reviewRemoval(.download, of: entry, in: store))
+        let client = LinkedLibrary(store: store, route: server.route)
+        _ = try await client.check(document, permit: permit)
+    }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func savedPassageChoiceUsesThePolicyReturnedByValidation(scope: Protection, reusable: Bool) async throws {
+    let fixture = try await SavedReader(
+        duplicatedUpdateIn: scope, validation: reusable ? "public" : "no-cache")
+    defer { fixture.close() }
+    let first = try await fixture.save()
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let permit = try peer.permit()
+    try await fixture.replaceDownload(first.document, in: store, using: peer)
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let offer = try #require(reader.savedUpdate)
+    try #require(offer.hasTextContext && offer.reuse == .connectionRequired)
+    try #require(fixture.server.requests.count == 2)
+    try await #require(reader.acceptSavedUpdate(offer)).value
+    let second = SourcePosition(page: 2, offset: 334)
+    try #require(reader.savedChange == .choose(.ambiguous([first.anchor, second])))
+    try #require(reader.display.reading == nil && fixture.server.requests.count == 3)
+    #expect(fixture.server.requests.last?.fields["if-none-match"] == "\"b\"")
+    #expect(try await store.item(first.document, permit: permit).revision == first.revision)
+    let choice = try #require(reader.savedUpdate)
+    #expect(choice.id == offer.id && choice.reuse == (reusable ? .offline : .connectionRequired))
+    if reusable {
+        fixture.server.stop()
+        try #require(reader.acceptSavedUpdate(offer, resolution: .match(second)) == nil)
+    }
+    // Unchanged no-cache consent is still actionable, and must validate the chosen match.
+    let action = reusable ? choice : offer
+    try await #require(reader.acceptSavedUpdate(action, resolution: .match(second))).value
+    #expect(reader.display.reading?.revision == offer.id && reader.display.reading?.anchor == second)
+    #expect(reader.problem == nil && reader.savedUpdate == nil && reader.savedChange == nil)
+    #expect(try await store.item(first.document, permit: permit).revision == offer.id)
+    #expect(fixture.server.activity.routed == (reusable ? 3 : 4))
+    #expect(fixture.server.requests.count == (reusable ? 3 : 4))
+    #expect(fixture.server.requests.last?.fields["if-none-match"] == "\"b\"")
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func validatedPassageChoiceRejectsANewerPositionOnTheSamePage(scope: Protection) async throws {
+    let fixture = try await SavedReader(duplicatedUpdateIn: scope, validation: "public")
+    defer { fixture.close() }
+    let first = try await fixture.save()
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let permit = try peer.permit()
+    // Capture a later move before releasing the download, but hold its save until the choice is visible.
+    try await peer.openSaved(first.document, from: store)
+    try await peer.showPage(1, at: SourcePosition(page: 1, offset: 335))
+    let moved = try peer.captureProgress(.focusedNavigation)
+    _ = try await peer.open(OpenPDF(data: ReferenceManual.pdf(.deleted)))
+    try await fixture.replaceDownload(first.document, in: store, using: peer)
+    try await #require(reader.reopenLinked(first.document)).value
+    let original = try #require(reader.savedUpdate)
+    try await #require(reader.acceptSavedUpdate(original)).value
+    let second = SourcePosition(page: 2, offset: 334)
+    try #require(reader.savedChange == .choose(.ambiguous([first.anchor, second])))
+    let choice = try #require(reader.savedUpdate)
+    try await store.save(moved)
+    // Neither renewing a late result nor using the previously published choice can adopt the new move.
+    await #expect(throws: ReadingError.stale) { try await reader.session.savedPassageOffer(original) }
+    try await #require(reader.acceptSavedUpdate(choice, resolution: .match(second))).value
+    #expect(reader.display.reading == nil && reader.savedChange == .superseded)
+    #expect(reader.savedUpdate?.id == original.id && reader.savedUpdate?.reuse == .offline)
+    #expect(reader.acceptSavedUpdate(choice, resolution: .match(second)) == nil)
+    #expect(try await store.item(first.document, permit: permit).revision == first.revision)
+    #expect(fixture.server.requests.count == 3)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func validatedPassageChoiceExpiresAtTheRenewedDeadline(scope: Protection) async throws {
+    let fixture = try await SavedReader(duplicatedUpdateIn: scope, validation: "max-age=30, must-revalidate")
+    defer { fixture.close() }
+    fixture.clock.withLock { $0 = Date() }
+    let first = try await fixture.save()
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    try await fixture.replaceDownload(first.document, in: store, using: peer)
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let original = try #require(reader.savedUpdate)
+    try await #require(reader.acceptSavedUpdate(original)).value
+    let second = SourcePosition(page: 2, offset: 334)
+    try #require(reader.savedChange == .choose(.ambiguous([first.anchor, second])))
+    let choice = try #require(reader.savedUpdate)
+    try #require(choice.reuse == .offlineUntil(choice.verifiedAt.addingTimeInterval(30)))
+    await reader.monitorSavedAvailability { [clock = fixture.clock] remaining in
+        try #require(remaining == 30)
+        clock.withLock { $0?.addTimeInterval(remaining) }
+    }
+    let expired = try #require(reader.savedUpdate)
+    #expect(expired.id == original.id && expired.reuse == .connectionRequired)
+    #expect(reader.savedChange == .available && reader.display.reading == nil)
+    #expect(reader.acceptSavedUpdate(choice, resolution: .match(second)) == nil)
+    #expect(reader.acceptSavedUpdate(expired, resolution: .match(second)) == nil)
+    #expect(fixture.server.activity.routed == 3 && fixture.server.requests.count == 3)
+}
+
+@Test(.readerFixture) @MainActor
+func missingSavedPageUsesTheRenewedPolicyBeforeOfferingTheBeginning() async throws {
+    var page = ProofPage()
+    page.line("One remaining page.", y: 680)
+    let fixture = try await SavedReader([
+        .init(
+            200, headers: ["Cache-Control": "no-cache", "ETag": "\"b\""],
+            body: SyntheticPDF.render([page])),
+        .init(304, headers: ["Cache-Control": "public"]),
+    ])
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let offer = try #require(reader.savedUpdate)
+    try #require(!offer.hasTextContext && offer.savedPage == 1 && offer.reuse == .connectionRequired)
+    try await #require(reader.acceptSavedUpdate(offer)).value
+    try #require(reader.savedChange == .choose(.missing(section: nil)) && fixture.server.requests.count == 2)
+    try await #require(reader.acceptSavedUpdate(offer, resolution: .samePage)).value
+    try #require(reader.savedPageUnavailable && reader.display.reading == nil)
+    let choice = try #require(reader.savedUpdate)
+    #expect(choice.id == offer.id && choice.reuse == .offline)
+    #expect(reader.acceptSavedUpdate(choice, resolution: .samePage) == nil)
+    fixture.server.stop()
+    try await #require(reader.acceptSavedUpdate(choice, resolution: .beginning)).value
+    #expect(reader.display.reading?.revision == offer.id && reader.display.reading?.page.index == 0)
+    #expect(fixture.server.activity.routed == 3 && fixture.server.requests.count == 3)
 }
 
 private struct InterleavedValidation: PublisherRoute {

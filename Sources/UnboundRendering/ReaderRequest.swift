@@ -74,12 +74,18 @@ enum ReaderRequest {
             return .displayed(.temporary)
         case .savedRevision(let offer, let resolution):
             guard let client else { throw StorageFailure.unavailable }
-            let result = try await session.acceptSavedUpdate(
-                offer, using: offer.reuse == .connectionRequired ? client : nil, resolution: resolution,
-                progress: progress)
-            switch result {
-            case .needsChoice(let match): return .choose(match)
-            case .displayed: return .displayed(.remembered)
+            do {
+                let result = try await session.acceptSavedUpdate(
+                    offer, using: offer.reuse == .connectionRequired ? client : nil, resolution: resolution,
+                    progress: progress)
+                switch result {
+                case .needsChoice(let match): return .choose(match)
+                case .displayed: return .displayed(.remembered)
+                }
+            } catch ReadingError.invalidPosition {
+                guard case .samePage = resolution else { throw ReadingError.invalidPosition }
+                // A missing page still leaves the ticket open for an explicit choice.
+                return .choose(.missing(section: nil))
             }
         case .linked(let id, let restoring, let access):
             guard let client else { throw StorageFailure.unavailable }
