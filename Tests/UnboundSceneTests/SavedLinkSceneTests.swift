@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 import Testing
-import UnboundCore
 import UnboundFixtures
 import UnboundRendering
 import os
 
+@testable import UnboundCore
 @testable import UnboundViews
 
 extension PublisherScene {
@@ -305,6 +305,191 @@ func ordinarySceneSavedLinkWithholdsOfflineChoicesWhileSavingLater(previous: Boo
         try await restored.settle { restored.element("saved.deferred") != nil }
         #expect(restored.reader.savedUpdate?.id == offer.id && restored.element("saved.verified") == nil)
         #expect(fixture.server.requests.count == 3)
+    }
+}
+
+/// Hold delivery on the store executor. The main actor can run Later and
+/// redraw its prompt, but the write cannot overtake the matching 304.
+private struct LaterCheck: Sendable {
+    enum Phase { case requesting, received, restricted }
+    private let state = OSAllocatedUnfairLock(initialState: Phase.requesting)
+    var phase: Phase { state.withLock { $0 } }
+    let apply = DispatchSemaphore(value: 0)
+    let commit = DispatchSemaphore(value: 0)
+
+    func checkpoint(_ step: StorageCheckpoint) {
+        guard step == .authorizedRestriction else { return }
+        state.withLock { $0 = .restricted }
+        #expect(commit.wait(timeout: .now() + 6) == .success)
+    }
+
+    @MainActor func run(_ offer: SavedUpdate, using client: LinkedLibrary, permit: SessionPermit)
+        async throws -> RefreshResult
+    {
+        let store = client.store
+        let result: RefreshResult
+        do {
+            let attempt = try await store.prepareRefresh(offer.document, permit: permit)
+            defer { attempt.activity.finish() }
+            let authorization = RequestAuthorization.refresh(store, attempt, automatic: false)
+            let reply = try await client.http.transfer(
+                from: attempt.source, validating: attempt, permit: permit, authorization: authorization,
+                now: store.now, receive: { _ in try await authorization.check() })
+            try #require(reply.head.status == 304 && attempt.publisher == offer.id)
+            result = try await deliver(reply, for: attempt, to: store)
+            try permit.check()
+        }
+        store.changes.changedLink(offer.document, in: store)
+        return result
+    }
+
+    private func deliver(_ reply: ReceivedHead, for attempt: RefreshAttempt, to store: isolated LibraryStore)
+        throws -> RefreshResult
+    {
+        state.withLock { $0 = .received }
+        try #require(apply.wait(timeout: .now() + 6) == .success)
+        return try store.notModified(
+            attempt, at: reply.destination, sent: reply.sent, headers: reply.head.fields,
+            requested: reply.requested, received: reply.received)
+    }
+}
+
+@Test(.hostedScene, arguments: ["no-store", "no-cache"]) @MainActor
+func ordinarySceneSavedLinkKeepsLaterPendingWhenThePublisherWithdrawsOfflineAccess(policy: String)
+    async throws
+{
+    for dark in [false, true] {
+        let onlineOnly = policy == "no-store"
+        let server = try await LocalPublisher.start([
+            .init(
+                200, headers: ["Cache-Control": "no-cache", "ETag": "\"a\""],
+                body: ReferenceManual.pdf(.original)),
+            .init(
+                200, headers: ["Cache-Control": "max-age=600, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(304, headers: ["Cache-Control": policy]),
+        ])
+        defer { server.stop() }
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gates = LaterCheck()
+        let now = Date(timeIntervalSince1970: 1_744_170_000)
+        let store = LibraryStore(root: root, scope: .ordinary, now: { now }, checkpoint: gates.checkpoint)
+        let client = LinkedLibrary(store: store, route: server.route)
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: client)
+        defer { scene.close() }
+        let reader = scene.reader
+        let draft = try #require(reader.enterLink("https://manuals.example.com/current"))
+        try draft.choose(.manualOnly)
+        try await #require(reader.submitLink(draft)).value
+        reader.checkFocus { true }
+        try await reader.display.go(to: 1)
+        let passage = SourcePosition(page: 1, offset: 334)
+        try await reader.display.follow(passage, from: #require(reader.display.focus))
+        try #require(await reader.finishWrites())
+        let current = try #require(reader.display.reading)
+        let focus = try #require(reader.display.focus)
+        try #require(current.anchor == passage)
+        try await #require(reader.link.inspect()).value
+        try await #require(reader.link.check()).value
+        let candidate = try #require(reader.versions.update)
+        // Review B from the Library while the validated view of A stays open.
+        try await scene.settle { reader.library.linkedItems.first?.hasUpdate == true }
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        let row = try #require(reader.library.linkedItems.first)
+        try await #require(reader.openEntry(row, from: token)).value
+        try await scene.settle { scene.element("saved.verified") != nil && !reader.isOpening }
+        let offer = try #require(reader.savedUpdate)
+        try #require(offer.id == candidate.id && offer.isCurrent && !offer.isDeferred)
+        try #require(offer.reuse == .offlineUntil(now.addingTimeInterval(600)))
+        try #require(scene.element("saved.later") != nil && server.requests.count == 2)
+
+        let peer = WindowSession(scope: .ordinary)
+        defer { peer.close() }
+        try #require(try await store.downloadUsage(permit: peer.permit()).count == 2)
+        let check = Task { try await gates.run(offer, using: client, permit: peer.permit()) }
+        defer {
+            check.cancel()
+            gates.apply.signal()
+            gates.commit.signal()
+        }
+        try await scene.settle { gates.phase == .received }
+        try #require(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
+        try choose("saved.later", in: scene)
+        try await scene.settle { scene.element("saved.savingLater") != nil }
+        try #require(reader.isPostponing && offer.isCurrent)
+        gates.apply.signal()
+        try await scene.settle { gates.phase == .restricted }
+        try #require(!offer.isCurrent && reader.isPostponing && reader.hasPendingWrites)
+        #expect(scene.element("saved.savingLater")?.accessibilityRole?() == .busyIndicator)
+        #expect(reader.savedUpdate?.inspection == offer.inspection)
+        #expect(reader.versions.update == nil && reader.acceptUpdate(candidate) == nil)
+        #expect(reader.acceptSavedUpdate(offer) == nil && reader.postponeSavedUpdate(offer) == nil)
+        #expect(reader.reinspectSavedAvailability() == nil)
+        for id in [
+            "saved.title", "saved.deferred", "saved.verified", "saved.explanation", "saved.laterHint",
+            "saved.later", "saved.viewUpdate", "saved.cancel", "saved.retryReason", "open.retry",
+            "open.online",
+        ] {
+            #expect(scene.element(id) == nil)
+        }
+        #expect(reader.display.reading?.revision == current.revision)
+        #expect(reader.display.reading?.anchor == passage && reader.display.focus?.id == focus.id)
+        gates.commit.signal()
+        let result = try await check.value
+        #expect(await reader.finishWrites())
+        #expect(result == (onlineOnly ? .onlineOnly : .unchanged))
+        #expect(!reader.hasPendingWrites && !reader.savedLaterFailed)
+        #expect(reader.savedUpdate == nil && reader.acceptSavedUpdate(offer) == nil)
+        #expect(reader.postponeSavedUpdate(offer) == nil)
+        try await scene.settle { scene.element("saved.savingLater") == nil && reader.link.status == .ready }
+        if onlineOnly {
+            try #require(reader.problem == .publisher(.changed) && reader.canRetry)
+            #expect(reader.versions.update == nil && reader.link.onlineUpdate?.isDeferred == false)
+            try choose("open.retry", in: scene)
+            try await scene.settle { scene.element("open.online") != nil && !reader.isOpening }
+            #expect(reader.savedOnline?.document == current.document && reader.savedUpdate == nil)
+            #expect(scene.element("saved.deferred") == nil && scene.element("saved.viewUpdate") == nil)
+        } else {
+            let available = try #require(reader.versions.update)
+            #expect(available.id == candidate.id && available.reuse == .connectionRequired)
+            #expect(available.isDeferred && scene.element("link.update.later") == nil)
+            #expect(reader.problem == nil && reader.link.onlineUpdate == nil)
+            let other = try await peer.reviewSavedUpdate(current.document, in: store)
+            #expect(other?.id == candidate.id && other?.isDeferred == false)
+        }
+        #expect(reader.display.reading?.revision == current.revision)
+        #expect(reader.display.reading?.anchor == passage && reader.display.focus?.id == focus.id)
+        // A fresh store must recover the policy and the choice without a transfer.
+        let id = reader.session.id.uuidString
+        reader.close()
+        let fresh = LibraryStore(root: root, scope: .ordinary, now: { now })
+        let restored = OrdinaryScene(
+            dark: dark, width: 480, height: 420, restoration: .constant(id),
+            client: LinkedLibrary(store: fresh, route: server.route))
+        defer { restored.close() }
+        try await restored.settle { restored.element(onlineOnly ? "open.online" : "saved.deferred") != nil }
+        #expect(restored.reader.display.reading == nil && restored.element("saved.verified") == nil)
+        #expect(restored.element("saved.later") == nil)
+        if onlineOnly {
+            #expect(restored.reader.savedOnline?.document == current.document)
+            #expect(restored.reader.savedOnline?.isDeferred == false)
+            #expect(restored.reader.savedUpdate == nil && restored.element("saved.viewUpdate") == nil)
+        } else {
+            let deferred = try #require(restored.reader.savedUpdate)
+            #expect(deferred.id == candidate.id && deferred.isDeferred)
+            #expect(deferred.reuse == .connectionRequired)
+            #expect(deferred.savedPage == current.anchor.page)
+            #expect(restored.element("saved.viewUpdate")?.accessibilityLabel?() == "Verify and View Update")
+        }
+        let grant = try restored.reader.session.permit()
+        let item = try await fresh.item(current.document, permit: grant)
+        #expect(item.defaultRevision == current.revision && item.publisher == candidate.id)
+        #expect(item.hasOnlineUpdate == onlineOnly && item.lastFailure == nil)
+        #expect(try await fresh.downloadUsage(permit: grant).count == (onlineOnly ? 1 : 2))
+        #expect(server.activity.routed == 3)
+        #expect(server.requests.count == 3 && Set(server.requests.map(\.path)).count == 1)
     }
 }
 
