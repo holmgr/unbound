@@ -37,7 +37,7 @@ struct ReaderToolbar: ToolbarContent {
         if !compact {
             ToolbarItem(placement: .principal) { ReaderModeControl(reading: reading, jump: jump) }
             ToolbarItem(placement: .primaryAction) {
-                ReaderPageControls(reading: reading, jump: jump)
+                ReaderPageControls(display: reader.display, jump: jump)
             }
         }
         if reading.origin == .local {
@@ -118,7 +118,7 @@ struct CompactReadingControls: View {
         HStack(spacing: 8) {
             ReaderModeControl(reading: reading, jump: jump)
             Spacer(minLength: 0)
-            ReaderPageControls(reading: reading, jump: jump)
+            ReaderPageControls(display: reader.display, jump: jump)
             Spacer(minLength: 0)
             AppearanceButton(reader: reader, mode: reading.mode, showing: $showingAppearance)
             if reading.summary.allowsCopy { FindButton(reader: reader) }

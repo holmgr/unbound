@@ -178,9 +178,9 @@ struct ReaderScene: View {
                 set: { if !$0 { reader.pages.dismiss() } }
             )
         ) {
-            if let reading = reader.display.reading {
+            if let page = reader.display.visiblePage {
                 ContentsPanel(
-                    pages: reader.pages, currentPage: reading.anchor.page,
+                    pages: reader.pages, currentPage: page,
                     go: { index in jump(.page(index)) },
                     visit: { chapter in move { try await reader.display.visit(chapter) } })
             }

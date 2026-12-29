@@ -41,6 +41,16 @@ public final class ReadingPresentation: ReadingSurface {
     public private(set) var fileName: String?
     public private(set) var isExpanding = false
 
+    /// PDFKit reports its center before extraction can commit the new anchor.
+    /// A selection alone can be on a neighboring page without moving that center.
+    public var visiblePage: Int? {
+        guard let reading else { return nil }
+        guard reading.mode == .original, let page = originalPageTurn?.position.page,
+            (0..<reading.summary.pageCount).contains(page)
+        else { return reading.anchor.page }
+        return page
+    }
+
     public let progress: WindowProgress
     @ObservationIgnored package var isFocused: @MainActor () -> Bool = { false }
 
@@ -61,7 +71,7 @@ public final class ReadingPresentation: ReadingSurface {
     @ObservationIgnored private var originalInput: OriginalInput?
     @ObservationIgnored private var temporaryOriginalIntent: ProgressIntent?
     @ObservationIgnored private var registrationOrder: InputOrder?
-    @ObservationIgnored private var originalPageTurn: OriginalPageTurn?
+    private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
     private var pendingOriginalPosition: Task<UUID?, Never>?
     package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
