@@ -16,14 +16,23 @@ private func quay(
     return page
 }
 
+private func beforeNextHeading(_ instruction: String) -> ProofPage {
+    var page = quay(nil, before: instruction, after: nil)
+    page.line("Next observation", y: 500, size: 18, face: .heading)
+    return page
+}
+
 // Equal-length headings and paragraphs keep the quote at the same offset.
 private enum Conflict: CaseIterable, Sendable {
-    case heading, neighbors, repeatedHeading, beforeOnly, afterOnly
+    case heading, neighbors, repeatedHeading, removedSection, precedingHeading, followingHeading
+    case beforeOnly, afterOnly
 
     var intended: ProofPage {
         switch self {
         case .heading, .neighbors: quay("North quay")
-        case .repeatedHeading: quay("North quay", after: nil)
+        case .repeatedHeading, .removedSection: quay("North quay", after: nil)
+        case .precedingHeading: quay("North quay", before: nil)
+        case .followingHeading: beforeNextHeading("Inspect the dial.")
         case .beforeOnly: quay(nil, after: nil)
         case .afterOnly: quay(nil, before: nil)
         }
@@ -33,7 +42,9 @@ private enum Conflict: CaseIterable, Sendable {
         switch self {
         case .heading: quay("South quay")
         case .neighbors: quay("North quay", before: "Inspect the mast.", after: "Secure the line.")
-        case .repeatedHeading: quay("North quay", before: "Inspect the mast.", after: nil)
+        case .repeatedHeading, .removedSection: quay("North quay", before: "Inspect the mast.", after: nil)
+        case .precedingHeading: quay("North quay", before: nil, after: "Secure the line.")
+        case .followingHeading: beforeNextHeading("Inspect the mast.")
         case .beforeOnly: quay(nil, before: "Inspect the mast.", after: nil)
         case .afterOnly: quay(nil, before: nil, after: "Secure the line.")
         }
@@ -41,20 +52,26 @@ private enum Conflict: CaseIterable, Sendable {
 
     var point: SourcePosition {
         switch self {
-        case .heading, .neighbors, .repeatedHeading: firstPoint
-        case .beforeOnly: SourcePosition(page: 0, offset: 25)
+        case .heading, .neighbors, .repeatedHeading, .removedSection: firstPoint
+        case .precedingHeading: SourcePosition(page: 0, offset: 18)
+        case .beforeOnly, .followingHeading: SourcePosition(page: 0, offset: 25)
         case .afterOnly: SourcePosition(page: 0, offset: 7)
         }
     }
 
     var original: Data { SyntheticPDF.render([intended, survivor]) }
     var update: Data {
-        guard self == .repeatedHeading else { return SyntheticPDF.render([survivor]) }
-        let removed = quay("North quay", after: nil, includeQuote: false)
+        let removed: ProofPage
+        switch self {
+        case .repeatedHeading: removed = quay("North quay", after: nil, includeQuote: false)
+        case .precedingHeading: removed = quay("North quay", before: nil, includeQuote: false)
+        default: return SyntheticPDF.render([survivor])
+        }
         return SyntheticPDF.render([removed, survivor])
     }
     var recovery: PassageMatch {
-        .missing(section: self == .neighbors ? SourcePosition(page: 0, offset: 0) : nil)
+        let uniqueSection = self == .neighbors || self == .removedSection
+        return .missing(section: uniqueSection ? SourcePosition(page: 0, offset: 0) : nil)
     }
 }
 
@@ -73,12 +90,13 @@ private func aSoleSurvivingQuoteMustNotContradictTheSavedPassage(conflict: Confl
     try #require(saved.quote == "Record the water level at noon." && saved.quote == other.quote)
     switch conflict {
     case .heading: try #require(saved.section == "North quay" && other.section == "South quay")
-    case .neighbors, .repeatedHeading:
+    case .neighbors, .repeatedHeading, .removedSection, .precedingHeading:
         try #require(saved.section == "North quay" && other.section == saved.section)
-    case .beforeOnly, .afterOnly: try #require(saved.section == nil && other.section == nil)
+    case .beforeOnly, .afterOnly, .followingHeading:
+        try #require(saved.section == nil && other.section == nil)
     }
     #expect(try await original.resolve(saved) == .exact(conflict.point))
-    let remaining = conflict == .repeatedHeading ? second : conflict.point
+    let remaining = conflict == .repeatedHeading || conflict == .precedingHeading ? second : conflict.point
     #expect(try await update.resolve(other) == .exact(remaining))
     #expect(try await update.resolve(saved) == conflict.recovery)
 }
@@ -115,7 +133,7 @@ private func oneMissingSideCannotCorroborateAConflict(conflict: Conflict, headed
 }
 
 @Test @MainActor
-func aLoneConflictNeedsAUniqueHeadingAcrossTheWholeReplacement() async throws {
+func aUniqueHeadingOffersSectionRecoveryButCannotOverrideALoneConflict() async throws {
     let reader = WindowSession(scope: .ordinary)
     defer { reader.close() }
     let permit = try reader.permit()
@@ -128,7 +146,9 @@ func aLoneConflictNeedsAUniqueHeadingAcrossTheWholeReplacement() async throws {
     let edited = Conflict.repeatedHeading.survivor
     let different = quay("South quay", after: nil, includeQuote: false)
     let repeated = quay("North quay", after: nil, includeQuote: false)
-    #expect(try await source([edited, different]).resolve(saved) == .exact(firstPoint))
+    // A heading can be unique in the replacement because another whole section was deleted.
+    let section = SourcePosition(page: 0, offset: 0)
+    #expect(try await source([edited, different]).resolve(saved) == .missing(section: section))
     #expect(try await source([edited, repeated]).resolve(saved) == .missing(section: nil))
 
     // The second heading is beyond the 64th hit. Only the independent match is a choice.
@@ -140,6 +160,32 @@ func aLoneConflictNeedsAUniqueHeadingAcrossTheWholeReplacement() async throws {
     // Even a full context match cannot be proven unique when the scan stops early.
     let crowded = [page] + Array(repeating: Conflict.beforeOnly.survivor, count: 63) + [page]
     #expect(try await source(crowded).resolve(saved) == .ambiguous([firstPoint]))
+}
+
+@Test @MainActor
+func aRestyledSectionLabelCannotCorroborateAChangedInstruction() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let title = SourcePDF(data: SyntheticPDF.render([Conflict.precedingHeading.intended]), permit: permit)
+    let restyled = quay(nil, before: "North quay", after: "Secure the line.")
+    let body = SourcePDF(data: SyntheticPDF.render([restyled]), permit: permit)
+    let point = Conflict.precedingHeading.point
+    let headed = try await title.readingPage(at: 0).passage(at: point)
+    let unheaded = try await body.readingPage(at: 0).passage(at: point)
+    try #require(headed.section == "North quay" && unheaded.section == nil && headed.quote == unheaded.quote)
+    #expect(try await body.resolve(headed) == .missing(section: nil))
+    #expect(try await title.resolve(unheaded) == .missing(section: nil))
+
+    var repeated = quay("North quay", after: nil)
+    repeated.line("North quay", y: 500, size: 18, face: .heading)
+    let original = SourcePDF(data: SyntheticPDF.render([repeated]), permit: permit)
+    let page = try await original.readingPage(at: 0)
+    try #require(page.blocks.last?.kind == .heading)
+    let saved = try page.passage(at: firstPoint)
+    let edited = quay("North quay", before: "Inspect the mast.", after: "North quay")
+    let update = SourcePDF(data: SyntheticPDF.render([edited]), permit: permit)
+    #expect(try await update.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
 }
 
 @Test @MainActor
@@ -237,11 +283,17 @@ func aUniquePassageCanMoveWhenItsNeighborChanges() async throws {
     let edited = quay("South quay", after: "Secure the line.")
     let revised = SourcePDF(data: SyntheticPDF.render([edited]), permit: permit)
     #expect(try await revised.resolve(passage) == .exact(firstPoint))
+
+    // A page break can hide the only paragraph that would confirm the move.
     let split = quay("South quay", before: "Inspect the mast.", after: nil)
     let partial = SourcePDF(data: SyntheticPDF.render([split]), permit: permit)
-    #expect(try await partial.resolve(passage) == .exact(firstPoint))
+    let section = SourcePosition(page: 0, offset: 0)
+    #expect(try await partial.resolve(passage) == .missing(section: section))
     let end = try await partial.readingPage(at: 0).passage(at: firstPoint)
-    #expect(try await original.resolve(end) == .exact(firstPoint))
+    #expect(try await original.resolve(end) == .missing(section: section))
+
+    let unchanged = SourcePDF(data: SyntheticPDF.render([quay("South quay", after: nil)]), permit: permit)
+    #expect(try await unchanged.resolve(passage) == .exact(firstPoint))
 
     var continuation = ProofPage()
     continuation.line("Record the water level at noon.", y: 680)

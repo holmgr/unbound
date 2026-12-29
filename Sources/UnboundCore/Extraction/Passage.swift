@@ -1,5 +1,10 @@
 import Foundation
 
+extension ReadingBlock {
+    fileprivate var isHeading: Bool { kind == .title || kind == .heading }
+    fileprivate var sectionLabel: String { String(text.prefix(160)) }
+}
+
 /// A PDF location remains usable if policy forbids retaining any of the textual context.
 public struct Passage: Codable, Equatable, Sendable {
     public let position: SourcePosition
@@ -10,8 +15,6 @@ public struct Passage: Codable, Equatable, Sendable {
     fileprivate let context: TextContext?
 
     fileprivate struct TextContext: Codable, Equatable, Sendable {
-        static let sectionLimit = 160
-
         let quote: String
         let offset: Int
         let section: String?
@@ -19,10 +22,10 @@ public struct Passage: Codable, Equatable, Sendable {
         let after: String?
 
         enum Agreement {
-            case contextual, compatible, needsUniqueHeading, conflict
+            case contextual, compatible, conflict
         }
 
-        func compare(with other: Self?, matchingHeading: Bool) -> Agreement {
+        func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
             guard let other else { return .compatible }
             if let section, let found = other.section, section != found { return .conflict }
             if section == other.section, before == other.before, after == other.after,
@@ -30,17 +33,20 @@ public struct Passage: Codable, Equatable, Sendable {
             {
                 return .contextual
             }
-            let canCompareBefore = before != nil && other.before != nil
-            let canCompareAfter = after != nil && other.after != nil
-            if canCompareBefore && canCompareAfter {
-                return before != other.before && after != other.after ? .conflict : .compatible
+            let changedBefore = before != nil && other.before != nil && before != other.before
+            let changedAfter = after != nil && other.after != nil && after != other.after
+            guard changedBefore || changedAfter else { return .compatible }
+
+            // A repeated section can disappear, leaving its heading unique. Even if restyled
+            // as ordinary text, the same label is not an independent neighboring paragraph.
+            func independent(_ block: ReadingBlock?) -> Bool {
+                guard let block, !block.isHeading else { return false }
+                let label = block.sectionLabel
+                return label != section && label != other.section
             }
-            guard (canCompareBefore && before != other.before) || (canCompareAfter && after != other.after)
-            else { return .compatible }
-            // A heading cannot corroborate itself. A saved section at the limit may be a prefix.
-            guard !matchingHeading, let section, section.count < Self.sectionLimit, section == other.section
-            else { return .conflict }
-            return .needsUniqueHeading
+            if let before, before == other.before, independent(previous) { return .compatible }
+            if let after, after == other.after, independent(next) { return .compatible }
+            return .conflict
         }
     }
 
@@ -69,9 +75,7 @@ extension ReadingPage {
             for: NSRange(location: start, length: min(384, value.length)))
         let context = Passage.TextContext(
             quote: value.substring(with: window), offset: offset - window.location,
-            section: blocks[...i].last { $0.kind == .title || $0.kind == .heading }.map {
-                String($0.text.prefix(Passage.TextContext.sectionLimit))
-            },
+            section: blocks[...i].last(where: \.isHeading)?.sectionLabel,
             before: i > 0 ? String(blocks[i - 1].text.suffix(96)) : nil,
             after: i + 1 < blocks.count ? String(blocks[i + 1].text.prefix(96)) : nil)
         return Passage(position: position, block: block.id, bounds: box, context: context)
@@ -90,10 +94,9 @@ extension SourcePDF {
         var headings: [SourcePosition] = []
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
-            for block in page.blocks {
+            for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
-                let isHeading = block.kind == .title || block.kind == .heading
-                if isHeading, block.text == context.section, headings.count < 2 {
+                if block.isHeading, block.text == context.section, headings.count < 2 {
                     headings.append(block.id)
                 }
                 let text = block.text as NSString
@@ -105,24 +108,20 @@ extension SourcePDF {
                     if range.location == NSNotFound { break }
                     let position = block.position(atUTF16: range.location + context.offset)
                     let other = try page.passage(at: position).context
+                    let agreement = context.compare(
+                        with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first)
                     // Rejected copies still count toward the search bound and quote uniqueness.
-                    candidates.append((position, context.compare(with: other, matchingHeading: isHeading)))
+                    candidates.append((position, agreement))
                     if candidates.count == limit { break pages }
                     start = range.location + 1
                 }
             }
         }
         _ = try await inspect()
-        // A later heading can invalidate an earlier candidate, even beyond the search bound.
+        // An incomplete search cannot prove that a passage or section is unique.
         let complete = candidates.count < limit
         let section = complete && headings.count == 1 ? headings.first : nil
-        let matches = candidates.compactMap { position, agreement -> SourcePosition? in
-            switch agreement {
-            case .contextual, .compatible: position
-            case .needsUniqueHeading: section == nil ? nil : position
-            case .conflict: nil
-            }
-        }
+        let matches = candidates.compactMap { $0.agreement == .conflict ? nil : $0.position }
         if candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
             return .exact(first)
         }
