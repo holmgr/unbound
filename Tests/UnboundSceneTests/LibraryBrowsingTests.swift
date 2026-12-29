@@ -61,7 +61,7 @@ extension OrdinaryScene {
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     for dark in [false, true] {
         let scene = OrdinaryScene(dark: dark, width: 880, height: 720, client: fixture.client)
@@ -127,7 +127,7 @@ func ordinarySceneLibraryDisplaysTheMixedCollectionAndTheOpenLandscapeCover() as
 extension FieldEditorTests {
     @Test(.hostedScene)
     func ordinarySceneLibrarySearchMatchesHostsAndKeepsNoMatchesDistinctFromEmpty() async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         for dark in [false, true] {
             let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)

@@ -244,7 +244,7 @@ func ordinarySceneLinkedLibraryFindsTheActiveListAboveTheReadersOwnScrollView() 
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibraryReconnectsAnExpiredPinOnlyAfterHostDisclosure() async throws {
     for dark in [false, true] {
-        let fixture = try await PublisherScene.libraryCollection(additionalReplies: [
+        let fixture = try await LibraryCollection(additionalReplies: [
             .init(404), .init(304, headers: ["Cache-Control": "must-revalidate, max-age=600"]),
         ])
         defer { fixture.close() }

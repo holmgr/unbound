@@ -42,7 +42,7 @@ func libraryWaitsForBothListingsBeforePresentingAnEmptyState() async throws {
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     let files = await fixture.store.files
     for dark in [false, true] {
@@ -109,7 +109,7 @@ func ordinarySceneLibrarySeparatesPartialListingsFromNoSearchResultsAndRetries()
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
 func ordinarySceneLibraryAnnouncesARequestedCountWhenResultsAppear(loading: Bool) async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
     defer { reader.close() }
@@ -150,7 +150,7 @@ func ordinarySceneLibraryAnnouncesARequestedCountWhenResultsAppear(loading: Bool
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
 func ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters(showAll: Bool) async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
     defer { reader.close() }
@@ -178,7 +178,7 @@ func ordinarySceneLibraryAnnouncesTheRestoredCountAfterClearingFilters(showAll: 
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneLibraryKeepsRestoredAndBackgroundCountsQuiet() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     let background = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
     defer { background.close() }
@@ -225,7 +225,7 @@ extension FieldEditorTests {
     func ordinarySceneLibraryKeyboardRetriesPartialListingsAndRefocusesResults(source: LibrarySource)
         async throws
     {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         let files = await fixture.store.files
         let kind: CatalogKind = source == .local ? .local : .document
@@ -483,7 +483,7 @@ extension FieldEditorTests {
 
     @Test(.hostedScene, arguments: [480, 880], [false, true])
     func ordinarySceneLibraryKeyboardShowsAllPDFsAfterNoMatches(width: Int, partial: Bool) async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         let files = await fixture.store.files
         for dark in [false, true] {

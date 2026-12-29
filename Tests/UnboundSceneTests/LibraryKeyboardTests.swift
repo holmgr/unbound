@@ -54,7 +54,7 @@ extension OrdinaryScene {
 extension FieldEditorTests {
     @Test(.hostedScene)
     func ordinarySceneLibraryAcceptsSearchButCannotOpenAnInvisibleResultDuringLoading() async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: fixture.client)
         defer { reader.close() }
@@ -93,7 +93,7 @@ extension FieldEditorTests {
     @Test(.hostedScene, arguments: [false, true])
     func ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank(toolbar: Bool) async throws {
         for dark in [false, true] {
-            let fixture = try await PublisherScene.libraryCollection()
+            let fixture = try await LibraryCollection()
             defer { fixture.close() }
             let scene = OrdinaryScene(
                 dark: dark, width: 480, height: 420, client: fixture.client, toolbar: toolbar)
@@ -163,7 +163,7 @@ extension FieldEditorTests {
 
     @Test(.hostedScene)
     func ordinarySceneLibraryToolbarHidesUnderlyingActionsAndEscapeWorksDuringSearch() async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         for dark in [false, true] {
             let scene = OrdinaryScene(
@@ -286,7 +286,7 @@ extension FieldEditorTests {
 extension FieldEditorTests {
     @Test(.hostedScene)
     func ordinarySceneLibraryKeyboardReachesFiltersSearchAndManagementFromDone() async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         for (width, dark) in [(CGFloat(480), true), (880, false), (480, false), (880, true)] {
             let scene = OrdinaryScene(
@@ -367,7 +367,7 @@ extension FieldEditorTests {
 
     @Test(.hostedScene)
     func ordinarySceneLibraryKeyboardCancelsForgetWithoutLosingTheSelection() async throws {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         let scene = OrdinaryScene(dark: false, width: 480, height: 420, client: fixture.client, toolbar: true)
         defer { scene.close() }

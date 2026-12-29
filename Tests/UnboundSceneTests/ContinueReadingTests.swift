@@ -39,7 +39,7 @@ private let recentActions = [
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneFeaturesTheSavedAlmanacAndDistinguishesIdenticalManuals() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     for dark in [false, true] {
         let scene = OrdinaryScene(dark: dark, width: 880, height: 720, client: fixture.client)
@@ -96,7 +96,7 @@ func ordinarySceneFeaturesTheSavedAlmanacAndDistinguishesIdenticalManuals() asyn
 @Test(.hostedScene, arguments: [false, true]) @MainActor
 func ordinarySceneKeepsTheEntireMixedListReachableDuringRecovery(toolbar: Bool) async throws {
     for dark in [false, true] {
-        let fixture = try await PublisherScene.libraryCollection()
+        let fixture = try await LibraryCollection()
         defer { fixture.close() }
         let source = fixture.root.appending(component: "Headland Survey.pdf")
         let replacement = fixture.root.appending(component: "A new location.pdf")
@@ -158,7 +158,7 @@ func ordinarySceneExplainsOptInBeforeSavingAnything() async throws {
 
 @Test(.hostedScene) @MainActor
 func ordinarySceneContinueReadingWindowToolbarKeepsBothOpenCommands() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     for dark in [false, true] {
         let scene = OrdinaryScene(dark: dark, width: 880, height: 720, client: fixture.client, toolbar: true)

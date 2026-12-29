@@ -3,6 +3,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 /// Synthetic vector, prose and image-only PDFs supplied for issue 42.
 /// Only this test bundle carries them. Bookmark a disposable copy, never the resource.
@@ -23,15 +24,18 @@ enum LibrarySample: String {
     }
 }
 
-extension PublisherScene {
-    /// Build oldest first. The writer closes before a fresh OrdinaryScene opens the same client.
-    static func libraryCollection(additionalReplies: [LocalPublisher.Reply] = []) async throws
-        -> PublisherScene
-    {
+/// Prepare the six documents without hosting a window. Only the test's own scenes need layout.
+@MainActor struct LibraryCollection {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_798_015_320))
+    let server: LocalPublisher
+    let store: LibraryStore
+    let client: LinkedLibrary
+
+    init(additionalReplies: [LocalPublisher.Reply] = []) async throws {
         let fresh = ["Cache-Control": "max-age=2592000"]
-        let fixture = try await PublisherScene(
-            dark: false,
-            replies: [
+        server = try await LocalPublisher.start(
+            [
                 .init(
                     200, headers: ["Cache-Control": "must-revalidate, max-age=60", "ETag": "\"lab\""],
                     body: ReferenceManual.pdf(.original)),
@@ -39,38 +43,54 @@ extension PublisherScene {
                 .init(200, headers: fresh, body: try LibrarySample.west.data),
                 .init(200, headers: fresh, body: try LibrarySample.almanac.data),
             ] + additionalReplies)
+        store = LibraryStore(root: root, scope: .ordinary, now: { [clock] in clock.withLock { $0 } })
+        client = LinkedLibrary(store: store, route: server.route)
         do {
-            try await fixture.prepareCollection()
-            fixture.reader.close()
-            return fixture
+            try await prepareCollection()
         } catch {
-            fixture.close()
+            close()
             throw error
         }
     }
 
-    private func prepareCollection() async throws {
-        func nextDay() { clock.withLock { $0.addTimeInterval(86_400) } }
-        clock.withLock { $0 = Date(timeIntervalSince1970: 1_798_015_320) }
-        // The URL policy excludes .example. FixtureRoute directs every host to loopback.
-        try await open(host: "lab.example.com")
-        try await saveLinked(page: 2, pinned: true)
-        nextDay()
-        try await remember(.pier, page: 2, mode: .original)
-        nextDay()
-        try await open(host: "east.example.com")
-        try await saveLinked(page: 3, pinned: false)
-        nextDay()
-        try await open(host: "west.example.com")
-        try await saveLinked(page: 2, pinned: true)
-        nextDay()
-        try await remember(.survey, page: 3, mode: .reader)
-        nextDay()
-        try await open(host: "almanacs.example.com")
-        try await saveLinked(page: 412, pinned: true, passage: "Count the ripples beneath the eastern pier.")
+    func close() {
+        server.stop()
+        try? FileManager.default.removeItem(at: root)
     }
 
-    private func saveLinked(page: Int, pinned: Bool, passage: String? = nil) async throws {
+    private func prepareCollection() async throws {
+        let reader = ReaderWindow(session: WindowSession(scope: .ordinary), client: client)
+        defer { reader.close() }
+        func nextDay() { clock.withLock { $0.addTimeInterval(86_400) } }
+        try await saveLinked("lab.example.com", page: 2, pinned: true, in: reader)
+        nextDay()
+        try await remember(.pier, page: 2, mode: .original, in: reader)
+        nextDay()
+        try await saveLinked("east.example.com", page: 3, pinned: false, in: reader)
+        nextDay()
+        try await saveLinked("west.example.com", page: 2, pinned: true, in: reader)
+        nextDay()
+        try await remember(.survey, page: 3, mode: .reader, in: reader)
+        nextDay()
+        try await saveLinked(
+            "almanacs.example.com", page: 412, pinned: true,
+            passage: "Count the ripples beneath the eastern pier.", in: reader)
+    }
+
+    private func saveLinked(
+        _ host: String, page: Int, pinned: Bool, passage: String? = nil, in reader: ReaderWindow
+    ) async throws {
+        // FixtureRoute directs each host to this collection's loopback publisher.
+        let draft = try #require(reader.enterLink("https://\(host)/book?private=0"))
+        try draft.choose(.manualOnly)
+        let task = try #require(reader.submitLink(draft))
+        await task.value
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while reader.link.status != .ready && reader.link.status != .temporary {
+            try await Task.sleep(for: .milliseconds(16))
+            try #require(ContinuousClock.now < deadline)
+        }
+        #expect(await reader.finishWrites())
         reader.checkFocus { true }
         try await reader.display.go(to: page - 1, mode: .reader)
         if let passage {
@@ -86,7 +106,9 @@ extension PublisherScene {
         }
     }
 
-    private func remember(_ sample: LibrarySample, page: Int, mode: ReadingMode) async throws {
+    private func remember(_ sample: LibrarySample, page: Int, mode: ReadingMode, in reader: ReaderWindow)
+        async throws
+    {
         let url = root.appending(component: sample.rawValue + ".pdf")
         try sample.data.write(to: url)
         await reader.openFile(url).value
@@ -100,7 +122,7 @@ extension PublisherScene {
 
 @Test(.hostedScene) @MainActor
 func libraryCollectionReopensTheSavedAlmanacPassageWithoutPublisherContact() async throws {
-    let fixture = try await PublisherScene.libraryCollection()
+    let fixture = try await LibraryCollection()
     defer { fixture.close() }
     let scene = OrdinaryScene(dark: false, width: 880, height: 720, client: fixture.client)
     defer { scene.close() }
