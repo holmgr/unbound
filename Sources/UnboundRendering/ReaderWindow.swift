@@ -26,7 +26,9 @@ public final class ReaderWindow: ReadingSurface {
     private var blockedOnSave: Bool {
         problem == .progress || problem == .bookmark || problem == .linkSettings
     }
-    public var canRetry: Bool { savedOnline == nil && (retrySource != nil || blockedOnSave) }
+    public var canRetry: Bool {
+        libraryID == nil && savedOnline == nil && (retrySource != nil || blockedOnSave)
+    }
     public var bookmarkDestinationForgotten: Bool { problem == .bookmark && retrySource == nil }
 
     private let preferences: ReaderPreferences
@@ -52,6 +54,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public private(set) var libraryID: UUID?
+
+    private var reviewingBehindLibrary: Bool { libraryID != nil && reviewingLink != nil }
 
     @discardableResult
     public func manageLink(_ entry: RememberedLink, from token: UUID) -> UUID? {
@@ -317,8 +321,8 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func requestRemoval(_ document: UUID) -> Task<Void, Never>? {
-        guard !isOpening, !isRemembering, management.id == nil, storage.id == nil, bookmarks.id == nil,
-            !bookmarks.hasPendingWrites
+        guard !isOpening || reviewingBehindLibrary, !isRemembering, management.id == nil,
+            storage.id == nil, bookmarks.id == nil, !bookmarks.hasPendingWrites
         else { return nil }
         let item = localItems.first { $0.id == document }
         guard item != nil || rememberedDocument == document || relinkTarget == document else { return nil }
@@ -356,7 +360,7 @@ public final class ReaderWindow: ReadingSurface {
         }
         if let token {
             // A local reinspection behind the Library yields to an explicit selection.
-            guard !isOpening || reviewingLink != nil,
+            guard !isOpening || reviewingBehindLibrary,
                 browse(.select(document.id), from: token), dismissLibrary(token)
             else { return nil }
         }
