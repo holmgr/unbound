@@ -87,3 +87,18 @@ python3 Tests/Checks/test_output.py
 **Passed.** One oldest-first check in 0.219 s. All 78 in 13.756 s parallel and 21.817 s serial. All six output-filter checks passed. The checkout-local filtered log is `.build/M4/linked-integration.log`.
 
 **Pending.** No new failing checkpoint to explain the earlier missing GET. Keep the investigation open for the full integrated tests and a hosted result. The production refresh policy is unchanged by the fixture work.
+
+## 29 December 2026 · Connection creation without publisher admission
+
+**Reproduced.** Same Mac and controlled publishers as the [M4 integration](issue-63.md). While testing the queued consent change on `61904e2` with the implementation now in `9b137b4`, the following parallel selection failed on this host. Other isolated builds were active.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests'
+scripts/test-swift --skip-build --no-parallel --filter queuedViewRechecksTheReadersDecision
+scripts/test-swift --skip-build --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests'
+```
+
+**Failed.** The first selection reported 27 issues across 41 rendering tests and 136 issues across 58 core tests. All 20 diagnostic reports came from `PublisherRequests.swift:24`. At these checkpoints the fixture had observed more client connection creations than listener admissions. This narrows the observed boundary. It cannot explain every assertion, identify an individual connection or determine why admission was missing. Two immediate parallel reruns of the new queued check also failed with two issues each. The single serial run passed. Kept filtered logs in `.build/M4/queue-verified.log`, `queue-verified-only.log`, `queue-verified-serial.log` (despite its name, a parallel run with LocalPublisherTests) and `queue-serial.log`.
+
+**Passed on repeat.** Added the moved-position control and request checkpoints to the new queued test. All 99 tests passed with unchanged production transport, eligibility, timeouts and parallel execution in `.build/M4/queue-parallel-2.log`. Requested a separate investigation of the new evidence. Keep the cause and hosted result open.
