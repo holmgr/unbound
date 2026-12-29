@@ -92,3 +92,47 @@ Repeated `scripts/test` at `e373e15` after the nightly rehearsals finished. Used
 All final core selections passed. Both mixed failures reported LinkedListTests at line 50 during initial link opening and one reported ReaderReconnectTests at line 71. The simultaneous warm and edited runs do not explain this. Keep [issue 31](https://github.com/holmgr/unbound-pages/issues/31) separate. Investigate the first missed event in staggered worktrees before changing admission further. Keep the three-second fixture bound, concurrent reader checks and fail-on-error behavior.
 
 The single-worktree warm median misses the 15–30 s goal. Swift execution alone took about 47 s. Hosted timing under three minutes is unverified. Local filtered records include `.build/final-bench.log` and `.build/issue41-results/`. Temporary benchmark edits were restored. Next, rerun `scripts/verify ui all` on a free unlocked desktop, investigate remaining failures and complete the hosted migration checks once available. The [owner checklist](../../TESTING.md#hosted-cutover) still applies. No milestone or release gate cleared.
+
+## 29 December · M4 · PR 57 standard runner scheduling
+
+Compared the actual `scripts/test` at `f32a79d`, `ed185dc`, `3a97d0e` and `bd43c9d` in the same four detached worktrees on the M2 Pro. Each command used its checkout's own build products. Started each batch together and measured elapsed time through exit using a monotonic clock. For mixed batches, two checkouts had warm builds and two started with no build directory. Used the reversible scheduler edit described above for the edited batch. Sampled foreground identity and console state without recording screens. Local filtered results are in `.build/pr57/`. Timings include preparation and failures.
+
+At `f32a79d`, the overlap control failed because lint and the SwiftPM build ran in succession. A first implementation exposed a failed wrapper whose child could hold the output pipe open. The synthetic writer reached its escape marker before the fix. The runner now checks the wrapper's exit status during communication and stops owned process groups on failure or interruption. Independent review requested that regression, two-way overlap verification and an end-to-end sibling failure control. All passed on re-review.
+
+At `ed185dc`, Debug and SwiftPM built together and driver replay overlapped the Swift tests. The initial warm batches passed in 50.5 s, 85.8–86.2 s and 115.5–116.1 s for one, two and four checkouts. In the mixed run the warm pair took 143.0–143.2 s and the rebuilding pair 181.3–181.4 s. The warm scene tests alone took 47–48 s. Three of four simultaneous edited runs failed during rendering in 113.1–113.3 s. Locations were LinkedListTests line 50, ReaderRevisionTests lines 273 and 515 and ReaderReconnectTests lines 419 and 509. All four core selections passed. After restoring the edit, subsequent one-, two- and four-worktree batches passed in 49.3 s, 75.4–75.5 s and 110.9–111.3 s. The underlying cause of the rendering failures remains open in [issue 31](https://github.com/holmgr/unbound-pages/issues/31).
+
+Chose a more conservative schedule at `3a97d0e` to avoid those two sources of contention. Overlap the harness checks and lint with the ordered SwiftPM build and inventory. Then overlap Debug with replay. Run the existing Swift command alone after both succeed. No copies of built products, test sharding, retries or changes to fixtures, deadlines or result accounting. The new ordering control failed against `ed185dc`. All eight `python3 Tests/Checks/standard.py` controls passed after the change. The independent reviewer found no remaining blocker in the revised schedule.
+
+### Intermediate schedule at `3a97d0e`
+
+One baseline batch and two intermediate batches per worktree count. The median and maximum include every individual command in those batches. All seven baseline and fourteen intermediate commands passed the same 435 core, 153 rendering and four scene selections and the driver replay.
+
+| Worktrees | Baseline median | Baseline max | Intermediate batches | Median | Max |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 60.9 | 60.9 | 54.1 / 54.5 | 54.3 | 54.5 |
+| 2 | 81.7 | 81.7 | 77.0, 77.5 / 72.5, 72.5 | 74.75 | 77.5 |
+| 4 | 122.4 | 122.6 | 116.1, 116.4, 116.6, 116.6 / 113.8, 114.0, 114.0, 114.1 | 115.1 | 116.6 |
+
+Two clean baseline builds passed in 170.5 and 170.8 s. The baseline mixed batch passed in 107.1 and 107.9 s warm, 183.3 and 183.8 s rebuilding. At `3a97d0e` both rebuilding runs passed in 171.6 and 171.9 s. The warm pair took 113.4 and 114.7 s. The first exited 1 at LocalReviewTests line 226, previously seen above, and the second passed. The failure was the return check after an uncoordinated PDF edit. The filtered log cannot establish whether a presenter check overlapped it. Keep this failure visible for #31. No standard test helper or UITest app was observed in front. The console was locked for some batches and unlocked for others.
+
+All four simultaneous edited checkouts passed at `3a97d0e` in 164.4, 164.9, 164.9 and 164.9 s. Swift execution included 43–44 s in rendering and 97–98 s in core. In one disposable checkout reversed the equality at ManualTests line 8 without changing the inventory. `scripts/test` failed at that line with exit 1 and 435 core tests. Restored the test and app sources. Switching all four worktrees back to `f32a79d` and rebuilding the restored sources reproduced the LocalReviewTests line 226 failure in one checkout (125.5 s). The other three passed (130.6–130.9 s). This confirms the same assertion can fail on the original runner. The rate is unknown.
+
+Repeating the forward edit on the baseline passed in 126.9, 127.2, 127.9 and 127.9 s. With `3a97d0e` back in all four worktrees, the restoration batch took 120.9–121.1 s. Three passed and one failed during readerBookmarkFailurePreservesTheRequestedFileUntilExplicitDiscard (ReaderBookmarkTests line 223). The filtered log identifies the case but leaves the failing operation and cause unknown.
+
+All four commands failed on the next edit at `3a97d0e` (118.0–118.8 s). Each had rendering failures in LinkedListTests plus one or more of ReaderReconnectTests, ReaderRevisionTests and ReaderRecheckTests. Two also failed in core across PolicyJournalTests, PolicyRevocationTests, LinkedOpenTests and PublisherCheckTests. All four driver replays passed. The baseline then passed all four restorations (132.6–133.6 s) and all four edits (126.9–127.7 s). The display slept during these batches. Do not infer a cause from this comparison. Rejected overlapping replay with either the tests or the Debug build.
+
+### Preparation only at `bd43c9d`
+
+Preserve the original order of Debug, driver build, test inventory, the single Swift run and driver replay. Only lint and harness checks overlap the build sequence. Both must succeed before testing. The stricter ordering test failed against `3a97d0e`. All nine `python3 Tests/Checks/standard.py` controls passed after the change, including failure propagation in both phases and absence of replay after a failed Swift wrapper. Independent re-review found no remaining blocker.
+
+One warm batch per worktree count for each version, timing every checkout in seconds. All seven warm commands on each version passed the same 592 Swift tests and driver replay. The 15–30 s target remains unmet.
+
+| Worktrees | Baseline samples | Median | Preparation only | Median |
+| --- | --- | --- | --- | --- |
+| 1 | 60.9 | 60.9 | 54.8 | 54.8 |
+| 2 | 81.7, 81.7 | 81.7 | 75.6, 75.7 | 75.65 |
+| 4 | 121.7, 122.2, 122.6, 122.6 | 122.4 | 116.6, 116.6, 116.6, 116.6 | 116.6 |
+
+All 19 measured commands at `bd43c9d` passed, each with nine standard scheduling and accounting controls, 4 scene, 153 rendering and 435 core tests and the driver replay. All four source restorations took 125.4 s. The mixed batch took 101.4 and 101.9 s warm, 169.3 and 169.8 s rebuilding. The simultaneous edits took 119.9, 121.6, 121.6 and 121.6 s. The observer recorded a locked console and a sleeping display during each batch, with no test helper or UITest app in front. These small samples cannot establish a failure rate. The previous intermittent failures remain open.
+
+Repeated the same-count assertion reversal at `bd43c9d` outside the benchmark. The suite exited 1, reporting ManualTests line 8 and 435 core tests. Driver replay was not reported. Restored the source. `bash -n scripts/verify`, `python3 scripts/check-markdown.py` and `git diff --check` passed. No changes to the hosted cutover or outstanding nightly and UI requirements.
