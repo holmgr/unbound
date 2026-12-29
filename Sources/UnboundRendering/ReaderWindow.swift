@@ -572,7 +572,13 @@ public final class ReaderWindow: ReadingSurface {
         if let savedUpdate = reviewedUpdate {
             return SavedReview(document: savedUpdate.document, restoring: savedUpdate.restoring)
         }
-        if savedOnline != nil, case .linked(let document, let restoring, _) = retrySource {
+        // A peer may restore offline access without creating an update.
+        // Recheck the saved target locally, keeping other publisher errors
+        // and any unfinished write attached to their original retry.
+        if case .linked(let document, let restoring, let access) = retrySource,
+            savedOnline != nil || problem == .savedAccessChanged
+                || (access == .reconnect && problem == .publisher(.restricted))
+        {
             return SavedReview(document: document, restoring: restoring)
         }
         return reviewingLink

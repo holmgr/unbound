@@ -104,6 +104,10 @@ func libraryEntryDisclosesTheHostBeforeRetryingAnExpiredPin(scope: Protection) a
     await reconnect.value
     #expect(reader.problem == .publisher(.missing) && reader.reconnectHost == "manuals.example.com")
     #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+    // A settings notification alone should not replace the publisher's
+    // actual failure with a generic connection prompt.
+    reader.linkedDocumentChanged(saved.document, removed: nil)
+    #expect(!reader.isOpening && reader.problem == .publisher(.missing) && reader.canRetry)
     let retry = try #require(reader.retry())
     await retry.value
     await reader.link.inspect()?.value
@@ -1241,4 +1245,76 @@ func readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest(online: Bo
     }
     #expect(fresh.display.reading?.revision == first.revision)
     #expect(fixture.server.requests.count == replies.count + 1)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func standaloneReconnectFollowsRestoredAccessWithoutChoosingForTheReader(
+    scope: Protection, restoring: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [.init(304, headers: ["Cache-Control": "public"])], scope: scope)
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold(restoring ? fixture.window : UUID())
+    defer { reader.close() }
+    if restoring {
+        try await #require(reader.restoreWindow(fixture.window)).value
+    } else {
+        await reader.checkLibrary()
+        let entry = try #require(reader.library.linkedItems.first)
+        try await #require(reader.openEntry(entry)).value
+    }
+    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
+    try #require(reader.savedUpdate == nil && reader.savedOnline == nil && fixture.server.requests.count == 1)
+    let store = try #require(reader.library.store)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    _ = try await client.check(saved.document, permit: peer.permit())
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.isOpening {
+        guard .now < deadline else { throw TransportFailure.timedOut }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(reader.problem == .savedAccessChanged && reader.canRetry)
+    #expect(reader.publisherRecoveryDocument == nil && reader.display.reading == nil)
+    #expect(reader.savedUpdate == nil && reader.savedOnline == nil)
+    try #require(fixture.server.requests.count == 2)
+    try await #require(reader.retry()).value
+    #expect(reader.display.reading?.revision == saved.revision)
+    #expect(reader.display.reading?.anchor == saved.anchor)
+    #expect(reader.problem == nil && reader.reconnectHost == nil && !reader.canRetry)
+    #expect(fixture.server.requests.count == 2)
+}
+
+@Test(.readerFixture) @MainActor
+func aLocalRetryRequiresFreshConsentIfOfflineAccessIsLostAgain() async throws {
+    let fixture = try await SavedReader([
+        .init(304, headers: ["Cache-Control": "public"]),
+        .init(304, headers: ["Cache-Control": "no-cache"]),
+    ])
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
+    let store = try #require(reader.library.store)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    for check in 1...2 {
+        _ = try await client.check(saved.document, permit: peer.permit())
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while reader.isOpening {
+            guard .now < deadline else { throw TransportFailure.timedOut }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let expected: ReaderProblem = check == 1 ? .savedAccessChanged : .publisher(.restricted)
+        #expect(reader.problem == expected && reader.canRetry)
+        #expect(reader.publisherRecoveryDocument == (check == 1 ? nil : saved.document))
+        #expect(reader.display.reading == nil && fixture.server.requests.count == check + 1)
+    }
+    reader.dismissProblem()
+    #expect(reader.retry() == nil && fixture.server.requests.count == 3)
 }
