@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+[[ $# == 0 ]] || { echo "usage: scripts/rehearsal-fixtures" >&2; exit 2; }
+
+cd "$(dirname "$0")/../Sources/UnboundFixtures"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+umask 077
+tmp=${TMPDIR:-/tmp}
+directory=$(mktemp -d "${tmp%/}/unbound-rehearsal.XXXXXXXX")
+trap 'rm -rf -- "$directory"' EXIT
+
+# Interpret only the synthetic PDF sources, without building the app or driver.
+sources=(SyntheticPDF.swift ReferenceManual.swift ScaleManual.swift)
+cat "${sources[@]}" - <<'SWIFT' | xcrun swift -swift-version 6 -warnings-as-errors - "$directory"
+let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+do {
+    for revision in [ReferenceManual.original, .inserted, .duplicated, .deleted] {
+        let file = directory.appendingPathComponent(revision.rawValue + ".pdf")
+        try ReferenceManual.pdf(revision).write(to: file, options: .withoutOverwriting)
+    }
+} catch {
+    FileHandle.standardError.write(Data("Could not write rehearsal PDFs.\n".utf8))
+    exit(1)
+}
+SWIFT
+printf '%s\n' "$directory"
+trap - EXIT
