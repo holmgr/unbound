@@ -24,6 +24,42 @@ private let address = "https://manuals.example.com/current"
 }
 
 @Test(.readerFixture) @MainActor
+func closingTheLibraryRechecksAnUpdateThatExpiredBehindIt() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(304, headers: ["Cache-Control": "no-store"]),
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate"],
+                body: ReferenceManual.pdf(.inserted)),
+        ], policy: "public")
+    defer { fixture.close() }
+    fixture.clock.withLock { $0 = Date() }
+    let original = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    try #require(reader.savedOnline != nil)
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    _ = try await client.check(original.document, permit: peer.permit())
+    try await recheckUntil { !reader.isOpening }
+    let fresh = try #require(reader.savedUpdate)
+    try #require(fresh.offlineLifetime == 30)
+
+    fixture.clock.withLock { $0?.addTimeInterval(30) }
+    try #require(reader.dismissLibrary(panel))
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+    try await recheckUntil { !reader.isOpening }
+    #expect(reader.savedUpdate?.id == fresh.id && reader.savedUpdate?.reuse == .connectionRequired)
+    #expect(reader.acceptSavedUpdate(fresh) == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+}
+
+@Test(.readerFixture) @MainActor
 func readerReinspectionKeepsTheLibraryFileRemovalActionAvailable() async throws {
     let fixture = try await SavedReader(
         [.init(304, headers: ["Cache-Control": "no-store"])], policy: "public")

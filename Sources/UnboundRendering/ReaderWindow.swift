@@ -90,6 +90,9 @@ public final class ReaderWindow: ReadingSurface {
             (try? session.permit()) != nil
         else { return false }
         storage.clear()
+        // A peer can offer an update while the Library covers the reader.
+        // Its availability timer starts only when the review becomes visible.
+        if savedUpdate?.offlineLifetime == 0 { reinspectSavedAvailability() }
         libraryID = nil
         return true
     }
