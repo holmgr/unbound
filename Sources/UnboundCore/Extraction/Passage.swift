@@ -34,6 +34,9 @@ public struct Passage: Codable, Equatable, Sendable {
         let section: String?
         let before: String?
         let after: String?
+        // Legacy excerpts do not record whether their text was a heading.
+        let beforeIsHeading: Bool?
+        let afterIsHeading: Bool?
 
         enum Agreement {
             case contextual, compatible, conflict
@@ -55,6 +58,12 @@ public struct Passage: Codable, Equatable, Sendable {
             // as ordinary text, the same label is not an independent neighboring paragraph.
             func independent(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
                 guard let block, !block.isHeading else { return false }
+                // The new typography cannot prove the old role. For legacy
+                // passages only a predecessor with no section is known to be
+                // independent, since any preceding heading sets the section.
+                let wasHeading = side == .before ? beforeIsHeading : afterIsHeading
+                guard wasHeading == false || (wasHeading == nil && side == .before && section == nil)
+                else { return false }
                 guard let heading = section ?? other.section else { return true }
                 // A saved section at the limit may be only a prefix. A full preceding
                 // excerpt could be the same heading's suffix, even with no overlap.
@@ -102,7 +111,9 @@ extension ReadingPage {
             quote: value.substring(with: window), offset: offset - window.location,
             section: blocks[...i].last(where: \.isHeading)?.sectionLabel,
             before: i > 0 ? Neighbor.before.excerpt(blocks[i - 1].text) : nil,
-            after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil)
+            after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil,
+            beforeIsHeading: i > 0 ? blocks[i - 1].isHeading : nil,
+            afterIsHeading: i + 1 < blocks.count ? blocks[i + 1].isHeading : nil)
         return Passage(position: position, block: block.id, bounds: box, context: context)
     }
 }

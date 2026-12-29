@@ -16,8 +16,8 @@ private func quay(
     return page
 }
 
-private func beforeNextHeading(_ instruction: String) -> ProofPage {
-    var page = quay(nil, before: instruction, after: nil)
+private func beforeNextHeading(_ instruction: String, section: String? = nil) -> ProofPage {
+    var page = quay(section, before: instruction, after: nil)
     page.line("Next observation", y: 500, size: 18, face: .heading)
     return page
 }
@@ -25,14 +25,15 @@ private func beforeNextHeading(_ instruction: String) -> ProofPage {
 // Equal-length headings and paragraphs keep the quote at the same offset.
 private enum Conflict: CaseIterable, Sendable {
     case heading, neighbors, repeatedHeading, removedSection, precedingHeading, followingHeading
-    case beforeOnly, afterOnly
+    case restyledFollowing, restyledInSection, beforeOnly, afterOnly
 
     var intended: ProofPage {
         switch self {
         case .heading, .neighbors: quay("North quay")
         case .repeatedHeading, .removedSection: quay("North quay", after: nil)
         case .precedingHeading: quay("North quay", before: nil)
-        case .followingHeading: beforeNextHeading("Inspect the dial.")
+        case .followingHeading, .restyledFollowing: beforeNextHeading("Inspect the dial.")
+        case .restyledInSection: beforeNextHeading("Inspect the dial.", section: "North quay")
         case .beforeOnly: quay(nil, after: nil)
         case .afterOnly: quay(nil, before: nil)
         }
@@ -44,7 +45,8 @@ private enum Conflict: CaseIterable, Sendable {
         case .neighbors: quay("North quay", before: "Inspect the mast.", after: "Secure the line.")
         case .repeatedHeading, .removedSection: quay("North quay", before: "Inspect the mast.", after: nil)
         case .precedingHeading: quay("North quay", before: nil, after: "Secure the line.")
-        case .followingHeading: beforeNextHeading("Inspect the mast.")
+        case .followingHeading, .restyledFollowing: beforeNextHeading("Inspect the mast.")
+        case .restyledInSection: beforeNextHeading("Inspect the mast.", section: "North quay")
         case .beforeOnly: quay(nil, before: "Inspect the mast.", after: nil)
         case .afterOnly: quay(nil, before: nil, after: "Secure the line.")
         }
@@ -52,9 +54,9 @@ private enum Conflict: CaseIterable, Sendable {
 
     var point: SourcePosition {
         switch self {
-        case .heading, .neighbors, .repeatedHeading, .removedSection: firstPoint
+        case .heading, .neighbors, .repeatedHeading, .removedSection, .restyledInSection: firstPoint
         case .precedingHeading: SourcePosition(page: 0, offset: 18)
-        case .beforeOnly, .followingHeading: SourcePosition(page: 0, offset: 25)
+        case .beforeOnly, .followingHeading, .restyledFollowing: SourcePosition(page: 0, offset: 25)
         case .afterOnly: SourcePosition(page: 0, offset: 7)
         }
     }
@@ -65,12 +67,16 @@ private enum Conflict: CaseIterable, Sendable {
         switch self {
         case .repeatedHeading: removed = quay("North quay", after: nil, includeQuote: false)
         case .precedingHeading: removed = quay("North quay", before: nil, includeQuote: false)
+        case .restyledFollowing, .restyledInSection:
+            let heading = self == .restyledInSection ? "North quay" : nil
+            let restyled = quay(heading, before: "Inspect the mast.", after: "Next observation")
+            return SyntheticPDF.render([restyled])
         default: return SyntheticPDF.render([survivor])
         }
         return SyntheticPDF.render([removed, survivor])
     }
     var recovery: PassageMatch {
-        let uniqueSection = self == .neighbors || self == .removedSection
+        let uniqueSection = self == .neighbors || self == .removedSection || self == .restyledInSection
         return .missing(section: uniqueSection ? SourcePosition(page: 0, offset: 0) : nil)
     }
 }
@@ -90,9 +96,9 @@ private func aSoleSurvivingQuoteMustNotContradictTheSavedPassage(conflict: Confl
     try #require(saved.quote == "Record the water level at noon." && saved.quote == other.quote)
     switch conflict {
     case .heading: try #require(saved.section == "North quay" && other.section == "South quay")
-    case .neighbors, .repeatedHeading, .removedSection, .precedingHeading:
+    case .neighbors, .repeatedHeading, .removedSection, .precedingHeading, .restyledInSection:
         try #require(saved.section == "North quay" && other.section == saved.section)
-    case .beforeOnly, .afterOnly, .followingHeading:
+    case .beforeOnly, .afterOnly, .followingHeading, .restyledFollowing:
         try #require(saved.section == nil && other.section == nil)
     }
     #expect(try await original.resolve(saved) == .exact(conflict.point))
@@ -518,4 +524,106 @@ func repeatedQuotesCannotMakeContradictoryCopiesIntoRecoveryChoices() async thro
     let partial = quay("North quay", after: "Secure the line.")
     let mixed = SourcePDF(data: SyntheticPDF.render([other, partial]), permit: permit)
     #expect(try await mixed.resolve(saved) == .ambiguous([SourcePosition(page: 1, offset: 36)]))
+}
+
+@Test @MainActor
+func aRestyledPrecedingHeadingCannotConfirmAnotherHeading() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    func source(restyled: Bool, instruction: String) -> SourcePDF {
+        var page = ProofPage()
+        if restyled {
+            page.line("Earlier observations", y: 680)
+        } else {
+            page.line("Earlier observations", y: 680, size: 24, face: .heading)
+        }
+        page.line("Daily observations", y: 580, size: 18, face: .heading)
+        page.line(instruction, y: 500)
+        page.line("Leave the gauge in its original position.", y: 420)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let original = source(restyled: false, instruction: "Inspect the dial.")
+    let intended = try await original.readingPage(at: 0)
+    let point = try #require(intended.blocks.first { $0.text == "Daily observations" }?.id)
+    try #require(intended.blocks.first?.kind == .title)
+    let stored = try JSONEncoder().encode(intended.passage(at: point))
+    let saved = try JSONDecoder().decode(Passage.self, from: stored)
+    try #require(saved.section == "Daily observations")
+    let unchanged = source(restyled: true, instruction: "Inspect the dial.")
+    #expect(try await unchanged.resolve(saved) == .exact(point))
+    let conflicting = source(restyled: true, instruction: "Inspect the mast.")
+    #expect(try await conflicting.resolve(saved) == .missing(section: point))
+}
+
+@Test @MainActor
+func legacyPassagesDoNotInferTheOldHeadingRoleFromTheNewDocument() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let stored = Data(
+        """
+        {"position":{"page":0,"offset":18},"block":{"page":0,"offset":18},
+         "context":{"quote":"Record the water level at noon.","offset":0,
+                    "before":"Inspect the dial.","after":"Next observation"}}
+        """.utf8)
+    let legacy = try JSONDecoder().decode(Passage.self, from: stored)
+    let point = legacy.position
+    func source(_ instruction: String, _ following: String) -> SourcePDF {
+        let page = quay(nil, before: instruction, after: following)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let original = source("Inspect the dial.", "Next observation")
+    let changed = source("Inspect the mast.", "Next observation")
+    let after = source("Inspect the dial.", "Close the cover.")
+    #expect(try await original.resolve(legacy) == .exact(point))
+    // With no section, a preceding block cannot have been a heading.
+    #expect(try await after.resolve(legacy) == .exact(point))
+    #expect(try await changed.resolve(legacy) == .missing(section: nil))
+
+    // A newly captured independent body paragraph can still support this move.
+    let fresh = try await original.readingPage(at: 0).passage(at: point)
+    let decoded = try JSONDecoder().decode(Passage.self, from: JSONEncoder().encode(fresh))
+    #expect(try await changed.resolve(decoded) == .exact(point))
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection) async throws {
+    let conflict = Conflict.restyledFollowing
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let owner = StorageOwner()
+    let store = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let writer = WindowSession(scope: scope, authenticator: owner)
+    defer { writer.close() }
+    if scope == .protected { try await writer.unlock() }
+    let permit = try writer.permit()
+    let link = try await store.startLink(
+        PublisherURL("https://manuals.example.com/quays"), response: dates.response("public"), permit: permit)
+    try await store.append(conflict.original, to: link.ticket)
+    let first = try await store.finishLink(link).item
+    try await writer.openSaved(first.id, from: store)
+    try await writer.showPage(0, at: conflict.point)
+    try await store.save(writer.captureProgress(.focusedNavigation))
+    let bookmark = try await writer.addBookmark(in: store)
+    let attempt = try await store.prepareRefresh(first.id, permit: permit)
+    let transfer = try await store.startResponse(attempt, response: dates.response("public", etag: "\"b\""))
+    try await store.append(conflict.update, to: transfer.ticket)
+    _ = try await store.finishResponse(transfer)
+    writer.close()
+
+    let cold = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let reader = WindowSession(scope: scope, id: writer.id, authenticator: owner)
+    defer { reader.close() }
+    if scope == .protected { try await reader.unlock() }
+    let review = try #require(try await reader.reviewSavedUpdate(first.id, in: cold, restoring: true))
+    try #require(review.hasTextContext)
+    let result = try await reader.acceptSavedUpdate(review)
+    #expect(result == .needsChoice(conflict.recovery))
+    try #require(try await cold.item(first.id, permit: reader.permit()).revision == first.revision)
+    #expect(try await reader.acceptSavedUpdate(review, resolution: .beginning) == .displayed(review.id))
+    let mark = try #require(try await reader.bookmarks(in: cold).first)
+    try #require(mark.id == bookmark.id && mark.position == conflict.point)
+    #expect(try await reader.visit(mark, in: cold) == .needsChoice(conflict.recovery))
 }

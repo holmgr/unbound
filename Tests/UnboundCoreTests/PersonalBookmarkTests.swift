@@ -109,6 +109,13 @@ func personalBookmarksDiscardTheQuoteButKeepTheReadersLocationOnWithdrawal(polic
     _ = try await p.store.validateFixture(attempt, dates: p.dates, headers: ["Cache-Control": policy])
     let kept = try await p.reader.bookmarks(in: p.store)
     #expect(kept.count == 1 && kept.first?.id == saved.id && kept.first?.position == saved.position)
+    let filesOnDisk = await p.store.files
+    try CatalogDatabase.transaction(filesOnDisk, .read, permit: p.permit) { db in
+        let progress = try #require(try db.document(p.first.id).history?.focused[p.first.revision])
+        let mark = try #require(try db.storedBookmarks(p.first.id)?.entries.first)
+        #expect(progress.passage == progress.passage.coordinatesOnly())
+        #expect(mark.passage == mark.passage.coordinatesOnly())
+    }
     try await p.reader.showPage(3)
     if policy == "no-store" {
         await #expect(throws: ReadingError.restricted) { try await p.reader.addBookmark(in: p.store) }
