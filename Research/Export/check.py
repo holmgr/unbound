@@ -14,11 +14,12 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 # Narrower fixture access than a normal process. No Powerbox or App Sandbox claim.
-POLICY = """(version 1)
+SYSTEM = """(version 1)
 (deny default (with no-log))
 (import "system.sb")
 (deny network* (with no-log))
-(allow process-exec file-read* file-map-executable (literal (param "TOOL")))
+(allow process-exec file-read* file-map-executable (literal (param "TOOL")))"""
+POLICY = SYSTEM + """
 (allow file-read* file-write* (literal (param "BODY")) (literal (param "STAGE")))
 (allow file-read* file-write* (literal (param "FILE")))"""
 
@@ -220,9 +221,16 @@ def run():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as build:
         tool = Path(build).resolve() / "Probe"
-        command = ["xcrun", "swiftc", "-swift-version", "6", "-target", "arm64-apple-macosx14.0",
-                   "-warnings-as-errors", "-parse-as-library", HERE / "Probe.swift", "-o", tool]
-        require(subprocess.run(command, capture_output=True, timeout=120).returncode == 0, "build")
+        flags = ["xcrun", "swiftc", "-swift-version", "6", "-target", "arm64-apple-macosx14.0",
+                 "-warnings-as-errors", "-parse-as-library"]
+        checks = tool.with_name("PanelChecks")
+        for binary, files in [(checks, ["Panel.swift", "PanelChecks.swift"]), (tool, ["Probe.swift"])]:
+            command = [*flags, *(HERE / file for file in files), "-o", binary]
+            require(subprocess.run(command, capture_output=True, timeout=120).returncode == 0, "build")
+        result = subprocess.run(["/usr/bin/sandbox-exec", "-D", f"TOOL={checks}", "-p", SYSTEM, checks],
+                                env={"HOME": build, "TMPDIR": build}, cwd=build, capture_output=True, timeout=5)
+        require(result.returncode == 0, "panel URL restrictions")
+        print("PASS panel build and URL restrictions (no interaction)")
         trial(tool, "prior", b"verified")
         trial(tool, "current", b"verified")
         for case in ("existing", "case", "late", "alias", "source"):
