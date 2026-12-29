@@ -161,6 +161,14 @@ func offlineReviewOffersSeparateUpdateAndRollbackActionsUntilADecision(scope: Pr
     await #expect(throws: ReadingError.stale) { try await reader.acceptSavedUpdate(current) }
     let status = try await p.store.item(id, permit: p.permit)
     #expect(status.revision == p.first.revision && status.publisher == pending.id)
+    let remaining = try #require(try await reader.revisionChoices(in: p.store).first)
+    #expect(remaining.id == pending.id && remaining.isDeferred)
+    try await p.manager.openSaved(id, from: p.store)
+    #expect(try await p.manager.revisionChoices(in: p.store).first?.isDeferred == false)
+    _ = try await p.store.refreshManual(
+        id, .duplicated, response: p.dates.response("public", etag: "\"d\""), permit: p.permit)
+    let superseding = try #require(try await reader.revisionChoices(in: p.store).first)
+    #expect(superseding.id != pending.id && !superseding.isDeferred)
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
@@ -176,6 +184,8 @@ func offlineReviewKeepsThePublisherAndWaitsForConsentWhenTheDefaultExpires(scope
     defer { server.stop() }
     let client = LinkedLibrary(store: p.store, route: server.route)
     #expect(try await client.check(id, permit: p.permit) == .onlineOnly)
+    let online = try #require(try await p.reader.reviewOnlineUpdate(id, in: p.store))
+    try await p.reader.later(online)
     p.reader.close()
     let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
     let reader = WindowSession(scope: scope, id: p.reader.id, authenticator: p.owner)
@@ -197,6 +207,8 @@ func offlineReviewKeepsThePublisherAndWaitsForConsentWhenTheDefaultExpires(scope
     let selected = try await cold.item(id, permit: reader.permit())
     #expect(
         selected.revision == p.first.revision && selected.hasOnlineUpdate && selected.publisher == change.id)
+    #expect(try await reader.reviewOnlineUpdate(id, in: cold)?.isDeferred == true)
+    #expect(try await p.manager.reviewOnlineUpdate(id, in: p.store)?.isDeferred == false)
     #expect(server.requests.count == 1)
 }
 

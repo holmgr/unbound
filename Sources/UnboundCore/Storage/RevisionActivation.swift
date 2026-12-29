@@ -216,7 +216,9 @@ extension LibraryStore {
                 document.previousDefaults = previous
             }
             document.defaultRevision = target.id
-            document.deferred?[context.window] = nil
+            // Going back changes the default without deciding when to view
+            // a separate publisher update, including an online-only change.
+            if change.choice.action == .viewUpdate { document.deferred?[context.window] = nil }
             try db.save(document)
             try db.follow(edit)
             if document.revisions.values.count(where: { $0.body != nil }) > 3 {

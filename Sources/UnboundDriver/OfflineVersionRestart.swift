@@ -12,11 +12,15 @@ enum OfflineVersionRestart {
         case validation = "no-cache"
     }
 
-    static func worker(_ phase: ColdRestart.Phase, profile: URL) async throws {
+    private static func windowID(in profile: URL) throws -> UUID {
         guard let id = UUID(uuidString: String(profile.lastPathComponent.dropFirst("unbound-".count)))
         else { throw InputError.profileFailure }
+        return id
+    }
+
+    static func worker(_ phase: ColdRestart.Phase, profile: URL) async throws {
         let online = WindowSession(scope: .ordinary)
-        let deferred = WindowSession(scope: .ordinary, id: id)
+        let deferred = WindowSession(scope: .ordinary, id: try windowID(in: profile))
         defer {
             online.close()
             deferred.close()
@@ -116,9 +120,16 @@ enum OfflineVersionRestart {
                 try session.originalBytes(for: status.revision) == ReferenceManual.pdf(.original)
             else { throw InputError.profileFailure }
             if policy == .validation {
+                let sameWindow = WindowSession(
+                    scope: .ordinary, id: try windowID(in: root.deletingLastPathComponent()))
+                defer { sameWindow.close() }
                 guard let update = try await session.revisionChoices(in: store).first,
                     update.action == .viewUpdate, update.id == status.publisher,
-                    update.reuse == .connectionRequired
+                    update.reuse == .connectionRequired, !update.isDeferred,
+                    try await sameWindow.openSaved(id, from: store, restoring: true).revision
+                        == status.revision,
+                    let pending = try await sameWindow.revisionChoices(in: store).first,
+                    pending.id == update.id, pending.isDeferred
                 else { throw InputError.profileFailure }
             }
         }
