@@ -587,8 +587,10 @@ func legacyPassagesDoNotInferTheOldHeadingRoleFromTheNewDocument() async throws 
     #expect(try await changed.resolve(decoded) == .exact(point))
 }
 
-@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
-func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection) async throws {
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection, followingHeading: Bool)
+    async throws
+{
     let conflict = Conflict.restyledFollowing
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -601,7 +603,11 @@ func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection) asy
     let permit = try writer.permit()
     let link = try await store.startLink(
         PublisherURL("https://manuals.example.com/quays"), response: dates.response("public"), permit: permit)
-    try await store.append(conflict.original, to: link.ticket)
+    let original =
+        followingHeading
+        ? conflict.original
+        : SyntheticPDF.render([quay(nil, after: "Next observation"), conflict.survivor])
+    try await store.append(original, to: link.ticket)
     let first = try await store.finishLink(link).item
     try await writer.openSaved(first.id, from: store)
     try await writer.showPage(0, at: conflict.point)
@@ -620,12 +626,24 @@ func coldUpdatesAndBookmarksKeepTheOriginalParagraphRoles(scope: Protection) asy
     let review = try #require(try await reader.reviewSavedUpdate(first.id, in: cold, restoring: true))
     try #require(review.hasTextContext)
     let result = try await reader.acceptSavedUpdate(review)
-    #expect(result == .needsChoice(conflict.recovery))
-    try #require(try await cold.item(first.id, permit: reader.permit()).revision == first.revision)
-    #expect(try await reader.acceptSavedUpdate(review, resolution: .beginning) == .displayed(review.id))
+    if followingHeading {
+        #expect(result == .needsChoice(conflict.recovery))
+        try #require(try await cold.item(first.id, permit: reader.permit()).revision == first.revision)
+        #expect(try await reader.acceptSavedUpdate(review, resolution: .beginning) == .displayed(review.id))
+    } else {
+        try #require(result == .displayed(review.id))
+        #expect(try reader.perform(.read).anchor == conflict.point)
+        try await reader.showPage(0)
+    }
     let mark = try #require(try await reader.bookmarks(in: cold).first)
     try #require(mark.id == bookmark.id && mark.position == conflict.point)
-    #expect(try await reader.visit(mark, in: cold) == .needsChoice(conflict.recovery))
+    let visit = try await reader.visit(mark, in: cold)
+    if followingHeading {
+        #expect(visit == .needsChoice(conflict.recovery))
+    } else {
+        #expect(visit == .displayed)
+        #expect(try reader.perform(.read).anchor == conflict.point)
+    }
 }
 
 @Test @MainActor

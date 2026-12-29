@@ -99,9 +99,14 @@ func personalBookmarksMergeTwoWindowsAndRejectForeignAndStaleActions(scope: Prot
     #expect(try await p.store.recover(permit: p.permit).interrupted == 0)
 }
 
-@Test(.libraryFixture, arguments: ["no-store", "no-cache", "must-revalidate"]) @MainActor
-func personalBookmarksDiscardTheQuoteButKeepTheReadersLocationOnWithdrawal(policy: String) async throws {
-    let p = try await HistoryLibrary()
+@Test(
+    .libraryFixture, arguments: ["no-store", "no-cache", "must-revalidate"],
+    [Protection.ordinary, .protected])
+@MainActor
+func personalBookmarksDiscardTheQuoteButKeepTheReadersLocationOnWithdrawal(policy: String, scope: Protection)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
     defer { p.close() }
     let saved = try await p.reader.addBookmark(in: p.store)
     let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.permit)
