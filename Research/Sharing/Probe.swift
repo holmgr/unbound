@@ -197,8 +197,9 @@ private func probe(_ name: String, directory: URL) throws -> String {
             return "\(types) select none none 0 \(loads.withLock { $0 })"
         }
         progress = provider.loadObject(ofClass: URL.self) { url, error in
-            let review = error == nil && url?.scheme == "https" && url?.host != nil
-            result.withLock { $0 = (review ? "review" : "reject") + " none none 0" }
+            // This study neither validates publisher eligibility nor contacts the host.
+            let candidate = error == nil && url?.scheme == "https" && url?.host != nil
+            result.withLock { $0 = (candidate ? "unvalidatedCandidate" : "reject") + " none none 0" }
             done.signal()
         }
     } else if name == "in-place" || name == "fallback" {
