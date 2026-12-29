@@ -54,7 +54,7 @@ printf '%s' '{"version":1,"steps":[{"command":"read","expect":{"error":"empty"}}
 
 ## Record each attempt
 
-Use one row per trial. Keep observations anonymous and categorical. Record a defect reference for a failure and link the retest to the original row. Leave missing evidence pending.
+Use one row per trial. Keep observations anonymous and categorical. Record a defect reference for a failure and link the retest to the original row. Leave missing evidence pending. Use the same setup ID in the [owner trial register](../progress/issue-22.md#trial-register). Use the [Library rehearsal](library-rehearsal.md) for controlled partial failures.
 
 | Trial / task / variant | Revision and environment | Result and last completed step | Safe to disconnect? / edition identified? / recovery found? | Wrong turn / intervention / retest |
 | --- | --- | --- | --- | --- |
