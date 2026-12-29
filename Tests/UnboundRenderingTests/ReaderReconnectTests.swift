@@ -757,6 +757,73 @@ func offlineReviewWithdrawsAnEvictedOrRestrictedCopyWhenAPeerChangesTheCatalog(
     #expect(reader.display.reading == nil && fixture.server.requests.count == (evict ? 3 : 4))
 }
 
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerReconnectKeepsTheFailedUpdateBesideAnOfflineVersionThroughScheduleChanges(
+    scope: Protection, evict: Bool
+) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+            .init(
+                200, headers: ["Cache-Control": "no-cache", "ETag": "\"c\""],
+                body: ReferenceManual.pdf(.deleted)),
+            .init(404),
+            .init(304, headers: ["Cache-Control": "no-cache"]),
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let first = try await fixture.expireDefault(online: false)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let permit = try peer.permit()
+    _ = try await client.check(first.document, permit: permit)
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let update = try #require(reader.savedUpdate)
+    try #require(update.reuse == .connectionRequired && update.previousVersion?.id == first.revision)
+    try await #require(reader.acceptSavedUpdate(update)).value
+    try #require(reader.savedChange == .choose(.missing(section: nil)) && fixture.server.requests.count == 3)
+    try await #require(reader.acceptSavedUpdate(update, resolution: .beginning)).value
+    try #require(reader.problem == .publisher(.missing) && fixture.server.requests.count == 4)
+    try #require(fixture.server.requests.last?.fields["if-none-match"] == "\"c\"")
+
+    let routes = fixture.server.activity.routed
+    for preference in [UpdatePreference.automatic, .manualOnly] {
+        let prior = try #require(reader.savedUpdate)
+        let previous = try #require(prior.previousVersion)
+        try await store.setUpdates(preference, for: first.document, permit: permit)
+        try await finishReinspection(reader)
+        let current = try #require(reader.savedUpdate)
+        let alternative = try #require(current.previousVersion)
+        #expect(current.id == update.id && current.reuse == .connectionRequired)
+        #expect(alternative.id == first.revision && alternative.isPreviousVersion)
+        #expect(current.inspection != prior.inspection && reader.acceptSavedUpdate(prior) == nil)
+        #expect(alternative.inspection != previous.inspection && reader.acceptSavedUpdate(previous) == nil)
+        #expect(reader.problem == .publisher(.missing))
+        #expect(reader.savedChange == .available && !reader.canRetry && reader.display.reading == nil)
+        #expect(fixture.server.activity.routed == routes && fixture.server.requests.count == 4)
+    }
+
+    let current = try #require(reader.savedUpdate)
+    if evict {
+        let usage = try await store.downloadUsage(permit: permit)
+        let limit = try #require(DownloadLimit(bytes: (usage.bytes ?? 0) - 1))
+        try await peer.setDownloadLimit(limit, reviewing: usage)
+    } else {
+        // A successful validation can leave both choices unchanged.
+        try #require(try await client.check(first.document, permit: permit) == .unchanged)
+    }
+    try await finishReinspection(reader)
+    #expect(reader.problem == .publisher(.changed) && reader.acceptSavedUpdate(current) == nil)
+    #expect(reader.savedUpdate?.id == update.id)
+    #expect(reader.savedUpdate?.previousVersion?.id == (evict ? nil : first.revision))
+    #expect(reader.display.reading == nil && fixture.server.requests.count == (evict ? 4 : 5))
+}
+
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], [LinkRemoval.Action.download, .link])
 @MainActor
 func readerReinspectionCannotRestoreWithdrawnChoices(

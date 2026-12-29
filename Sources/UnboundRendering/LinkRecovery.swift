@@ -18,6 +18,7 @@ struct LinkRecovery {
         let reuse: Reuse
         let generation: UUID
         let previous: UUID
+        let update: UUID?
         let online: Bool
         let attempt: Date
         let failure: CheckFailure
@@ -174,8 +175,9 @@ extension ReaderRequest {
         }
         let review = try await session.reviewSavedUpdate(
             document, in: store, restoring: restoring, includingPrevious: true)
+        let previous = review?.isPreviousVersion == true ? review?.id : review?.previousVersion?.id
         // Preserve the publisher error when there is no offline alternative.
-        if connectionFailure != nil, review?.isPreviousVersion != true, review?.previousVersion == nil {
+        if connectionFailure != nil, previous == nil {
             if review != nil { session.cancelOpen() }
             return nil
         }
@@ -189,29 +191,35 @@ extension ReaderRequest {
         }
         let host = try await store.publisherTarget(document, permit: permit).host
         target.revision = offer.displayedRevision
+        // An offline copy can be offered alone or alongside a restricted update.
+        // Retain feedback only while both choices still describe the same request.
+        let online = offer.isPreviousVersion ? try await session.reviewOnlineUpdate(document, in: store) : nil
+        let update = offer.isPreviousVersion ? nil : offer.id
+        if let connectionFailure, let previous,
+            let item = try? await store.item(document, permit: permit, restoring: window),
+            item.revision == offer.displayedRevision, let failure = item.lastFailure
+        {
+            feedback = LinkRecovery.FailedReconnect(
+                problem: connectionFailure, revision: item.revision, reuse: item.reuse,
+                generation: offer.downloadGeneration, previous: previous, update: update,
+                online: online != nil, attempt: item.lastAttempt, failure: failure)
+        } else if feedback?.revision != offer.displayedRevision
+            || feedback?.generation != offer.downloadGeneration
+            || feedback?.previous != previous || feedback?.update != update
+            || feedback?.online != (online != nil)
+        {
+            feedback = nil
+        }
+        let problem = connectionFailure ?? feedback?.problem
         if offer.isPreviousVersion {
-            let online = try await session.reviewOnlineUpdate(document, in: store)
-            if let connectionFailure,
-                let item = try? await store.item(document, permit: permit, restoring: window),
-                let failure = item.lastFailure
-            {
-                feedback = LinkRecovery.FailedReconnect(
-                    problem: connectionFailure, revision: item.revision, reuse: item.reuse,
-                    generation: offer.downloadGeneration, previous: offer.id, online: online != nil,
-                    attempt: item.lastAttempt, failure: failure)
-            } else if feedback?.generation != offer.downloadGeneration || feedback?.previous != offer.id
-                || feedback?.online != (online != nil)
-            {
-                feedback = nil
-            }
             return LinkRecovery(
-                problem: .publisher(connectionFailure ?? feedback?.problem ?? .restricted),
+                problem: .publisher(problem ?? .restricted),
                 retry: .linked(target, access: .reconnect),
                 host: host, offer: offer, online: online, notice: .available, failedReconnect: feedback)
         }
         return LinkRecovery(
-            problem: .publisher(connectionFailure ?? .changed),
+            problem: .publisher(problem ?? .changed),
             retry: .linked(target),
-            host: host, offer: offer, notice: connectionFailure == nil ? notice : .available)
+            host: host, offer: offer, notice: problem == nil ? notice : .available, failedReconnect: feedback)
     }
 }
