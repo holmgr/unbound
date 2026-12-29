@@ -1,7 +1,8 @@
 import AppKit
-import UnboundRendering
+import UnboundCore
 
 @testable import UnboundFixtures
+@testable import UnboundRendering
 
 extension Rehearsal {
     // Stay inside this unordered window. Never send input to the desktop.
@@ -19,15 +20,56 @@ extension Rehearsal {
         return nil
     }
 
-    private func press(_ id: String) throws {
+    private func press(_ id: String, line: Int = #line) throws {
         guard let button = element(id), button.accessibilityRole?() == .button,
             button.accessibilityPerformPress?() == true
-        else { throw Failure.action }
+        else { throw Failure.action(line) }
     }
 
     private func value(_ id: String) -> String? {
         let value: Any? = element(id)?.accessibilityValue?()
         return value as? String
+    }
+
+    enum Interruption: CaseIterable { case lastRowRemoved, forget, manage, storage, resume, enterLink }
+
+    func checkIsolation(_ action: Interruption) async throws {
+        guard let recent = reader.library.recents.first else { throw Failure.startup }
+        try await wait { self.element("resume.all") != nil }
+        switch action {
+        case .lastRowRemoved:
+            // Bypass the host's UI restriction using a second ordinary session.
+            guard let store = reader.library.store else { throw Failure.startup }
+            let peer = WindowSession(scope: .ordinary)
+            defer { peer.close() }
+            try await peer.confirmRemoval(peer.reviewLocalRemoval(recent.id, in: store))
+        case .forget:
+            guard reader.requestRemoval(recent.id) != nil else { throw Failure.action(#line) }
+        case .manage, .storage:
+            try press("resume.all")
+            try await wait { self.element("library.storage") != nil }
+            if action == .storage {
+                try press("library.storage")
+            } else {
+                guard case .link(let link) = recent, let token = reader.libraryID,
+                    reader.manageLink(link, from: token) != nil
+                else { throw Failure.action(#line) }
+            }
+        case .resume: try press("resume.file.0")
+        case .enterLink:
+            guard reader.enterLink() != nil else { throw Failure.action(#line) }
+        }
+        let entry = [
+            "welcome.open", "welcome.link", "library.open", "library.link", "open.choose", "open.relink",
+            "link.instructions",
+        ]
+        func exposed() -> Bool { entry.contains { element($0) != nil } }
+        try await wait {
+            exposed() || (self.element("rehearsal.ended") != nil && self.reader.session.isClosed)
+        }
+        guard !exposed(), !reader.canPresentFilePanel, !reader.canEnterLink, !reader.canReceiveDrop,
+            window.attachedSheet == nil, !window.isVisible, server.requests.count == 1
+        else { throw Failure.externalEntry }
     }
 
     func check(inLibrary: Bool) async throws {
@@ -48,7 +90,7 @@ extension Rehearsal {
         func acceptsDrop(_ view: NSView) -> Bool {
             !view.registeredDraggedTypes.isEmpty || view.subviews.contains { acceptsDrop($0) }
         }
-        guard let content = window.contentView, !acceptsDrop(content) else { throw Failure.action }
+        guard let content = window.contentView, !acceptsDrop(content) else { throw Failure.action(#line) }
 
         if inLibrary {
             try press("resume.all")
@@ -73,7 +115,7 @@ extension Rehearsal {
             let index = menu.items.firstIndex(where: {
                 $0.keyEquivalent == "r" && $0.keyEquivalentModifierMask == [.command, .shift]
             })
-        else { throw Failure.action }
+        else { throw Failure.action(#line) }
         menu.performActionForItem(at: index)
         guard !menu.items[index].isEnabled, window.firstResponder === responder, listing.count(.all) == nil,
             element(retry) != nil

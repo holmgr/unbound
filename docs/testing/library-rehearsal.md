@@ -10,7 +10,7 @@ From the checkout with the [pinned Xcode](../../TESTING.md#bootstrap), run
 scripts/rehearse-library --check
 ```
 
-The [launcher](../../scripts/rehearse-library) builds Debug test dependencies and links a temporary [host](../../Tests/Rehearsal/Library/Rehearsal.swift) outside the app, driver and test targets. The [check](../../Tests/Rehearsal/Library/Check.swift) runs four fresh trials without showing a window, taking the desktop lock, capturing the screen or sending live input. It checks accessibility values, performs the repair and activates the scene’s Try Again button. The host has a 45-second limit after compilation. A pass leaves speech, keyboard delivery and live focus unverified.
+The [launcher](../../scripts/rehearse-library) builds Debug test dependencies and links a temporary [host](../../Tests/Rehearsal/Library/Rehearsal.swift) outside the app, driver and test targets. The [check](../../Tests/Rehearsal/Library/Check.swift) runs four recovery trials and six isolation checks without showing a window, taking the desktop lock, capturing the screen or sending live input. It checks accessibility values, performs the repair and activates the scene’s Try Again button. The host has a 45-second limit after compilation. A pass leaves speech, keyboard delivery and live focus unverified.
 
 ## Run four owner trials
 
@@ -22,6 +22,8 @@ scripts/rehearse-library --manual linked
 ```
 
 Run **each command twice**, once for Continue Reading and once for Library. The argument names the unavailable source.
+
+Stay in the two listings. Opening a document, starting Forget or Manage, entering Storage or starting URL entry ends the trial. A change to the seeded collection also ends it. If you see “Rehearsal ended”, close the window and restart the trial.
 
 | Argument | Missing source | What remains accessible |
 | --- | --- | --- |

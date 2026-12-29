@@ -8,7 +8,9 @@ import os
 @testable import UnboundViews
 
 enum Failure: Error {
-    case startup, partial, prematureRefresh, action, restored
+    case startup, partial, prematureRefresh
+    case action(Int)
+    case restored, externalEntry
     case timeout(Int)
 }
 
@@ -17,12 +19,37 @@ enum Failure: Error {
 private struct FixtureScene: View {
     let reader: ReaderWindow
     let checking: Bool
+    let source: LibrarySource
+    let local: UUID
+    let linked: UUID
+
+    // Keep only the seeded collection, with at most the intended failure.
+    // Removing the last row would otherwise expose the empty window's Open buttons.
+    private var inTrial: Bool {
+        guard !reader.session.isClosed, !reader.isOpening, reader.display.reading == nil,
+            reader.linkDraft == nil, reader.problem == nil, reader.recovery.state == .clear,
+            reader.removal.prompt == nil, reader.management.id == nil, reader.storage.id == nil
+        else { return false }
+        let listing = reader.library
+        if listing.isLoading { return true }
+        return (listing.filesUnavailable ? source == .local : listing.localItems.map(\.id) == [local])
+            && (listing.linksUnavailable ? source == .linked : listing.linkedItems.map(\.id) == [linked])
+    }
 
     var body: some View {
-        ReaderScene(reader: reader)
-            .environment(\.usesWindowToolbar, reader.libraryID == nil)
-            .transformEnvironment(\.accessibilityEnabled) { if checking { $0 = true } }
-            .frame(minWidth: 480, minHeight: 420)
+        Group {
+            if inTrial {
+                ReaderScene(reader: reader)
+                    .environment(\.usesWindowToolbar, reader.libraryID == nil)
+                    .disabled(reader.library.isLoading)
+            } else {
+                Text("Rehearsal ended. Close the window and start a fresh trial.")
+                    .accessibilityIdentifier("rehearsal.ended")
+                    .onAppear { reader.close() }
+            }
+        }
+        .transformEnvironment(\.accessibilityEnabled) { if checking { $0 = true } }
+        .frame(minWidth: 480, minHeight: 420)
     }
 }
 
@@ -62,7 +89,7 @@ private final class FixtureView: NSHostingView<FixtureScene> {
         let files = LocalFiles()
         try await setup.openFile(file, using: files)
         try await setup.showPage(1)
-        try await setup.rememberLocal(in: store, using: files)
+        let local = try await setup.rememberLocal(in: store, using: files)
         clock.withLock { $0.addTimeInterval(60) }
         let link = try PublisherURL("https://tides.example.com/guide")
         let opened = try await setup.openLink(link, using: client, updates: .manualOnly)
@@ -77,7 +104,9 @@ private final class FixtureView: NSHostingView<FixtureScene> {
         window.isRestorable = false
         window.isReleasedWhenClosed = false
         window.contentView = FixtureView(
-            rootView: FixtureScene(reader: reader, checking: NSApp.activationPolicy() == .prohibited))
+            rootView: FixtureScene(
+                reader: reader, checking: NSApp.activationPolicy() == .prohibited,
+                source: source, local: local, linked: opened.reading.document))
     }
 
     func wait(line: Int = #line, until ready: () -> Bool) async throws {
@@ -138,6 +167,11 @@ private final class FixtureView: NSHostingView<FixtureScene> {
                 if let manual {
                     try await run(manual) { await $0.present() }
                 } else {
+                    for action in Rehearsal.Interruption.allCases {
+                        try await run(action == .manage ? .local : .linked) {
+                            try await $0.checkIsolation(action)
+                        }
+                    }
                     for source in [LibrarySource.local, .linked] {
                         for library in [false, true] {
                             try await run(source) { try await $0.check(inLibrary: library) }
