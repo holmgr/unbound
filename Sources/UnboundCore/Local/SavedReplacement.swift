@@ -32,27 +32,46 @@ extension StoredFile {
     }
 }
 
+extension LibraryStore {
+    /// Capture the listing lifetime in the same store turn as the lookup.
+    /// Forgetting or relinking before the window learns the ID invalidates it.
+    fileprivate func replacementSource(_ document: UUID?, file: URL?, permit: SessionPermit) throws
+        -> (StoredFile, ListingLifetime)?
+    {
+        let saved: StoredFile
+        if let document {
+            saved = try localFile(document, permit: permit)
+        } else if let file, let known = try localFile(at: file, permit: permit) {
+            saved = known
+        } else {
+            return nil
+        }
+        if let file, StoredFile.key(for: file) != saved.pathKey { return nil }
+        return (saved, changes.lifetime(for: saved.id))
+    }
+}
+
 extension WindowSession {
     /// A different path is a relink, which requires the original digest. Only
     /// the remembered location can suggest an update on its own.
     public func reviewSavedChange(
         _ document: UUID? = nil, choosing file: URL? = nil, in store: LibraryStore,
-        using files: LocalFiles, restoring: Bool = false
+        using files: LocalFiles, restoring: Bool = false, identified: @MainActor (UUID) -> Void = { _ in }
     ) async throws -> LocalReplacement? {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = id
+        let source = try await duringOpen(ticket) {
+            try await store.replacementSource(document, file: file, permit: grant)
+        }
+        try validate(grant)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        guard let (saved, lifetime) = source else { return nil }
+        guard lifetime.isCurrent else { throw ReadingError.stale }
+        identified(saved.id)
         let proposal = try await duringOpen(ticket) { () async throws -> LocalReplacement? in
-            let saved: StoredFile
-            if let document {
-                saved = try await store.localFile(document, permit: grant)
-            } else if let file, let known = try await store.localFile(at: file, permit: grant) {
-                saved = known
-            } else {
-                return nil
-            }
-            if let file, StoredFile.key(for: file) != saved.pathKey { return nil }
             let previous = try saved.savedReading(for: restoring ? window : nil)
             let snapshot = try await saved.readCandidate(file, using: files, permit: grant)
             let digest = snapshot.source.digest
@@ -71,6 +90,7 @@ extension WindowSession {
         try validate(grant)
         try requirePending(ticket)
         try Task.checkCancellation()
+        guard lifetime.isCurrent else { throw ReadingError.stale }
         return proposal
     }
 

@@ -415,33 +415,130 @@ func readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice() 
 final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue = OperationQueue()
-    private let holding = OSAllocatedUnfairLock(initialState: false)
+    private let blockingRead: Int
+    private let reads = OSAllocatedUnfairLock(initialState: 0)
     private let resume = DispatchSemaphore(value: 0)
 
-    init(_ url: URL) {
+    init(_ url: URL, blockingRead: Int = 1) {
         presentedItemURL = url
+        self.blockingRead = blockingRead
         super.init()
         presentedItemOperationQueue.maxConcurrentOperationCount = 1
     }
 
     func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
-        let first = holding.withLock { busy -> Bool in
-            defer { busy = true }
-            return !busy
+        let hold = reads.withLock { count in
+            count += 1
+            return count == blockingRead
         }
-        if first { #expect(resume.wait(timeout: .now() + 6) == .success) }
+        if hold { #expect(resume.wait(timeout: .now() + 6) == .success) }
         reader(nil)
     }
 
     func waitForRead() async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !holding.withLock({ $0 }) {
+        while reads.withLock({ $0 < blockingRead }) {
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(5))
         }
     }
 
     func releaseRead() { resume.signal() }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerRetentionForgettingDuringDirectReplacementReviewWithdrawsOnlyTheOldOffer(
+    scope: Protection, superseded: Bool
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    await reader.openFile(pair.other).value
+    try await reader.display.go(to: 1)
+    let before = try #require(reader.display.reading)
+    try ReferenceManual.pdf(.inserted).write(to: pair.file)
+    // The first coordinated read discovers a changed file. Review looks
+    // up its saved identity before coordinating the second read.
+    let gate = BlockedDocument(pair.file, blockingRead: 2)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let opening = reader.openFile(pair.file)
+    try await gate.waitForRead()
+    try #require(reader.isOpening && reader.savedChange == nil)
+    var next: Task<Void, Never>?
+    if superseded {
+        if scope == .protected {
+            reader.session.lock()
+            #expect(!reader.isOpening && reader.display.reading == nil && !reader.canRetry)
+            try await reader.session.unlock()
+        }
+        // A fresh explicit selection of this very same path has no saved
+        // identity yet. Forget must leave it free to open temporarily.
+        next = reader.openFile(pair.file)
+    }
+    try await pair.forget()
+    let stillOpening = reader.isOpening
+    #expect(stillOpening == superseded)
+    gate.releaseRead()
+    await opening.value
+    await next?.value
+    let clear = reader.savedChange == nil && reader.problem == nil
+    let withdrawn = !reader.canRetry && reader.relinkTarget == nil && !reader.removedDestination
+    #expect(clear)
+    #expect(withdrawn)
+    if superseded {
+        #expect(reader.display.reading?.document != before.document)
+        #expect(reader.display.reading?.anchor.page == 0)
+    } else {
+        #expect(reader.display.reading?.document == before.document)
+        #expect(reader.display.reading?.anchor == before.anchor)
+    }
+    #expect(reader.changes.isMonitoring && !reader.isOpening)
+    try #require(reader.acceptSavedChange() == nil && reader.retry() == nil)
+    if !superseded { await reader.openFile(pair.file).value }
+    #expect(reader.canRemember && reader.display.reading?.document != pair.document)
+    #expect(reader.display.fileName == (scope == .ordinary ? pair.file.lastPathComponent : nil))
+    #expect(reader.problem == nil)
+    #expect(try await pair.store.localItems(permit: reader.session.permit()).isEmpty)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRetentionRejectsAForgottenReviewEvenWithoutAWindowObserver(scope: Protection) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    try ReferenceManual.pdf(.inserted).write(to: pair.file)
+    let gate = BlockedDocument(pair.file)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let review = Task {
+        try await pair.owner.reviewSavedChange(choosing: pair.file, in: pair.store, using: LocalFiles())
+    }
+    try await gate.waitForRead()
+    let peer = pair.reader.session
+    let removal = try await peer.reviewLocalRemoval(pair.document, in: pair.store)
+    try await peer.confirmRemoval(removal)
+    gate.releaseRead()
+    await #expect(throws: ReadingError.stale) { _ = try await review.value }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRetentionForgettingAnInvalidDirectReplacementClearsTheRetry(scope: Protection) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    try Data([1]).write(to: pair.file)
+    let reader = pair.reader
+    await reader.openFile(pair.file).value
+    try #require(reader.problem == .invalid && reader.canRetry && reader.savedChange == nil)
+    try await pair.forget()
+    let clear = reader.problem == nil && !reader.canRetry && reader.relinkTarget == nil
+    #expect(clear)
+    #expect(reader.display.reading == nil && reader.removedDestination)
 }
 
 private enum PendingLocalRead: CaseIterable, Sendable {

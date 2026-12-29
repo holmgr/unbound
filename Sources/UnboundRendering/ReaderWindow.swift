@@ -871,11 +871,7 @@ public final class ReaderWindow: ReadingSurface {
         savedChange = notice
         // A direct selection acquires a saved identity only at review. Keep
         // it if acceptance is later blocked by an edit in this window.
-        if case .file(let file, _) = source {
-            retrySource = .file(file, reviewed: offer.document)
-        } else {
-            retrySource = source
-        }
+        retrySource = source.reviewed(as: offer.document)
         problem = .changed
     }
 
@@ -969,19 +965,24 @@ public final class ReaderWindow: ReadingSurface {
         }
         if changed, let original, let store {
             do {
-                let offer = try await original.reviewChange(in: session, files: files, store: store)
+                let offer = try await original.reviewChange(in: session, files: files, store: store) {
+                    document in
+                    if request == id { pendingLocalDocument = document }
+                }
                 guard request == id, (try? session.validate(grant)) != nil else { return }
                 if let offer {
                     showChange(offer, from: original, notice: stale ? .superseded : .available)
                     return
                 }
+            } catch ReadingError.stale {
+                return
             } catch {
                 guard request == id, (try? session.validate(grant)) != nil, !Task.isCancelled else { return }
                 issue = ReaderProblem(opening: error)
             }
         }
         problem = issue
-        retrySource = original
+        retrySource = original?.reviewed(as: pendingLocalDocument)
     }
 
     @discardableResult

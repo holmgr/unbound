@@ -144,12 +144,19 @@ extension ReaderRequest {
         return false
     }
 
+    func reviewed(as document: UUID?) -> Self {
+        guard case .file(let file, _) = self else { return self }
+        return .file(file, reviewed: document)
+    }
+
     @MainActor func reviewChange(
-        in session: WindowSession, files: LocalFiles, store: LibraryStore
+        in session: WindowSession, files: LocalFiles, store: LibraryStore,
+        identified: @MainActor (UUID) -> Void
     ) async throws -> LocalReplacement? {
         switch self {
         case .file(let file, let reviewed):
-            try await session.reviewSavedChange(reviewed, choosing: file, in: store, using: files)
+            try await session.reviewSavedChange(
+                reviewed, choosing: file, in: store, using: files, identified: identified)
         case .remembered(let id, let restoring, let relink):
             try await session.reviewSavedChange(
                 id, choosing: relink, in: store, using: files, restoring: restoring)
