@@ -46,9 +46,16 @@ class RehearsalTests(unittest.TestCase):
         original.write_bytes(b"edited rehearsal copy")
         second = self.generate()
         self.assertNotEqual(first, second)
+        self.assertCountEqual(self.root.iterdir(), [first, second])
         self.assertEqual(original.read_bytes(), b"edited rehearsal copy")
         for name, data in expected.items():
             self.assertTrue((second / name).read_bytes() == data, name)
+
+    def test_relative_invocation_reports_only_the_fixture_directory_with_cdpath(self):
+        output = subprocess.check_output(["scripts/rehearsal-fixtures"], cwd=ROOT,
+                                         env=dict(self.env, CDPATH="."), text=True, timeout=120)
+        self.assertEqual(len(output.splitlines()), 1)
+        self.assertEqual(Path(output.rstrip("\n")).parent, self.root)
 
     def test_performance_adds_the_scale_manuals_and_all_pdfs_match_the_reader(self):
         basic = self.generate()
