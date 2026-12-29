@@ -265,6 +265,143 @@ final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
     func releaseRead() { resume.signal() }
 }
 
+private enum PendingLocalRead: CaseIterable, Sendable {
+    case reopen, relink, savedChange, liveChange
+}
+
+@Test(.readerFixture, arguments: PendingLocalRead.allCases) @MainActor
+private func readerRetentionForgettingAFileCancelsAPeerReadDuringCoordination(_ read: PendingLocalRead)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let other = directory.appending(component: "Another.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer {
+        owner.close()
+        peer.close()
+    }
+    let files = LocalFiles()
+    try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    if read == .liveChange {
+        await peer.reopenLocal(document).value
+    } else {
+        await peer.openFile(other).value
+    }
+    try await peer.display.go(to: 1)
+    try #require(await peer.finishWrites())
+    let before = try #require(peer.display.reading)
+    let target = read == .relink ? directory.appending(component: "Moved.pdf") : file
+    if read == .relink { try ReferenceManual.pdf(.original).write(to: target) }
+    if read != .reopen {
+        try ReferenceManual.pdf(.inserted).write(to: file)
+        if read == .liveChange {
+            await peer.changes.check()?.value
+        } else {
+            await peer.openFile(file).value
+            try #require(peer.savedChange == .available)
+        }
+    }
+
+    let gate = BlockedDocument(target)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let pending: Task<Void, Never>
+    switch read {
+    case .reopen: pending = peer.reopenLocal(document)
+    case .relink: pending = try #require(peer.relink(document, to: target))
+    case .savedChange: pending = try #require(peer.acceptSavedChange())
+    case .liveChange: pending = try #require(peer.acceptChange())
+    }
+    try await gate.waitForRead()
+    let review = try await owner.reviewLocalRemoval(document, in: store)
+    try #require(peer.isOpening)
+    try await owner.confirmRemoval(review)
+    #expect(peer.isOpening == false)
+    gate.releaseRead()
+    await pending.value
+    #expect(peer.problem == nil)
+    #expect(peer.canRetry == false)
+    #expect(peer.relinkTarget == nil && peer.savedChange == nil)
+    if read == .liveChange {
+        #expect(peer.display.reading == nil && peer.removedDestination)
+    } else {
+        #expect(peer.display.reading?.document == before.document)
+        #expect(peer.display.reading?.anchor == before.anchor)
+        #expect(peer.changes.isMonitoring && !peer.removedDestination)
+    }
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func readerRetentionForgettingAPrivateRestoreSparesANewerSelection(superseded: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let other = directory.appending(component: "Another.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let store = LibraryStore(root: directory.appending(component: "store"), scope: .protected)
+    let identity = FileOwner()
+    let owner = ReaderWindow(session: WindowSession(scope: .protected, authenticator: identity), store: store)
+    let peer = ReaderWindow(session: WindowSession(scope: .protected, authenticator: identity), store: store)
+    defer {
+        owner.close()
+        peer.close()
+    }
+    try await peer.session.unlock()
+    await peer.openFile(file).value
+    await peer.remember()?.value
+    let saved = peer.rememberedDocument
+    let document = try #require(saved)
+    peer.session.lock()
+    try await owner.session.unlock()
+    try await owner.refreshFiles()
+    try await peer.session.unlock()
+
+    let gate = BlockedDocument(file)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let pending = try #require(peer.restoreWindow(peer.session.id))
+    try await gate.waitForRead()
+    await owner.requestRemoval(document)?.value
+    let token = try #require(owner.removal.prompt?.id)
+    try #require(peer.isOpening && owner.removal.state == .ready)
+    var next: Task<Void, Never>?
+    if superseded {
+        peer.session.lock()
+        let revoked = !peer.isOpening && peer.display.reading == nil && !peer.canRetry
+        #expect(revoked)
+        try await peer.session.unlock()
+        next = peer.openFile(other)
+    }
+    await owner.removal.confirm(token)?.value
+    try #require(owner.removal.prompt == nil && owner.localItems.isEmpty)
+    let opening = peer.isOpening
+    let removed = peer.removedDestination
+    #expect(opening == superseded && removed == !superseded)
+    gate.releaseRead()
+    await pending.value
+    await next?.value
+    let clear = peer.problem == nil && !peer.canRetry && peer.relinkTarget == nil
+    let displayed = peer.display.reading != nil
+    let forgotten = peer.display.reading?.document == document
+    #expect(clear && !forgotten && displayed == superseded)
+}
+
 @Test @MainActor
 func readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

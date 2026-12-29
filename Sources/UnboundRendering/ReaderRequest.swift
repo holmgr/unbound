@@ -101,6 +101,14 @@ enum ReaderRequest {
 }
 
 extension ReaderRequest {
+    var localDocument: UUID? {
+        switch self {
+        case .remembered(let document, _, _): document
+        case .accepting(let offer, _, _), .replacement(let offer, _): offer.document
+        default: nil
+        }
+    }
+
     var linkToShow: UUID? {
         switch self {
         case .linked(let document, _, let access) where access != .restore: document

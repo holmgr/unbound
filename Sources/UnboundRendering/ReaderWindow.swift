@@ -144,6 +144,7 @@ public final class ReaderWindow: ReadingSurface {
 
     @ObservationIgnored private let files = LocalFiles()
     @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var pendingLocalDocument: UUID?
     @ObservationIgnored private var priorOpening: UUID?
     @ObservationIgnored private var deferred: (id: UUID, selection: ReaderRequest?)?
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -713,6 +714,7 @@ public final class ReaderWindow: ReadingSurface {
         storage.clear()
         libraryID = nil
         request = id
+        pendingLocalDocument = selection?.localDocument
         priorOpening = session.installedOpening
         isOpening = true
         let work = Task { [weak self] in
@@ -723,6 +725,7 @@ public final class ReaderWindow: ReadingSurface {
                     self.transfer = nil
                     self.openingHost = nil
                     self.request = nil
+                    self.pendingLocalDocument = nil
                     self.isOpening = false
                 }
             }
@@ -730,6 +733,7 @@ public final class ReaderWindow: ReadingSurface {
             do {
                 if source == nil { source = try await self.previousSource() }
                 guard let source, self.request == id else { return }
+                self.pendingLocalDocument = source.localDocument
                 await self.registration?.value
                 guard self.request == id else { return }
                 guard await self.bookmarks.finish() else { throw UnsavedBookmark() }
@@ -796,7 +800,8 @@ public final class ReaderWindow: ReadingSurface {
                 }
                 await monitoring.value
             } catch {
-                guard self.request == id, (try? self.session.validate(grant)) != nil,
+                guard self.request == id, self.pendingLocalDocument == source?.localDocument,
+                    (try? self.session.validate(grant)) != nil,
                     !(error is CancellationError)
                 else { return }
                 await self.recover(error, from: source, request: id, grant: grant)
@@ -1006,6 +1011,7 @@ public final class ReaderWindow: ReadingSurface {
         deferred = nil
         guard request != nil else { return true }
         request = nil
+        pendingLocalDocument = nil
         transfer = nil
         openingHost = nil
         provider?.cancel()
@@ -1143,6 +1149,12 @@ extension ReaderWindow: LibraryObserver {
         }
         library.forgotFile(document)
         removal.forgot(document)
+        if pendingLocalDocument == document {
+            if display.reading == nil { removedDestination = true }
+            // A commit already in progress cannot be interrupted. Withdraw
+            // its recovery actions even if the session has to finish first.
+            if !interruptOpen() { pendingLocalDocument = nil }
+        }
         if display.reading?.document == document {
             removedDestination = true
             confirmRemember = false
