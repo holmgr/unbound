@@ -278,3 +278,39 @@ func readerThrottlesTransferUpdatesButIncludesTheFirstBytesAndCompletion() async
     }
     #expect(reader.transfer == nil && !reader.isOpening)
 }
+
+@Test(.readerFixture) @MainActor
+func openingStatusWithdrawsPrivateTransferDetailsBeforeTheIdleAlarm() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .protected)
+    let server = try await ReaderFixture.publisher([.init(200, body: Data([1]), hold: true)])
+    defer { server.stop() }
+    let session = WindowSession(scope: .protected, authenticator: LinkOwner())
+    let reader = ReaderWindow(session: session, client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let draft = try #require(reader.enterLink(manualAddress))
+    let work = try #require(reader.submitLink(draft))
+    try await server.waitForRequest(1)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.transfer != .receiving(bytes: 1, total: 2), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    clock.advance(.seconds(299), deliver: false)
+    let visible = reader.openingHost != nil && reader.transfer != nil
+    try #require(visible)
+    clock.advance(.seconds(1), deliver: false)
+    let showsHost = reader.openingHost != nil
+    let showsProgress = reader.transfer != nil
+    #expect(protection.state == .unlocked)
+    #expect(!showsHost)
+    #expect(!showsProgress)
+    protection.lock()
+    await work.value
+    #expect(reader.display.reading == nil && reader.problem == nil && !reader.isOpening)
+    #expect(server.requests.count == 1)
+}

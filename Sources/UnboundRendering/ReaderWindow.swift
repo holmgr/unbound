@@ -16,8 +16,16 @@ public final class ReaderWindow: ReadingSurface {
     public let bookmarks: WindowBookmarks
     public var session: WindowSession { display.session }
     public private(set) var linkDraft: LinkDraft?
-    public private(set) var transfer: TransferProgress?
-    public private(set) var openingHost: String?
+    private var openingProgress: TransferProgress?
+    private var openingPublisher: String?
+    public private(set) var transfer: TransferProgress? {
+        get { session.canPresentMetadata ? openingProgress : nil }
+        set { openingProgress = newValue }
+    }
+    public private(set) var openingHost: String? {
+        get { session.canPresentMetadata ? openingPublisher : nil }
+        set { openingPublisher = newValue }
+    }
     public private(set) var isOpening = false
     public var showsDropTarget = false
     private var reportedProblem: ReaderProblem?
@@ -375,7 +383,11 @@ public final class ReaderWindow: ReadingSurface {
         return open(request)
     }
 
-    public private(set) var reconnectHost: String?
+    private var recoveryPublisher: String?
+    public private(set) var reconnectHost: String? {
+        get { withholdingReview ? nil : recoveryPublisher }
+        set { recoveryPublisher = newValue }
+    }
 
     /// Identify the exact publisher decision in the recovery bar. Several
     /// saved documents can have the same title, host or both.
@@ -559,7 +571,8 @@ public final class ReaderWindow: ReadingSurface {
     // A pending Later write owns its own completion and recovery controls.
     private var reviewedUpdate: SavedUpdate?
     private var withholdingReview: Bool {
-        !isPostponing && !savedLaterFailed && reviewedUpdate?.isCurrent == false
+        !session.canPresentMetadata
+            || (!isPostponing && !savedLaterFailed && reviewedUpdate?.isCurrent == false)
     }
     public private(set) var savedUpdate: SavedUpdate? {
         get { withholdingReview ? nil : reviewedUpdate }

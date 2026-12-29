@@ -318,3 +318,56 @@ func offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification(
     #expect(reader.acceptSavedUpdate(offer) == nil && reader.reconnectInstead(of: offer) == nil)
     #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
 }
+
+@Test(.readerFixture, arguments: [true, false]) @MainActor
+func savedRecoveryWithdrawsPrivateOffersBeforeTheIdleAlarm(online: Bool) async throws {
+    var replies: [LocalPublisher.Reply] = [
+        .init(
+            200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+            body: ReferenceManual.pdf(.inserted))
+    ]
+    if online {
+        replies.append(
+            .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.deleted)))
+    }
+    let fixture = try await SavedReader(replies, scope: .protected, policy: "public")
+    defer { fixture.close() }
+    _ = try await fixture.expireDefault(online: online)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    reader.session.lock()
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: reader.session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    await reader.restoreWindow(fixture.window)?.value
+    let offer = try #require(reader.savedUpdate)
+    clock.advance(.seconds(299), deliver: false)
+    let presented = reader.reconnectHost != nil && reader.savedChange != nil && reader.savedUpdate != nil
+    try #require(presented && reader.problem != nil && reader.canRetry == !online)
+    try #require((reader.savedOnline != nil) == online)
+
+    // Read every cached field before a command or the alarm can trigger lock cleanup.
+    clock.advance(.seconds(1), deliver: false)
+    let showsHost = reader.reconnectHost != nil
+    let showsOffer = reader.savedUpdate != nil
+    let showsOnline = reader.savedOnline != nil
+    let showsNotice = reader.savedChange != nil
+    let showsRetry = reader.canRetry
+    let showsProblem = reader.problem != nil
+    #expect(protection.state == .unlocked)
+    #expect(!showsHost)
+    #expect(!showsOffer)
+    #expect(!showsOnline)
+    #expect(!showsNotice)
+    #expect(!showsRetry)
+    #expect(!showsProblem)
+    #expect(reader.acceptSavedUpdate(offer) == nil)
+    #expect(reader.reconnectInstead(of: offer) == nil)
+    protection.lock()
+    await protection.unlock()?.value
+    #expect(reader.reconnectHost == nil && reader.savedUpdate == nil)
+    await reader.restoreWindow(fixture.window)?.value
+    #expect(reader.savedUpdate?.id == offer.id && reader.acceptSavedUpdate(offer) == nil)
+    #expect(fixture.server.requests.count == (online ? 3 : 2))
+}
