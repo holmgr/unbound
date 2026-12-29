@@ -227,3 +227,15 @@ On macOS 27.3 the original three tests passed, including a temporary in-process 
 - `scripts/verify core` passed 756 Swift tests (164 scene, 154 rendering, 435 core and three comparison), 24 contracts and the harness checks. `scripts/verify app` passed all builds, isolated launch and archive inspection including ten archive controls. No Release launch.
 
 Pending fresh hosted checks and a complete manual nightly before requiring checks or merging. The scheduled run and notification safeguards still apply to cleanup.
+
+### 29 December 2026 · M4 · Tab out of the native sort menu
+
+The [Core retry](https://github.com/holmgr/unbound-pages/actions/runs/52518062861/job/162489198432) on merge `0fc5bb1` for `bdad06c` reached Sort in all eight previously failing cases. Each then timed out on the next Tab to Try Again, Show All PDFs or the table. The other three test products passed. Keep the existing window events and add direct native delivery to the same keyboard round trip. On macOS 27.3 both forward and reverse probes timed out before the change. At `fef8d9c` the active pop-up sends direct Tab and Shift-Tab to the panel's existing focus order. Unhandled keys still use AppKit.
+
+- `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboard(RetriesPartialListings|ShowsAllPDFs|ReachesFilters)'` passed all three tests.
+- `scripts/ui preview library` passed three tests. Inspected both compact appearances. All 20 ordinary images under `.build/OrdinaryScene/bb856728-74d4-4e9f-8514-693e099d9c84` matched the previous set byte for byte.
+- `scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting` passed in 47.384 seconds under `.build/WindowTests/Runs/tmpg6djidlp`.
+- `scripts/test` passed 596 Swift tests and 24 contracts. Local verification logs under `.build/issue41-delivery/sort-tab.KE9D7K`.
+- `scripts/verify core` passed 164 scene, 154 rendering, 435 core and three comparison tests, 24 contracts and the harness checks. `scripts/verify app` passed all builds, the isolated launch and archive inspection with ten archive controls. No Release launch.
+
+Hosted confirmation on macOS 27.0.1 and the full manual nightly are pending before enforcement and merge. Retain the scheduled and notification checks before removing the legacy workflows.
