@@ -69,6 +69,7 @@ public final class WindowLink: ReadingSurface {
             self.settingFailure = failure
             self.settingID = nil
             self.settingWork = nil
+            await self.finishDeferredInspection()
         }
         settingWork = work
         return work
@@ -129,13 +130,16 @@ public final class WindowLink: ReadingSurface {
                 failure = CheckFailure(error)
             }
             guard let self, self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
-            if attempted || self.status == .inspecting { await self.inspect()?.value }
+            let inspection = attempted || self.status == .inspecting ? self.inspect() : nil
+            let request = self.current
+            await inspection?.value
             guard self.checkID == id, (try? self.session.validate(grant)) != nil else { return }
             // Even reserving a request can fail, e.g. if the disk is full.
-            // Show that failure even when no new attempt could be recorded.
-            if let failure { self.failure = failure }
+            // A newer publication supersedes that local error.
+            if let failure, self.current == request { self.failure = failure }
             self.checkID = nil
             self.checkWork = nil
+            await self.finishDeferredInspection()
         }
         checkWork = work
         return work
@@ -153,6 +157,14 @@ public final class WindowLink: ReadingSurface {
         } else {
             inspect()
         }
+    }
+
+    // A notification can withdraw the result after the inspection finishes
+    // but before its caller resumes. Drop ownership first so later changes
+    // can start their own inspection, even while this one is returning.
+    private func finishDeferredInspection() async {
+        guard status == .inspecting else { return }
+        await (inspecting ?? inspect())?.value
     }
 
     private let display: ReadingPresentation

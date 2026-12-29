@@ -161,8 +161,10 @@ func revokingTheWorkerLeavesItsUnacknowledgedAttemptInterrupted(scope: Protectio
     #expect(try await p.store.dueDocuments(permit: p.permit) == [id])
 }
 
-@Test(.libraryFixture, arguments: [false, true]) @MainActor
-func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool) async throws {
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool, lateDelivery: Bool)
+    async throws
+{
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let dates = TestDates()
@@ -187,7 +189,7 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool) as
     try await display.presentCurrent()
     let monitor = WindowLink(display: display, client: client)
     try await #require(monitor.attach()).value
-    let observer = CancelOnPublication(session: reader, monitor: monitor)
+    let observer = CancelOnPublication(session: reader, monitor: monitor, lateDelivery: lateDelivery)
     store.changes.observe(observer)
     dates.advance(60)
     let pause = CheckPause()
@@ -208,26 +210,40 @@ func cancellingASubscriberAtPublicationKeepsThePublisherResult(success: Bool) as
     }
     await local.value
     try #require(observer.cancelled && local.isCancelled)
+    #expect(observer.delivered == lateDelivery)
+    #expect(monitor.status == .ready)
+    #expect(!monitor.publisherCheckInProgress && monitor.canCheck)
+    #expect(await store.checks.subscribers(for: id) == 0)
+    #expect(server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\""])
     let item = try #require(monitor.item)
     #expect(item.lastFailure == (success ? nil : .notFound))
     #expect(item.verifiedAt == (success ? dates.now : itemBefore.verifiedAt))
     #expect(monitor.failure == item.lastFailure)
-    #expect(!monitor.publisherCheckInProgress && monitor.canCheck && server.requests.count == 2)
+    #expect(display.reading?.revision == itemBefore.revision)
 }
 
 @MainActor private final class CancelOnPublication: LibraryObserver {
     let session: WindowSession
     let monitor: WindowLink
+    let lateDelivery: Bool
     var cancelled = false
+    var delivered = false
 
-    init(session: WindowSession, monitor: WindowLink) {
+    init(session: WindowSession, monitor: WindowLink, lateDelivery: Bool) {
         self.session = session
         self.monitor = monitor
+        self.lateDelivery = lateDelivery
     }
 
     func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?) {
         cancelled = monitor.isChecking
         monitor.cancelCheck()
+        if lateDelivery {
+            afterLinkInspection(of: monitor) { [self] in
+                delivered = monitor.isChecking
+                monitor.publisherChanged()
+            }
+        }
     }
 
     func localFileChanged(_ document: UUID, removed: Bool) {}

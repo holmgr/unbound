@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import UnboundFixtures
 
@@ -203,8 +204,89 @@ func windowLinkRejectsLateChecksAfterCancellationOrLock(lock: Bool) async throws
     }
 }
 
+/// Observe the start of inspection, then queue delivery as it publishes the
+/// item. The next main-actor turn follows its defer, ahead of the awaiting task.
+@MainActor func afterLinkInspection(
+    of monitor: WindowLink, deliver: @escaping @MainActor @Sendable () -> Void
+) {
+    withObservationTracking {
+        _ = monitor.status
+    } onChange: {
+        MainActor.assumeIsolated {
+            withObservationTracking {
+                _ = monitor.item
+            } onChange: {
+                Task { @MainActor in
+                    #expect(monitor.status == .ready && monitor.item != nil)
+                    deliver()
+                }
+            }
+        }
+    }
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func onlyTheCurrentInspectionCanReportAReservationFailure(lateDelivery: Bool) async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store, route: server.route))
+    try await #require(monitor.attach()).value
+    let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.permit)
+    try await p.store.failed(attempt, problem: .notFound)
+    try await p.store.setCatalogPressure(true)
+    let check = try #require(monitor.check())
+    var delivered = false
+    if lateDelivery {
+        afterLinkInspection(of: monitor) {
+            delivered = monitor.isChecking
+            monitor.publisherChanged()
+            // The superseded error must not flash as Cancel disappears,
+            // even if the replacement read will eventually correct it.
+            withObservationTracking {
+                _ = monitor.isChecking
+            } onChange: {
+                MainActor.assumeIsolated { #expect(monitor.failure != .outOfSpace) }
+            }
+        }
+    }
+    await check.value
+    #expect(delivered == lateDelivery)
+    #expect(monitor.status == .ready && monitor.canCheck)
+    #expect(monitor.item?.lastFailure == .notFound)
+    #expect(monitor.failure == (lateDelivery ? .notFound : .outOfSpace))
+    #expect(server.requests.isEmpty)
+}
+
 @Test(.libraryFixture) @MainActor
-func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted() async throws {
+func publisherChangeAfterTheSettingInspectionRestoresTheSavedControls() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store, route: server.route))
+    try await #require(monitor.attach()).value
+    let original = try #require(monitor.item)
+    let setting = try #require(monitor.change(.pin(true), for: original))
+    var delivered = false
+    afterLinkInspection(of: monitor) {
+        delivered = monitor.isSavingSetting
+        monitor.publisherChanged()
+    }
+    await setting.value
+    #expect(delivered && !monitor.isSavingSetting)
+    #expect(monitor.status == .ready && monitor.canCheck)
+    #expect(monitor.item?.isPinned == true && monitor.settingFailure == nil)
+    #expect(server.requests.isEmpty)
+}
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted(lateDelivery: Bool) async throws {
     let p = try await HistoryLibrary()
     defer { p.close() }
     let server = try await LocalPublisher.start([.init(200, body: Data([1]), hold: true)])
@@ -225,8 +307,18 @@ func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted() async throws 
         try await Task.sleep(for: .milliseconds(5))
     }
     try #require(await p.store.checks.subscribers(for: id) == 2)
+    var delivered = false
+    if lateDelivery {
+        _ = try await p.store.pin(id, enabled: true, permit: p.permit)
+        afterLinkInspection(of: monitor) {
+            delivered = monitor.isChecking && monitor.item?.isCheckingPublisher == true
+            monitor.publisherChanged()
+        }
+    }
     monitor.cancelCheck()
     await local.value
+    #expect(delivered == lateDelivery && monitor.status == .ready)
+    #expect(monitor.item?.isPinned == lateDelivery)
     #expect(monitor.item?.isCheckingPublisher == true && !monitor.isChecking)
     #expect(monitor.failure == nil && monitor.publisherCheckInProgress)
     #expect(!monitor.canCheck && monitor.check() == nil)
