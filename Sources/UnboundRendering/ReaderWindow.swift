@@ -454,8 +454,9 @@ public final class ReaderWindow: ReadingSurface {
         case .local: return true
         case .onlineOnly: return false
         case .linked:
-            // The first page is usable before the integrity scan finishes.
-            // Withdrawal also clears progress, so a rescan cannot re-enable it.
+            // A withdrawn inspection is not the same as the first page
+            // becoming usable before the integrity scan has finished.
+            guard link.allowsBookmarkStorage else { return false }
             guard let item = link.item else { return display.progress.document == reading.document }
             return item.revision == reading.revision && item.reuse != .onlineOnly
         }

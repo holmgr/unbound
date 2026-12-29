@@ -314,10 +314,17 @@ private func publisherWithdrawalTakesEffectInAnOpenBookmarkPanel(
     let server = try await ReaderFixture.publisher(responses)
     defer { server.stop() }
     let client = LinkedLibrary(store: store, route: server.route)
-    let reader = ReaderWindow(
-        session: WindowSession(scope: scope, authenticator: BookmarkOwner()), client: client)
-    defer { reader.close() }
-    if scope == .protected { try await reader.session.unlock() }
+    let owner = BookmarkOwner()
+    let reader = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), client: client)
+    let peer = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), client: client)
+    defer {
+        peer.close()
+        reader.close()
+    }
+    if scope == .protected {
+        try await reader.session.unlock()
+        try await peer.session.unlock()
+    }
     let draft = try #require(reader.enterLink("https://manuals.example.com/current"))
     try draft.choose(.manualOnly)
     try await #require(reader.submitLink(draft)).value
@@ -341,6 +348,9 @@ private func publisherWithdrawalTakesEffectInAnOpenBookmarkPanel(
     let original = try #require(panel.entries.first { restriction != .earlier || !$0.isCurrentVersion })
     try #require(panel.excerpt(for: original) != nil && panel.excerpt(for: current) != nil)
     try #require(reader.allowsBookmarksOnDisplayedVersion && reader.link.item?.canPin == true)
+    try await #require(peer.reopenLinked(reading.document)).value
+    try await #require(peer.link.inspect()).value
+    try #require(peer.display.reading?.revision == reading.revision && peer.canAddBookmark)
 
     let change = Task {
         defer { recorded.continuation.finish() }
@@ -356,6 +366,15 @@ private func publisherWithdrawalTakesEffectInAnOpenBookmarkPanel(
         #expect(original.position == SourcePosition(page: 1, offset: 334))
         #expect(reader.display.reading?.anchor == reading.anchor)
         #expect(panel.state == .ready)
+        // A no-cache response may still keep opaque coordinates. No-store
+        // on this exact revision forbids adding another bookmark.
+        let allowed = restriction != .displayed
+        #expect(reader.allowsBookmarksOnDisplayedVersion == allowed)
+        #expect(peer.canShowBookmarks == allowed && peer.canAddBookmark == allowed)
+        if !allowed {
+            #expect(peer.addBookmark() == nil && peer.showBookmarks() == nil)
+            #expect(!peer.hasPendingWrites)
+        }
     }
     try await change.value
     #expect(seen == 1)

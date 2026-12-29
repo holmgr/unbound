@@ -40,9 +40,11 @@ extension ListingLifetime: ReadingSurface {
     nonisolated init() {}
     let warnings = WarningWrites()
     private nonisolated let listings = OSAllocatedUnfairLock(initialState: [UUID: ListingLifetime]())
+    enum Use: Sendable { case reuse, bookmarkStorage }
     private struct Reading: Sendable {
         let document: UUID
         let revision: UUID
+        let use: Use
         weak var lifetime: ListingLifetime?
     }
     private nonisolated let readings = OSAllocatedUnfairLock(initialState: [Reading]())
@@ -71,16 +73,18 @@ extension ListingLifetime: ReadingSurface {
 
     // A window can still display A after B becomes the Library default.
     // Only the windows themselves retain these revision-specific observations.
-    nonisolated func readingLifetime(for document: UUID, revision: UUID) -> ListingLifetime {
+    nonisolated func readingLifetime(
+        for document: UUID, revision: UUID, use: Use = .reuse
+    ) -> ListingLifetime {
         readings.withLock { entries in
             entries.removeAll { $0.lifetime == nil }
-            if let current = entries.first(where: { $0.document == document && $0.revision == revision })?
-                .lifetime
-            {
+            if let current = entries.first(where: {
+                $0.document == document && $0.revision == revision && $0.use == use
+            })?.lifetime {
                 return current
             }
             let lifetime = ListingLifetime()
-            entries.append(Reading(document: document, revision: revision, lifetime: lifetime))
+            entries.append(Reading(document: document, revision: revision, use: use, lifetime: lifetime))
             return lifetime
         }
     }
@@ -89,31 +93,34 @@ extension ListingLifetime: ReadingSurface {
     /// cleanup finish. Withdraw access synchronously, without calling a UI
     /// observer from the store or holding the registry lock across a callback.
     nonisolated func restrictReuse(of revisions: [UUID], in record: StoredDocument) {
-        withdraw(record.id, includingListing: revisions.contains(record.defaultRevision)) {
-            revisions.contains($0)
+        // A revalidation requirement withdraws quotes. Coordinates can
+        // still be saved unless storage permission itself was withdrawn.
+        withdraw(record.id, includingListing: revisions.contains(record.defaultRevision)) { id, use in
+            revisions.contains(id)
+                && (use == .reuse || record.revisions[id]?.response.policy.allowsStorage != true)
         }
     }
 
     /// Both removal actions retire every saved copy, even when some
     /// revisions no longer have a body in the catalog.
     nonisolated func removedDownloads(for document: UUID) {
-        withdraw(document, includingListing: true) { _ in true }
+        withdraw(document, includingListing: true) { _, _ in true }
     }
 
     /// Retention can only select previous versions. Keep the current
     /// reading and the publisher's offered version available.
     nonisolated func retiredDownloads(_ revisions: Set<UUID>, in document: UUID, lastCopy: Bool) {
-        withdraw(document, includingListing: lastCopy) { revisions.contains($0) }
+        withdraw(document, includingListing: lastCopy) { id, _ in revisions.contains(id) }
     }
 
     private nonisolated func withdraw(
-        _ document: UUID, includingListing: Bool, matching: @Sendable (UUID) -> Bool
+        _ document: UUID, includingListing: Bool, matching: @Sendable (UUID, Use) -> Bool
     ) {
         var prior = readings.withLock { entries in
             var affected: [ListingLifetime] = []
             entries.removeAll { entry in
                 guard let lifetime = entry.lifetime else { return true }
-                guard entry.document == document, matching(entry.revision) else { return false }
+                guard entry.document == document, matching(entry.revision, entry.use) else { return false }
                 affected.append(lifetime)
                 return true
             }

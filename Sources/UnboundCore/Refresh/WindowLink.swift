@@ -13,6 +13,8 @@ public final class WindowLink: ReadingSurface {
     }
     private var phase = Status.inactive
     private var inspection: Inspection?
+    private var bookmarkStorage: ListingLifetime?
+    package var allowsBookmarkStorage: Bool { bookmarkStorage?.isCurrent == true }
     private var published: Inspection? {
         guard let inspection, inspection.lifetime.isCurrent else { return nil }
         return inspection
@@ -215,6 +217,10 @@ public final class WindowLink: ReadingSurface {
             host = temporaryHost
             return nil
         }
+        // Stay bound to this exact reading even while an integrity scan
+        // clears the older inspection or a publisher notification is queued.
+        bookmarkStorage = client?.store.changes.readingLifetime(
+            for: reading.document, revision: reading.revision, use: .bookmarkStorage)
         phase = .inspecting
         return inspect(checkAfter: afterOpen && reading.reopenedOffline)
     }
@@ -298,6 +304,7 @@ public final class WindowLink: ReadingSurface {
         checkWork = nil
         failure = nil
         resetInspection()
+        bookmarkStorage = nil
         host = nil
         phase = .inactive
     }
