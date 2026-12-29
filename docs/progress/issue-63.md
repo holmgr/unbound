@@ -874,3 +874,18 @@ for scenario in bookmarks local-restart linked-storage offline-version policy-re
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R5 Later and reconnect feedback
+
+- `cc73607` · Independent controls from `c8c5a26` hold a conditional 304 before application and after withdrawal while Later is pending. The isolated worker initially used Command Line Tools and switched to Xcode before testing. Both policies passed seven focused runs and 17 related checks. Integration passed 37 tests plus offline-version, linked-online, linked-refresh and policy-restart. The ordinary scenes in both appearances preserved the original passage, revision and focus. No-store removed the candidate and Retry disclosed Open Online. No-cache retained a window-specific deferral and required verification. Fresh stores observed both outcomes with exactly three requests including the original open. No production change was needed.
+- `24b8d9a` · The previous-copy alternative and genuine publisher error need to survive an unrelated preference edit in a peer. The isolated worker found eight failures losing the 404 and one further failure after an online offer changed. Retain the feedback only for the same failed attempt, revision, reuse policy, download generation and available choices. Rebuild the buttons locally. Old controls must fail, including when publisher access returns. A local status read after a failed reconnect is preferable to preserving a stale message indefinitely or requesting the PDF again. Eight focused tests, 171 related checks, five regression repetitions and six driver scenarios passed in the worker. Integration passed 256 tests (43 scenes, 144 rendering, 69 core), nine driver scenarios, strict formatting and staged whitespace. Filtered results use `.build/M4/r5-later-merged*` and `r5-failure-integrated*`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedLinkSceneTests|SavedReviewTests|SavedUpdateTests|ValidatedActivationTests|PublisherWithdrawalTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowLinkTests|WindowLinkSettingTests|WindowLinkStatusTests|WindowProtectionTests|ReaderLinkTests|ReaderReconnectTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|ReaderRevisionTests|SupersededLinkTests|LinkStatusTests|LinkUpdateTests|LinkManagementSceneTests|LinkCheckTests|LinkSettingsTests|PublisherWithdrawalTests|PolicyRevocationTests|ReaderOnlineUpdateTests|ReaderRecheckTests|PrivateReaderTests|LinkedListTests|OnlineOpeningTests|RevisionChoiceTests|RevokePolicyTests|SavedLinkSceneTests|LinkRemovalTests|ReaderRetentionTests|ReaderRecoveryRetentionTests|ReaderLibraryTests|LibraryChangesTests|WindowRecoveryTests|DownloadRetentionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-storage offline-version bookmarks linked-refresh linked-online linked-schedule; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
