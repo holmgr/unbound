@@ -128,9 +128,14 @@ def main(debug):
     lint = ["xcrun", "swift-format", "lint", "--strict", "-r", "App", "UITests", "Sources", "Tests", "Package.swift"]
     driver = ["python3", "Tests/Driver/contract.py", ".build/debug/unbound-driver",
               "DriverContract.test_discovery_and_locked_access"]
-    counts = parallel(build, controls, lambda: run(lint).check_returncode(), lambda: run(debug).check_returncode())
-    parallel(lambda: swift_tests(counts), lambda: discovery(driver))
+    # Keep the two compilers apart and give timing-sensitive Swift fixtures
+    # the checkout to themselves, even when several worktrees run at once.
+    counts = parallel(build, controls, lambda: run(lint).check_returncode())
+    parallel(lambda: run(debug).check_returncode(), lambda: discovery(driver))
     print("Driver discovery and scenario replay passed.")
+    swift_tests(counts)
+    if stopping:
+        sys.exit("Standard checks interrupted")
 
 
 if __name__ == "__main__":

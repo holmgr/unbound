@@ -76,17 +76,21 @@ assert Path('test_output.py.done').exists() and Path('listed').exists()
 Path('replay').touch()
 print('PRIVATE-SENTINEL')
 deadline = time.monotonic() + 5
-while not Path('testing').exists():
+while not Path('debug').exists():
     if time.monotonic() > deadline:
         sys.exit(4)
     time.sleep(0.025)
+Path('replayed').touch()
 print('Ran 1 test in 0.1s\\n\\nOK', file=sys.stderr)
 """)
         scenes = runpy.run_path(str(ROOT / "scripts/standard.py"))["SCENES"]
         inventory = "\n".join(f"UnboundSceneTests.Group/{name}()" for name in scenes)
         self.stub("xcodebuild", """
 if [ "$1" = -version ]; then echo "Xcode $(cat .xcode-version)"; echo 'Build version 27C47'; exit; fi
+test -f listed
 touch debug
+await_file replay
+touch compiled
 """)
         self.stub("xcrun", """
 touch lint
@@ -110,10 +114,9 @@ UnboundRenderingTests.newCase()
 EOF
 """)
         self.stub("scripts/test-swift", """
-for marker in listed debug lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
+for marker in listed compiled replayed lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
 do test -f "$marker"; done
 touch testing
-await_file replay
 for n in 1 1 4; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
 """)
 
@@ -158,11 +161,18 @@ await_file() {
             time.sleep(0.02)
         self.fail("Synthetic worker survived the standard runner")
 
-    def test_driver_failure_stops_running_swift_pipeline(self):
+    def test_driver_failure_stops_debug_build_before_swift_tests(self):
         with (self.root / "Tests/Driver/contract.py").open("a") as script:
             script.write("sys.exit(17)\n")
-        self.stub("scripts/test-swift", "sleep 30 &\necho $! > child\ntouch testing\nwait\n")
+        self.stub("xcodebuild", """
+if [ "$1" = -version ]; then echo "Xcode $(cat .xcode-version)"; echo 'Build version 27C47'; exit; fi
+sleep 30 &
+echo $! > child
+touch debug
+wait
+""")
         self.assertNotEqual(self.run_suite().returncode, 0)
+        self.assertFalse((self.root / "testing").exists())
         self.assert_child_stopped()
 
     def test_failed_wrapper_cannot_leave_a_writer_holding_its_pipe(self):
