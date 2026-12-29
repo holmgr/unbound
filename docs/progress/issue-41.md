@@ -213,3 +213,17 @@ The migration run of `scripts/verify core` passed all 756 Swift tests, 24 Debug 
 After the review fixes `scripts/test` at `d16968c` passed 596 Swift tests and 24 contracts in 87.06 seconds. Actionlint with the same runner label configuration and the Markdown checks passed. Pending hosted PR checks, full manual and scheduled Mac runs, notification delivery and required-check enforcement. No change to release acceptance.
 
 The [manual run on eb98995](https://github.com/holmgr/unbound-pages/actions/runs/52509275915/job/162450630098) ended after 15 minutes without a runner. GitHub cancelled the Mac job after multiple acquisition attempts. No step started. The standard macOS 26 image lists Xcode 26.6 as its newest version. Keep xcode-27 and the exact 27C47 check. Verify availability on the implementation PR and dispatch the full rehearsal on that revision.
+
+### 29 December 2026 · M4 · hosted Library keyboard failure
+
+The [second Core attempt](https://github.com/holmgr/unbound-pages/actions/runs/52511937122/job/162468040056) on merge `29d3981` for `ebf1826` ran on macOS 27.0.1. All eight failing scene cases timed out reaching the native Library sort menu via Tab or Shift-Tab. Rendering, Core and comparison products passed. The Standard subset does not include these cases. Keep the migration gate in place.
+
+On macOS 27.3 the original three tests passed, including a temporary in-process probe reporting Full Keyboard Access off. An assertion before the next layout pass failed for all eight forward and reverse transitions in the keyboard round trip. Removing the SwiftUI focus binding alone also broke traversal out of Sort. In `a3acf3b` use the panel's weak reference to the pop-up and the window's actual first responder in both directions. Keep the settled focus and accessibility assertions. The exact reason for the longer hosted timeout is unconfirmed.
+
+- `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLibraryKeyboard(RetriesPartialListings|ShowsAllPDFs|ReachesFilters)'` passed all three tests with the fix.
+- `scripts/ui preview library` passed three tests and produced 20 ordinary images under `.build/OrdinaryScene/8c35cbd2-1466-403b-81b2-907ba8deeffc`. Inspected the compact Light and sidebar Dark Library layouts.
+- `scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting` passed in 56.322 seconds including opening Sort with Space, going back to search and changing order. Ordinary evidence under `.build/WindowTests/Runs/tmptsl8_xgc`.
+- `scripts/test` passed 596 Swift tests and 24 contracts. Local logs under `.build/issue41-delivery/focus.JwF9YY`.
+- `scripts/verify core` passed 756 Swift tests (164 scene, 154 rendering, 435 core and three comparison), 24 contracts and the harness checks. `scripts/verify app` passed all builds, isolated launch and archive inspection including ten archive controls. No Release launch.
+
+Pending fresh hosted checks and a complete manual nightly before requiring checks or merging. The scheduled run and notification safeguards still apply to cleanup.
