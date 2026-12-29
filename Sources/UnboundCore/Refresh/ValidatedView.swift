@@ -93,6 +93,9 @@ extension LinkedLibrary {
         switch try await check(attempt, automatic: false, progress: progress) {
         case .unchanged:
             let target = try await store.validatedRevision(for: attempt)
+            // A 200 matching a peer's new default also counts as unchanged.
+            // Reconnect only authorizes the revision chosen before the check.
+            if case .reconnect(let revision, _) = intent, target != revision { throw ReadingError.stale }
             return ViewValidation(attempt: attempt, ticket: ticket, validatedRevision: target)
         case .candidate: throw ReadingError.stale
         case .onlineOnly: throw ReadingError.restricted

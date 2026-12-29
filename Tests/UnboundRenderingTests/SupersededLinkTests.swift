@@ -139,16 +139,35 @@ func savedVerificationThatLosesItsDefaultOffersTheCorrectLocalRetry(
     #expect(fixture.server.requests.count == 4)
 }
 
-@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
-func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(scope: Protection, restoring: Bool)
-    async throws
-{
+private enum RollbackReply: CaseIterable, Sendable {
+    case validatesB, returnsA
+
+    var response: LocalPublisher.Reply {
+        switch self {
+        case .validatesB: .init(304, headers: ["Cache-Control": "no-cache"])
+        case .returnsA: .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.original))
+        }
+    }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], RollbackReply.allCases) @MainActor
+private func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(
+    scope: Protection, reply: RollbackReply
+) async throws {
+    for restoring in [true, false] {
+        try await checkReconnectDuringPeerRollback(scope: scope, restoring: restoring, reply: reply)
+    }
+}
+
+@MainActor private func checkReconnectDuringPeerRollback(
+    scope: Protection, restoring: Bool, reply: RollbackReply
+) async throws {
     let fixture = try await SavedReader(
         [
             .init(
                 200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
                 body: ReferenceManual.pdf(.inserted)),
-            .init(304, headers: ["Cache-Control": "no-cache"]),
+            reply.response,
         ], scope: scope, policy: "public")
     defer { fixture.close() }
     let first = try await fixture.expireDefault(online: false)
@@ -188,23 +207,39 @@ func reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget(scope: Protect
     try #require(
         fixture.server.requests.count == 3 && fixture.server.requests.last?.fields["if-none-match"] == "\"b\""
     )
-    #expect(reader.savedUpdate == nil && reader.savedChange == nil && reader.savedOnline == nil)
     #expect(reader.reconnectInstead(of: previous) == nil)
+    #expect(reader.acceptSavedUpdate(previous) == nil && reader.savedOnline == nil)
     if restoring {
-        // The reader explicitly reconnected to B in this window. A is still the Library default.
-        #expect(reader.display.reading?.revision == expired.revision && reader.problem == nil)
+        // Only B was approved in this window, even if the publisher now serves A.
+        switch reply {
+        case .validatesB:
+            #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+            #expect(reader.display.reading?.revision == expired.revision && reader.problem == nil)
+        case .returnsA:
+            #expect(reader.display.reading == nil && reader.savedChange == .available)
+            let offer = try #require(reader.savedUpdate)
+            #expect(offer.id == first.revision && !offer.isPreviousVersion && offer.reuse == .offline)
+        }
         #expect(!reader.canRetry)
     } else {
+        #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+        #expect(throws: ReadingError.empty) { _ = try session.perform(.inspect) }
         #expect(reader.display.reading == nil && reader.problem == .savedAccessChanged && reader.canRetry)
         try await #require(reader.retry()).value
         #expect(reader.display.reading?.revision == first.revision && reader.problem == nil)
         await reader.link.inspect()?.value
-        #expect(reader.versions.update?.id == expired.revision)
-        #expect(reader.versions.update?.reuse == .connectionRequired)
+        switch reply {
+        case .validatesB:
+            #expect(reader.versions.update?.id == expired.revision)
+            #expect(reader.versions.update?.reuse == .connectionRequired)
+        case .returnsA:
+            #expect(reader.versions.update == nil && reader.link.onlineUpdate == nil)
+        }
     }
     let current = try await store.item(first.document, permit: peer.permit())
-    #expect(current.revision == first.revision && current.publisher == expired.revision)
-    #expect(fixture.server.requests.count == 3)
+    #expect(current.revision == first.revision && current.reuse == .offline)
+    #expect(current.publisher == (reply == .returnsA ? first.revision : expired.revision))
+    #expect(fixture.server.requests.count == 3 && fixture.server.activity.routed == 3)
 }
 
 extension SavedReader {
