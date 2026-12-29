@@ -117,7 +117,7 @@ func aLinkedUpdateCannotChangeTheDefaultToAConflictingSection() async throws {
 }
 
 @Test(.libraryFixture) @MainActor
-func visitingABookmarkFromTheDeletedSectionLeavesTheReaderAndBookmarkInPlace() async throws {
+func aBookmarkRetainsItsSectionThroughRemovalAndReintroduction() async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let file = space.root.appending(component: "Quays.pdf")
@@ -139,4 +139,14 @@ func visitingABookmarkFromTheDeletedSectionLeavesTheReaderAndBookmarkInPlace() a
     #expect(try reader.perform(.read).anchor == start)
     let kept = try #require(try await reader.bookmarks(in: store).first)
     #expect(kept.id == saved.id && !kept.isCurrentVersion && kept.position == firstPoint)
+    #expect(try await reader.visit(kept, in: store, resolution: .beginning) == .displayed)
+
+    // Both copies are back, but the original section is now second.
+    try replaceFile(file, contents: SyntheticPDF.render([quay("South quay"), quay("North quay")]))
+    let restored = try #require(try await reader.replacement(using: files))
+    try await reader.acceptReplacement(restored, using: files, resolution: .beginning)
+    let recovered = try #require(try await reader.bookmarks(in: store).first)
+    #expect(recovered.id == saved.id)
+    #expect(try await reader.visit(recovered, in: store) == .displayed)
+    #expect(try reader.perform(.read).anchor == SourcePosition(page: 1, offset: 36))
 }
