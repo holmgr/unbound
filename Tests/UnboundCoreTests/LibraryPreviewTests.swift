@@ -13,6 +13,63 @@ private func receivedPreviewEvent(_ event: DispatchSemaphore) async -> Bool {
     }
 }
 
+private final class ActivityClock: WindowClock {
+    let armed = OSAllocatedUnfairLock(initialState: false)
+    let inspecting = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+
+    var now: ContinuousClock.Instant {
+        let pause = armed.withLock { armed in
+            defer { armed = false }
+            return armed
+        }
+        if pause {
+            inspecting.signal()
+            #expect(resume.wait(timeout: .now() + 10) == .success)
+        }
+        return .now
+    }
+
+    func sleep(until deadline: ContinuousClock.Instant) async throws {
+        try await ContinuousClock().sleep(until: deadline)
+    }
+}
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func privateStatusRejectsARevokedOrCancelledObserverDuringActivityLookup(preview: Bool, cancel: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(.protected)
+    defer { p.close() }
+    let observer = try p.reader.permit()
+    let clock = ActivityClock()
+    let worker = SessionPermit(key: p.owner.key, deadline: WindowDeadline(clock))
+    let id = p.first.id
+    let attempt = try await p.store.prepareRefresh(id, permit: worker)
+    defer { withExtendedLifetime(attempt) {} }
+    let entry = try #require(try await p.store.linkedItems(permit: observer).first)
+    clock.armed.withLock { $0 = true }
+    let work = Task {
+        if preview {
+            _ = try await p.store.inspectPreview(entry, permit: observer)
+        } else {
+            _ = try await p.store.item(id, permit: observer)
+        }
+    }
+    defer { work.cancel() }
+    do {
+        defer { clock.resume.signal() }
+        try #require(await receivedPreviewEvent(clock.inspecting))
+        if cancel { work.cancel() } else { p.reader.lock() }
+    }
+    if cancel {
+        await #expect(throws: CancellationError.self) { try await work.value }
+    } else {
+        await #expect(throws: ReadingError.stale) { try await work.value }
+    }
+    #expect(try await p.store.item(id, permit: worker).isCheckingPublisher)
+}
+
 @Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
 func libraryPreviewAbandonsQueuedPrivateWorkBeforeTakingBytes(local: Bool, cancel: Bool) async throws {
     let space = try ScratchSpace()

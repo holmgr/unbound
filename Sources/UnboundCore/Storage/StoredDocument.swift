@@ -87,9 +87,9 @@ struct StoredDocument: Codable, Sendable {
         return revision
     }
 
-    func status(in files: ManagedFiles, at date: Date, intact: Bool, displayed: UUID? = nil) throws
-        -> LibraryItem
-    {
+    func status(
+        in files: ManagedFiles, permit: SessionPermit, at date: Date, intact: Bool, displayed: UUID? = nil
+    ) throws -> LibraryItem {
         let current = try revision(displayed ?? defaultRevision)
         let requested = current.id == defaultRevision && pinned
         let policy = current.response.policy
@@ -97,7 +97,7 @@ struct StoredDocument: Codable, Sendable {
         let checking =
             lastFailure == .interrupted && refreshID == policyReservation
             && refreshID.map { PublisherActivity.isActive($0, in: files) } == true
-        return LibraryItem(
+        let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,
             freshUntil: intact && policy.isFresh(at: date) ? policy.freshUntil : nil,
@@ -111,6 +111,11 @@ struct StoredDocument: Codable, Sendable {
             lastAttempt: lastAttempt ?? policy.verifiedAt,
             isCheckingPublisher: checking, lastFailure: checking ? nil : lastFailure
         )
+        // Looking up a live worker checks its grant, which can belong to
+        // another window. Revalidate the observer before releasing metadata.
+        try permit.require(files.scope)
+        try Task.checkCancellation()
+        return item
     }
 }
 
@@ -205,7 +210,7 @@ extension LibraryStore {
         }
         await changes.changedLink(record.id, in: self)
         try ticket.permit.check()
-        let item = try record.status(in: files, at: now(), intact: true)
+        let item = try record.status(in: files, permit: ticket.permit, at: now(), intact: true)
         return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
     }
 
@@ -221,7 +226,7 @@ extension LibraryStore {
         let current = try record.revision(displayed ?? restored?.revision ?? record.defaultRevision)
         let intact = try hasBody(current, permit: permit)
         try permit.check()
-        return try record.status(in: files, at: now(), intact: intact, displayed: current.id)
+        return try record.status(in: files, permit: permit, at: now(), intact: intact, displayed: current.id)
     }
 
     func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
@@ -259,7 +264,7 @@ extension LibraryStore {
             }
             record.pinned = enabled
             try db.save(record)
-            return try record.status(in: files, at: now(), intact: intact)
+            return try record.status(in: files, permit: permit, at: now(), intact: intact)
         }
         await changes.changedLink(id, in: self)
         try permit.check()
