@@ -1217,11 +1217,14 @@ public final class ReaderWindow: ReadingSurface {
                 showPreviousVersions()
                 return nil
             }
-            guard let current = versions.update, current.id == offer.id, current.reuse == offer.reuse,
-                position == display.reading?.anchor, focus == display.focus?.id
-            else {
+            guard let current = versions.update, current.id == offer.id, current.reuse == offer.reuse else {
                 dismissProblem()
                 versions.superseded()
+                return nil
+            }
+            // Retry belongs to the old passage. Only View Update can review a new page.
+            guard versions.isAt(position, focus: focus) else {
+                dismissProblem()
                 return nil
             }
             if problem == .progress { display.progress.retry() }

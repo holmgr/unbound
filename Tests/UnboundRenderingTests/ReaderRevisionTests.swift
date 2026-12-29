@@ -484,6 +484,68 @@ func readerRevisionViewUpdateRejectsAReplacementDuringValidation() async throws 
     #expect(reader.acceptUpdate(current) == nil)
 }
 
+@Test(.readerFixture, arguments: [false, true], [false, true]) @MainActor
+func readerRevisionRetryStaysWithTheReviewedOriginalPassage(answered: Bool, pending: Bool) async throws {
+    let pair = try await ReadingPair([
+        .init(
+            200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+            body: ReferenceManual.pdf(.duplicated)),
+        .init(304), .init(404), .init(304),
+    ])
+    defer { pair.close() }
+    let (offer, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let resolution: RevisionResolution = answered ? .match(target) : .automatic
+    let attempt = try #require(reader.acceptUpdate(offer, resolution: resolution))
+    await attempt.value
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    reader.display.observeOriginalPage(SourcePosition(page: 0, offset: 0), from: focus) {
+        Issue.record("Page turn failed")
+    }
+    if !pending { await reader.display.waitForOriginalPosition() }
+    let retry = reader.retry()
+    #expect(retry == nil)
+    await retry?.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.problem == nil && !reader.canRetry)
+    #expect(reader.versions.problem == nil && reader.versions.match == nil)
+    try #require(pair.server.requests.count == 4)
+    let current = try #require(reader.versions.update)
+    try #require(current.id == offer.id)
+    let review = try #require(reader.acceptUpdate(current))
+    await review.value
+    try await pair.settle { reader.link.status == .ready }
+    #expect(reader.versions.match == .missing(section: nil) && reader.problem == nil)
+    #expect(reader.display.reading?.revision == before.revision && pair.server.requests.count == 5)
+}
+
+@Test(.readerFixture) @MainActor
+func readerRevisionRetryStillExplainsAnActualPeerReplacementAfterNavigation() async throws {
+    let pair = try await ReadingPair([
+        .init(
+            200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+            body: ReferenceManual.pdf(.duplicated)),
+        .init(304), .init(404),
+        .init(200, headers: ["ETag": "\"c\""], body: ReferenceManual.pdf(.deleted)),
+    ])
+    defer { pair.close() }
+    let (offer, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let before = try #require(reader.display.reading)
+    let attempt = try #require(reader.acceptUpdate(offer, resolution: .match(target)))
+    await attempt.value
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    try await reader.display.go(to: 0)
+    let refresh = try #require(pair.second.link.check())
+    await refresh.value
+    try await pair.settle { reader.versions.update.map { $0.id != offer.id } == true }
+    #expect(reader.retry() == nil && reader.versions.problem == .superseded)
+    #expect(reader.problem == nil && !reader.canRetry && reader.versions.match == nil)
+    #expect(reader.display.reading?.revision == before.revision && pair.server.requests.count == 5)
+}
+
 @Test(.readerFixture) @MainActor
 func readerRevisionViewUpdateRetriesOnlyTheRequestedCopyAfterAnOutage() async throws {
     let pair = try await ReadingPair([
