@@ -262,30 +262,31 @@ extension WindowSession {
         let grant = try permit()
         if let store { try grant.require(store.scope) }
         let ticket = try beginOpen()
-        let (request, retention, lifetime) = try await duringOpen(ticket) {
-            () async throws -> (OpenPDF, FileRetention, ListingLifetime?) in
+        let (snapshot, match, fallback) = try await duringOpen(ticket) {
+            () async throws -> (LocalSnapshot, (StoredFile, ListingLifetime)?, FileRetention) in
             let snapshot = try await files.read(file, permit: grant)
-            var request = OpenPDF(data: snapshot.bytes)
-            request.local = snapshot.source
-            guard let store else { return (request, .temporary, nil) }
-            let match: (StoredFile, ListingLifetime)?
+            guard let store else { return (snapshot, nil, .temporary) }
             do {
-                match = try await store.replacementSource(nil, file: snapshot.source.url, permit: grant)
+                let match = try await store.replacementSource(nil, file: snapshot.source.url, permit: grant)
+                return (snapshot, match, .temporary)
             } catch is StorageFailure where store.scope == .ordinary {
                 // Storage trouble must not require a reader to import a local PDF.
-                return (request, .unavailable, nil)
+                return (snapshot, nil, .unavailable)
             }
-            guard let (saved, lifetime) = match else { return (request, .temporary, nil) }
-            return (try saved.opening(snapshot, in: store, restoring: nil), .remembered, lifetime)
         }
         try validate(grant)
-        if let lifetime {
-            try requirePending(ticket)
-            try Task.checkCancellation()
-            guard lifetime.isCurrent else { throw ReadingError.stale }
-            // Installation can still fail while draining edits on the old page.
-            identified(request.document)
+        guard let store, let (saved, lifetime) = match else {
+            var request = OpenPDF(data: snapshot.bytes)
+            request.local = snapshot.source
+            return (try await open(request, ticket: ticket), fallback)
         }
-        return (try await open(request, ticket: ticket), retention)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        guard lifetime.isCurrent else { throw ReadingError.stale }
+        // Forget must withdraw retries even if the digest or saved style
+        // prevents this selection from reaching installation.
+        identified(saved.id)
+        let request = try saved.opening(snapshot, in: store, restoring: nil)
+        return (try await open(request, ticket: ticket), .remembered)
     }
 }

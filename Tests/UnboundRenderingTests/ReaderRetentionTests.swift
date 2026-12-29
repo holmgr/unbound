@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
 import os
 
+@testable import UnboundCore
 @testable import UnboundRendering
 
 @MainActor
@@ -458,6 +458,61 @@ final class BlockedDocument: NSObject, NSFilePresenter, Sendable {
     }
 
     func releaseRead() { resume.signal() }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRetentionForgettingADirectMatchWithInvalidStyleWithdrawsRetry(scope: Protection) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    await reader.openFile(pair.other).value
+    try await reader.display.go(to: 1)
+    await reader.remember()?.value
+    let current = try #require(reader.rememberedDocument)
+    let before = try #require(reader.display.reading?.anchor)
+    let focus = try #require(reader.display.focus?.id)
+    // The catalog entry still decodes and matches the selection. Only
+    // constructing its opening request rejects the saved preferences.
+    let files = await pair.store.files
+    try CatalogDatabase.transaction(files, .write, permit: pair.owner.permit()) { db in
+        var saved = try db.local(pair.document)
+        saved.history.focused[saved.current]?.style.pointSize = 100
+        try db.save(saved)
+    }
+
+    await reader.openFile(pair.file).value
+    try #require(reader.problem == .unavailable && reader.canRetry && reader.rememberedDocument == current)
+    try await pair.forget()
+    #expect(reader.problem == nil && !reader.canRetry && !reader.removedDestination)
+    let retry = reader.retry()
+    #expect(retry == nil)
+    await retry?.value
+    #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == before)
+    #expect(reader.display.focus?.id == focus && reader.changes.isMonitoring)
+
+    await reader.openFile(pair.file).value
+    #expect(reader.canRemember && reader.display.reading?.document != pair.document)
+    #expect(reader.display.fileName == (scope == .ordinary ? pair.file.lastPathComponent : nil))
+    #expect(try await pair.store.localItems(permit: reader.session.permit()).map(\.id) == [current])
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerRetentionIdentifiesAChangedDirectSelectionBeforeReplacementReview(scope: Protection) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    try ReferenceManual.pdf(.inserted).write(to: pair.file)
+    let session = pair.reader.session
+    let files = LocalFiles()
+    var match: UUID?
+    await #expect(throws: LocalFailure.changed) {
+        try await session.openSelection(pair.file, using: files, matching: pair.store) { match = $0 }
+    }
+    // A peer can forget this record before the second lookup starts.
+    #expect(match == pair.document)
+    try await pair.forget()
+    await #expect(throws: StorageFailure.notFound) {
+        try await session.reviewSavedChange(match, choosing: pair.file, in: pair.store, using: files)
+    }
 }
 
 private enum DirectSelection: CaseIterable, Sendable {
