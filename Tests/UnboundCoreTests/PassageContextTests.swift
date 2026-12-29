@@ -106,6 +106,22 @@ private func oneMissingSideCannotCorroborateAConflict(conflict: Conflict, headed
 }
 
 @Test @MainActor
+func aRepeatedHeadingCannotCorroborateItsOwnQuote() async throws {
+    let reader = WindowSession(scope: .ordinary)
+    defer { reader.close() }
+    let permit = try reader.permit()
+    let heading = "Daily observations"
+    let other = quay(heading, before: "Inspect the mast.")
+    let original = SourcePDF(data: SyntheticPDF.render([quay(heading), other]), permit: permit)
+    let update = SourcePDF(data: SyntheticPDF.render([other]), permit: permit)
+    let point = SourcePosition(page: 0, offset: 7)
+    let saved = try await original.readingPage(at: 0).passage(at: point)
+    try #require(saved.quote == heading && saved.section == heading)
+    #expect(try await original.resolve(saved) == .exact(point))
+    #expect(try await update.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
+}
+
+@Test @MainActor
 func anUnheadedQuoteCanMoveWithOneMatchingNeighborOrNoComparableNeighbors() async throws {
     let reader = WindowSession(scope: .ordinary)
     defer { reader.close() }

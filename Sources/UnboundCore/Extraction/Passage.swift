@@ -16,7 +16,7 @@ public struct Passage: Codable, Equatable, Sendable {
         let before: String?
         let after: String?
 
-        func conflicts(with other: Self?) -> Bool {
+        func conflicts(with other: Self?, matchingHeading: Bool) -> Bool {
             guard let other else { return false }
             if let section, let found = other.section, section != found { return true }
             let canCompareBefore = before != nil && other.before != nil
@@ -24,8 +24,9 @@ public struct Passage: Codable, Equatable, Sendable {
             if canCompareBefore && canCompareAfter {
                 return before != other.before && after != other.after
             }
-            // At a page break, only a shared heading can corroborate an edited lone neighbor.
-            if let section, section == other.section { return false }
+            // A shared heading can corroborate an edited lone neighbor, unless the
+            // heading is itself the literal match.
+            if !matchingHeading, let section, section == other.section { return false }
             return (canCompareBefore && before != other.before) || (canCompareAfter && after != other.after)
         }
     }
@@ -79,9 +80,8 @@ extension SourcePDF {
             let page = try await readingPage(at: index)
             for block in page.blocks {
                 try Task.checkCancellation()
-                if block.kind == .title || block.kind == .heading, block.text == context.section,
-                    headings.count < 2
-                {
+                let isHeading = block.kind == .title || block.kind == .heading
+                if isHeading, block.text == context.section, headings.count < 2 {
                     headings.append(block.id)
                 }
                 let text = block.text as NSString
@@ -95,7 +95,7 @@ extension SourcePDF {
                     // Rejected copies still count toward the search bound and quote uniqueness.
                     literalCount += 1
                     let other = try page.passage(at: position).context
-                    if !context.conflicts(with: other) {
+                    if !context.conflicts(with: other, matchingHeading: isHeading) {
                         matches.append(position)
                         if let other,
                             context.section == other.section, context.before == other.before,
