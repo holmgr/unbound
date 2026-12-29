@@ -225,8 +225,10 @@ func ordinarySceneBookmarksStopPromisingAnOpenWhenTheDestinationIsForgotten(dark
     #expect(message as? String == "The other PDF was forgotten. Retry or discard this bookmark change.")
     try scene.snapshot("bookmarks-withdrawn")
     try press("retry", in: scene)
-    try await scene.settle { reader.bookmarks.id == nil && !reader.hasPendingWrites }
-    #expect(reader.rememberedDocument == original && !reader.isOpening && reader.problem == nil)
+    // Retry dismisses the bookmark panel before flushing the remaining edits.
+    try await scene.settle { reader.bookmarks.id == nil && !reader.hasPendingWrites && reader.problem == nil }
+    #expect(reader.rememberedDocument == original)
+    #expect(!reader.isOpening && !reader.canRetry)
     #expect(try await reader.session.bookmarks(in: fixture.store).count == 1)
 }
 
