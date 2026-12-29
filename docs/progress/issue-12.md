@@ -37,3 +37,26 @@ A separate local sandbox helper used the same build of `SourcePDF.readingPage(at
 Independent review caught an overstatement about `noText`. [Filtering a running header or page number](../../Sources/UnboundCore/Extraction/ReadingPage.swift) can also produce this warning. The counts above describe warnings only. `scripts/test` passed with 592 Swift tests and driver replay. `python3 scripts/check-markdown.py` and `python3 Tests/Checks/markdown.py` cover the documentation change.
 
 **Pending** A person must compare Reader and Original on those pages and record any blocked tasks. Then rank confirmed problems, revisit both recommendations and file separate issues with synthetic reproductions. No problem severity has been inferred from warning frequency.
+
+## Supplemental AI visual assessment
+
+29 December 2026 · M1 reading quality · `5996a0b` · No app or extraction changes since the first survey. The human assessment remains open.
+
+An off-repository sandbox helper linked the lab's core and rendering objects. It had no network entitlement and received only approved development inputs by pipe. After a synthetic control, the AI compared 52 single-page Light renderings of `NativeReader` with full-page PDFKit thumbnails from the document in `OriginalReader`. Separately, for all 42 warnings, the attributed link passed through the Reader delegate and the destination matched the expected physical page in Original. All 52 page-start anchors survived the session mode round trip. Actual mouse and keyboard delivery, return to a scrolled passage and continuous reading across pages remain untested here.
+
+### Provisional priorities
+
+These are candidates for human confirmation, ordered by the [review rules](../testing/survey.md#ranking). The sample deliberately includes warning pages. Its proportions cannot estimate prevalence across a library.
+
+1. **S1 · Reading order and associations.** In four families (14.5% family-weighted share of reviewed pages), side material interrupted body text or labels lost their relationship to values. One callout moved past the next heading. The PDFKit string already had that inversion. Layout warnings offered a working route to Original.
+2. **S1 · Unreliable scan text.** A visible quantity became a letter and a fraction was missing in Reader. PDFKit already returned the letter before reflow. None of the three fraction representations checked occurred in its text. A graphics warning gave no indication that the extracted quantities could be wrong.
+3. **S1 · Mathematical notation.** An index lost its subscript formatting on a page without a warning, changing the apparent meaning of the expression.
+4. **S1 · Code boundaries.** Input, output and adjacent exercises ran together. The graphics prompt did not identify lost line breaks.
+5. **S2 · Unnecessary detours.** Twelve of the 42 prompts across eight families appeared unnecessary on visual inspection, including blank pages and repeated decoration. Preserve useful prompts for figures and image-only content.
+6. **Potential S2 · Index navigation.** In one family, passing a printed index number to the physical page command landed on a different page from the embedded link target. Some destinations had no corresponding Contents entry. Confirm whether a reader gets blocked using Go to Page or Contents.
+
+Each of the three lower-ranked S1 candidates affected one family. Their family-weighted page shares decreased from scan discrepancies to math to code, with no ties. Keep the individual ratios local because a single family's share can reveal its review counts.
+
+Cosmetic issues included fragmented paragraphs, print hyphens, running furniture and visible object placeholders. Detailed notes and scores remain outside Git. Prioritize fidelity and clearer fallback guidance, then investigate navigation limited to destinations within the current PDF. Keep external actions disabled. Defer password entry pending evidence from an appropriate sample. No reserved works were opened. Confirm the findings with a person before filing ranked follow-ups with synthetic reproductions.
+
+`scripts/test` passed with 592 Swift tests and driver replay. Independent review prompted clarification of the reference images, source-text checks, ranking and navigation limits. `python3 scripts/check-markdown.py` and `python3 Tests/Checks/markdown.py` passed. The local worksheet covered all 52 distinct selections. Temporary comparison images were removed.
