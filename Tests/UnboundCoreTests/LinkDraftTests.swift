@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UnboundFixtures
 
 @testable import UnboundCore
 
@@ -91,4 +92,32 @@ func linkDraftAndApprovedRequestsExpireWithTheirIssuingWindow() async throws {
     let visible = try LinkDraft(in: owner, text: address)
     owner.close()
     #expect(visible.text.isEmpty && visible.host == nil)
+}
+
+@Test @MainActor
+func privateAddressEntryWithholdsBothFieldsWhenTheAlarmIsLate() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: owner, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let address = "https://manuals.example.com/?q=" + UUID().uuidString
+    let entry = try LinkDraft(in: owner, text: address)
+    let editor = DraftEditor()
+    try entry.bindEditor(editor)
+    clock.advance(.seconds(299), deliver: false)
+    let presented = entry.text == address && entry.host != nil
+    try #require(presented)
+    clock.advance(.seconds(1), deliver: false)
+    let showsAddress = !entry.text.isEmpty
+    let showsPublisher = entry.host != nil
+    #expect(protection.state == .unlocked && !editor.cleared)
+    #expect(!showsAddress)
+    #expect(!showsPublisher)
+    #expect(throws: ReadingError.locked) { try entry.submit() }
+    #expect(editor.cleared)
+    await protection.unlock()?.value
+    #expect(entry.text.isEmpty && entry.host == nil)
+    #expect(throws: ReadingError.stale) { try entry.submit() }
 }

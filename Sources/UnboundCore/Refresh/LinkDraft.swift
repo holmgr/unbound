@@ -44,14 +44,21 @@ extension LibraryStore {
 /// access is required to show the host and ask for the reader's decision.
 @MainActor @Observable public final class LinkDraft: Identifiable, ReadingSurface {
     public let id = UUID()
-    public private(set) var text = ""
-    public private(set) var host: String?
+    private var address = ""
+    private var publisher: String?
+    public var text: String { canPresent ? address : "" }
+    public var host: String? { canPresent ? publisher : nil }
     public private(set) var failure: LinkFailure?
     public private(set) var updates = UpdatePreference.automatic
 
     @ObservationIgnored private weak var session: WindowSession?
     @ObservationIgnored private var grant: SessionPermit?
     @ObservationIgnored private weak var editor: (any ReadingSurface)?
+
+    private var canPresent: Bool {
+        guard let grant else { return false }
+        return (try? grant.check()) != nil
+    }
 
     public init(in session: WindowSession, text: String = "") throws(ReadingError) {
         self.session = session
@@ -69,13 +76,13 @@ extension LibraryStore {
     public func edit(_ text: String) throws(ReadingError) {
         _ = try authorize()
         guard text.utf8.prefix(16_385).count <= 16_384 else {
-            self.text = ""
-            host = nil
+            address = ""
+            publisher = nil
             failure = .invalidLink
             return
         }
-        self.text = text
-        host = try? PublisherURL(text).host
+        address = text
+        publisher = try? PublisherURL(text).host
         failure = nil
     }
 
@@ -107,8 +114,8 @@ extension LibraryStore {
     public func clearReading() {
         grant = nil
         session = nil
-        text = ""
-        host = nil
+        address = ""
+        publisher = nil
         failure = nil
         updates = .automatic
         let control = editor
