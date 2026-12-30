@@ -28,10 +28,16 @@ public final class ReaderWindow: ReadingSurface {
     }
     public private(set) var isOpening = false
     public var showsDropTarget = false
-    private var reportedProblem: (id: UUID, problem: ReaderProblem)?
+    private struct ReportedProblem {
+        var id = UUID()
+        let problem: ReaderProblem
+        var download: ListingLifetime?
+    }
+
+    private var reportedProblem: ReportedProblem?
     public private(set) var problem: ReaderProblem? {
         get { withholdingReview ? nil : reportedProblem?.problem }
-        set { reportedProblem = newValue.map { (UUID(), $0) } }
+        set { reportedProblem = newValue.map { ReportedProblem(problem: $0) } }
     }
     public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
@@ -578,6 +584,7 @@ public final class ReaderWindow: ReadingSurface {
     private var reviewedUpdate: SavedUpdate?
     private var withholdingReview: Bool {
         !session.canPresentMetadata
+            || reportedProblem?.download?.isCurrent == false
             || (!isPostponing && !savedLaterFailed && reviewedUpdate?.isCurrent == false)
     }
     public private(set) var savedUpdate: SavedUpdate? {
@@ -1153,17 +1160,23 @@ public final class ReaderWindow: ReadingSurface {
                 if request == id { session.cancelOpen() }
                 return
             }
-            // A second store can commit a removal without notifying this
-            // window. Never renew a stale retry from its replacement record.
-            if let target = recovery.retry.savedTarget, let generation = target.generation, let store,
-                await store.removed(target.document, since: generation, permit: grant)
-            {
-                if request == id { session.cancelOpen() }
-                return
+            var download: ListingLifetime?
+            if let target = recovery.retry.savedTarget, let generation = target.generation, let store {
+                // Standalone prompts have no saved update ticket. Observe
+                // removal before the final generation check so a commit
+                // during that check also withdraws the prompt immediately.
+                if recovery.offer == nil {
+                    download = store.changes.downloadLifetime(for: target.document)
+                }
+                // A second store can remove a link without notifying this window.
+                if await store.removed(target.document, since: generation, permit: grant) {
+                    if request == id { session.cancelOpen() }
+                    return
+                }
             }
             guard request == id, (try? session.validate(grant)) != nil else { return }
             reconnectHost = recovery.host
-            problem = recovery.problem
+            reportedProblem = ReportedProblem(problem: recovery.problem, download: download)
             failedReconnect = recovery.failedReconnect
             savedOnline = recovery.online
             savedUpdate = recovery.offer
