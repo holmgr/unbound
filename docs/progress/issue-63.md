@@ -1035,3 +1035,21 @@ for scenario in policy-restart private-lock private-removal linked-refresh linke
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R2 direct requests and withdrawn access in the driver
+
+- The independent follow-up at `54eea7c` distinguished the ability to request a temporary copy from a change that can be deferred. With identical bytes and a new no-store policy, four contract cases failed and eight of twelve separate observations disagreed with the reader. `96388d1` uses the saved item's change flag for the driver's update and Later actions. An explicit online open remains available. All twelve observations, all 25 contracts and six scenarios passed, including rollback, both library scopes and a genuinely changed response.
+- An explicit transfer can ask the publisher for a response even when a saved copy is usable. It does not authorize switching editions. In each scope, both direct address and validated document opens accepted a peer's newly selected B during a conditional request for a reader still on A. The four original probes failed. Adding the queued case and checking errors, display and validators produced 20 failed assertions across eight combinations.
+- `3ad8639` carries the selected revision and download generation through reservation, response validation and reopening. A waiting reader makes no request after the choice changes. An in-flight response cannot switch that window. The peer stays on B. A publisher returning to A after an unaccepted change can still validate A. Twelve focused tests, 34 scene, 172 rendering and 205 core tests in the wider selection, and eleven driver scenarios passed. Strict lint and staged whitespace checks passed. The independent recheck and full candidate gates remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'DirectTransferChoiceTests|ReturningPublisherTests|ValidatedViewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|RevisionChoiceTests|LinkRemovalTests|OnlineCheckTests|RollbackTests|ReaderRecheckTests|ReaderRestorationTests|WindowRecoveryTests|SupersededLinkTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|LinkDraftTests|ValidatedActivationTests|RevalidationTests|PublisherWithdrawalTests|PublisherRefreshTests|NetworkRefreshTests|LinkedDestinationTests|LibraryChangesTests|LinkedListTests|ReaderWindowTests|WindowLinkStatusTests|SavedLinkSceneTests|LinkUpdateTests|SavedChangeSceneTests|ReaderMonitoringTests|WindowLinkSettingTests|ReaderRetentionTests|OpeningNavigationTests|WindowProgressTests|RevisionLeaseTests|DownloadRetentionTests|LinkSettingsTests|ReaderLibraryTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryPreviewTests|RecentDocumentTests|WindowHistoryTests|LinkedStoreTests|PublisherIdentityTests|CatalogPressureTests|DownloadAdmissionTests|PublisherRouteTests|LinkEntrySceneTests|FirstRegistrationTests|OpeningStatusTests|LinkEntryTests|ReaderUpdateTests|RefreshReservationTests|CheckPublisherTests|DirectTransferChoiceTests|ReaderWithdrawnPublisherTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
+```
