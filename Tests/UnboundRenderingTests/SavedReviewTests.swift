@@ -441,12 +441,8 @@ func readerSavedControlsBelongToOneQuestion(scope: Protection, beginning: Bool) 
     let permit = try reader.session.permit()
     let before = try await fixture.store.localFile(fixture.document, permit: permit)
     let document = locate ? fixture.document : nil
-    try reader.session.validate(permit)
-    if let document {
-        try await #require(reader.relink(document, to: selected)).value
-    } else {
-        await reader.openFile(selected).value
-    }
+    let select = reader.filePanelSelection(relinking: document, authorizedBy: permit)
+    try await #require(select(selected)).value
     try #require(await reader.finishWrites())
     let reading = try #require(reader.display.reading)
     let latest = try await fixture.store.localFile(fixture.document, permit: permit)

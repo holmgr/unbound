@@ -314,6 +314,16 @@ public final class ReaderWindow: ReadingSurface {
         open(.file(file))
     }
 
+    public func filePanelSelection(relinking document: UUID?, authorizedBy permit: SessionPermit)
+        -> @MainActor (URL) -> Task<Void, Never>?
+    {
+        { [weak self] url in
+            guard let self, (try? self.session.validate(permit)) != nil else { return nil }
+            if let document { return self.relink(document, to: url) }
+            return self.openFile(url)
+        }
+    }
+
     public var canEnterLink: Bool { session.canPresentMetadata && allowsLinkEntry }
 
     private var allowsLinkEntry: Bool {

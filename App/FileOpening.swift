@@ -164,11 +164,10 @@ extension ReaderWindow {
             }
         #endif
         guard (try? session.validate(permit)) != nil else { return }
-        panel.beginSheetModal(for: parent) { [weak self] result in
-            guard let self, result == .OK, let url = panel.url,
-                (try? self.session.validate(permit)) != nil
-            else { return }
-            if let document { self.relink(document, to: url) } else { self.openFile(url) }
+        let select = filePanelSelection(relinking: document, authorizedBy: permit)
+        panel.beginSheetModal(for: parent) { result in
+            guard result == .OK, let url = panel.url else { return }
+            _ = select(url)
         }
     }
 }
