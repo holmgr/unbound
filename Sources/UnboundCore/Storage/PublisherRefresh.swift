@@ -15,6 +15,8 @@ struct RefreshAttempt: Sendable {
     let publisher: UUID
     let response: Representation
     let mayValidate: Bool
+    // Only a live View Update depends on the passage in a particular window.
+    var requirePassage: WindowSession.PassageCheck?
     var withdrawn: Set<UUID> = []
     fileprivate(set) var preflight: [DisplayMatch] = []
     fileprivate(set) var conditionalDisplay: (body: UUID, matches: [DisplayMatch])?

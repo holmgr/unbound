@@ -79,6 +79,7 @@ extension LinkedLibrary {
     func validateView(
         _ document: UUID, permit: SessionPermit, ticket: OpenTicket, intent: ViewIntent,
         slot: PublisherChecks.ViewSlot? = nil, generation: UUID? = nil,
+        requirePassage: WindowSession.PassageCheck? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ViewValidation {
         try permit.require(store.scope)
@@ -92,8 +93,10 @@ extension LinkedLibrary {
             expected = try await store.downloadGeneration(document, permit: permit)
         }
         try await reservation.wait(for: document, permit: permit)
-        let attempt = try await store.prepareRefresh(
+        try await requirePassage?()
+        var attempt = try await store.prepareRefresh(
             document, permit: permit, downloadGeneration: expected, view: intent)
+        attempt.requirePassage = requirePassage
         switch try await check(attempt, automatic: false, progress: progress) {
         case .unchanged:
             let target = try await store.validatedRevision(for: attempt)
@@ -148,13 +151,14 @@ extension WindowSession {
         guard choice.action == .viewUpdate else { throw ReadingError.restricted }
         let decision = RevisionDecision.displayed(choice, try captureProgress(.restoreWindow).record)
         let ticket = try beginOpen()
+        let requirePassage = passageCheck(for: ticket)
         let slot = PublisherChecks.ViewSlot(checks: client.store.checks)
         defer { slot.finish() }
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await client.validateView(
                 context.document, permit: context.permit, ticket: ticket, intent: .update(decision),
-                slot: slot,
-                generation: choice.downloadGeneration, progress: progress)
+                slot: slot, generation: choice.downloadGeneration,
+                requirePassage: requirePassage, progress: progress)
             return try await client.store.prepare(decision, validation: validation)
         }
         try requirePending(ticket)

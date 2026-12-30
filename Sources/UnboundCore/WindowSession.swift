@@ -592,6 +592,16 @@ public final class WindowSession {
         return .needsChoice(result)
     }
 
+    typealias PassageCheck = @MainActor @Sendable () throws -> Void
+
+    func passageCheck(for ticket: OpenTicket) -> PassageCheck {
+        { [weak self] in
+            guard let self else { throw CancellationError() }
+            try self.requirePending(ticket)
+            try self.requireReviewPosition()
+        }
+    }
+
     // A second selection can start at the very same character. A round trip by
     // scrolling can keep the same focus. Either one retires the original answer.
     private func requireReviewPosition() throws {

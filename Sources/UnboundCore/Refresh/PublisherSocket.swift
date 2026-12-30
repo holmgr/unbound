@@ -49,7 +49,7 @@ package struct PublisherSocket: Sendable {
             guard connection.endpoint == endpoint else { throw LinkFailure.nonpublic }
             do {
                 try await bounded(connection, timeout: min(8, timeout)) {
-                    try await authorization?.check()
+                    try await authorization?.checkBeforeContact()
                     try permit.check()
                     try await establish(connection, target: endpoint)
                 }
@@ -58,7 +58,7 @@ package struct PublisherSocket: Sendable {
                 throw reason
             }
             try await bounded(connection, timeout: timeout) {
-                try await authorization?.check()
+                try await authorization?.checkBeforeContact()
                 try permit.check()
                 try await send(get, on: connection)
             }

@@ -685,6 +685,98 @@ private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
     }
 }
 
+private enum ViewNavigation: Sendable, CaseIterable, Equatable {
+    case queued
+    case before(StopPoint)
+    case redraw
+
+    static let allCases: [Self] = [
+        .queued, .before(.connecting), .before(.resolved), .before(.redirect), .before(.retry), .redraw,
+    ]
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], ViewNavigation.allCases) @MainActor
+private func navigatingRetiresOnlyTheDisplayedUpdateBeforeItsPublisherRequest(
+    scope: Protection, navigation: ViewNavigation
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let store = LibraryStore(root: space.root, scope: scope)
+    let owner = StorageOwner()
+    let reader = WindowSession(scope: scope, authenticator: owner)
+    let peer = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        reader.close()
+        peer.close()
+    }
+    if scope == .protected {
+        try await reader.unlock()
+        try await peer.unlock()
+    }
+    var replies: [LocalPublisher.Reply] = [
+        .manual(.original, policy: "public", etag: "\"a\""),
+        .manual(.inserted, policy: "no-cache", etag: "\"b\""), .init(304),
+    ]
+    if navigation == .before(.redirect) { replies.append(.init(302, headers: ["Location": "/latest"])) }
+    if navigation == .before(.retry) { replies.append(.init(304, headers: ["ETag": "\"mismatch\""])) }
+    replies.append(.manual(.inserted, policy: "no-cache", etag: "\"b\""))
+    let server = try await LocalPublisher.start(replies)
+    defer { server.stop() }
+    let client = LinkedLibrary(store: store, route: server.route)
+    let first = try await reader.openLink(
+        PublisherURL("https://manuals.example.com/current"), using: client
+    ).reading
+    let document = first.document
+    let grant = try peer.permit()
+    _ = try await client.check(document, permit: grant)
+    let choice = try #require(try await reader.revisionChoices(in: store).first)
+    let pause = CheckPause()
+    defer { pause.resume() }
+    let check = Task { try await client.check(document, permit: grant, progress: pause.stop) }
+    defer { check.cancel() }
+    try await observeCheck { pause.waiting }
+    let stop: StopPoint = if case .before(let point) = navigation { point } else { .connecting }
+    let route = ConsentRoute(server.route, at: stop)
+    defer { route.pause.resume() }
+    let viewer = LinkedLibrary(store: store, route: route)
+    let answer = Task {
+        try await reader.activate(choice, using: viewer, resolution: .beginning, progress: route.progress)
+    }
+    defer { answer.cancel() }
+    try await observeCheck { await store.checks.waitingReaders(for: document) == 1 }
+    if case .before = navigation {
+        pause.resume()
+        try await observeCheck { route.pause.waiting }
+    }
+    if navigation == .redraw {
+        _ = try reader.perform(.move(revision: first.revision, to: first.anchor))
+    } else {
+        // An intentional jump can land on the very same character.
+        try await reader.showPage(first.anchor.page, at: first.anchor)
+    }
+    pause.resume()
+    route.pause.resume()
+    #expect(try await check.value == .unchanged)
+    if navigation == .redraw {
+        #expect(try await answer.value == .displayed(choice.id))
+        #expect(server.requests.count == 4)
+    } else {
+        await #expect(throws: CancellationError.self) { try await answer.value }
+        let hadFirstRequest = navigation == .before(.redirect) || navigation == .before(.retry)
+        #expect(server.requests.count == (hadFirstRequest ? 4 : 3))
+        #expect(try reader.perform(.inspect).revision == first.revision)
+        #expect(try await store.item(document, permit: grant).revision == first.revision)
+    }
+    // A view still queued behind a peer has no attempt of its own to interrupt.
+    let status = try await store.item(document, permit: grant)
+    #expect(!status.isCheckingPublisher)
+    if case .before = navigation {
+        #expect(status.lastFailure == .interrupted)
+    } else {
+        #expect(status.lastFailure == nil)
+    }
+}
+
 @Test(.libraryFixture) @MainActor
 func removingLinkStopsThisPublishersActiveAndQueuedChecksAndRejectsLateTransfers() async throws {
     let space = try ScratchSpace()
