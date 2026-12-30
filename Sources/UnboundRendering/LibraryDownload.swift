@@ -6,7 +6,20 @@ import UnboundCore
 /// observation when SwiftUI reuses a list cell or the window locks.
 @MainActor @Observable
 public final class LibraryDownload: ReadingSurface {
-    public private(set) var failed = false
+    // A queued or failed inspection has no checked item to enforce its grant.
+    private struct Inspection {
+        let id: UUID
+        let grant: SessionPermit
+        var failed = false
+    }
+
+    private var current: Inspection?
+    private var visibleInspection: Inspection? {
+        guard let current, (try? current.grant.check()) != nil else { return nil }
+        return current
+    }
+    public var inspection: UUID? { visibleInspection?.id }
+    public var failed: Bool { visibleInspection?.failed == true }
     public var item: LibraryItem? {
         guard let checkedItem else { return nil }
         return checkedItem.entry.visibleStatus(checkedItem.value)
@@ -24,7 +37,6 @@ public final class LibraryDownload: ReadingSurface {
         self.wait = wait
     }
 
-    public private(set) var inspection: UUID?
     @ObservationIgnored private var request = UUID()
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -35,7 +47,7 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
-        inspection = document.inspection
+        current = Inspection(id: document.inspection, grant: grant)
         let task = library.schedulePreview(for: document) { [weak self, weak library] in
             guard let self, self.request == token, let library,
                 (try? library.session.validate(grant)) != nil
@@ -72,7 +84,7 @@ public final class LibraryDownload: ReadingSurface {
         else { return }
         library.session.bindWindow(self)
         let token = request
-        inspection = entry.inspection
+        current = Inspection(id: entry.inspection, grant: grant)
         do {
             let checked: LibraryItem
             let artwork: LibraryPreview?
@@ -105,7 +117,7 @@ public final class LibraryDownload: ReadingSurface {
             guard request == token, !Task.isCancelled,
                 (try? library.session.validate(grant)) != nil, library.contains(entry)
             else { return }
-            failed = true
+            current?.failed = true
         }
     }
 
@@ -115,10 +127,9 @@ public final class LibraryDownload: ReadingSurface {
         work = nil
         expiry?.cancel()
         expiry = nil
-        inspection = nil
+        current = nil
         checkedItem = nil
         artwork = nil
-        failed = false
     }
 
     isolated deinit {
