@@ -40,6 +40,7 @@ private func withoutNeighborRoles(_ passage: Passage) throws -> Passage {
     context["beforeIsHeading"] = nil
     context["afterIsHeading"] = nil
     context["beforeHeadingLength"] = nil
+    context["beforeParagraphDigest"] = nil
     saved["context"] = context
     return try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: saved))
 }
@@ -898,6 +899,46 @@ func anEarlierSectionIsNotALegacyParagraphPrefix(reverse: Bool) async throws {
     let b = try #require(second.blocks.first { $0.text == saved.quote }?.id)
     #expect(try await update.resolve(saved) == .exact(reverse ? b : a))
     #expect(try await update.resolve(withoutNeighborRoles(saved)) == .ambiguous([a, b]))
+}
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func changingLabelStylesCannotMoveARepeatedObservation(repeatedTitle: Bool, reverse: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let tail = String(repeating: "i", count: 96)
+    let north = "North " + tail
+    let south = "South " + tail
+    let title: String? = repeatedTitle ? north : nil
+    func source(swapped: Bool) -> SourcePDF {
+        let a = labeledObservation(north, heading: swapped, section: title)
+        let b = labeledObservation(south, heading: !swapped, section: title)
+        return SourcePDF(data: SyntheticPDF.render(reverse ? [b, a] : [a, b]), permit: permit)
+    }
+    let original = source(swapped: false)
+    let selected = try await original.readingPage(at: reverse ? 1 : 0)
+    let point = try #require(selected.blocks.first { $0.text == "Record the water level at noon." }?.id)
+    let saved = try selected.passage(at: point)
+    let encoded = try JSONEncoder().encode(saved)
+    let current = try JSONDecoder().decode(Passage.self, from: encoded)
+    try #require(current.section == title)
+    #expect(try await original.resolve(current) == .exact(point))
+    let update = source(swapped: true)
+    let first = try await update.readingPage(at: 0)
+    let second = try await update.readingPage(at: 1)
+    try #require(first.blocks.map(\.text) == (try await original.readingPage(at: 0)).blocks.map(\.text))
+    try #require(second.blocks.map(\.text) == (try await original.readingPage(at: 1)).blocks.map(\.text))
+    let a = try #require(first.blocks.first { $0.text == current.quote }?.id)
+    let b = try #require(second.blocks.first { $0.text == current.quote }?.id)
+    #expect(try await update.resolve(current) == .ambiguous([a, b]))
+
+    // Older versions saved the paragraph role but only its final 96 characters.
+    var row = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    var context = try #require(row["context"] as? [String: Any])
+    context["beforeParagraphDigest"] = nil
+    row["context"] = context
+    let older = try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: row))
+    #expect(try await update.resolve(older) == .ambiguous([a, b]))
 }
 
 @Test(arguments: [95, 96, 97, 101, 103, 159, 160, 161]) @MainActor

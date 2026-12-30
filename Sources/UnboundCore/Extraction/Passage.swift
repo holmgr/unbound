@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 private let sectionLimit = 160
@@ -6,6 +7,7 @@ private let neighborLimit = 96
 extension ReadingBlock {
     fileprivate var isHeading: Bool { kind == .title || kind == .heading }
     fileprivate var sectionLabel: String { String(text.prefix(sectionLimit)) }
+    fileprivate var textDigest: Data { Data(SHA256.hash(data: Data(text.utf8))) }
 
     // At the prefix limit, equal excerpts can overlap by different amounts.
     // A longer label leaves a gap. Its length cannot establish a match.
@@ -47,6 +49,9 @@ public struct Passage: Codable, Equatable, Sendable {
         let beforeIsHeading: Bool?
         let afterIsHeading: Bool?
         let beforeHeadingLength: Int?
+        // A paragraph has no section prefix to tell identical endings apart.
+        // Keep this comparison inside the same revocable context as the quote.
+        let beforeParagraphDigest: Data?
 
         enum Clipping: String, Codable, Sendable {
             case leading, trailing, both
@@ -104,6 +109,14 @@ public struct Passage: Codable, Equatable, Sendable {
 
         func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
             guard let other else { return .compatible }
+            let longParagraph = beforeIsHeading == false && before?.count == neighborLimit
+            // A style change can promote the original paragraph to a heading
+            // while demoting a different label with the same ending to body.
+            if longParagraph, let previous, previous.isHeading, before == other.before,
+                beforeParagraphDigest == nil || beforeParagraphDigest == previous.textDigest
+            {
+                return .unconfirmed
+            }
             if let section, let found = other.section, section != found { return .conflict }
             if conflictsWithHeading(previous, excerpt: other.before) {
                 // In an older record the section can be an earlier heading
@@ -115,12 +128,17 @@ public struct Passage: Codable, Equatable, Sendable {
                 }
                 return .conflict
             }
+            let confirmsParagraph =
+                !longParagraph
+                || (beforeParagraphDigest != nil && beforeParagraphDigest == other.beforeParagraphDigest)
             if section == other.section, before == other.before, after == other.after,
                 before != nil || after != nil
             {
                 // Without the old role, the ending alone cannot distinguish
                 // a repeated quote beneath two different long labels.
-                if beforeIsHeading == nil, before?.count == neighborLimit { return .compatible }
+                if !confirmsParagraph || (beforeIsHeading == nil && before?.count == neighborLimit) {
+                    return .compatible
+                }
                 return .contextual
             }
             let changedBefore = before != nil && other.before != nil && before != other.before
@@ -147,7 +165,9 @@ public struct Passage: Codable, Equatable, Sendable {
                 // outside it cannot distinguish a restyled section label.
                 return block.sectionLabel != heading && side.excerpt(heading) != snippet
             }
-            if let before, before == other.before, independent(previous, matching: before, on: .before) {
+            if let before, before == other.before, confirmsParagraph,
+                independent(previous, matching: before, on: .before)
+            {
                 return .compatible
             }
             if let after, after == other.after, independent(next, matching: after, on: .after) {
@@ -180,15 +200,19 @@ extension ReadingPage {
         let start = min(max(0, offset - 192), max(0, value.length - 384))
         let window = value.rangeOfComposedCharacterSequences(
             for: NSRange(location: start, length: min(384, value.length)))
+        let previous = blocks[..<i].last
+        let before = previous.map { Neighbor.before.excerpt($0.text) }
         let context = Passage.TextContext(
             quote: value.substring(with: window), offset: offset - window.location,
             clipping: .init(window, length: value.length),
             section: blocks[...i].last(where: \.isHeading)?.sectionLabel,
-            before: i > 0 ? Neighbor.before.excerpt(blocks[i - 1].text) : nil,
+            before: before,
             after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil,
-            beforeIsHeading: i > 0 ? blocks[i - 1].isHeading : nil,
+            beforeIsHeading: previous?.isHeading,
             afterIsHeading: i + 1 < blocks.count ? blocks[i + 1].isHeading : nil,
-            beforeHeadingLength: i > 0 && blocks[i - 1].isHeading ? blocks[i - 1].coveredLabelLength : nil)
+            beforeHeadingLength: previous?.isHeading == true ? previous?.coveredLabelLength : nil,
+            beforeParagraphDigest: previous?.isHeading == false && before?.count == neighborLimit
+                ? previous?.textDigest : nil)
         return Passage(position: position, block: block.id, bounds: box, context: context)
     }
 }

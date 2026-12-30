@@ -18,6 +18,7 @@ private func storeLegacyExcerpts(_ id: UUID, in files: ManagedFiles, permit: Ses
                     return object.mapValues(legacy)
                 }
                 context["beforeHeadingLength"] = nil
+                context["beforeParagraphDigest"] = nil
                 context["beforeIsHeading"] = nil
                 context["afterIsHeading"] = nil
                 context["clipping"] = nil
@@ -186,6 +187,46 @@ func withdrawalClearsColdLegacyExcerptsAndKeepsTheOriginalLocations(scope: Prote
             #expect(passage.quote == nil && passage.section == nil)
         }
     }
+}
+
+@Test(
+    .libraryFixture, arguments: [Protection.ordinary, .protected],
+    ["no-store", "no-cache", "must-revalidate"])
+@MainActor
+func withdrawalDropsLongParagraphEvidenceWithTheExcerpt(scope: Protection, policy: String) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let saved = try await p.reader.addBookmark(in: p.store)
+    let point = try #require(saved.position)
+    let files = await p.store.files
+    func verify(withdrawn: Bool) throws {
+        try CatalogDatabase.transaction(files, .read, permit: p.permit) { db in
+            let payload = try #require(try db.read(p.first.id))
+            let history = try #require(try JSONDecoder().decode(StoredDocument.self, from: payload).history)
+            let focused = try #require(history.focused[p.first.revision])
+            let window = try #require(history.windows[p.reader.id])
+            let mark = try #require(try db.storedBookmarks(p.first.id)?.entries.first)
+            try #require(mark.id == saved.id)
+            for passage in [focused.passage, window.passage, mark.passage] {
+                #expect(passage.position == point)
+                let data = try JSONEncoder().encode(passage)
+                let row = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                if withdrawn {
+                    #expect(row["context"] == nil)
+                } else {
+                    let context = try #require(row["context"] as? [String: Any])
+                    try #require((context["before"] as? String)?.count == 96)
+                    try #require(context["beforeIsHeading"] as? Bool == false)
+                    #expect(context["beforeParagraphDigest"] != nil)
+                }
+            }
+        }
+    }
+    try verify(withdrawn: false)
+    let attempt = try await p.store.prepareRefresh(p.first.id, permit: p.permit)
+    p.dates.advance(30)
+    _ = try await p.store.validateFixture(attempt, dates: p.dates, headers: ["Cache-Control": policy])
+    try verify(withdrawn: true)
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
