@@ -145,7 +145,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         let colors = style.palette.colors(system: scheme, increasedContrast: increasedContrast)
         let attributed = try NativeTypesetter.render(flow, style: style, colors: colors, permit: grant)
         let viewport = captureViewport()
-        let oldRange = text.selectedRange()
+        let oldRange = text.layoutSelection
         let oldPosition = selectionStart
         try owner.bind(self, to: slice.revision)
         guard owner.installedOpening == opening else { throw ReadingError.stale }
@@ -178,8 +178,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     }
 
     public var selectionStart: SourcePosition? {
+        let range = text.layoutSelection
         guard let slice, let flow = owner?.presentedFlow(for: slice) else { return nil }
-        return flow.position(at: text.selectedRange().location)
+        return flow.position(at: range.location)
     }
 
     public func select(_ position: SourcePosition, length: Int = 0) throws {
@@ -220,10 +221,10 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     public func textViewDidChangeSelection(_ notification: Notification) {
         // Remember programmatic selections too. A repeated notification after
         // layout is not a manual change, but a shorter range at the same start is.
-        let range = text.selectedRange()
+        let range = text.layoutSelection
         guard range != lastSelection else { return }
         lastSelection = range
-        guard !aligningViewport, let select = onSelection ?? onPosition, range.length > 0,
+        guard !aligningViewport, text.canPresent, let select = onSelection ?? onPosition, range.length > 0,
             let position = selectionStart
         else { return }
         select(position)
@@ -244,6 +245,10 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 final class PassageView: NSTextView {
     weak var owner: WindowSession?
     fileprivate var presentation: (opening: UUID, grant: SessionPermit, allowsCopy: Bool)?
+
+    // A covered surface can reflow. Preserve its selection internally without
+    // interpreting an unavailable text-input response as the first character.
+    fileprivate var layoutSelection: NSRange { super.selectedRange() }
 
     // The alarm may still be queued. Queries must not revoke the session from inside AppKit.
     var canPresent: Bool {

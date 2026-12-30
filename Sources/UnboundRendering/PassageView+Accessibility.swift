@@ -3,7 +3,7 @@ import AppKit
 // AppKit serves these requests independently of the text area's main value, even
 // to clients that retained the view before the window was covered or locked.
 extension PassageView {
-    private func accessible<T>(_ read: @autoclosure () -> T, otherwise fallback: T) -> T {
+    func accessible<T>(_ read: @autoclosure () -> T, otherwise fallback: T) -> T {
         guard canPresent else { return fallback }
         let result = read()
         // Layout and rich text conversion can take us past the deadline.

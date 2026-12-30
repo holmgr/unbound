@@ -19,10 +19,11 @@ import UnboundFixtures
     let marker = UUID()
     private let request: OpenPDF
 
-    init(_ scope: Protection = .protected) {
+    init(_ scope: Protection = .protected, sampling: ReviewReadClock? = nil) {
         _ = NSApplication.shared
         session = WindowSession(scope: scope, authenticator: PassageOwner())
-        protection = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+        protection = WindowProtection(
+            session: session, clock: sampling ?? clock, visible: { true }, cover: {})
         request = OpenPDF(data: ReferenceManual.pdf(.original, sentinel: marker))
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
@@ -157,4 +158,80 @@ func observingAMountedPassageDoesNotLockInsideLayout(_ observation: String) asyn
     #expect(throws: ReadingError.locked) { _ = try book.session.permit() }
     #expect(book.protection?.state == .locked())
     #expect(reader.text.string.isEmpty)
+}
+
+@Test(.readerFixture) @MainActor
+func textInputRequestsExpireBeforeTheAlarmAndLockClearsTheOriginalStore() async throws {
+    let book = MountedPassage()
+    defer { book.close() }
+    let reader = try await book.open()
+    let text: NSTextView = reader.text
+    let storage = try #require(text.textStorage)
+    let selected = text.selectedRange()
+    var actual = NSRange()
+    book.clock.advance(.seconds(299), deliver: false)
+    let hasMatch =
+        text.attributedSubstring(forProposedRange: selected, actualRange: &actual)?.string
+        == "the two readings"
+    try #require(hasMatch && actual == selected && storage.length > 0)
+    let hasText = text.attributedString().string.contains(book.marker.uuidString)
+    try #require(hasText && selected.length > 0 && !text.unionRectInVisibleSelectedRange.isEmpty)
+    try #require(text.rtf(from: selected)?.isEmpty == false && text.rtfd(from: selected)?.isEmpty == false)
+    let frame = text.firstRect(forCharacterRange: selected, actualRange: &actual)
+    try #require(!frame.isEmpty && actual.length > 0)
+    let point = NSPoint(x: frame.midX, y: frame.midY)
+    try #require(text.characterIndex(for: point) != NSNotFound)
+
+    book.clock.advance(.seconds(1), deliver: false)
+    let hidden = text.attributedSubstring(forProposedRange: selected, actualRange: &actual) == nil
+    #expect(hidden && actual.length == 0)
+    let documentHidden = text.attributedString().length == 0
+    #expect(documentHidden && text.selectedRange().length == 0)
+    #expect(text.unionRectInVisibleSelectedRange.isEmpty)
+    let noRTF = text.rtf(from: selected) == nil && text.rtfd(from: selected) == nil
+    #expect(noRTF)
+    actual = selected
+    #expect(text.firstRect(forCharacterRange: selected, actualRange: &actual).isEmpty)
+    #expect(actual.length == 0 && text.characterIndex(for: point) == NSNotFound)
+    #expect(book.protection?.state == .unlocked)
+    book.protection?.lock()
+    #expect(storage.length == 0)
+    let fresh = try await book.open()
+    let freshText = fresh.text.string.contains(book.marker.uuidString)
+    #expect(freshText && fresh.isUsingTextKit2 && storage.length == 0 && text.string.isEmpty)
+}
+
+@Test(.readerFixture) @MainActor
+func selectionExpiringDuringAReadDoesNotBecomeTheFirstPosition() async throws {
+    let clock = ReviewReadClock()
+    let book = MountedPassage(sampling: clock)
+    defer { book.close() }
+    let reader = try await book.open()
+    let start = clock.count
+    let selected = reader.selectionStart
+    let samples = clock.count - start
+    try #require(selected != nil && samples > 0)
+
+    clock.expire(on: samples)
+    #expect(reader.selectionStart == nil)
+    #expect(book.protection?.state == .unlocked)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func reflowUnderACoverPreservesSelectionWithoutPublishingIt(scope: Protection) async throws {
+    let book = MountedPassage(scope)
+    defer { book.close() }
+    let reader = try await book.open()
+    let revision = try book.session.perform(.read).revision
+    let slice = try await book.session.slice(pages: 0..<4, for: revision)
+    let selected = reader.text.selectedRange()
+    try #require(selected.length > 0)
+
+    reader.isHidden = true
+    try reader.display(slice, scheme: .light, increasedContrast: true)
+    #expect(reader.text.selectedRange().length == 0)
+    let hidden = reader.text.attributedSubstring(forProposedRange: selected, actualRange: nil) == nil
+    #expect(hidden)
+    reader.isHidden = false
+    #expect(reader.text.selectedRange() == selected)
 }
