@@ -38,8 +38,8 @@ struct ReaderScene: View {
     var body: some View {
         let rememberPrompt = reader.rememberPrompt
         VStack(spacing: 0) {
-            if reader.isOpening {
-                OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: reader.cancelOpen)
+            if let cancel = reader.openingCancellation {
+                OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: cancel)
                 Divider()
             }
             if let problem = reader.problem, reader.savedChange == nil {

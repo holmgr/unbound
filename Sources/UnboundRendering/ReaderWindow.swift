@@ -32,7 +32,21 @@ public final class ReaderWindow: ReadingSurface {
         get { session.canPresentMetadata ? openingPublisher : nil }
         set { openingPublisher = newValue }
     }
-    public private(set) var isOpening = false
+    // The request can outlive its progress bar while the installed page is prepared.
+    private var openingGrant: SessionPermit?
+    public var isOpening: Bool { openingGrant != nil && session.canPresentMetadata }
+
+    public var openingCancellation: (@MainActor () -> Void)? {
+        guard isOpening, let id = request, let grant = openingGrant else { return nil }
+        return { [weak self] in
+            // A retained button must not even run the idle check on a later request.
+            guard let self, self.request == id, self.openingGrant === grant,
+                (try? self.session.validate(grant)) != nil
+            else { return }
+            self.cancelOpen()
+        }
+    }
+
     private var dropTargeted = false
     public var showsDropTarget: Bool {
         get { dropTargeted && session.canPresentMetadata }
@@ -267,7 +281,7 @@ public final class ReaderWindow: ReadingSurface {
         libraryPanel = nil
         request = id
         priorOpening = session.installedOpening
-        isOpening = true
+        openingGrant = grant
         provider = load { [weak self] value in
             Task { @MainActor in
                 guard let self, self.request == id else { return }
@@ -986,7 +1000,7 @@ public final class ReaderWindow: ReadingSurface {
                 target: SavedTarget(offer), validating: offer.reuse == .connectionRequired)
         }
         priorOpening = session.installedOpening
-        isOpening = true
+        openingGrant = grant
         let pendingUpdate = versions.pendingUpdate(for: selection)
         let work = Task { [weak self] in
             guard let self, self.request == id else { return }
@@ -998,7 +1012,7 @@ public final class ReaderWindow: ReadingSurface {
                     self.request = nil
                     self.reviewingLink = nil
                     self.pendingLocalDocument = nil
-                    self.isOpening = false
+                    self.openingGrant = nil
                 }
             }
             if reviewOnly {
@@ -1033,7 +1047,7 @@ public final class ReaderWindow: ReadingSurface {
                     guard self.request == id else { return }
                     try Task.checkCancellation()
                     try self.session.validate(grant)
-                    self.isOpening = false
+                    self.openingGrant = nil
                     if self.enterLink(link.url.absoluteString) == nil {
                         self.problem = .webLocation
                         self.retrySource = source
@@ -1088,7 +1102,7 @@ public final class ReaderWindow: ReadingSurface {
                     }
                     return
                 }
-                self.isOpening = false
+                self.openingGrant = nil
                 self.removedDestination = false
                 let monitoring = self.monitorOpened(source)
                 do {
@@ -1415,7 +1429,7 @@ public final class ReaderWindow: ReadingSurface {
         provider = nil
         job?.cancel()
         job = nil
-        isOpening = false
+        openingGrant = nil
         return true
     }
 

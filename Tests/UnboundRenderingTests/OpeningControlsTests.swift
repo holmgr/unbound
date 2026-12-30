@@ -82,4 +82,71 @@ import UnboundRendering
         }
         #expect(protection.state == .locked())
     }
+
+    private func manual() throws -> URL {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let file = root.appending(component: "Manual.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        return file
+    }
+
+    @Test(arguments: [false, true]) func retainedCancelCannotStopANewOpenOfTheSameFile(
+        afterUnlock: Bool
+    ) async throws {
+        let file = try manual()
+        let first = reader.openFile(file)
+        try #require(reader.isOpening)
+        let cancel = try #require(reader.openingCancellation)
+        if afterUnlock {
+            try expire()
+            #expect(!reader.isOpening)
+            #expect(reader.openingCancellation == nil)
+            #expect(protection.state == .unlocked)
+            protection.lock()
+            await protection.unlock()?.value
+        }
+        let next = reader.openFile(file)
+        try #require(reader.isOpening && !reader.canEnterLink)
+        cancel()
+        #expect(reader.isOpening)
+        await first.value
+        await next.value
+        let opened = reader.display.reading != nil
+        #expect(opened && reader.problem == nil)
+    }
+
+    @Test func onlyTheCurrentCancelMayRevokeAnExpiredOpening() async throws {
+        let file = try manual()
+        let first = reader.openFile(file)
+        let stale = try #require(reader.openingCancellation)
+        try #require(reader.acceptFileDrop([NSItemProvider(object: file as NSURL)]))
+        try #require(reader.isOpening)
+        let current = try #require(reader.openingCancellation)
+        try expire()
+        #expect(!reader.isOpening)
+        #expect(reader.openingCancellation == nil)
+        #expect(!reader.canEnterLink)
+        #expect(protection.state == .unlocked)
+        stale()
+        #expect(protection.state == .unlocked)
+        current()
+        #expect(protection.state == .locked())
+        await first.value
+        await protection.unlock()?.value
+        #expect(!reader.isOpening && reader.canEnterLink)
+    }
+
+    @Test func currentCancelStopsOpeningAndLeavesRetryAvailable() async throws {
+        let file = try manual()
+        let work = reader.openFile(file)
+        try #require(reader.isOpening)
+        let cancel = try #require(reader.openingCancellation)
+        cancel()
+        #expect(!reader.isOpening && reader.canEnterLink)
+        #expect(reader.openingCancellation == nil)
+        await work.value
+        #expect(reader.display.reading == nil && reader.problem == nil)
+        await reader.openFile(file).value
+        #expect(reader.display.reading != nil)
+    }
 }
