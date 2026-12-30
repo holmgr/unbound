@@ -425,3 +425,35 @@ func readerSavedControlsBelongToOneQuestion(scope: Protection, beginning: Bool) 
     try await #require(reader.recoveryActions.acceptSavedChange(.match(second))).value
     #expect(reader.display.reading?.anchor == second && reader.savedChange == nil)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor func readerFileSelectionDistinguishesOpenFromLocate(scope: Protection, locate: Bool) async throws {
+    let fixture = try await SavedReviewFixture(scope)
+    defer { fixture.finish() }
+    let reader = fixture.reader
+    reader.checkFocus { true }
+    let selected = fixture.directory.appending(component: "Moved.pdf")
+    try FileManager.default.copyItem(at: fixture.file, to: selected)
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    try await #require(reader.restoreWindow(reader.session.id)).value
+    try #require(reader.savedChange == .available && reader.relinkTarget == fixture.document)
+    try #require(reader.canPresentFilePanel)
+    let permit = try reader.session.permit()
+    let before = try await fixture.store.localFile(fixture.document, permit: permit)
+    let document = locate ? fixture.document : nil
+    try reader.session.validate(permit)
+    if let document {
+        try await #require(reader.relink(document, to: selected)).value
+    } else {
+        await reader.openFile(selected).value
+    }
+    try #require(await reader.finishWrites())
+    let reading = try #require(reader.display.reading)
+    let latest = try await fixture.store.localFile(fixture.document, permit: permit)
+    #expect(reader.savedChange == nil && reader.problem == nil)
+    #expect((reading.document == fixture.document) == locate)
+    #expect(reading.anchor.page == (locate ? 1 : 0))
+    #expect(latest.current == fixture.revision)
+    #expect((latest.access != before.access) == locate)
+    #expect(latest.pathKey == (locate ? StoredFile.key(for: selected) : before.pathKey))
+}
