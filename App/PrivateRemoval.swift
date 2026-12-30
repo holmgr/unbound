@@ -7,7 +7,10 @@ import UnboundCore
 final class PrivateRemovalPanel {
     enum Step: Equatable { case confirm, working, failed, incomplete, checking, unavailable }
     private var owner: WindowProtection?
-    private var step: Step?
+    private var step: Step? {
+        didSet { decision = UUID() }
+    }
+    private var decision = UUID()
     private var grant: SessionPermit?
     private(set) var completion = UUID()
 
@@ -20,6 +23,17 @@ final class PrivateRemovalPanel {
     func dismissUnlockedQuestion(_ window: WindowProtection) {
         guard step == .confirm, grant != nil else { return }
         dismiss(window)
+    }
+
+    // The same window can ask again before SwiftUI replaces the old buttons.
+    func action(
+        for window: WindowProtection, step expected: Step, _ perform: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+        let id = decision
+        return {
+            guard self.decision == id, self.step(for: window) == expected else { return }
+            perform()
+        }
     }
 
     func canAsk(_ window: WindowProtection) -> Bool {
@@ -147,8 +161,11 @@ struct PrivateRemovalView: View {
                 HStack {
                     Spacer()
                     cancel
-                    Button("Remove Private Library", role: .destructive) { panel.confirm(protection) }
-                        .accessibilityIdentifier("private.remove.confirm")
+                    Button(
+                        "Remove Private Library", role: .destructive,
+                        action: panel.action(for: protection, step: step) { panel.confirm(protection) }
+                    )
+                    .accessibilityIdentifier("private.remove.confirm")
                 }
             case .failed, .incomplete, .unavailable:
                 title(step == .unavailable ? "Couldn’t Check Private Library" : "Removal Incomplete")
@@ -165,9 +182,12 @@ struct PrivateRemovalView: View {
                 HStack {
                     Spacer()
                     if step == .failed { cancel }
-                    Button("Try Again") { panel.retry(reading) }
-                        .keyboardShortcut(step == .failed ? nil : .defaultAction)
-                        .accessibilityIdentifier("private.remove.retry")
+                    Button(
+                        "Try Again",
+                        action: panel.action(for: protection, step: step) { panel.retry(reading) }
+                    )
+                    .keyboardShortcut(step == .failed ? nil : .defaultAction)
+                    .accessibilityIdentifier("private.remove.retry")
                 }
             }
         }
@@ -187,7 +207,7 @@ struct PrivateRemovalView: View {
     }
 
     private var cancel: some View {
-        CancelRemoval { panel.dismiss(protection) }
+        CancelRemoval(dismiss: panel.action(for: protection, step: step) { panel.dismiss(protection) })
             .accessibilityIdentifier("private.remove.cancel")
     }
 }

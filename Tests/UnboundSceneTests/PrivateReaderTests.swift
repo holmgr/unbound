@@ -764,3 +764,37 @@ func privateRemovalRequestedJustBeforeLockYieldsToUnlock(mounted: Bool) async th
     try await host.settle { host.element("private.unlock") != nil }
     #expect(profile.owner.prompts == 1)
 }
+
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func privateRemovalRespondsOnlyToTheQuestionOnScreen(confirm: Bool, relock: Bool) async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let panel = profile.windows.removal
+    let window = book.protection
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    panel.ask(window)
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    let oldButton = try #require(host.element(confirm ? "private.remove.confirm" : "private.remove.cancel"))
+    if relock {
+        window.lock()
+    } else {
+        panel.dismiss(window)
+    }
+    try #require(panel.canAsk(window))
+    panel.ask(window)
+    try #require(panel.step(for: window) == .confirm)
+    // An accessibility press can arrive before SwiftUI replaces the original buttons.
+    _ = oldButton.accessibilityPerformPress?()
+    try #require(panel.step(for: window) == .confirm)
+    try await host.settle { !host.view.isHidden && host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { panel.step(for: window) == nil }
+    #expect(profile.owner.prompts == 1)
+}
