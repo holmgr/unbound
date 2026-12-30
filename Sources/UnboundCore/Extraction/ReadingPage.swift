@@ -112,7 +112,8 @@ extension PositionedPage {
             suppressedLines.append(line.text)
             return nil
         }
-        let sizes = body.map(\.size).sorted()
+        // Retaining a possible continuation must not change the body indent or heading thresholds.
+        let sizes = body.lazy.filter { !margins.contains($0.range.location) }.map(\.size).sorted()
         let normal = sizes.isEmpty ? 12 : sizes[(sizes.count - 1) / 2]
         var blocks: [ReadingBlock] = []
         var group: [SourceLine] = []

@@ -148,3 +148,40 @@ private func aDifferentMarginStyleCannotSupplyTheEndOfAnInstruction(style: Numbe
     let duplicate = source(footer: 48, extra: [instruction])
     #expect(try await duplicate.resolve(saved) == .ambiguous([SourcePosition(page: 2, offset: 0)]))
 }
+
+@Test @MainActor
+func aRetainedFooterCannotChangeTheIndentOfAnUnrelatedParagraph() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let quote = "Move the lever to the right stop."
+    func source(footer: Int) -> SourcePDF {
+        var first = ProofPage()
+        first.line("Move the lever to", y: 150)
+        first.line("the right stop.", y: 130, x: 86)
+        first.line("Check the gauge.", y: 62, size: 10)
+        first.line("1", y: footer, size: 8, face: .italic)
+        var other = ProofPage()
+        other.line(quote, y: 580)
+        return SourcePDF(data: SyntheticPDF.render([first, other]), permit: permit)
+    }
+
+    // The 14-point indent fits the body type. Including the footer in the
+    // median changes the estimate to 10 points and splits the paragraph.
+    let before = source(footer: 32)
+    let start = SourcePosition(page: 0, offset: 0)
+    let wrapped = SourcePosition(page: 0, offset: 22)
+    let original = try await before.readingPage(at: 0)
+    try #require(original.blocks.map(\.text) == [quote, "Check the gauge."])
+    let update = source(footer: 48)
+    let page = try await update.readingPage(at: 0)
+    #expect(page.blocks.map(\.text) == [quote, "Check the gauge.", "1"])
+    #expect(page.blocks.first?.fragments.count == 2)
+    #expect(page.warning == .complexLayout && page.hasCompleteText)
+    for point in [start, wrapped] {
+        let saved = try original.passage(at: point)
+        try #require(saved.quote == quote)
+        try #require(try await before.resolve(saved) == .exact(point))
+        #expect(try await update.resolve(saved) == .exact(point))
+    }
+}
