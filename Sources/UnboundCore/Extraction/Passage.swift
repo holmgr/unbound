@@ -63,9 +63,21 @@ public struct Passage: Codable, Equatable, Sendable {
             case contextual, compatible, conflict
         }
 
+        // A full-length predecessor excerpt may show only the end of a heading.
+        // The section can also describe the quote itself or an earlier heading.
+        // Consider it a possible prefix only if the two excerpts can belong to
+        // one label, including legacy records with no heading flag.
+        private var precedingLabel: String? {
+            guard beforeIsHeading != false, let section, let before, before.count == neighborLimit,
+                section.count == sectionLimit || Neighbor.before.excerpt(section) == before
+            else { return nil }
+            return section
+        }
+
         func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
             guard let other else { return .compatible }
             if let section, let found = other.section, section != found { return .conflict }
+            if let precedingLabel, let previous, previous.sectionLabel != precedingLabel { return .conflict }
             if section == other.section, before == other.before, after == other.after,
                 before != nil || after != nil
             {

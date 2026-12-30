@@ -22,6 +22,17 @@ private func beforeNextHeading(_ instruction: String, section: String? = nil) ->
     return page
 }
 
+private func labeledObservation(
+    _ label: String, heading: Bool, section: String? = nil, closing: String = "Close the cover."
+) -> ProofPage {
+    var page = ProofPage()
+    if let section { page.line(section, y: 680, size: 10, face: .heading) }
+    page.line(label, y: 620, size: heading ? 10 : 6, face: heading ? .heading : .serif)
+    page.line("Record the water level at noon.", y: 560, size: 6)
+    page.line(closing, y: 500, size: 6)
+    return page
+}
+
 // Equal-length headings and paragraphs keep the quote at the same offset.
 private enum Conflict: CaseIterable, Sendable {
     case heading, neighbors, repeatedHeading, removedSection, precedingHeading, followingHeading
@@ -241,12 +252,14 @@ func aRestyledHeadingMatchingOnlyTheStoredNeighborCannotConfirmThePassage(length
     let section = preceding || length > 160 ? nil : SourcePosition(page: 0, offset: 0)
     #expect(try await update.resolve(saved) == .missing(section: section))
 
-    // The other copy still has its original instruction.
+    // The other copy still has its original instruction, but adding "Earlier"
+    // contradicts the saved start of the preceding heading.
     let second = SourcePosition(page: 1, offset: point.offset)
     let other = try await original.readingPage(at: 1).passage(at: second)
     let remaining = try await update.readingPage(at: 0)
     let destination = try #require(remaining.blocks.first { $0.text == quote }?.id)
-    #expect(try await update.resolve(other) == .exact(destination))
+    let expected: PassageMatch = preceding ? .missing(section: nil) : .exact(destination)
+    #expect(try await update.resolve(other) == expected)
 }
 
 @Test @MainActor
@@ -264,13 +277,16 @@ func aStoredHeadingAndItsSuffixNeedNotOverlap() async throws {
                     "section":"\(prefix)","before":"\(suffix)","after":"Inspect the dial."}}
         """.utf8)
     let saved = try JSONDecoder().decode(Passage.self, from: stored)
-    func source(_ instruction: String) -> SourcePDF {
-        let page = quay(nil, before: suffix, after: instruction)
+    func source(_ label: String, _ instruction: String) -> SourcePDF {
+        let page = labeledObservation(label, heading: false, closing: instruction)
         return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
     }
-    let point = SourcePosition(page: 0, offset: 97)
-    #expect(try await source("Inspect the dial.").resolve(saved) == .exact(point))
-    #expect(try await source("Inspect the mast.").resolve(saved) == .missing(section: nil))
+    let full = source(prefix + suffix, "Inspect the dial.")
+    try #require(try await full.readingPage(at: 0).blocks.first?.text == prefix + suffix)
+    #expect(try await full.resolve(saved) == .exact(saved.position))
+    #expect(try await source(suffix, "Inspect the dial.").resolve(saved) == .missing(section: nil))
+    #expect(try await source(suffix, "Inspect the mast.").resolve(saved) == .missing(section: nil))
+    #expect(try await source(prefix + suffix, "Inspect the mast.").resolve(saved) == .missing(section: nil))
 }
 
 @Test @MainActor
@@ -784,5 +800,75 @@ func aChangedSectionCannotDisappearIntoOrdinaryTextBesideTheSameClosingParagraph
         try #require(saved.section == (heading ? "North quay" : nil))
         #expect(try await source("North quay", heading: !heading).resolve(saved) == .exact(point))
         #expect(try await source("South quay", heading: !heading).resolve(saved) == .missing(section: nil))
+    }
+}
+
+@Test @MainActor
+func aSurvivingSectionCannotHideAChangedPrecedingLabel() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let suffix = String(repeating: "i", count: 96)
+    let north = "North " + suffix
+    let south = "South " + suffix
+    let quote = "Record the water level at noon."
+    func source(_ page: ProofPage) -> SourcePDF {
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let original = try await source(labeledObservation(north, heading: true)).readingPage(at: 0)
+    let anchor = try #require(original.blocks.first { $0.text == quote }?.id)
+    let saved = try original.passage(at: anchor)
+    let update = source(labeledObservation(south, heading: false, section: north))
+    let current = try await update.readingPage(at: 0)
+    let moved = try #require(current.blocks.first { $0.text == quote }?.id)
+    let changed = try current.passage(at: moved)
+    try #require(saved.section == north && changed.section == north)
+    try #require(current.blocks.contains { $0.kind == .body && $0.text == south })
+    #expect(try await update.resolve(saved) == .missing(section: SourcePosition(page: 0, offset: 0)))
+
+    // A known ordinary paragraph after an earlier heading can still change
+    // when the independent closing paragraph confirms the move.
+    let edited = source(labeledObservation("Ocean " + suffix, heading: false, section: north))
+    #expect(try await edited.resolve(changed) == .exact(moved))
+}
+
+@Test(arguments: [95, 96, 97, 101, 103, 159, 160, 161]) @MainActor
+func aRestyledHeadingMustMatchItsBeginningAndEnding(length: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let instruction = "Record the water level at noon."
+    let suffix = String(repeating: "i", count: length - 1)
+    let north = "N" + suffix
+    let south = "S" + suffix
+    let pages = [labeledObservation(north, heading: true), labeledObservation(south, heading: true)]
+    let original = SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    let firstPage = try await original.readingPage(at: 0)
+    let secondPage = try await original.readingPage(at: 1)
+    let anchor = try #require(firstPage.blocks.first { $0.text == instruction }?.id)
+    let second = try #require(secondPage.blocks.first { $0.text == instruction }?.id)
+    let firstPassage = try firstPage.passage(at: anchor)
+    let fromNorth = try JSONDecoder().decode(Passage.self, from: JSONEncoder().encode(firstPassage))
+    let fromSouth = try secondPage.passage(at: second)
+    try #require(
+        fromNorth.section == String(north.prefix(160)) && fromSouth.section == String(south.prefix(160)))
+    try #require(fromNorth.quote == fromSouth.quote && fromNorth.section != fromSouth.section)
+    try #require(try await original.resolve(fromNorth) == .exact(anchor))
+    try #require(try await original.resolve(fromSouth) == .exact(second))
+    let retained = SyntheticPDF.render([labeledObservation(south, heading: false)])
+    let update = SourcePDF(data: retained, permit: permit)
+    let target = try await update.readingPage(at: 0)
+    try #require(
+        target.hasCompleteText && target.blocks.first?.kind == .body && target.blocks.first?.text == south)
+    let moved = try #require(target.blocks.first { $0.text == instruction }?.id)
+    try #require(try target.passage(at: moved).section == nil)
+    #expect(try await update.resolve(fromSouth) == .exact(moved))
+    #expect(try await update.resolve(fromNorth) == .missing(section: nil))
+    let resolved = try await RevisionTarget.resolve(
+        fromNorth, in: retained, permit: permit, resolution: .automatic, prior: nil
+    ) {}
+    guard case .needsChoice(.missing(section: nil)) = resolved else {
+        Issue.record("The removed section requires an explicit recovery choice")
+        return
     }
 }

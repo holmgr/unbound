@@ -186,3 +186,72 @@ func withdrawalClearsColdLegacyExcerptsAndKeepsTheOriginalLocations(scope: Prote
         }
     }
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func coldUpdatesAndBookmarksRejectChangedHeadingPrefixes(scope: Protection, legacy: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let owner = StorageOwner()
+    let store = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let writer = WindowSession(scope: scope, authenticator: owner)
+    defer { writer.close() }
+    if scope == .protected { try await writer.unlock() }
+    let grant = try writer.permit()
+    let link = try await store.startLink(
+        PublisherURL("https://manuals.example.com/quays"), response: dates.response("public"), permit: grant)
+    let instruction = "Record the water level at noon."
+    let suffix =
+        " quay installation and maintenance procedure for automatic tide monitoring equipment during the winter season"
+    try #require(suffix.count >= 96 && suffix.count < 150)
+    func page(_ quay: String, heading: Bool) -> ProofPage {
+        var page = ProofPage()
+        page.line(quay + suffix, y: 680, size: heading ? 8 : 5, face: heading ? .heading : .serif)
+        page.line(instruction, y: 560, size: 5)
+        page.line("Close the cover.", y: 500, size: 5)
+        return page
+    }
+    let original = SyntheticPDF.render([page("North", heading: true), page("South", heading: true)])
+    let initial = SourcePDF(data: original, permit: grant)
+    let firstPage = try await initial.readingPage(at: 0)
+    let point = try #require(firstPage.blocks.first { $0.text == instruction }?.id)
+    let saved = try firstPage.passage(at: point)
+    try #require(saved.section == "North" + suffix)
+    try #require(try await initial.resolve(saved) == .exact(point))
+    try await store.append(original, to: link.ticket)
+    let first = try await store.finishLink(link).item
+    try await writer.openSaved(first.id, from: store)
+    try await writer.showPage(0, at: point)
+    try await store.save(writer.captureProgress(.focusedNavigation))
+    let bookmark = try await writer.addBookmark(in: store)
+    let update = SyntheticPDF.render([ProofPage(), page("South", heading: false)])
+    let newPage = try await SourcePDF(data: update, permit: grant).readingPage(at: 1)
+    try #require(newPage.blocks.first?.text == "South" + suffix && newPage.blocks.first?.kind == .body)
+    try #require(newPage.hasCompleteText && newPage.blocks.contains { $0.text == instruction })
+    let attempt = try await store.prepareRefresh(first.id, permit: grant)
+    let transfer = try await store.startResponse(attempt, response: dates.response("public", etag: "\"b\""))
+    try await store.append(update, to: transfer.ticket)
+    _ = try await store.finishResponse(transfer)
+    if legacy { try await storeLegacyExcerpts(first.id, in: store.files, permit: grant) }
+    writer.close()
+    let cold = LibraryStore(root: space.root, scope: scope, now: { dates.now })
+    let reader = WindowSession(scope: scope, id: writer.id, authenticator: owner)
+    defer { reader.close() }
+    if scope == .protected { try await reader.unlock() }
+    try #require(try await cold.recover(permit: reader.permit()) == RecoveryReport())
+    let review = try #require(try await reader.reviewSavedUpdate(first.id, in: cold, restoring: true))
+    try #require(review.hasTextContext && review.savedPage == point.page)
+    let question = PassageMatch.missing(section: nil)
+    let result = try await reader.acceptSavedUpdate(review)
+    #expect(result == .needsChoice(question))
+    #expect(throws: ReadingError.empty) { try reader.perform(.read) }
+    #expect(try await cold.item(first.id, permit: reader.permit()).revision == first.revision)
+    let accepted = try await reader.acceptSavedUpdate(review, resolution: .beginning)
+    try #require(accepted == .displayed(review.id))
+    let start = SourcePosition(page: 0, offset: 0)
+    try #require(try reader.perform(.read).anchor == start)
+    let mark = try #require(try await reader.bookmarks(in: cold).first)
+    try #require(mark.id == bookmark.id && !mark.isCurrentVersion && mark.position == point)
+    #expect(try await reader.visit(mark, in: cold) == .needsChoice(question))
+    #expect(try reader.perform(.read).anchor == start)
+}
