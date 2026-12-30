@@ -185,3 +185,96 @@ func aRetainedFooterCannotChangeTheIndentOfAnUnrelatedParagraph() async throws {
         #expect(try await update.resolve(saved) == .exact(point))
     }
 }
+
+@Test(arguments: [false, true]) @MainActor
+func aSuppressedFirstLineCannotEraseAConflictingPredecessor(heading: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let quote = "Record the pressure."
+    func page(_ label: String, _ main: String, top: Int = 750) -> ProofPage {
+        var page = ProofPage()
+        page.line(label, y: top, size: 10, face: heading ? .heading : .serif)
+        page.line(main, y: 680, size: heading ? 6 : 10)
+        if heading { page.line("Close the valve.", y: 620, size: 6) }
+        return page
+    }
+
+    let first = page("North inlet", quote)
+    let second = page("South inlet", quote)
+    let original = SourcePDF(data: SyntheticPDF.render([first, second]), permit: permit)
+    let point = SourcePosition(page: 0, offset: 12)
+    let other = SourcePosition(page: 1, offset: 12)
+    let north = try await original.readingPage(at: 0).passage(at: point)
+    let south = try await original.readingPage(at: 1).passage(at: other)
+    try #require(north.quote == quote && north.section == (heading ? "North inlet" : nil))
+    try #require(try await original.resolve(north) == .exact(point))
+    func update(top: Int) -> SourcePDF {
+        let next = page("South inlet", "Wait for the light.", top: top)
+        return SourcePDF(data: SyntheticPDF.render([second, next]), permit: permit)
+    }
+    let separated = update(top: 745)
+    #expect(try await separated.resolve(north) == .missing(section: nil))
+    let aligned = update(top: 750)
+    #expect(try await aligned.readingPage(at: 0).blocks.first?.text == quote)
+    #expect(try await aligned.resolve(north) == .ambiguous([point]))
+    #expect(try await aligned.resolve(south) == .exact(point))
+}
+
+@Test @MainActor
+func aSuppressedLineCannotConfirmOnlyTheTailOfThePreviousParagraph() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let ending = String(repeating: "i", count: 96)
+    let quote = "Record the pressure."
+    let old = checklist("North " + ending, quote)
+    let original = SourcePDF(data: SyntheticPDF.render([old]), permit: permit)
+    let saved = try await original.readingPage(at: 0).passage(at: SourcePosition(page: 0, offset: 103))
+    try #require(saved.quote == quote && saved.section == nil)
+    let update = SourcePDF(
+        data: SyntheticPDF.render([checklist(ending, quote), checklist(ending, "Wait for the light.")]),
+        permit: permit)
+    #expect(try await update.resolve(saved) == .ambiguous([SourcePosition(page: 0, offset: 97)]))
+}
+
+@Test @MainActor
+func aRepeatedMarginLabelCannotBecomeAUniqueSectionOnOnePage() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    var old = ProofPage()
+    old.line("Harbor", y: 680, size: 24, face: .heading)
+    old.line("Log the result.", y: 615)
+    let original = SourcePDF(data: SyntheticPDF.render([old]), permit: permit)
+    let point = SourcePosition(page: 0, offset: 7)
+    let saved = try await original.readingPage(at: 0).passage(at: point)
+    try #require(saved.section == "Harbor" && saved.quote == "Log the result.")
+    func update(bodyY: Int, label: String = "Harbor") -> SourcePDF {
+        var first = ProofPage()
+        first.line(label, y: 750, size: 10, face: .heading)
+        first.line("Read the instrument.", y: bodyY, size: 10)
+        first.line("Repeat in the morning.", y: 620, size: 10)
+        var second = ProofPage()
+        second.line("Harbor", y: 750, size: 10, face: .heading)
+        second.line("Check the eastern station.", y: bodyY, size: 6)
+        second.line("Write down the water level.", y: 620, size: 6)
+        return SourcePDF(data: SyntheticPDF.render([first, second]), permit: permit)
+    }
+
+    let before = update(bodyY: 680)
+    let body = try await before.readingPage(at: 0).passage(at: point)
+    try #require(body.quote == "Read the instrument.")
+    #expect(try await before.resolve(body) == .exact(point))
+    #expect(try await before.resolve(saved) == .missing(section: nil))
+    let closer = update(bodyY: 736)
+    #expect(
+        try await closer.readingPage(at: 0).blocks.map(\.text) == [
+            "Harbor", "Read the instrument.", "Repeat in the morning.",
+        ])
+    #expect(try await closer.readingPage(at: 1).blocks.first?.kind == .title)
+    #expect(try await closer.resolve(body) == .ambiguous([point]))
+    #expect(try await closer.resolve(saved) == .missing(section: nil))
+    let unique = update(bodyY: 736, label: "Channel")
+    #expect(try await unique.resolve(saved) == .missing(section: SourcePosition(page: 1, offset: 0)))
+}

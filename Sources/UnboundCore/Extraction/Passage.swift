@@ -257,11 +257,19 @@ extension SourcePDF {
         var heading: SourcePosition?
         var matchingLabels = 0
         var textMayBeMissing = false
+        var hiddenPredecessorMayDiffer = false
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
             // Extraction can skip a whole page or individual lines with unusable bounds.
             // Keep searching the remaining blocks for choices the reader can verify.
             if !page.hasCompleteText { textMayBeMissing = true }
+            // The neighboring page already established a second copy, whatever
+            // kind of block either occurrence became during paragraph assembly.
+            if let section = context.section, let header = page.runningHeader,
+                header.prefix(sectionLimit) == section
+            {
+                matchingLabels = 2
+            }
             // A running header or page number can hide a copy of the quote or section.
             // A label collision alone only rules out the section fallback.
             for line in page.suppressedLines {
@@ -290,6 +298,13 @@ extension SourcePDF {
                     let agreement: Passage.TextContext.Agreement
                     if context.accepts(range, length: text.length) {
                         let other = try page.passage(at: position).context
+                        // A suppressed first line might have been the saved predecessor.
+                        // Only an untruncated match can rule out a lost contradiction.
+                        if i == 0, block.id.offset > 0, let header = page.runningHeader,
+                            let before = context.before, before != header || before.count == neighborLimit
+                        {
+                            hiddenPredecessorMayDiffer = true
+                        }
                         agreement = context.compare(
                             with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first
                         )
@@ -311,7 +326,9 @@ extension SourcePDF {
         guard matches.contains(where: { $0.agreement != .unconfirmed }) else {
             return .missing(section: section)
         }
-        if complete, candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
+        if complete, candidates.count == 1, !hiddenPredecessorMayDiffer, let first = matches.first,
+            context.quote.count >= 12
+        {
             return .exact(first.position)
         }
         let contextual = matches.filter { $0.agreement == .contextual }

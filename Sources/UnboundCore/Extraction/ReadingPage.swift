@@ -21,6 +21,8 @@ public struct ReadingPage: Sendable, Identifiable {
     public let warning: PageWarning?
     public let bounds: CGRect
     let hasCompleteText: Bool
+    // The same first line can be suppressed, retained or joined into a paragraph.
+    let runningHeader: String?
     // Include possible joins across uncertain margins for uniqueness checks only.
     let suppressedLines: [String]
 }
@@ -161,7 +163,7 @@ extension PositionedPage {
         if blocks.isEmpty && issue == nil { issue = .noText }
         return ReadingPage(
             index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText,
-            suppressedLines: suppressedLines)
+            runningHeader: hasRunningHeader ? lines.first?.text : nil, suppressedLines: suppressedLines)
     }
 }
 
