@@ -558,6 +558,43 @@ func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
     #expect(!list.contains(link) && !list.contains(local))
 }
 
+@Test(.readerFixture) @MainActor
+func privateLibraryCannotReviveBrowsingWhenItOutlivesTheReader() async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: .protected, authenticator: ListOwner())
+    defer { session.close() }
+    try await session.unlock()
+    try await profile.pin("public", using: session)
+    let list: WindowLibrary
+    let manage: LibraryManagement
+    weak var owner: ReaderWindow?
+    do {
+        let reader = ReaderWindow(session: session, store: profile.store)
+        owner = reader
+        await reader.checkLibrary()
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        list = reader.library
+        manage = reader.management
+        let row = try #require(list.pinnedLinks.first)
+        try #require(reader.browse(.search("manuals"), from: token))
+        try #require(reader.browse(.select(row.id), from: token))
+        try #require(reader.manageLink(row, from: token) != nil)
+    }
+    try #require(owner == nil && list.hasSelection && manage.entry != nil)
+    session.lock()
+    try await session.unlock()
+    let hiddenQuery = list.query.isEmpty
+    let hiddenRows = list.recents.isEmpty
+    #expect(hiddenQuery)
+    #expect(hiddenRows)
+    #expect(!list.hasSelection)
+    #expect(manage.id == nil && manage.entry == nil)
+    await list.loadRecentFiles()
+    #expect(list.query.isEmpty && !list.hasSelection && list.pinnedLinks.count == 1)
+}
+
 // Each getter must be safe as the first read after expiry, even if a read triggers cleanup.
 private enum DownloadRead: CaseIterable, Sendable {
     case status, visibleStatus, preview

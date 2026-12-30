@@ -43,6 +43,14 @@ public final class WindowLibrary {
     let store: LibraryStore?
     private let recovery: WindowRecovery
 
+    // A row or Manage view can retain this library after ReaderWindow's weak
+    // session binding disappears. Keep cleanup tied to the library's lifetime.
+    @MainActor private final class LockBinding: ReadingSurface {
+        weak var library: WindowLibrary?
+        func clearReading() { library?.clear() }
+    }
+    private let lockBinding = LockBinding()
+
     // Read the observed value even when an overdue alarm hides it. Getters
     // must not invoke permit(), which can synchronously tear down the window.
     private func presented<Value>(_ value: Value, or fallback: Value) -> Value {
@@ -203,6 +211,10 @@ public final class WindowLibrary {
         self.session = session
         self.store = store
         self.recovery = recovery
+        if session.scope == .protected {
+            lockBinding.library = self
+            session.bindWindow(lockBinding)
+        }
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
