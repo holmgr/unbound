@@ -2353,3 +2353,35 @@ do
 done
 UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkUpdate'
 ```
+
+## 30 December 2026 · Remember and retained private status labels
+
+The native recheck at `437cacf` accepted the five earlier issues, including the Original and Reader controls, and the proposed additional checks. It also reproduced the linked approval issue above, two more native lifetime errors and a separate position drift when resizing and changing type size together. Its baseline comparison also reproduced the issues at `75b11ab`.
+
+- **Remember.** The original captured command refused another PDF. A retained native button could instead inherit the current command and ask the reader about a new file, including another opening of the same PDF. No registration started without confirmation. Four independent and eight new assertions failed. `3408db4` replaces the file toolbar controls with each installed opening. The retained object is inert, the new button asks once, and dismissing saves nothing. Both scopes passed the three hosted functions three times. Another 178 selected tests and four drivers passed. Inspected eight ordinary Light and Dark previews of reading, missing-file recovery and Welcome. The toolbar assertions used the offscreen window's actual controls, separately from these images.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedRememberMustNotAskAboutAnotherOpening'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RetainedRememberButtonTests|ReaderClosingTests|ReaderControlsTests|ReaderRetentionTests|RegistrationInterruptionTests|LocalAcceptanceTests|OpeningStatusTests|PrivateOpeningTests|PrivateReaderTests|RememberedSwitchTests|RestorationTests|LocalSelectionTests|RetainedOpeningCancelTests|SavedReviewTests|WindowAuthorizationTests|ReaderReconnectTests|LocalReviewDeadlineTests|RememberDeadlineTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart reader-smoke bookmarks private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
+
+- **Private status.** The independent offscreen checks reproduced 18 stale reads from retained accessibility elements. The implementation checkout recorded 37 issues with the new checks included. Static text could answer with a saved filename, an opening host or a recovery publisher after the model had already withdrawn the value. `d674819` keeps the visual text and publishes the private value through an AppKit element with a weak reader reference. It checks visibility and the original presentation, obtains only the authorized current value and drops the callback when removed. Ordinary labels still use SwiftUI. The app target includes the helper through its existing synchronized group.
+- The three capture-free functions passed together three times, covering active text, replacement in the same grant, expiry, locking and reauthentication. The integration run passed 70 scene, 113 rendering and five core tests, plus eight isolated drivers. The implementation checkout also passed 25 driver contracts and compared 16 ordinary previews byte for byte with baseline. Inspected 16 fresh ordinary Light and Dark previews of status, recovery and local passage choice on integration. Publisher disclosure, truncated filenames and the current controls remain visible. These are offscreen observations. Physical toolbar behavior, live VoiceOver, a provisioned lock trial, a native file panel and independent recheck remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RetainedStatusLabelTests|SavedChangeSceneTests|RetainedOpeningCancelTests|OpeningStatusTests|RetainedPublisherDecisionTests|PrivateOpeningTests|PrivateReaderTests|PrivateWindowsTests|ReaderControlsTests|CoveredReaderTests|SavedLinkSceneTests|RetainedRememberButtonTests|RetainedLinkUpdateTests|SavedReviewTests|LinkReviewDeadlineTests|ReaderRevisionTests|ReaderRetentionTests|LocalSelectionTests|PrivateOpeningTests|WindowAuthorizationTests|ReaderReconnectTests|LocalReviewDeadlineTests|LinkUpdateTests|LinkStatusTests|LibraryDownloadDeadlineTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice|ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry|ordinarySceneTransferReportsThePublisherAndCanCancelOrRetryAtMinimumWidth'
+```
