@@ -35,6 +35,7 @@ public final class ReaderWindow: ReadingSurface {
     // The request can outlive its progress bar while the installed page is prepared.
     private var openingGrant: SessionPermit?
     public var isOpening: Bool { openingGrant != nil && session.canPresentMetadata }
+    public var openingDecisionID: some Hashable { isOpening ? request : nil }
 
     public var openingCancellation: (@MainActor () -> Void)? {
         guard isOpening, let id = request, let grant = openingGrant else { return nil }

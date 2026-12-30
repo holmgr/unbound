@@ -40,6 +40,8 @@ struct ReaderScene: View {
         VStack(spacing: 0) {
             if let cancel = reader.openingCancellation {
                 OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: cancel)
+                    // A retained accessibility button must not inherit the next request's Cancel action.
+                    .id(reader.openingDecisionID)
                 Divider()
             }
             if let problem = reader.problem, reader.savedChange == nil {
