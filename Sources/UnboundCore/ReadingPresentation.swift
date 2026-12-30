@@ -256,7 +256,10 @@ extension ReadingPresentation {
     }
 
     public func setMode(_ mode: ReadingMode) async throws {
-        let input = mode == .reader && warningSource != nil ? captureNavigationInput() : nil
+        // An Original selection can delay the switch even when it has no
+        // Reader range. The switch keeps its own submission focus and order.
+        let waitsForOriginal = mode == .reader && (warningSource != nil || hasPendingOriginalPosition)
+        let input = waitsForOriginal ? captureNavigationInput() : nil
         if mode == .reader {
             try await finishOriginalPosition()
             if let source = warningSource {
