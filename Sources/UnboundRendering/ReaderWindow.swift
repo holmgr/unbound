@@ -168,6 +168,11 @@ public final class ReaderWindow: ReadingSurface {
         await library.loadRecentFiles()
     }
 
+    // Reopening the same file also replaces the actions offered by the toolbar.
+    public var fileControlsID: some Hashable {
+        display.reading?.origin == .local ? session.installedOpening : nil
+    }
+
     public var canRemember: Bool {
         store != nil && linkDraft == nil && display.reading?.origin == .local
             && (bookmarks.id == nil || bookmarks.state == .remembering)

@@ -41,7 +41,9 @@ struct ReaderToolbar: ToolbarContent {
             }
         }
         if reading.origin == .local {
-            ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
+            ToolbarItem(placement: .primaryAction) {
+                FileAccessButton(reader: reader).id(reader.fileControlsID)
+            }
         }
         if !compact {
             ToolbarItem(placement: .primaryAction) {
