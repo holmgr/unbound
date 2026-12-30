@@ -1234,3 +1234,21 @@ do
     scripts/test-swift --skip-build --filter 'retryingALatePositionSaveDoesNotReplayACommittedRelink|cancelledLocateCannotReturnOnPositionRetry|findOnlyFollowsAnOmittedLineFallbackThatPrecedesIt|inspectingAGraphicAtTheSameAnchor' || exit 1
 done
 ```
+
+## 30 December 2026 · R2 requesting a different withdrawn edition
+
+Independent review of `dba1c7e` passed five prior comparisons and 54 related tests. After withdrawing A while a peer had accepted B, requesting a fresh online view from B could return B. The remaining window on A then lost Check for Changes, Open Online and Later. The reverse sequence after rollback failed too. In ordinary and protected libraries, replaying the reviewer’s requests reproduced 16 failed assertions. The new store regression reproduced eight. A genuinely different C passed. Duplicate and legacy controls initially failed two assertions.
+
+The first fix took Check for Changes away from readers who still had a reusable edition. Two existing rendering checks caught that regression. `8589164` keeps those checks unchanged. Store known matching revision IDs even when the response matches the default. Distinguish the window that can still check from one that has no reusable copy. Preserve the Library’s unchanged-default status, ignore old deferrals, and keep the new choice local to the reader.
+
+51 focused checks including the review probes passed, followed by three repeats of four tests and eleven scenarios. Without the temporary probes, 38 scene, 174 rendering and 241 core tests passed, including the original Check for Changes controls. Strict lint and staged whitespace passed. Independent reassessment is pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|RevisionChoiceTests|LinkRemovalTests|OnlineCheckTests|RollbackTests|ReaderRecheckTests|ReaderRestorationTests|WindowRecoveryTests|SupersededLinkTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|LinkDraftTests|ValidatedActivationTests|RevalidationTests|PublisherWithdrawalTests|PublisherRefreshTests|NetworkRefreshTests|LinkedDestinationTests|LibraryChangesTests|LinkedListTests|ReaderWindowTests|WindowLinkStatusTests|SavedLinkSceneTests|LinkUpdateTests|SavedChangeSceneTests|ReaderMonitoringTests|WindowLinkSettingTests|ReaderRetentionTests|OpeningNavigationTests|WindowProgressTests|RevisionLeaseTests|DownloadRetentionTests|LinkSettingsTests|ReaderLibraryTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryPreviewTests|RecentDocumentTests|WindowHistoryTests|LinkedStoreTests|PublisherIdentityTests|CatalogPressureTests|DownloadAdmissionTests|PublisherRouteTests|LinkEntrySceneTests|FirstRegistrationTests|OpeningStatusTests|LinkEntryTests|ReaderUpdateTests|RefreshReservationTests|CheckPublisherTests|DirectTransferChoiceTests|ReaderWithdrawnPublisherTests|CatalogUpgradeTests|OldCatalogTests|CatalogRecoveryTests|DownloadLimitTests|DownloadUsageTests|PublisherHistoryTests|VersionHistoryTests|CatalogDatabaseTests|PolicyJournalTests|PublisherRevalidationTests|PublisherOfferTests|WindowLinkExpiryTests|StoredBookmarkTests|UpdatePreferenceTests|LinkRemovalSceneTests|DownloadStorageTests|ReaderWithdrawalTests|LinkManagementSceneTests|SourcePDFTests|WindowAuthorizationTests|DocumentLifetimeTests|PolicyReservationTests|PrivateRemovalTests|ReopenTests|WindowSessionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```

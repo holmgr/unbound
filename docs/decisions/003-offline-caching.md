@@ -46,4 +46,6 @@ Keep user-entered link preferences and personal bookmarks separate from HTTP con
 
 A `no-store` response can match an edition open in one window and differ from the edition open in another. Offer Later only to a reader with a different edition. A saved window without displayed bytes may still need an explicit online fetch to recover. When a pending change matches known editions, keep only their existing revision IDs with the offer. Clear the matches on the next response. A publisher pointer or timestamp alone cannot establish identity after withdrawal. Treat a legacy offer without match evidence as a possible change.
 
+If a response withdraws the unchanged default, keep Check for Changes for another reusable edition. A different edition already limited to online use cannot check. Keep its explicit Open Online and Later choices. The default listing and a window already showing the matching bytes have no new edition to defer.
+
 A repeat request may arrive after withdrawal removed the receipt. An authorized window in the same store can compare the current response with the PDF still on screen. Discard the result if that view changes or locks. Use the match only to suppress a duplicate offer. Never reuse the displayed bytes for reopening or record a new digest.
