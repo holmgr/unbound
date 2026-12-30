@@ -52,7 +52,7 @@ enum ReaderRequest {
         }
     }
 
-    case file(URL, reviewed: UUID? = nil)
+    case file(URL, reviewed: SavedFileMatch? = nil)
     case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
@@ -108,9 +108,10 @@ enum ReaderRequest {
             case .needsChoice(let match): return .choose(match)
             case .displayed: return .displayed(.remembered)
             }
-        case .file(let url, _):
+        case .file(let url, let reviewed):
             let selection = try await session.openSelection(
-                url, using: files, matching: store, identified: { identified(self.reviewed(as: $0)) })
+                url, using: files, matching: store, expecting: reviewed,
+                identified: { identified(self.reviewed(as: $0)) })
             return .displayed(selection.retention)
         case .online(let offer, _):
             guard let client else { throw StorageFailure.unavailable }
@@ -168,7 +169,7 @@ enum ReaderRequest {
 extension ReaderRequest {
     var localDocument: UUID? {
         switch self {
-        case .file(_, let reviewed): reviewed
+        case .file(_, let reviewed): reviewed?.document
         case .remembered(let document, _, _): document
         case .accepting(let offer, _, _), .replacement(let offer, _): offer.document
         default: nil
@@ -211,22 +212,24 @@ extension ReaderRequest {
         return false
     }
 
-    func reviewed(as document: UUID?) -> Self {
+    func reviewed(as match: SavedFileMatch) -> Self {
         guard case .file(let file, _) = self else { return self }
-        return .file(file, reviewed: document)
+        return .file(file, reviewed: match)
     }
 
     @MainActor func reviewChange(
         in session: WindowSession, files: LocalFiles, store: LibraryStore,
-        identified: @MainActor (UUID) -> Void
+        identified: @MainActor (SavedFileMatch) -> Void
     ) async throws -> LocalReplacement? {
         switch self {
         case .file(let file, let reviewed):
             try await session.reviewSavedChange(
-                reviewed, choosing: file, in: store, using: files, identified: identified)
-        case .remembered(let id, let restoring, _):
+                reviewed?.document, choosing: file, in: store, using: files, restoring: false,
+                expecting: reviewed?.generation, identified: identified)
+        case .remembered(let id, let restoring, let access):
             try await session.reviewSavedChange(
-                id, choosing: selection, in: store, using: files, restoring: restoring)
+                id, choosing: selection, in: store, using: files, restoring: restoring,
+                expecting: access.generation, identified: identified)
         default: nil
         }
     }

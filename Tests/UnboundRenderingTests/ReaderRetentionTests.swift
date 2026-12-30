@@ -509,7 +509,7 @@ func readerRetentionIdentifiesAChangedDirectSelectionBeforeReplacementReview(sco
     let files = LocalFiles()
     var match: UUID?
     await #expect(throws: LocalFailure.changed) {
-        try await session.openSelection(pair.file, using: files, matching: pair.store) { match = $0 }
+        try await session.openSelection(pair.file, using: files, matching: pair.store) { match = $0.document }
     }
     // A peer can forget this record before the second lookup starts.
     #expect(match == pair.document)
@@ -934,4 +934,85 @@ func readerRetentionCanRetryRememberingAfterStorageRecovers() async throws {
     #expect(reader.problem == nil && !reader.canRemember && !reader.hasPendingWrites)
     #expect(reader.localItems.map(\.id) == [before.document])
     #expect(reader.rememberedDocument == before.document && reader.display.reading?.anchor == before.anchor)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerRetentionDoesNotSwitchLocationsBetweenReadingAndReview(
+    scope: Protection, changedAtNewLocation: Bool
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    await reader.openFile(pair.other).value
+    let outgoing = try #require(reader.display.reading)
+    let moved = pair.directory.appending(component: "Moved.pdf")
+    let selected = pair.directory.appending(component: "Selected.pdf")
+    try FileManager.default.copyItem(at: pair.file, to: moved)
+    try FileManager.default.copyItem(at: pair.file, to: selected)
+    try ReferenceManual.pdf(.deleted).write(to: pair.file)
+    let gate = BlockedDocument(pair.file)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let pending = reader.reopenLocal(pair.document)
+    try await gate.waitForRead()
+    try await pair.owner.relinkLocal(pair.document, to: moved, in: pair.store, using: LocalFiles())
+    let permit = try pair.owner.permit()
+    let latest = try await pair.store.localFile(pair.document, permit: permit)
+    if changedAtNewLocation { try ReferenceManual.pdf(.inserted).write(to: moved) }
+    gate.releaseRead()
+    await pending.value
+
+    #expect(reader.savedChange == nil && reader.relinkTarget == nil && !reader.canRetry)
+    #expect(reader.problem == .savedAccessChanged)
+    #expect(reader.display.reading?.document == outgoing.document)
+    await reader.relink(pair.document, to: selected)?.value
+    let record = try await pair.store.localFile(pair.document, permit: permit)
+    try #require(record.access == latest.access && record.pathKey == latest.pathKey)
+    await reader.reopenLocal(pair.document).value
+    if changedAtNewLocation {
+        #expect(reader.savedChange == .available && reader.relinkTarget == pair.document)
+    } else {
+        #expect(reader.rememberedDocument == pair.document && reader.problem == nil)
+    }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func readerRetentionBindsAChangedSelectionBeforeLookingUpItsReview(
+    scope: Protection, fromLibrary: Bool
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let session = pair.reader.session
+    let files = LocalFiles()
+    let client = LinkedLibrary(store: pair.store)
+    let request: ReaderRequest =
+        fromLibrary ? .remembered(pair.document, restoring: false) : .file(pair.file)
+    var selected: ReaderRequest?
+    try ReferenceManual.pdf(.inserted).write(to: pair.file)
+    await #expect(throws: LocalFailure.changed) {
+        try await request.load(
+            in: session, files: files, client: client, tracking: false,
+            identified: { selected = $0 }, progress: { _ in })
+    }
+    let pending = try #require(selected)
+    try #require(pending.localDocument == pair.document)
+
+    // Another window accepted the new edition at the same path. A subsequent
+    // change belongs to a fresh review, even though the document ID survived.
+    let offer = try #require(try await pair.owner.replacement(using: files))
+    try await pair.owner.acceptReplacement(offer, using: files, resolution: .beginning)
+    try ReferenceManual.pdf(.deleted).write(to: pair.file)
+    await #expect(throws: ReadingError.stale) {
+        try await pending.reviewChange(in: session, files: files, store: pair.store) { _ in }
+    }
+    await #expect(throws: ReadingError.stale) {
+        try await pending.load(
+            in: session, files: files, client: client, tracking: false,
+            identified: { _ in }, progress: { _ in })
+    }
+    await pair.reader.openFile(pair.file).value
+    #expect(pair.reader.savedChange == .available && pair.reader.relinkTarget == pair.document)
 }

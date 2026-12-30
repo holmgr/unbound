@@ -1050,8 +1050,7 @@ public final class ReaderWindow: ReadingSurface {
     {
         savedOffer = offer
         savedChange = notice
-        // Keep the reviewed file's identity if an edit later blocks acceptance.
-        retrySource = source.reviewed(as: offer.document)
+        retrySource = source
         problem = .changed
     }
 
@@ -1150,6 +1149,10 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         let stale = (failure as? ReadingError) == .stale
+        if stale, case .file(_, .some) = source {
+            problem = .savedAccessChanged
+            return
+        }
         if stale, case .remembered(_, _, let access) = source {
             switch access {
             case .saved(.some), .locate:
@@ -1174,18 +1177,23 @@ public final class ReaderWindow: ReadingSurface {
         {
             issue = .differentFile
         }
+        var retry = original
         if changed, let original, let store {
             do {
                 let offer = try await original.reviewChange(in: session, files: files, store: store) {
-                    document in
-                    if request == id { pendingLocalDocument = document }
+                    match in
+                    guard request == id else { return }
+                    pendingLocalDocument = match.document
+                    retry = original.reviewed(as: match)
                 }
                 guard request == id, (try? session.validate(grant)) != nil else { return }
-                if let offer {
-                    showChange(offer, from: original, notice: stale ? .superseded : .available)
+                if let offer, let retry {
+                    showChange(offer, from: retry, notice: stale ? .superseded : .available)
                     return
                 }
             } catch ReadingError.stale {
+                guard request == id, (try? session.validate(grant)) != nil, !Task.isCancelled else { return }
+                problem = .savedAccessChanged
                 return
             } catch {
                 guard request == id, (try? session.validate(grant)) != nil, !Task.isCancelled else { return }
@@ -1193,7 +1201,7 @@ public final class ReaderWindow: ReadingSurface {
             }
         }
         problem = issue
-        retrySource = original?.reviewed(as: pendingLocalDocument)
+        retrySource = retry
     }
 
     @discardableResult

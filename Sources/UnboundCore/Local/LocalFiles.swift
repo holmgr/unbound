@@ -247,6 +247,18 @@ public actor LocalFiles {
 
 package enum FileRetention: Sendable { case temporary, remembered, unavailable }
 
+/// Identity of the remembered file found while opening an explicit selection.
+/// A pending retry or replacement review cannot silently switch to a new grant.
+package struct SavedFileMatch: Sendable, Equatable {
+    package let document: UUID
+    package let generation: UUID
+
+    init(_ file: StoredFile) {
+        document = file.id
+        generation = file.access
+    }
+}
+
 extension WindowSession {
     @discardableResult
     public func openFile(_ file: URL, using files: LocalFiles) async throws -> ReadingSnapshot {
@@ -257,7 +269,7 @@ extension WindowSession {
     /// revision can resume an existing record. An identical copy is independent.
     package func openSelection(
         _ file: URL, using files: LocalFiles, matching store: LibraryStore?,
-        identified: @MainActor (UUID) -> Void = { _ in }
+        expecting expected: SavedFileMatch? = nil, identified: @MainActor (SavedFileMatch) -> Void = { _ in }
     ) async throws -> (reading: ReadingSnapshot, retention: FileRetention) {
         let grant = try permit()
         if let store { try grant.require(store.scope) }
@@ -275,6 +287,7 @@ extension WindowSession {
             }
         }
         try validate(grant)
+        if let expected, match.map({ SavedFileMatch($0.0) }) != expected { throw ReadingError.stale }
         guard let store, let (saved, lifetime) = match else {
             var request = OpenPDF(data: snapshot.bytes)
             request.local = snapshot.source
@@ -285,7 +298,7 @@ extension WindowSession {
         guard lifetime.isCurrent else { throw ReadingError.stale }
         // Forget must withdraw retries even if the digest or saved style
         // prevents this selection from reaching installation.
-        identified(saved.id)
+        identified(SavedFileMatch(saved))
         let request = try saved.opening(snapshot, in: store, restoring: nil)
         return (try await open(request, ticket: ticket), .remembered)
     }

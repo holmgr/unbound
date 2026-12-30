@@ -35,7 +35,9 @@ extension StoredFile {
 extension LibraryStore {
     /// Capture the listing lifetime in the same store turn as the lookup.
     /// Forgetting or relinking before the window learns the ID invalidates it.
-    func replacementSource(_ document: UUID?, file: URL?, permit: SessionPermit) throws
+    func replacementSource(
+        _ document: UUID?, file: URL?, permit: SessionPermit, expecting generation: UUID? = nil
+    ) throws
         -> (StoredFile, ListingLifetime)?
     {
         let saved: StoredFile
@@ -46,6 +48,7 @@ extension LibraryStore {
         } else {
             return nil
         }
+        if let generation, saved.access != generation { throw ReadingError.stale }
         if let file, StoredFile.key(for: file) != saved.pathKey { return nil }
         return (saved, changes.lifetime(for: saved.id))
     }
@@ -58,19 +61,28 @@ extension WindowSession {
         _ document: UUID? = nil, choosing file: URL? = nil, in store: LibraryStore,
         using files: LocalFiles, restoring: Bool = false, identified: @MainActor (UUID) -> Void = { _ in }
     ) async throws -> LocalReplacement? {
+        try await reviewSavedChange(
+            document, choosing: file, in: store, using: files, restoring: restoring, expecting: nil
+        ) { identified($0.document) }
+    }
+
+    package func reviewSavedChange(
+        _ document: UUID?, choosing file: URL?, in store: LibraryStore, using files: LocalFiles,
+        restoring: Bool, expecting generation: UUID?, identified: @MainActor (SavedFileMatch) -> Void
+    ) async throws -> LocalReplacement? {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = id
         let source = try await duringOpen(ticket) {
-            try await store.replacementSource(document, file: file, permit: grant)
+            try await store.replacementSource(document, file: file, permit: grant, expecting: generation)
         }
         try validate(grant)
         try requirePending(ticket)
         try Task.checkCancellation()
         guard let (saved, lifetime) = source else { return nil }
         guard lifetime.isCurrent else { throw ReadingError.stale }
-        identified(saved.id)
+        identified(SavedFileMatch(saved))
         let proposal = try await duringOpen(ticket) { () async throws -> LocalReplacement? in
             let previous = try saved.savedReading(for: restoring ? window : nil)
             let snapshot = try await saved.readCandidate(file, using: files, permit: grant)
