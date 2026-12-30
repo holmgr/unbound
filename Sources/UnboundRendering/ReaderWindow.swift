@@ -1004,6 +1004,9 @@ public final class ReaderWindow: ReadingSurface {
         let changesFile =
             switch source {
             case .accepting, .replacement: true
+            // A retry can finish an already committed Locate. Its original
+            // menu item was retired before the outgoing position save failed.
+            case .remembered(_, _, .saved(let expected)): expected != nil
             default: source.selection != nil
             }
         let changesLibrary = changesFile && display.progress.document != nil

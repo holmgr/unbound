@@ -241,7 +241,7 @@ private func sameFileReopenFollowsTheLastVisibleChoice(_ action: SameFileInput, 
 }
 
 private enum RelinkProgressFailure: CaseIterable {
-    case noFailure, retry, peerRelinkThenRetry, peerRelinkDuringRetry
+    case noFailure, retry, backgroundRetry, peerRelinkThenRetry, peerRelinkDuringRetry
 }
 
 @Test(.hostedScene, arguments: RelinkProgressFailure.allCases) @MainActor
@@ -278,7 +278,8 @@ private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: Re
     try FileManager.default.removeItem(at: missing)
     await reader.reopenLocal(destination).value
     try #require(reader.relinkTarget == destination)
-    reader.checkFocus { true }
+    let oldRow = try #require(reader.menuRecents.first { $0.id == destination })
+    reader.checkFocus { action != .backgroundRetry }
     gate.arm()
     let opening = try #require(reader.relink(destination, to: relinked))
     defer { gate.signal() }
@@ -342,5 +343,19 @@ private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: Re
     } else {
         #expect(reader.problem == nil && reader.rememberedDocument == destination)
         #expect(reader.display.fileName == relinked.lastPathComponent)
+        // A successful retry must refresh the writer's menu without requiring
+        // another Library visit. The retained menu item cannot gain access.
+        let other = try #require(reader.menuRecents.first { $0.id == original })
+        try await #require(reader.openRecent(other)).value
+        try #require(reader.rememberedDocument == original)
+        #expect(reader.openRecent(oldRow) == nil)
+        let current = try #require(reader.menuRecents.first { $0.id == destination })
+        guard case .file(let saved) = current else {
+            Issue.record("Expected a file")
+            return
+        }
+        #expect(saved.name == relinked.lastPathComponent && reader.library.contains(saved))
+        try await #require(reader.openRecent(current)).value
+        #expect(reader.rememberedDocument == destination && reader.display.fileName == saved.name)
     }
 }
