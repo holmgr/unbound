@@ -1102,6 +1102,84 @@ func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws 
     #expect(p.server.requests.count == 1)
 }
 
+private enum ManageStage: CaseIterable, Sendable {
+    case reviewing, confirming, changed, removing
+}
+
+@Test(.readerFixture, arguments: ManageStage.allCases) @MainActor
+private func privateLibraryWithholdsManagementBeforeTheIdleAlarm(_ stage: ManageStage) async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: .protected, authenticator: ListOwner())
+    defer { session.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    try await profile.pin("public", using: session)
+    let reader = ReaderWindow(session: session, store: profile.store)
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let entry = try #require(reader.library.pinnedLinks.first)
+    let token = try #require(reader.manageLink(entry, from: panel))
+    let manage = reader.management
+    clock.advance(.seconds(299), deliver: false)
+    try #require(manage.id == token && manage.entry?.pinRequested == true)
+    try #require(manage.entry?.lastChecked != nil && manage.entry?.updates == .manualOnly)
+
+    // Keep queued work on the main actor until after the synchronous checks.
+    let review = try #require(manage.review(.download, from: token))
+    var removal: Task<Void, Never>?
+    if stage != .reviewing { await review.value }
+    let question = manage.prompt?.id
+    switch stage {
+    case .reviewing: try #require(manage.isReviewing)
+    case .confirming: try #require(question != nil && manage.prompt?.downloadCount == 1)
+    case .changed:
+        manage.changed(entry.id, removed: nil)
+        try #require(manage.problem == .changed)
+    case .removing:
+        let id = try #require(question)
+        removal = manage.confirm(id)
+        try #require(removal != nil && manage.isRemoving)
+    }
+
+    clock.advance(.seconds(1), deliver: false)
+    let hiddenEntry = manage.entry == nil
+    let hiddenPanel = manage.id == nil
+    let hiddenQuestion = manage.prompt == nil
+    let hiddenProblem = manage.problem == nil
+    let reviewing = manage.isReviewing
+    let removing = manage.isRemoving
+    try #require(!session.canPresentMetadata && protection.state == .unlocked)
+    #expect(hiddenEntry)
+    #expect(hiddenPanel)
+    #expect(hiddenQuestion)
+    #expect(hiddenProblem)
+    #expect(!reviewing)
+    #expect(!removing)
+
+    if stage == .removing {
+        // The queued command still has to run its authorization check.
+        await manage.finish()
+        try #require(protection.state == .locked())
+    } else {
+        #expect(!manage.back(token))
+        if let question { #expect(!manage.cancel(question)) }
+        protection.lock()
+    }
+    await protection.unlock()?.value
+    await review.value
+    await removal?.value
+    await reader.checkLibrary()
+    #expect(manage.id == nil && manage.entry == nil && manage.prompt == nil && manage.problem == nil)
+    #expect(!manage.isReviewing && !manage.isRemoving)
+    #expect(reader.library.pinnedLinks.first?.hasDownloads == true)
+    #expect(!manage.back(token) && manage.review(.link, from: token) == nil)
+    if let question { #expect(manage.confirm(question) == nil) }
+}
+
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func linkManagementRequiresTheCurrentPanelRowChoiceAndGrant(scope: Protection) async throws {
     let p = try await ListProfile(scope)
