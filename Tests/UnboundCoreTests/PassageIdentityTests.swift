@@ -58,6 +58,58 @@ func promotingASubheadingCannotSendTheReaderToAnotherInlet(paragraphs: Int, reve
     }
 }
 
+private enum EnclosingTitle: CaseIterable, Sendable {
+    case body, belowChapter, belowChapterWithLongNeighbor, runningHeader
+}
+
+@Test(arguments: EnclosingTitle.allCases, [false, true]) @MainActor
+private func aPromotedHeadingCanObscureAnEnclosingTitle(title: EnclosingTitle, reverse: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let nested = title == .belowChapter || title == .belowChapterWithLongNeighbor
+    let closing =
+        title == .belowChapterWithLongNeighbor ? String(repeating: "i", count: 97) : "Close the cap."
+    func line(_ name: String, promoted: Bool) -> ProofPage {
+        var page = ProofPage()
+        if nested { page.line("Service manual", y: 730, size: 16, face: .heading) }
+        let plain = promoted && title != .runningHeader
+        page.line(
+            "Supply valves", y: promoted && title == .runningHeader ? 750 : 680,
+            size: plain ? 8 : 11, face: plain ? .serif : .heading)
+        page.line(name, y: 630, size: 8)
+        page.line("Adjustment", y: 580, size: promoted ? 11 : 8, face: promoted ? .heading : .serif)
+        page.line("Read the meter.", y: 530, size: 8)
+        page.line("Record the flow.", y: 480, size: 8)
+        page.line(closing, y: 430, size: 8)
+        return page
+    }
+    let offset = nested ? 75 : 60
+    let first = SourcePosition(page: 0, offset: offset)
+    let last = SourcePosition(page: 2, offset: offset)
+    func saved(_ name: String) async throws -> Passage {
+        let pdf = SourcePDF(data: SyntheticPDF.render([line(name, promoted: false)]), permit: permit)
+        return try await pdf.readingPage(at: 0).passage(at: first)
+    }
+    let upper = try await saved("Upper line.")
+    let lower = try await saved("Lower line.")
+    try #require(upper == lower && upper.section == "Supply valves" && upper.quote == "Record the flow.")
+
+    var divider = ProofPage()
+    divider.line("Supply valves", y: 750, size: 11, face: .heading)
+    divider.line("Inspect the piping.", y: 640, size: 8)
+    let pages = [line("Upper line.", promoted: true), divider, line("Lower line.", promoted: false)]
+    let bytes = SyntheticPDF.render(reverse ? Array(pages.reversed()) : pages)
+    let update = SourcePDF(data: bytes, permit: permit)
+    let point = reverse ? last : first
+    let changed = try await update.readingPage(at: point.page)
+    try #require(changed.runningHeader == (title == .runningHeader ? upper.section : nil))
+    try #require(try changed.passage(at: point).section == "Adjustment")
+    for record in [upper, try originalRecord(upper)] {
+        #expect(try await update.resolve(record) == .ambiguous([first, last]))
+    }
+}
+
 @Test(arguments: [0, 7]) @MainActor
 func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int) async throws {
     let owner = WindowSession(scope: .ordinary)

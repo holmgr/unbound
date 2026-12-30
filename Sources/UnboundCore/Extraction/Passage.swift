@@ -74,13 +74,16 @@ public struct Passage: Codable, Equatable, Sendable {
                 && (NSMaxRange(range) == length || clipping == .trailing || clipping == .both)
         }
 
-        enum Agreement {
+        enum Agreement: Equatable {
             case contextual, compatible, conflict
             // Matching words under a newly styled label can identify a
             // unique quote, but typography cannot decide between copies.
             case restyled
             // An unproven label may be another copy. Never follow it alone.
             case unconfirmed
+            // A plain label in another chapter needs evidence that the
+            // intervening heading could itself have been ordinary text.
+            case possiblePromotion(String)
         }
 
         private func conflictsWithHeading(_ previous: ReadingBlock?, excerpt: String?) -> Bool {
@@ -134,39 +137,52 @@ public struct Passage: Codable, Equatable, Sendable {
             }
         }
 
-        private func mayHaveChangedLabel(
-            from saved: Self, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock
-        ) -> Bool {
+        func matchesExcerpts(of saved: Self) -> Bool {
             guard after == saved.after,
                 saved.beforeParagraphDigest == nil || saved.beforeParagraphDigest == beforeParagraphDigest,
                 saved.afterDigest == nil || saved.afterDigest == afterDigest
             else { return false }
+            return saved.before == nil || before == saved.before
+        }
+
+        private func labelChange(
+            from saved: Self, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock,
+            hiddenHeader: String?
+        ) -> Agreement? {
+            guard matchesExcerpts(of: saved) else { return nil }
             // A running label hidden at capture can reappear as the first
             // predecessor or as the heading above unchanged paragraphs.
-            if saved.before == nil, before != nil { return true }
-            guard section != saved.section, before == saved.before else { return false }
-            guard let label = saved.section else { return true }
+            if saved.before == nil, before != nil { return .restyled }
+            guard section != saved.section else { return nil }
+            guard let label = saved.section else { return .restyled }
 
             // Either the selected line or its predecessor can replace the
             // enclosing section simply by becoming a heading.
-            if block.isHeading || label == block.sectionLabel { return true }
-            guard let previous = priorBlocks.last else { return false }
-            if previous.isHeading { return saved.beforeIsHeading != true }
-            if saved.beforeIsHeading != false, previous.sectionLabel == label { return true }
+            if block.isHeading || label == block.sectionLabel { return .restyled }
+            guard let previous = priorBlocks.last else { return nil }
+            if previous.isHeading { return saved.beforeIsHeading != true ? .restyled : nil }
+            if saved.beforeIsHeading != false, previous.sectionLabel == label { return .restyled }
 
             // A demoted subheading can still precede several paragraphs.
-            // If the current subheading was promoted instead, the heading
-            // immediately above it may still be the saved section.
-            guard saved.beforeIsHeading != true else { return false }
-            let earlierBlocks = priorBlocks.dropLast()
-            for index in earlierBlocks.indices.reversed() {
-                let earlier = earlierBlocks[index]
+            // Look past one possible promotion for the enclosing title.
+            guard saved.beforeIsHeading != true else { return nil }
+            var promoted: String?
+            var plainTitle = false
+            for earlier in priorBlocks.dropLast().reversed() {
                 if earlier.isHeading {
-                    return earlierBlocks[..<index].last(where: \.isHeading)?.sectionLabel == label
+                    if earlier.sectionLabel == label { return .restyled }
+                    if let promoted { return plainTitle ? .possiblePromotion(promoted) : nil }
+                    promoted = earlier.text
+                } else if earlier.sectionLabel == label {
+                    if promoted == nil { return .restyled }
+                    if earlier.kind == .body { plainTitle = true }
                 }
-                if earlier.sectionLabel == label { return true }
             }
-            return false
+            if plainTitle { return .restyled }
+            if promoted != nil, let hiddenHeader, hiddenHeader.prefix(sectionLimit) == label {
+                return .restyled
+            }
+            return nil
         }
 
         private func coversFirstBlock(_ previous: ReadingBlock?, savedBlock: SourcePosition?) -> Bool {
@@ -185,7 +201,7 @@ public struct Passage: Codable, Equatable, Sendable {
 
         func compare(
             with other: Self?, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock,
-            next: ReadingBlock?, savedBlock: SourcePosition?
+            next: ReadingBlock?, savedBlock: SourcePosition?, hiddenHeader: String?
         ) -> Agreement {
             guard let other else { return .compatible }
             let previous = priorBlocks.last
@@ -198,9 +214,11 @@ public struct Passage: Codable, Equatable, Sendable {
                 }
                 return .unconfirmed
             }
-            let restyled = other.mayHaveChangedLabel(from: self, priorBlocks: priorBlocks, block: block)
+            let change = other.labelChange(
+                from: self, priorBlocks: priorBlocks, block: block, hiddenHeader: hiddenHeader)
             if let section, let found = other.section, section != found {
-                return restyled ? .unconfirmed : .conflict
+                guard let change else { return .conflict }
+                return change == .restyled ? .unconfirmed : change
             }
             if conflictsWithHeading(previous, excerpt: other.before) {
                 // In an older record the section can be an earlier heading
@@ -220,7 +238,7 @@ public struct Passage: Codable, Equatable, Sendable {
                 after, other.after, digest: afterDigest, currentDigest: other.afterDigest)
             let contradiction = preceding == .changed || following == .changed
             if !contradiction, preceding != .incomplete, following != .incomplete {
-                if restyled { return .restyled }
+                if let change { return change }
                 if section == other.section, before == other.before, after == other.after,
                     before != nil || after != nil
                 {
@@ -344,6 +362,7 @@ extension SourcePDF {
         else { return .missing(section: nil) }
         let limit = 64
         var candidates: [(position: SourcePosition, agreement: Passage.TextContext.Agreement)] = []
+        var ordinaryLabels: Set<String> = []
         var heading: SourcePosition?
         var matchingLabels = 0
         var textMayBeMissing = false
@@ -369,6 +388,7 @@ extension SourcePDF {
                     matchingLabels += 1
                 }
             }
+            let hiddenHeader = page.blocks.first?.id.offset == 0 ? nil : page.runningHeader
             for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
                 // A longer heading can share the entire stored label. It rules
@@ -388,14 +408,26 @@ extension SourcePDF {
                     let agreement: Passage.TextContext.Agreement
                     if context.accepts(range, length: text.length) {
                         let other = try page.passage(at: position).context
-                        if let header = page.runningHeader, page.blocks.first?.id.offset != 0 {
+                        if let header = hiddenHeader {
                             hiddenLabel.consider(
                                 header, firstBlock: i == 0, hasSection: other?.section != nil, saved: context)
                         }
                         agreement = context.compare(
                             with: other, priorBlocks: page.blocks[..<i], block: block,
-                            next: page.blocks[(i + 1)...].first, savedBlock: passage.block
+                            next: page.blocks[(i + 1)...].first, savedBlock: passage.block,
+                            hiddenHeader: hiddenHeader
                         )
+                        // Even a clipped legacy record can justify offering
+                        // both copies when neither could prove a move alone.
+                        if let other, context.section != nil, other.section == context.section,
+                            !block.isHeading, other.beforeIsHeading == false,
+                            agreement != .conflict, other.matchesExcerpts(of: context)
+                        {
+                            for prior in page.blocks[..<i].dropLast().reversed() {
+                                if prior.isHeading { break }
+                                if prior.kind == .body { ordinaryLabels.insert(prior.text) }
+                            }
+                        }
                     } else {
                         agreement = .conflict
                     }
@@ -410,6 +442,12 @@ extension SourcePDF {
         // An incomplete search cannot prove that a passage or section is unique.
         let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
+        // Check both page orders. Only a matching copy with the same words
+        // under the saved section can corroborate a promotion across chapters.
+        for i in candidates.indices {
+            guard case .possiblePromotion(let title) = candidates[i].agreement else { continue }
+            candidates[i].agreement = ordinaryLabels.contains(title) ? .unconfirmed : .conflict
+        }
         let matches = candidates.filter { $0.agreement != .conflict }
         // Several plausible copies remain selectable even when none can stand alone.
         if matches.isEmpty || (matches.count == 1 && matches[0].agreement == .unconfirmed) {
