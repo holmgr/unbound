@@ -70,6 +70,8 @@ public struct Passage: Codable, Equatable, Sendable {
 
         enum Agreement {
             case contextual, compatible, conflict
+            // An unproven label may be another copy. Never follow it alone.
+            case unconfirmed
         }
 
         private func conflictsWithHeading(_ previous: ReadingBlock?, excerpt: String?) -> Bool {
@@ -103,10 +105,22 @@ public struct Passage: Codable, Equatable, Sendable {
         func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
             guard let other else { return .compatible }
             if let section, let found = other.section, section != found { return .conflict }
-            if conflictsWithHeading(previous, excerpt: other.before) { return .conflict }
+            if conflictsWithHeading(previous, excerpt: other.before) {
+                // In an older record the section can be an earlier heading
+                // whose ending happens to match the intervening paragraph.
+                if beforeIsHeading == nil, before?.count == neighborLimit, before == other.before,
+                    let section, section.count < sectionLimit, section == other.section, after == other.after
+                {
+                    return .unconfirmed
+                }
+                return .conflict
+            }
             if section == other.section, before == other.before, after == other.after,
                 before != nil || after != nil
             {
+                // Without the old role, the ending alone cannot distinguish
+                // a repeated quote beneath two different long labels.
+                if beforeIsHeading == nil, before?.count == neighborLimit { return .compatible }
                 return .contextual
             }
             let changedBefore = before != nil && other.before != nil && before != other.before
@@ -241,13 +255,19 @@ extension SourcePDF {
         // An incomplete search cannot prove that a passage or section is unique.
         let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
-        let matches = candidates.compactMap { $0.agreement == .conflict ? nil : $0.position }
-        if complete, candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
-            return .exact(first)
+        let matches = candidates.filter { $0.agreement != .conflict }
+        guard matches.contains(where: { $0.agreement != .unconfirmed }) else {
+            return .missing(section: section)
         }
-        let contextual = candidates.filter { $0.agreement == .contextual }
-        if complete, contextual.count == 1, let first = contextual.first { return .exact(first.position) }
-        if !matches.isEmpty { return .ambiguous(matches) }
-        return .missing(section: section)
+        if complete, candidates.count == 1, let first = matches.first, context.quote.count >= 12 {
+            return .exact(first.position)
+        }
+        let contextual = matches.filter { $0.agreement == .contextual }
+        if complete, contextual.count == 1, let first = contextual.first,
+            !matches.contains(where: { $0.agreement == .unconfirmed })
+        {
+            return .exact(first.position)
+        }
+        return .ambiguous(matches.map(\.position))
     }
 }

@@ -872,6 +872,34 @@ func aSurvivingSectionCannotHideAChangedPrecedingLabel() async throws {
     #expect(try await unheaded.resolve(older) == .exact(anchor))
 }
 
+@Test(arguments: [false, true]) @MainActor
+func anEarlierSectionIsNotALegacyParagraphPrefix(reverse: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let tail = String(repeating: "i", count: 96)
+    let section = "All quays " + tail
+    let north = "North quay " + tail
+    let general = labeledObservation(section, heading: true)
+    let local = labeledObservation(north, heading: false, section: section)
+    let pages = reverse ? [general, local] : [local, general]
+    let original = SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    let page = try await original.readingPage(at: reverse ? 1 : 0)
+    try #require(page.blocks[0].text == section && page.blocks[1].text == north)
+    try #require(page.blocks[1].kind == .body)
+    let saved = try page.passage(at: page.blocks[2].id)
+    try #require(saved.section == section && saved.quote == "Record the water level at noon.")
+    var intro = ProofPage()
+    intro.line("Introduction", y: 680)
+    let update = SourcePDF(data: SyntheticPDF.render([intro] + pages), permit: permit)
+    let first = try await update.readingPage(at: 1)
+    let second = try await update.readingPage(at: 2)
+    let a = try #require(first.blocks.first { $0.text == saved.quote }?.id)
+    let b = try #require(second.blocks.first { $0.text == saved.quote }?.id)
+    #expect(try await update.resolve(saved) == .exact(reverse ? b : a))
+    #expect(try await update.resolve(withoutNeighborRoles(saved)) == .ambiguous([a, b]))
+}
+
 @Test(arguments: [95, 96, 97, 101, 103, 159, 160, 161]) @MainActor
 func aRestyledHeadingMustMatchItsBeginningAndEnding(length: Int) async throws {
     let owner = WindowSession(scope: .ordinary)
