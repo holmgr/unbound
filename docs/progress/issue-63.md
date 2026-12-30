@@ -2456,3 +2456,35 @@ python3 -B Tests/Checks/personal_build.py
 **Owner or dedicated setup.** The [owner checklist](issue-22.md) covers a provisioned disposable login, installation and upgrade, authentication, Keychain and private removal, signed offline relaunch, real Finder and Safari drops, appearance and assistive technology. Also require the reference 16 GB Apple silicon performance runs, oldest and current supported macOS, installed icon, first-time readers and [human fidelity assessment](issue-12.md). Keep survey holdouts sealed. No private captures.
 
 **Next parallel work after acceptance.** Start #75 under one storage and integration owner, #47 only after #46 as well, and independent local replica and protection experiments #76 and #77. None is unblocked by this checkpoint.
+
+## 30 December 2026 · Independent review before the integration PR
+
+The branch at `431a24e` included main at `c888fc7`. Its standard run passed 974 Swift tests, 19 Python controls and 26 driver contracts. The independent pre-merge review found one additional passage recovery defect. Two subheadings changing style could hide the original section, leaving only the other inlet eligible for automatic selection. The review found no other blocker in the reader controls, automatic progress, driver, archive, revision consent, registration and protected label paths it inspected.
+
+Extended the inlet regression to two and three restyled headings with four paragraphs. Both page orders and both current and older records produced eight wrong automatic moves. The explicit wrong-copy and missing-choice checks failed together in each case. The first implementation did not compile because it compared an optional prefix to a string. After unwrapping the header, `7644fcb` looks back to the enclosing title and checks additional headings against the ordinary paragraphs of one competing occurrence, in order. It only adds a choice. A separate intervening section still allows the original unambiguous match.
+
+The four focused matching checks passed. The wider selection passed 16 scene, 47 rendering and 128 core tests. All 92 local comparison checks passed using the [earlier boundary and symmetric-copy expectations](#30-december-2026--r4-passage-identity-and-the-two-outside-rows). These disposable checks supplement the tracked tests. All 13 bundled driver scenarios passed, including automatic recovery and offline revision changes. A second independent read-only review at `7644fcb` cleared the objection. The [M4 decision](#30-december-2026--integrated-mac-checkpoint) remains on hold.
+
+Local evidence includes `.build/M4/pr-inlet-identity-red-oSroOsBL/out.log`, `.build/M4/pr-inlet-after-Uds2kB0U/out.log`, `.build/M4/pr-inlet-broad-iGSeEpbD/out.log` and `.build/M4/pr-probe-3m5Lnf0i/`. The [restoration rule](../decisions/001-document-lifecycle.md) now records how the competing copies are compared.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'promotingASubheadingCannotSendTheReaderToAnotherInlet|aPromotedHeadingCanObscureAnEnclosingTitle|aRestyledSubheadingStillMattersBeyondItsFirstParagraph|aProvenLegacyParagraphCanBecomeAHeadingOnOneCopy'
+scripts/test-swift --skip-build --filter 'PassageIdentityTests|PassageNeighborTests|PassageContextTests|PassageCoverageTests|PassageTests|LegacyPassageTests|MarginRecoveryTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|SourcePDFTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|RevisionChoiceTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|BookmarkVisitTests|ReaderRevisionTests|LocalReviewTests|SavedLinkSceneTests|ReaderPassageSelectionTests|MarginParagraphTests|PrintedNumberTests|ChecklistMarginTests|PrintedNumberOrderTests|CheckedStepTests|VisualNumberRowTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for name in cold-restart lease-restart linked-online linked-refresh linked-schedule linked-storage \
+    local-restart offline-version passage-resume policy-restart private-lock private-removal reader-smoke
+do
+    .build/debug/unbound-driver run "$name" --json || exit 1
+done
+```
+
+On the clean application revision `7644fcb9703f774191b4b691437121942ae1945f` with Xcode 27.3 (27C47), `scripts/verify app` passed. Debug, DevRelease, UITest and the separate raster build succeeded. The isolated UITest app survived the 15-second launch check. The Release archive passed local signature, capability and test-exclusion inspection. All 17 profile, launch and archive controls passed. Release was never launched. See `.build/M4/pr-7644fcb-app-FbE5p5ma/out.log`.
+
+`scripts/verify core` passed strict lint, the warnings-as-errors build, 59 Python checks, all 1,218 Swift tests and 26 driver contracts. That includes all 248 scene tests, 339 rendering tests, 628 core tests and three other package checks. See `.build/M4/pr-7644fcb-core-p5tVePSK/out.log`.
+
+`scripts/test` passed on the same clean revision with 19 Python controls, eight scene tests, 338 rendering tests, 628 core tests and 26 driver contracts. See `.build/M4/pr-7644fcb-standard-PsWRZWhX/out.log`. The [linked PDF replays](issue-31.md#30-december-2026--local-integration-replay-before-the-pr) also passed. The full core and standard selections overlap.
+
+[Native coverage](issue-5.md#30-december-2026--integrated-mac-accessibility-checks) passed all 33 ordinary cases and four accessibility audits with `scripts/verify ui all`. The app renewed file access, resumed in Light and Dark, kept the last page after closing the window and quitting, and required a new decision when the PDF changed again.
+
+Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Run Standard on the PR merge revision. Repeat all six Full verification lanes and the four audits on the eventual main candidate. The [manual setup and engineering checks](#30-december-2026--integrated-mac-checkpoint) still apply.

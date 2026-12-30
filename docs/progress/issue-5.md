@@ -63,3 +63,18 @@ xcrun xcresulttool get test-results summary --path .build/WindowTests/Runs/tmp33
 ## 30 December 2026 · Automation reached the native resume cases
 
 At `00f10c9`, `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/verify ui RememberedReadingTests` passed all four cases, zero failures, 99.181 seconds. The isolated UITest application renewed access through the file panel, kept the last page when quitting after window close and resumed in Light and Dark. Xcode 27.3 reported developer mode disabled on the preflight and the desktop was ready after the run. No system setting was changed. This run got past the earlier automation startup timeout. It did not run an accessibility audit or establish a cause for earlier failures. Repeat integrated native coverage on the final candidate.
+
+## 30 December 2026 · Integrated Mac accessibility checks
+
+At `7644fcb`, macOS 27.3 arm64, Xcode 27.3 (27C47), the display probe passed before and after the [integration run](issue-63.md#30-december-2026--independent-review-before-the-integration-pr). The isolated UITest launch check passed. All 33 ordinary cases passed in 552.609 seconds, followed by all four accessibility audits in 59.823 seconds. The latter covered Library and Continue Reading, the address panel and Welcome both with and without the pointer over Open. The two result summaries showed zero failures, skips or expected failures. See `.build/M4/pr-7644fcb-ui-J0cvILC6/out.log`. Neither the automation startup timeout nor the audit timeout recurred. Their cause remains open. Repeat on the hosted release candidate and keep [live VoiceOver](issue-56.md) pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift scripts/display.swift
+scripts/verify ui all
+swift scripts/display.swift
+for stage in ordinary audits
+do
+    xcrun xcresulttool get test-results summary --path ".build/WindowTests/Runs/tmpv3j_34cc/$stage.xcresult"
+done
+```

@@ -350,3 +350,13 @@ scripts/test-swift --skip-build --filter "$selection"
 python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
 scripts/test
 ```
+
+## 30 December 2026 · Local integration replay before the PR
+
+M4 on clean `7644fcb`, macOS 27.3 arm64, Xcode 27.3 (27C47). The [integration run](issue-63.md#30-december-2026--independent-review-before-the-integration-pr) passed `scripts/verify core`. Both filters below passed on the first attempt with unchanged deadlines. The original selection now ran 94 tests and the affected files from the extraction checkout ran 157 rendering and 43 core tests. These selections overlap. The native suite was also running. Logs are `.build/M4/pr-publisher-selection-RPROTzce/out.log` and `.build/M4/pr-publisher-recent-ZtM2C1Me/out.log`. These local passes leave the earlier intermittent failures and the hosted comparison open. Check the same cases in Full verification on the release revision.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift --skip-build --filter 'PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests'
+scripts/test-swift --skip-build --filter 'ApprovedLinkTests|FirstLinkViewTests|LinkReviewDeadlineTests|LinkedListTests|NetworkRefreshTests|PrivatePresentationExpiryTests|PublisherCheckTests|ReaderLinkTests|ReaderRecheckTests|ReaderReconnectTests|ReaderRevisionTests|ReaderWithdrawnPublisherTests|RememberedLinkTests|RepublishedWithdrawalTests|ReturningPublisherTests|SavedReviewTests|SupersededLinkTests'
+```
