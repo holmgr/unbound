@@ -94,27 +94,31 @@ extension PositionedPage {
         return first
     }
 
+    // A running line can sit outside the number on either page.
+    static let numberRowsPerEdge = 2
+
+    private func couldWrap(at i: Int, normal: Double) -> Bool {
+        (i > 0 && lines[i - 1].canWrap(to: lines[i], normal: normal))
+            || (i + 1 < lines.count && lines[i].canWrap(to: lines[i + 1], normal: normal))
+    }
+
     // Only inspect a neighbor for a page number that could join the text.
     var wrappingNumbers: [(line: SourceLine, number: Int)] {
         guard lines.count > 1 else { return [] }
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
-        return [0, lines.count - 1].compactMap { i in
+        let top = lines.indices.prefix(Self.numberRowsPerEdge).filter {
+            lines[$0].bounds.midY > bounds.maxY - bounds.height * 0.09
+        }
+        let bottom = lines.indices.suffix(Self.numberRowsPerEdge).filter {
+            lines[$0].bounds.midY < bounds.minY + bounds.height * 0.09
+        }
+        return (top + bottom).compactMap { i in
             let line = lines[i]
             // A cover can shift printed numbering away from the PDF's page indices.
             guard line.text.utf8.count <= 5, let number = Int(line.text),
-                number > 0, String(number) == line.text
+                number > 0, String(number) == line.text, couldWrap(at: i, normal: largestSize)
             else { return nil }
-            if i == 0, line.bounds.midY > bounds.maxY - bounds.height * 0.09,
-                line.canWrap(to: lines[1], normal: largestSize)
-            {
-                return (line, number)
-            }
-            if i > 0, line.bounds.midY < bounds.minY + bounds.height * 0.09,
-                lines[i - 1].canWrap(to: line, normal: largestSize)
-            {
-                return (line, number)
-            }
-            return nil
+            return (line, number)
         }
     }
 
@@ -135,8 +139,7 @@ extension PositionedPage {
             if line.startsListItem { return line }
             margins.insert(line.range.location)
             // A suppressed fragment alone cannot reveal a quote that spans the line break.
-            if i > 0, lines[i - 1].canWrap(to: line, normal: largestSize) { return line }
-            if i + 1 < lines.count, line.canWrap(to: lines[i + 1], normal: largestSize) { return line }
+            if couldWrap(at: i, normal: largestSize) { return line }
             suppressedLines.append(line.text)
             return nil
         }

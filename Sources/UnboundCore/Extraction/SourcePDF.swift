@@ -261,30 +261,42 @@ extension SourcePDF {
         else { return (false, []) }
         try checkAccess()
         let crop = adjacent.bounds(for: .cropBox)
-        func aligned(_ line: SourceLine, expected: String) throws -> Bool {
+        func aligned(_ line: SourceLine, expectedNumber: String? = nil) throws -> Bool {
             let top = line.bounds.midY > page.bounds.midY
             let text = value as NSString
-            var start = 0
-            var end = 0
-            text.getLineStart(
-                &start, end: nil, contentsEnd: &end,
-                for: NSRange(location: top ? 0 : count - 1, length: 1))
-            let range = NSRange(location: start, length: end - start)
-            guard text.substring(with: range) == expected else { return false }
-            try checkAccess()
-            guard let box = adjacent.selection(for: range)?.bounds(for: adjacent),
-                !box.isEmpty, !box.isInfinite, box.intersects(crop)
-            else { return false }
-            // Allow mirrored margins and a point of rounding, but require the same row and size.
             let inset = top ? page.bounds.maxY - line.bounds.midY : line.bounds.midY - page.bounds.minY
-            let other = top ? crop.maxY - box.midY : box.midY - crop.minY
-            return other < crop.height * 0.09 && abs(other - inset) <= 1
-                && abs(box.height - line.bounds.height) <= 1
+            // Running headers must still match the first line.
+            let rows = expectedNumber == nil ? 1 : PositionedPage.numberRowsPerEdge
+            var offset = top ? 0 : count - 1
+            for _ in 0..<rows {
+                guard (0..<count).contains(offset) else { break }
+                var start = 0
+                var end = 0
+                var contentsEnd = 0
+                text.getLineStart(
+                    &start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 1))
+                offset = top ? end : start - 1
+                let range = NSRange(location: start, length: contentsEnd - start)
+                if let expectedNumber, range.length != expectedNumber.utf16.count { continue }
+                guard text.substring(with: range) == (expectedNumber ?? line.text) else { continue }
+                try checkAccess()
+                guard let box = adjacent.selection(for: range)?.bounds(for: adjacent),
+                    !box.isEmpty, !box.isInfinite, box.intersects(crop)
+                else { continue }
+                // Allow mirrored margins and a point of rounding, but require the same row and size.
+                let other = top ? crop.maxY - box.midY : box.midY - crop.minY
+                if other < crop.height * 0.09 && abs(other - inset) <= 1
+                    && abs(box.height - line.bounds.height) <= 1
+                {
+                    return true
+                }
+            }
+            return false
         }
-        let repeated = try header.map { try aligned($0, expected: $0.text) } ?? false
+        let repeated = try header.map { try aligned($0) } ?? false
         let offsets = try numbers.compactMap { line, number -> Int? in
             let expected = number + (neighbor - page.index)
-            guard expected > 0, try aligned(line, expected: String(expected)) else { return nil }
+            guard expected > 0, try aligned(line, expectedNumber: String(expected)) else { return nil }
             return line.range.location
         }
         return (repeated, Set(offsets))
