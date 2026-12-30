@@ -1252,3 +1252,32 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R5 private panels and Library at idle expiry
+
+The isolated Find, Contents and bookmark regressions failed 9, 16 and 10 assertions before repair. With alarm delivery withheld, the harness checks the active presentation at 299 seconds and again at exactly 300. The second sample must hide protected values before other work runs, while leaving the controller untouched. An ordinary window remains usable.
+
+| Integration revision | Observable result | Local tests passed |
+| --- | --- | --- |
+| `81c2011` | Hide Find text, matches, progress and focus. A command still enforces the deadline. | 23 |
+| `b5246d5` | Withhold headings, page input, count and loading status. | 17 |
+| `5b11845` | Hide bookmark entries, choices and feedback while tracking unacknowledged edits. | 36 |
+| `e512b19` | Hide saved rows, selection, counts and browsing choices without changing an authorized peer. | 37 |
+| `95ad600` | Bind Manage and removal confirmation to the opening grant. | 38 |
+| `09d57a1` | A Library retained after its reader disappeared could recover a former query on unlock. Clear it on revocation. | 39 |
+| `3460b8d` | Observe counts even while hidden so a new load invalidates the view. | 118 |
+| `bce9c3d` | A new integration assertion failed because the hidden removal no longer counted as pending. Track it until the command checks authorization and drains. | 97 |
+
+The two isolated implementations supplied individual failing regressions and subsequent passing checks. Integration used matching patch IDs and checked lint and whitespace before every commit. Each panel step passed reader-smoke, private-lock and bookmarks. The first three Library steps passed private-lock, local-restart and linked-storage. The count step passed eight scenarios and the removal follow-up passed private-lock, private-removal and linked-storage. The checks overlap. Use the commands below for combined replay. No private captures. Reader content, retained values, publisher status, native mounting and independent authorization review remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PanelDeadlineTests|WindowFindTests|WindowContentsTests|WindowBookmarksTests|NavigationOrderTests|ReaderBookmarkTests|BookmarkVisitTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLibrary|privateLinkedLibrary|LinkedListTests|LibraryChangesTests|WindowProtectionTests|WindowAuthorizationTests|RememberedLinkTests|LibraryPreviewTests|LibraryBrowsingTests|LibraryKeyboardTests|LibraryAvailabilityTests|LibraryWindowTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryStorageSceneTests|LinkRemovalTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLibraryWithholds|privateLibraryCannotRevive|LinkedListTests|LibraryChangesTests|WindowProtectionTests|WindowAuthorizationTests|ReaderClosingTests|WindowProgressTests|LinkRemovalTests|ReaderWindowsTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock private-removal linked-storage linked-refresh linked-schedule offline-version local-restart bookmarks
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
