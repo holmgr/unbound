@@ -1848,3 +1848,30 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+### 2026-12-30 · R5 · Keep review and menu reads passive at expiry
+
+The original alarm was deliberately withheld. At 299 seconds review still worked. At 300 the private window must stop presenting the review without synchronously locking during a view read. Ordinary windows, extended access, peer windows and actual commands serve as separate controls. These were synthetic, capture-free checks with isolated profiles and local transport.
+
+- `4466ce8` and `48ede58` integrated `fcc075c` and `eda97cf`. The local question, recheck, update and monitoring state leaked six assertions. Linked Later activity, a write problem, a superseded notice and a Previous Versions read that could lock failed four. The fixes retained queued writes for shutdown. Integration passed 133 and 237 overlapping tests, each with eight driver scenarios.
+- `05eb26a` corrected two more failures when time ran out between checking the Pin or Later activity and deciding whether to show Retry. Read both activities before the final presentation check. All 101 focused tests and five scenarios passed.
+- `226c8c7` added a read-only presentation permit for preparing recovery actions. Crossing expiry during preparation used to synchronously lock. Pressing a button still validates the original authority. The regression and 139 related tests passed with five scenarios.
+- `1b0b58a` uses passive availability for Add Bookmark and Show Bookmarks. Both reads could trigger the same lock. Edits still require authorization. All 103 tests and six scenarios passed. Inspected ten ordinary bookmark previews across both appearances, including consent, empty state, confirmation, saved rows and increased contrast.
+- `74003d5` and `0aa790d` integrated `5ec41d5` and `7ed5631`. Bind the file monitor before publishing a warning so a new unlock cannot reveal an old unbound failure. Close an interrupted linked fixture even when initial setup throws. The warning failed once before repair. The two steps passed 38 and six tests respectively with eight scenarios each.
+
+An initial separate broad parallel run failed ten checks, including nine linked checks at declaration and a first-slice wait. No request phase identified a cause. Keep the failure unclassified. Focused serial and parallel checks, 56 admission checks, 167 tests in both modes and the worker's standard run passed on its branch. Integration at `0aa790d` passed 171 overlapping checks, nine timing tests three times and all eight scenarios. The independent local passage and recheck probe passed twice. No timeouts or concurrency limits changed. Live authentication, native menu interaction and release approval remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalReviewDeadlineTests|LocalReviewTests|LocalMonitorTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|ReaderMonitoringTests|ReaderRetentionTests|LocalBookmarkTests|WindowProtectionTests|WindowAuthorizationTests|PanelDeadlineTests|ReaderRevisionTests|PrivatePresentationExpiryTests|UpdateSceneTests|OriginalNavigationTests|WindowProgressTests|LocalProgressTests|SavedReviewTests|ReaderRestorationTests|ConcurrentLocateTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkReviewDeadlineTests|LocalReviewDeadlineTests|LocalReviewTests|ReaderRevisionTests|SavedReviewTests|ReaderMonitoringTests|ReaderRetentionTests|ReaderRecoveryRetentionTests|ReaderReconnectTests|ReaderRecheckTests|ReaderLinkTests|PrivatePresentationExpiryTests|WindowProtectionTests|WindowAuthorizationTests|WindowLinkTests|WindowLinkStatusTests|WindowLinkSettingTests|WindowLinkExpiryTests|WindowRecoveryTests|DownloadRetentionTests|PublisherWithdrawalTests|ReaderWithdrawnPublisherTests|OriginalNavigationTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|SavedUpdateTests|ValidatedActivationTests|LinkUpdateTests|LinkStatusTests|UpdateSceneTests|SavedLinkSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalReviewDeadlineTests|LocalReviewTests|LocalMonitorTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|ReaderMonitoringTests|ReaderRetentionTests|LocalBookmarkTests|WindowProtectionTests|WindowAuthorizationTests|PanelDeadlineTests|ReaderRevisionTests|PrivatePresentationExpiryTests|UpdateSceneTests|OriginalNavigationTests|WindowProgressTests|LocalProgressTests|SavedReviewTests|ReaderRestorationTests|ConcurrentLocateTests|LinkReviewDeadlineTests|LocalFileTests|ReaderOpeningTests|WindowSessionTests|ReaderWindowTests|ReadingPresentationTests|RegistrationInterruptionTests|WindowRecoveryTests|ReaderLibraryTests|LibraryChangesTests|WindowLinkExpiryTests|ReaderReviewBoundaryTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReviewBoundaryTests|LinkReviewDeadlineTests|PrivatePresentationExpiryTests|ReaderRecheckTests|WindowLinkExpiryTests|SavedReviewTests|ReaderReconnectTests|ReaderLinkTests|ReaderRevisionTests|WindowProtectionTests|WindowAuthorizationTests|CommittedRemovalRecoveryTests|WindowSessionTests|PrivateReaderTests|PrivateCanvasTests|WindowRecoveryTests|WindowBookmarksTests|WindowFindTests|WindowContentsTests|WindowLibraryTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReviewBoundaryTests|ReaderBookmarkTests|WindowBookmarksTests|BookmarkSceneTests|RememberedSwitchTests|ForgetWindowTests|PersonalBookmarkTests|BookmarkVisitTests|LocalBookmarkTests|RegistrationInterruptionTests|WindowProtectionTests|WindowAuthorizationTests|PanelDeadlineTests|PrivatePresentationExpiryTests|ReaderRevisionTests|DocumentPermissionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock local-restart linked-refresh linked-storage linked-online offline-version bookmarks private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview bookmarks
+```
