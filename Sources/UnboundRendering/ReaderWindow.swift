@@ -353,6 +353,10 @@ public final class ReaderWindow: ReadingSurface {
         open(.remembered(id, restoring: restoring))
     }
 
+    func reopenLocal(_ row: RememberedFile) -> Task<Void, Never> {
+        open(.selectedFile(row))
+    }
+
     @discardableResult
     public func openEntry(_ entry: RememberedLink, from token: UUID? = nil) -> Task<Void, Never>? {
         openDocument(.link(entry), from: token)
@@ -370,7 +374,7 @@ public final class ReaderWindow: ReadingSurface {
         switch document {
         case .file(let saved):
             guard library.contains(saved) else { return nil }
-            request = .remembered(saved.id, restoring: false)
+            request = .selectedFile(saved)
         case .link(let entry):
             guard library.contains(entry) else { return nil }
             // Resume the default passage locally. If validation is required,
@@ -1173,13 +1177,9 @@ public final class ReaderWindow: ReadingSurface {
             problem = .savedAccessChanged
             return
         }
-        if stale, case .remembered(_, _, let access) = source {
-            switch access {
-            case .saved(.some), .locate:
-                problem = .savedAccessChanged
-                return
-            case .saved(nil): break
-            }
+        if stale, case .remembered(_, _, let access) = source, access.expectedGeneration != nil {
+            problem = .savedAccessChanged
+            return
         }
         if stale, !isOpening || source?.accepting != true {
             if case .replacement = source { changes.check() }

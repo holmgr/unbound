@@ -14,12 +14,14 @@ public struct RememberedFile: Identifiable, Sendable {
     public var position: SavedPosition? { (try? permit.check()) != nil && lifetime.isCurrent ? saved : nil }
     let permit: SessionPermit
     package let lifetime: ListingLifetime
+    package let accessGeneration: UUID
     fileprivate let filename: String
     fileprivate let saved: SavedPosition?
 
     fileprivate init(_ stored: StoredFile, permit: SessionPermit, lifetime: ListingLifetime) {
         id = stored.id
         revision = stored.current
+        accessGeneration = stored.access
         readDate = stored.lastRead
         self.permit = permit
         self.lifetime = lifetime

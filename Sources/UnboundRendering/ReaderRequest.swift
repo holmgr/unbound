@@ -41,11 +41,20 @@ struct SavedTarget {
 enum ReaderRequest {
     enum LinkAccess { case restore, selected, reconnect }
     enum FileAccess {
+        case listed(expecting: UUID)
         case saved(expecting: UUID?)
         case locate(URL, expecting: UUID)
 
+        // A row constrains the lookup and its retries. Only an identified
+        // location can offer Locate after a failed read.
+        var expectedGeneration: UUID? {
+            if case .listed(let expected) = self { return expected }
+            return generation
+        }
+
         var generation: UUID? {
             switch self {
+            case .listed: nil
             case .saved(let generation): generation
             case .locate(_, let generation): generation
             }
@@ -61,6 +70,11 @@ enum ReaderRequest {
     case savedRevision(SavedUpdate, RevisionResolution)
     case online(OnlineUpdate, restoring: Bool?)
     case remembered(UUID, restoring: Bool, access: FileAccess = .saved(expecting: nil))
+
+    // The initial lookup can wait behind a peer's commit or an outgoing save retry.
+    static func selectedFile(_ row: RememberedFile) -> Self {
+        .remembered(row.id, restoring: false, access: .listed(expecting: row.accessGeneration))
+    }
 
     enum Outcome {
         case displayed(FileRetention)
@@ -154,9 +168,9 @@ enum ReaderRequest {
             case .locate(let file, let expected):
                 try await session.relinkLocal(
                     id, to: file, in: store, using: files, restoring: restoring, expecting: expected)
-            case .saved(let expected):
+            case .listed, .saved:
                 try await session.reopenLocal(
-                    id, from: store, using: files, restoring: restoring, expecting: expected
+                    id, from: store, using: files, restoring: restoring, expecting: access.expectedGeneration
                 ) { access in
                     identified(.remembered(id, restoring: restoring, access: .saved(expecting: access)))
                 }
@@ -229,7 +243,7 @@ extension ReaderRequest {
         case .remembered(let id, let restoring, let access):
             try await session.reviewSavedChange(
                 id, choosing: selection, in: store, using: files, restoring: restoring,
-                expecting: access.generation, identified: identified)
+                expecting: access.expectedGeneration, identified: identified)
         default: nil
         }
     }
