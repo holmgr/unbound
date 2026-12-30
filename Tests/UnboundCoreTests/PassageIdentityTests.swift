@@ -110,8 +110,10 @@ private func aPromotedHeadingCanObscureAnEnclosingTitle(title: EnclosingTitle, r
     }
 }
 
-@Test(arguments: [0, 7]) @MainActor
-func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int) async throws {
+@Test(arguments: [0, 7], [ReadingBlock.Kind.body, .heading, nil]) @MainActor
+func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int, following: ReadingBlock.Kind?)
+    async throws
+{
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
     let permit = try owner.permit()
@@ -121,13 +123,15 @@ func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int) async 
         if introduction { page.line("Just added.", y: 715, size: 3) }
         page.line(text, y: 680, size: 3)
         page.line("Record the water level at noon.", y: 560, size: 3)
-        page.line("Close the cover.", y: 500, size: 3)
+        if following == .body { page.line("Close the cover.", y: 500, size: 3) }
+        if following == .heading { page.line("Closing the cover", y: 500, size: 4, face: .heading) }
         return page
     }
     func saved(_ page: ProofPage) async throws -> Passage {
         let pdf = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
         let first = try await pdf.readingPage(at: 0)
         let step = try #require(first.blocks.first { $0.text == "Record the water level at noon." })
+        try #require(first.blocks.first { $0.id > step.id }?.kind == following)
         return try originalRecord(first.passage(at: step.position(atUTF16: delta)))
     }
     func updated(_ page: ProofPage) -> SourcePDF {
@@ -144,6 +148,10 @@ func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int) async 
     #expect(try await moved.resolve(later) == .missing(section: nil))
     #expect(try await updated(page("S" + entire)).resolve(complete) == .missing(section: nil))
     #expect(try await updated(page("S" + entire.dropFirst())).resolve(complete) == .missing(section: nil))
+    let copies = SyntheticPDF.render([page(entire), page(entire, introduction: true)])
+    let repeated = SourcePDF(data: copies, permit: permit)
+    let choices = [complete.position, SourcePosition(page: 1, offset: 109 + delta)]
+    #expect(try await repeated.resolve(complete) == .ambiguous(choices))
 }
 
 @Test @MainActor

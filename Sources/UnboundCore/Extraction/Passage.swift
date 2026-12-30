@@ -247,6 +247,16 @@ public struct Passage: Codable, Equatable, Sendable {
                 return .compatible
             }
 
+            // A complete first paragraph can support a unique quote even
+            // when the page ends here or the next block is a heading.
+            // It cannot decide between copies or excuse a changed ending.
+            if preceding == .incomplete, section == nil, other.section == nil,
+                following == .same || (after == nil && other.after == nil),
+                coversFirstBlock(previous, savedBlock: savedBlock)
+            {
+                return .compatible
+            }
+
             // A repeated section can disappear, leaving its heading unique. Even if restyled
             // as ordinary text, the same label is not an independent neighboring paragraph.
             func supportsMove(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
