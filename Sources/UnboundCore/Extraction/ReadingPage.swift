@@ -94,7 +94,28 @@ extension PositionedPage {
         return first
     }
 
-    func assemble(hasRunningHeader: Bool = false) -> ReadingPage {
+    // Only inspect a neighbor for a page number that could join the text.
+    var wrappingNumbers: [SourceLine] {
+        guard lines.count > 1 else { return [] }
+        lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
+        return [0, lines.count - 1].compactMap { i in
+            let line = lines[i]
+            guard line.text == String(index + 1) else { return nil }
+            if i == 0, line.bounds.midY > bounds.maxY - bounds.height * 0.09,
+                line.canWrap(to: lines[1], normal: largestSize)
+            {
+                return line
+            }
+            if i > 0, line.bounds.midY < bounds.minY + bounds.height * 0.09,
+                lines[i - 1].canWrap(to: line, normal: largestSize)
+            {
+                return line
+            }
+            return nil
+        }
+    }
+
+    func assemble(hasRunningHeader: Bool = false, numberedOffsets: Set<Int> = []) -> ReadingPage {
         // The body median is unknown until filtering. Bound it from above so small print
         // cannot lose an indented continuation that paragraph assembly would have joined.
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
@@ -124,7 +145,7 @@ extension PositionedPage {
         var previous: SourceLine?
         var possibleWrap: [SourceLine] = []
         func finishBlock(uncertainBreak: Bool = false) {
-            // A change of type at a margin can turn a page number into a quantity.
+            // A change of type or an aligned number on the next page casts doubt on the wrap.
             // Keep both lines mapped separately and check the possible full quote too.
             if uncertainBreak {
                 issue = issue ?? .complexLayout
@@ -150,7 +171,8 @@ extension PositionedPage {
                 if !join {
                     finishBlock()
                 } else if margins.contains(prior.range.location) || margins.contains(line.range.location),
-                    !prior.continuesStyle(into: line)
+                    !prior.continuesStyle(into: line) || numberedOffsets.contains(prior.range.location)
+                        || numberedOffsets.contains(line.range.location)
                 {
                     finishBlock(uncertainBreak: true)
                 }

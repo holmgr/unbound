@@ -149,6 +149,41 @@ private func aDifferentMarginStyleCannotSupplyTheEndOfAnInstruction(style: Numbe
     #expect(try await duplicate.resolve(saved) == .ambiguous([SourcePosition(page: 2, offset: 0)]))
 }
 
+@Test(arguments: [false, true], [0, 1]) @MainActor
+func alignedPageNumbersCannotSupplyAQuantityInTheBodyTypeface(top: Bool, index: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let number = String(index + 1)
+    let words = top ? "bar is the safe limit." : "Disconnect pump"
+    let quote = top ? "\(number) \(words)" : "\(words) \(number)"
+    var old = ProofPage()
+    old.line(quote, y: 680)
+    let original = SourcePDF(data: SyntheticPDF.render([old]), permit: permit)
+    let saved = try await original.readingPage(at: 0).passage(at: SourcePosition(page: 0, offset: 0))
+    let y = top ? 750 : 48
+    func source(otherY: Int) -> SourcePDF {
+        var page = ProofPage()
+        page.line(words, y: top ? y - 20 : y + 20)
+        page.line(number, y: y)
+        var other = ProofPage()
+        other.line("Additional settings.", y: 600)
+        other.line(String(2 - index), y: otherY, x: 310)
+        let pages = index == 0 ? [page, other] : [other, page]
+        return SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+
+    // A genuine same-style wrap stays readable without a matching number row.
+    let wrap = source(otherY: y - 8)
+    #expect(try await wrap.readingPage(at: index).blocks.map(\.text) == [quote])
+    #expect(try await wrap.resolve(saved) == .exact(SourcePosition(page: index, offset: 0)))
+    let numbered = source(otherY: y)
+    let page = try await numbered.readingPage(at: index)
+    #expect(page.blocks.map(\.text) == (top ? [number, words] : [words, number]))
+    #expect(page.warning == .complexLayout && page.hasCompleteText)
+    #expect(try await numbered.resolve(saved) == .missing(section: nil))
+}
+
 @Test @MainActor
 func aRetainedFooterCannotChangeTheIndentOfAnUnrelatedParagraph() async throws {
     let owner = WindowSession(scope: .ordinary)
