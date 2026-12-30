@@ -1959,3 +1959,47 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R5 mounted Reader and text input
+
+The independent private reading review reproduced three late replies from a mounted Reader at the five-minute deadline before the alarm ran. The main accessibility value alone did not cover selected, plain or attributed text. `cc7b437` binds replies to the live opening and grant, checks again after layout and conversion, and uses the command path for actions. In the integration checkout 105 selected checks, all four drivers below and the original selection probe with nine controls passed. The ten review functions passed three times. Eight ordinary Reader previews showed the welcome screen, reading text and recovery controls in both appearances.
+
+Three additional failures showed that looking up a selection or viewport, or resizing, could synchronously lock the session inside layout. `63444c4` reads only already-mounted flow with a live grant. The 117-check run, 14 repeated three times and the drivers passed. The measured line displacement was 0.25 pt or less.
+
+A text-input client also receives attributed text, ranges and geometry outside accessibility. Six assertions failed. An intermediate fix returned the first source position on expiration during selection and lost selection under a cover during reflow in both scopes. `3678e0f` separates internal selection preservation from external replies and clears the original backing store on lock. The 120-check run, 14 repeated three times and the drivers passed. A disposable offscreen probe shifted expiration through 18 call paths with 140 synthetic invocations. It completed with no late text or position replies, stalls or uncleared stores after close. A rendering command could enforce the lock, while passive queries left the alarm pending.
+
+The earlier experimental approach of changing the backing string or dropping storage during a TextKit operation stalled when layout held a nonempty range. That uncommitted experiment is excluded. AppKit's in-process storage remains coherent until cleanup. Guarding the UI cannot recall a copy already delivered to an authorized client. The tests use synthetic documents and controlled clocks. No private captures. Live accessibility and physical input remain pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MountedPassageTests|NativeReaderTests|PrivateReaderTests|PrivateWindowsTests|ReaderCanvasTests|PrivateCanvasTests|WindowAuthorizationTests|WindowProtectionTests|ReadingPresentationTests|NativeSelectionTests|SelectionTests|ReaderBookmarkTests|TextSelectionTests|ReaderSceneTests|OriginalReaderTests|WindowFindTests|TextKitTests|ReaderReviewBoundaryTests|ReaderRetentionTests|ViewportTests|ReaderViewportTests|PassageLayoutTests|ReadingWindowTests|ReadingSliceTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MountedPassageTests|ViewportTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MountedPassageTests|NativeReaderTests|PrivateCanvasTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
+
+## 30 December 2026 · R5 Original, retained elements and Copy
+
+- Reviewer reproduction on the implementation branch had six late PDF text replies. Clearing the PDFView alone left an earlier page element usable. Flattening the document to a string would lose navigation and selection. `4b64ac0` wraps private PDFKit elements for one opening and forwards reading and selection only while authorized. Ordinary PDFs keep the native hierarchy.
+- Low zoom exposed a separate blank-margin traversal problem and six incorrect scroll target or parent assertions. `ec16751` binds those hits too. `04d3f5c` preserves typed navigation order after the scroll area failed its protocol check in all three transitions. Offscreen traversal had previously stopped a test process on an array cast. The regression checks conformance before the typed traversal. The three commits each passed 52 selected integration tests and four scenarios. The implementation checkout also passed 25 driver contracts.
+- Three failures on reading the page index and delivering page or selection notifications led to `83760c7`. PDFKit observes the displayed opening without synchronously locking inside layout. 163 tests and four scenarios passed.
+- A covered Original offered Copy in both scopes. `75b11ab` requires a visible, current selection through text preparation in both modes. The test stops before writing to the clipboard. 165 tests and ten checks repeated three times passed. At that commit all 17 independent review functions passed three times, including retained nodes, confirmation, and publisher retries. Inspected eight fresh ordinary previews across Light and Dark. Welcome, heading, body, and recovery actions remained legible. The earlier hidden toolbar artifact still needs a live window check. No private captures. Review of the integrated changes, physical scrolling, keyboard delivery and VoiceOver remain separate.
+
+**Unresolved restart failure.** During Copy verification on `83760c7` with only rendering and rendering tests modified, reader-smoke and private-lock passed. The bookmarks scenario failed at step one, `recoverBookmarks`, with an assertion. The aggregate lacked the inner reason. The run stopped before local-restart. Twelve isolated bookmarks runs and two full sequences of the four scenarios passed unchanged. The driver uses Core and Fixtures without Rendering. This is the second first-step failure after the one recorded under R1/R3 ordering. Retain the failed result and investigate separately. No retries in the gate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MountedPassageTests|NativeReaderTests|PrivateReaderTests|PrivateWindowsTests|ReaderCanvasTests|PrivateCanvasTests|WindowAuthorizationTests|WindowProtectionTests|ReadingPresentationTests|NativeSelectionTests|SelectionTests|ReaderBookmarkTests|TextSelectionTests|ReaderSceneTests|OriginalReaderTests|WindowFindTests|TextKitTests|ReaderReviewBoundaryTests|ReaderRetentionTests|ViewportTests|ReaderViewportTests|NativeSelectionTests|PassageLayoutTests|ReadingWindowTests|ReadingSliceTests|ProtectedOriginalAccessibilityTests|OriginalCanvasTests|DocumentLifetimeTests|OriginalFocusTests|OriginalPageTests|ReaderRevisionTests|PrivateOperationDeadlineTests|ReadingWindowTests|ReadingSurfaceTests|LocalReviewTests|ReadingFocusTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MountedPassageTests|ProtectedOriginalAccessibilityTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
