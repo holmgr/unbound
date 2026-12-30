@@ -134,23 +134,29 @@ public struct Passage: Codable, Equatable, Sendable {
             }
         }
 
-        private func mayHaveChangedHeading(
+        private func mayHaveChangedLabel(
             from saved: Self, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock
         ) -> Bool {
-            guard section != saved.section, before == saved.before, after == saved.after,
+            guard after == saved.after,
                 saved.beforeParagraphDigest == nil || saved.beforeParagraphDigest == beforeParagraphDigest,
                 saved.afterDigest == nil || saved.afterDigest == afterDigest
             else { return false }
+            // A running label hidden at capture can reappear as the first
+            // predecessor or as the heading above unchanged paragraphs.
+            if saved.before == nil, before != nil { return true }
+            guard section != saved.section, before == saved.before else { return false }
+            guard let label = saved.section else { return true }
+
             // Either the selected line or its predecessor can replace the
             // enclosing section simply by becoming a heading.
-            if block.isHeading || saved.section == block.sectionLabel { return true }
+            if block.isHeading || label == block.sectionLabel { return true }
             guard let previous = priorBlocks.last else { return false }
             if previous.isHeading { return saved.beforeIsHeading != true }
-            if saved.beforeIsHeading != false, previous.sectionLabel == saved.section { return true }
+            if saved.beforeIsHeading != false, previous.sectionLabel == label { return true }
 
             // A demoted subheading can still precede several paragraphs.
             // Stop at the visible heading that starts this section.
-            guard saved.beforeIsHeading != true, let label = saved.section else { return false }
+            guard saved.beforeIsHeading != true else { return false }
             for earlier in priorBlocks.dropLast().reversed() {
                 if earlier.isHeading { break }
                 if earlier.sectionLabel == label { return true }
@@ -173,7 +179,7 @@ public struct Passage: Codable, Equatable, Sendable {
                 }
                 return .unconfirmed
             }
-            let restyled = other.mayHaveChangedHeading(from: self, priorBlocks: priorBlocks, block: block)
+            let restyled = other.mayHaveChangedLabel(from: self, priorBlocks: priorBlocks, block: block)
             if let section, let found = other.section, section != found {
                 return restyled ? .unconfirmed : .conflict
             }

@@ -396,6 +396,47 @@ func aHeaderHiddenAtCaptureOrBeyondTheFirstLineCannotPickACopy(prelude: Bool, re
     #expect(try await south.resolve(north) == .ambiguous([first]))
 }
 
+@Test(arguments: [false, true], [false, true]) @MainActor
+func revealingAHeaderCannotFavorAnUnlabelledCopy(prelude: Bool, heading: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let quote = "Record the pressure."
+    func page(_ top: Int?, _ text: String, after: String = "Close the valve.") -> ProofPage {
+        var page = ProofPage()
+        if let top { page.line("North inlet", y: top, size: heading ? 11 : 9, face: .heading) }
+        if prelude { page.line("Open the gauge.", y: 680, size: 9) }
+        page.line(text, y: 630, size: 9)
+        page.line(after, y: 590, size: 9)
+        return page
+    }
+    func source(_ pages: [ProofPage]) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let hidden = page(750, quote)
+    let filler = page(750, "Inspect the regulator.")
+    let copy = page(nil, quote)
+    let original = source([hidden, filler])
+    let first = SourcePosition(page: 0, offset: prelude ? 35 : 19)
+    let last = SourcePosition(page: 2, offset: prelude ? 23 : 7)
+    let initial = try await original.readingPage(at: 0)
+    try #require(initial.suppressedLines == ["North inlet"])
+    let saved = try initial.passage(at: first)
+    try #require(saved.section == nil && saved.quote == quote)
+    try #require(try await original.resolve(saved) == .exact(first))
+    try #require(try await source([hidden, filler, copy]).resolve(saved) == .ambiguous([first, last]))
+
+    let visible = page(740, quote)
+    let update = source([visible, filler, copy])
+    let shown = try await update.readingPage(at: 0)
+    try #require(shown.runningHeader == nil && shown.blocks.first?.text == "North inlet")
+    try #require(try shown.passage(at: first).section == (heading ? "North inlet" : nil))
+    #expect(try await update.resolve(saved) == .ambiguous([first, last]))
+    #expect(try await source([visible, filler]).resolve(saved) == .exact(first))
+    let different = page(740, quote, after: "Record the time.")
+    #expect(try await source([different, filler, copy]).resolve(saved) == .exact(last))
+}
+
 @Test @MainActor
 func aVisibleHeadingEndsTheInfluenceOfAHiddenLabel() async throws {
     let owner = WindowSession(scope: .ordinary)
