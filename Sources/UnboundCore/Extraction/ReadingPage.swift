@@ -143,30 +143,59 @@ extension PositionedPage {
             suppressedLines.append(line.text)
             return nil
         }
-        // Retaining a possible continuation must not change the body indent or heading thresholds.
-        let sizes = body.lazy.filter { !margins.contains($0.range.location) }.map(\.size).sorted()
-        let normal = sizes.isEmpty ? 12 : sizes[(sizes.count - 1) / 2]
+        func bodySizes() -> (normal: Double, largestMedian: Double) {
+            let sizes = lines.lazy.map { (size: $0.size, margin: margins.contains($0.range.location)) }
+                .sorted { $0.size > $1.size }
+            let count = lines.count - margins.count
+            var regular = 0
+            var candidates = 0
+            var largestMedian: Double?
+            for sample in sizes {
+                if sample.margin { candidates += 1 } else { regular += 1 }
+                // The lower median requires a strict majority at or above this size.
+                // Include only margins that help reach it, so a small footer cannot
+                // mask a larger line that moved into the opposite margin.
+                if largestMedian == nil, regular + candidates > (count + candidates) / 2 {
+                    largestMedian = sample.size
+                }
+                if regular > count / 2 { return (sample.size, largestMedian ?? sample.size) }
+            }
+            return (12, 12)
+        }
+        let (normal, largestMedian) = bodySizes()
         var blocks: [ReadingBlock] = []
         var group: [SourceLine] = []
         var current = ReadingBlock.Kind.body
         var issue = warning
         var previous: SourceLine?
-        var possibleWrap: [SourceLine] = []
-        func finishBlock(uncertainBreak: Bool = false) {
-            // A change of type or an aligned number on the next page casts doubt on the wrap.
-            // Keep both lines mapped separately and check the possible full quote too.
+        var possibleStart: Int?
+        func finishBlock(at end: Int, uncertainBreak: Bool = false) {
+            // Only prose and code can wrap. A recovered paragraph can end on a
+            // line that would have looked like a title in isolation.
+            let kind = group.count > 1 && current != .code ? .body : current
             if uncertainBreak {
                 issue = issue ?? .complexLayout
-                possibleWrap.append(contentsOf: group)
-            } else if !possibleWrap.isEmpty {
-                suppressedLines.append(
-                    ReadingBlock(lines: possibleWrap + group, kind: current, page: index).text)
-                possibleWrap.removeAll(keepingCapacity: true)
+                possibleStart = possibleStart ?? (end - group.count)
+            } else if let start = possibleStart {
+                // Emit each disjoint run once. Prose needs only the joined text,
+                // while code needs the common margin to recover indentation.
+                let run = body[start..<end]
+                if kind == .code {
+                    suppressedLines.append(ReadingBlock(lines: Array(run), kind: .code, page: index).text)
+                } else {
+                    var text = ""
+                    for line in run {
+                        if !text.isEmpty && !text.hasSuffix("-") { text += " " }
+                        text += line.text
+                    }
+                    suppressedLines.append(text)
+                }
+                possibleStart = nil
             }
-            blocks.append(ReadingBlock(lines: group, kind: current, page: index))
+            blocks.append(ReadingBlock(lines: group, kind: kind, page: index))
             group.removeAll(keepingCapacity: true)
         }
-        for line in body {
+        for (i, line) in body.enumerated() {
             let kind = line.kind(normal: normal)
             if let prior = previous {
                 let descent = prior.bounds.midY - line.bounds.midY
@@ -176,20 +205,32 @@ extension PositionedPage {
                 let join =
                     kind == current && (kind == .body || kind == .code)
                     && prior.canWrap(to: line, normal: normal)
-                if !join {
-                    finishBlock()
-                } else if margins.contains(prior.range.location) || margins.contains(line.range.location),
-                    !prior.continuesStyle(into: line) || numberedOffsets.contains(prior.range.location)
-                        || numberedOffsets.contains(line.range.location)
+                let alternative =
+                    !join && largestMedian > normal && prior.canWrap(to: line, normal: largestMedian)
+                    && prior.kind(normal: largestMedian) == .body && line.kind(normal: largestMedian) == .body
+                if !join && !alternative {
+                    finishBlock(at: i)
+                } else if alternative || margins.contains(prior.range.location)
+                    || margins.contains(line.range.location)
                 {
-                    finishBlock(uncertainBreak: true)
+                    // Only continuous prose in the alternative body size can restore
+                    // a dropped wrap. Keep doubtful joins as duplicate evidence only.
+                    let bodyPair =
+                        prior.size == largestMedian && line.size == largestMedian
+                        && prior.styles.first?.isBold == false && line.styles.first?.isBold == false
+                    let numbered =
+                        numberedOffsets.contains(prior.range.location)
+                        || numberedOffsets.contains(line.range.location)
+                    if numbered || !prior.continuesStyle(into: line) || (alternative && !bodyPair) {
+                        finishBlock(at: i, uncertainBreak: true)
+                    }
                 }
             }
             current = kind
             group.append(line)
             previous = line
         }
-        if !group.isEmpty { finishBlock() }
+        if !group.isEmpty { finishBlock(at: body.count) }
         if blocks.isEmpty && issue == nil { issue = .noText }
         return ReadingPage(
             index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText,
