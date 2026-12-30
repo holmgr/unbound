@@ -1514,3 +1514,44 @@ do
     scripts/test-swift --skip-build --filter 'RedirectedWithdrawalTests|RepublishedWithdrawalTests|WithdrawalRecoveryTests|ConditionalDisplayTests|WithdrawalInterruptionTests' || exit 1
 done
 ```
+
+## 30 December 2026 · R4 long headings and margin text
+
+Independent review of `5f1d5ad` found 23 issues across four probes. Two differently named headings with the same ending could redirect a saved position and a bookmark to a different instruction. Suppressing a top line shared with an adjacent page's body could also hide a duplicate passage or section. Both affected automatic decisions. Further probes included quoted headings and clipped text, aligned page numbers, wrapped instructions and a small indented continuation.
+
+- `65fa23c` compares the beginning of a preceding heading even when it loses its styling. `a3b86ce` asks when the available excerpts cannot cover a candidate. The two steps passed 167 and 171 integrated checks respectively.
+- `383cc00` checks the adjacent line's actual position and size. `57396f8` considers suppressed lines when judging uniqueness. `daba759` and `28bcd75` keep possible wrapping intact at the margins, including mixed sizes. The four steps passed 134, 231, 232 and 232 checks respectively. These include the automated corpus. No reserved sample was opened for tuning.
+- The nine isolated scenarios passed per step. The four original probes all passed together on `28bcd75`. Logs use `.build/M4/r4-{heading,header}-*`. Results overlap and concern synthetic reading and revision decisions. Human reading quality and accessibility remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LegacyPassageTests|PassageContextTests|PassageTests|PassageCoverageTests|RevisionMappingTests|SavedActivationTests|SavedUpdateTests|SavedReviewTests|RevisionActivationTests|RevisionChoiceTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReadingHistoryTests|CatalogMigrationTests|CatalogDatabaseTests|StoredRecordTests|RevalidationTests|PolicyRevocationTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|LocalBookmarkTests|UpdateSceneTests|LinkUpdateTests|ReaderRevisionTests|ReaderBookmarkTests|BookmarkSceneTests|LibraryRevisionTests|LocalReviewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|Corpus|DocumentProofTests|WordScoreTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+### R4 · A changed quantity between the excerpts
+
+Another independent review at `a3b86ce` found a surviving silent move. A shorter heading could win after a page insertion even when both passages remained. The prefix and suffix of “10 bar” and “100 bar” could also match at 255 and 256 characters. Cold acceptance and bookmark visits then selected the remaining instruction without asking. The two probes reproduced 12 issues on `8959712`. Additional tests compare current, uncounted and legacy encodings. The initial local fixture needed integer font sizes and smaller type to fit a 256-character heading. With that correction three boundary assertions still failed before the production change.
+
+At `94bc370` the saved text context carries only a bounded count where the two excerpts can cover a saturated label. Comparing only the replacement’s length left the original overlap unknown. The change saves no extra text and needs no backfill. It can require another choice for an unchanged older record. A 256-character label with complete current evidence still resolves automatically. The coordinate-only form drops the whole context. The 48 focused checks and 309 broader checks passed, followed by three repeats of five, nine scenarios and both original review probes. Logs use `.build/M4/r4-{length-*,heading-length-original-review}.log`. Independent integration recheck remains pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LegacyPassageTests|PassageContextTests|PassageTests|PassageCoverageTests|RevisionMappingTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests|LibraryRevisionTests|LocalReviewTests|WithdrawalRecoveryTests|PolicyJournalTests|PublisherWithdrawalTests|ReaderWithdrawalTests|ReaderWithdrawnPublisherTests|RetentionTests|DetachedRevisionTests|DatabaseUpgradeTests|LinkRemovalTests|HistoricalLocateSceneTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding' || exit 1
+done
+```
