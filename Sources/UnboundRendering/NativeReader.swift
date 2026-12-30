@@ -64,6 +64,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 
     isolated deinit {
         text.delegate = nil
+        text.presentation = nil
         discardText()
         if let layout = text.textLayoutManager {
             layout.textContentManager?.removeTextLayoutManager(layout)
@@ -135,16 +136,19 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     public func display(_ slice: ReadingSlice, scheme: Scheme, increasedContrast: Bool) throws {
         guard let owner else { throw ReadingError.closed }
         let flow = try owner.read(slice)
-        let style = try owner.perform(.read).style
+        guard let opening = owner.installedOpening else { throw ReadingError.stale }
+        let grant = try owner.permit()
+        let reading = try owner.perform(.read)
+        let style = reading.style
         let colors = style.palette.colors(system: scheme, increasedContrast: increasedContrast)
-        let attributed = try NativeTypesetter.render(
-            flow, style: style, colors: colors, permit: owner.permit())
+        let attributed = try NativeTypesetter.render(flow, style: style, colors: colors, permit: grant)
         let viewport = captureViewport()
         let oldRange = text.selectedRange()
         let oldPosition = selectionStart
         try owner.bind(self, to: slice.revision)
+        guard owner.installedOpening == opening else { throw ReadingError.stale }
         self.slice = slice
-        text.revision = slice.revision
+        text.presentation = (opening, grant, reading.summary.allowsCopy)
         backgroundColor = NSColor(readerRGB: colors.canvas)
         text.backgroundColor = backgroundColor
         text.linkTextAttributes = [
@@ -229,7 +233,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         onViewportChange = nil
         whenSized = nil
         slice = nil
-        text.revision = nil
+        text.presentation = nil
         lastSelection = NSRange()
         discardText()
     }
@@ -237,34 +241,36 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 
 final class PassageView: NSTextView {
     weak var owner: WindowSession?
-    var revision: UUID?
+    fileprivate var presentation: (opening: UUID, grant: SessionPermit, allowsCopy: Bool)?
 
-    override func accessibilityValue() -> String? {
-        guard !isHiddenOrHasHiddenAncestor, let revision,
-            (try? owner?.perform(.read).revision) == revision
-        else { return nil }
-        return super.accessibilityValue()
+    // The alarm may still be queued. Queries must not revoke the session from inside AppKit.
+    var canPresent: Bool {
+        guard !isHiddenOrHasHiddenAncestor, let owner, let presentation else { return false }
+        return owner.installedOpening == presentation.opening
+            && owner.presentationPermit === presentation.grant
+    }
+
+    func canPerform(_ command: ReadingCommand) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, let owner, let presentation,
+            owner.installedOpening == presentation.opening,
+            (try? owner.validate(presentation.grant)) != nil
+        else { return false }
+        return (try? owner.perform(command)) != nil
     }
 
     // Route selection through AppKit's mouse-tracking path. With the macOS 27
     // SDK a fresh set of text-selection recognizers otherwise survives each view.
     override func mouseDown(with event: NSEvent) {
-        guard let owner, let revision, (try? owner.perform(.read).revision) == revision else { return }
+        guard canPerform(.read) else { return }
         super.mouseDown(with: event)
     }
 
-    private var mayCopy: Bool {
-        guard !isHiddenOrHasHiddenAncestor, let owner, let revision, let snapshot = try? owner.perform(.copy)
-        else { return false }
-        return snapshot.revision == revision
-    }
-
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        mayCopy && owner?.scope == .ordinary ? [.string] : []
+        owner?.scope == .ordinary && canPresent && presentation?.allowsCopy == true ? [.string] : []
     }
 
     override func copy(_ sender: Any?) {
-        guard mayCopy, selectedRange().length > 0 else { return }
+        guard canPerform(.copy), selectedRange().length > 0 else { return }
         let selection = (string as NSString).substring(with: selectedRange())
         let board = NSPasteboard.general
         board.clearContents()
@@ -272,7 +278,7 @@ final class PassageView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard mayCopy else { return nil }
+        guard canPerform(.copy) else { return nil }
         let menu = NSMenu()
         menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "c")
         menu.addItem(
