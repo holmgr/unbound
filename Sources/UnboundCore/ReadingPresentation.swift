@@ -33,7 +33,7 @@ public final class ReadingPresentation: ReadingSurface {
                 let intent =
                     reading.anchor == prior.anchor && navigationInput.intent == .focusedNavigation
                     ? ProgressIntent.focusedPreferences : navigationInput.intent
-                progress.note(intent, order: navigationInput.order ?? registrationOrder)
+                progress.note(intent, order: navigationInput.order)
             } else {
                 let intent: ProgressIntent =
                     reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation
@@ -67,9 +67,15 @@ public final class ReadingPresentation: ReadingSurface {
     private var preparation: UUID?
     private var queuedReaderExpansion: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    struct NavigationInput {
+    @MainActor final class NavigationInput {
         fileprivate let intent: ProgressIntent
-        fileprivate let order: InputOrder?
+        fileprivate var order: InputOrder?
+
+        fileprivate init(_ intent: ProgressIntent) { self.intent = intent }
+    }
+
+    private struct UnregisteredInput {
+        weak var input: NavigationInput?
     }
 
     private struct OriginalPageTurn {
@@ -80,7 +86,7 @@ public final class ReadingPresentation: ReadingSurface {
 
     @ObservationIgnored private var navigationInput: NavigationInput?
     @ObservationIgnored private var temporaryNavigationIntent: ProgressIntent?
-    @ObservationIgnored private var registrationOrder: InputOrder?
+    @ObservationIgnored private var unregisteredInputs: [UnregisteredInput] = []
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
     typealias OriginalPosition = (focus: UUID, anchor: SourcePosition)
@@ -96,8 +102,15 @@ public final class ReadingPresentation: ReadingSurface {
     // A window can disappear or a peer can navigate before extraction finishes.
     // Only the input whose position we accept should order that edit.
     func captureNavigationInput() -> NavigationInput {
-        let intent = navigationIntent
-        return NavigationInput(intent: intent, order: progress.document == nil ? nil : InputOrder(intent))
+        let input = NavigationInput(navigationIntent)
+        if progress.document != nil {
+            input.order = InputOrder(input.intent)
+        } else if input.intent == .focusedNavigation, reading?.origin == .local {
+            // Until Remember succeeds, only the operation owns its input.
+            unregisteredInputs.removeAll { $0.input == nil }
+            unregisteredInputs.append(UnregisteredInput(input: input))
+        }
+        return input
     }
 
     package func trackRememberedFile(
@@ -113,17 +126,17 @@ public final class ReadingPresentation: ReadingSurface {
             progress.note(intent ?? navigationIntent)
         }
         temporaryNavigationIntent = nil
-        // Reserve a still-unmapped turn or selection after the initial save
-        // and before new peer input. Later notifications carry their own order.
-        if navigationInput?.intent == .focusedNavigation
-            || originalPageTurn?.input.intent == .focusedNavigation
-        {
-            registrationOrder = InputOrder(.focusedNavigation)
+        // A pending selection and a Find submitted after it each need their
+        // own place after the initial save and before the next peer input.
+        for entry in unregisteredInputs {
+            entry.input?.order = InputOrder(.focusedNavigation)
         }
+        unregisteredInputs.removeAll()
     }
 
     public func clearReading() {
         cancelOriginalPosition()
+        unregisteredInputs.removeAll()
         temporaryNavigationIntent = nil
         preparation = nil
         warningSource = nil
@@ -369,7 +382,6 @@ extension ReadingPresentation {
 
     private func clearOriginalPosition() {
         navigationInput = nil
-        registrationOrder = nil
         originalPageTurn = nil
         originalSelectionPage = nil
         pendingOriginalPosition = nil

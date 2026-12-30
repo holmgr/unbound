@@ -165,3 +165,64 @@ func inspectingAGraphicAtTheSameAnchorUsesSubmissionFocusWithoutAdvancingNavigat
     #expect(latest.mode == (focused ? mode : initial.mode))
     #expect(latest.order.focusedOrder == preferred.order.focusedOrder)
 }
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func findSubmittedBeforeProgressTrackingFollowsItsSelectionAndYieldsToALaterPeer(
+    selecting: Bool, peerNavigates: Bool
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: space.root.appending(component: "library"), scope: .ordinary)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    let peer = WindowSession(scope: .ordinary)
+    defer {
+        owner.close()
+        peer.close()
+    }
+    let display = ReadingPresentation(session: owner)
+    let other = ReadingPresentation(session: peer)
+    try await owner.openFile(file, using: files)
+    try await display.presentCurrent()
+    try await display.go(to: 2, mode: .original)
+    let initial = try owner.perform(.read)
+    let diagram = try #require(display.focus)
+    let text = try #require(try await owner.find("station log")).position
+    let hit = try #require(try await owner.find("upward arrow")).position
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("upward arrow")
+
+    // The initial save has committed, but the submitting window has not
+    // attached its progress queue yet. Prepare the peer before delivering input.
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try await peer.reopenLocal(document, from: store, using: files)
+    try await other.presentCurrent()
+    try other.progress.begin(in: store)
+    let later = try #require(try await peer.find("painted scale")).position
+    display.isFocused = { true }
+    var selected: ReadingFocus?
+    if selecting {
+        try display.selectInOriginal(text, from: diagram) { selected = $0 }
+    }
+    let search = try find.search()
+    try #require(display.progress.document == nil && find.isSearching)
+    try display.trackRememberedFile(in: store, since: (initial.anchor, initial.mode, initial.style))
+    if peerNavigates {
+        display.isFocused = { false }
+        other.isFocused = { true }
+        _ = try other.selectInOriginal(later, from: #require(other.focus))
+        other.isFocused = { false }
+        display.isFocused = { true }
+    }
+    await search.value
+    if selecting { try #require(selected?.position == text) }
+    try #require(display.reading?.anchor == hit)
+    try #require(await display.progress.flush() == .saved)
+    try #require(await other.progress.flush() == .saved)
+    let saved = try await store.localFile(document, permit: owner.permit())
+    #expect(saved.history.windows[owner.id]?.passage.position == hit)
+    #expect(saved.history.focused[initial.revision]?.passage.position == (peerNavigates ? later : hit))
+}
