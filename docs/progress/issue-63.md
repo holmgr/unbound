@@ -1332,3 +1332,22 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1 cancelling a rejected Locate and recovering Recent PDFs
+
+- `7029459` checks cancellation before retaining a retry for an uncommitted file change. The synthetic catalog ran out of space before the last movement check. Nine assertions failed, including the saved grant switching to the cancelled location after recovery. Covered window cancellation, worker cancellation and the positive case with no cancellation. 115 tests, three repeats of four and four scenarios passed.
+- `233148d` refreshes Recent PDFs once a pending position saves for the same opening and grant. Four assertions failed at `7029459` when Locate committed, the outgoing position failed and the user dismissed the warning before retrying only the position. Both immediate and background saves now publish the new row. The former row stays retired. No second Locate occurs. 233 tests, three repeats of four and four scenarios passed.
+
+Repeated all 38 independent R1/R3 review probes together three times at `233148d`. All passed. These were temporary, test-only additions. The durable regression selections below overlap. Used isolated profiles, synthetic files and scripted authorization throughout. No private captures. Live picker delivery and real file access remain pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|RememberedSwitchTests|ReaderClosingTests|WindowProgressTests|ReaderRetentionTests|LocalFilesTests|LocalReopenTests|ReaderWindowTests|WindowDestinationTests|ForgetLocalTests|ForgetWindowTests|LocalReplacementTests|RelinkTests|ReaderRemovalTests|WindowRecoveryTests|CatalogPressureTests|ReaderRecoveryTests|WindowAuthorizationTests|RegistrationInterruptionTests|LocalGrantTests|LibraryChangesTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|RememberedSwitchTests|ReaderClosingTests|WindowProgressTests|ReaderRetentionTests|LocalFilesTests|LocalReopenTests|ReaderWindowTests|WindowDestinationTests|ForgetLocalTests|ForgetWindowTests|LocalReplacementTests|RelinkTests|ReaderRemovalTests|WindowRecoveryTests|CatalogPressureTests|ReaderRecoveryTests|WindowAuthorizationTests|RegistrationInterruptionTests|LocalGrantTests|LibraryChangesTests|LibraryWindowTests|LinkedListTests|LibraryBrowsingTests|LibraryChangesTests|ReaderRecentTests|RecentDocumentTests|ReaderReconnectTests|LibraryKeyboardTests|readerRecent|ReaderMonitoringTests|privateWindow|LibraryPreviewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'cancelPreventsRetryWhenTheLocateWriteFailsBeforeCheckingForMovement|cancelledLocateCannotReturnOnPositionRetry|windowCancelPreventsAFreshGrantAfterResumeRollsBack|retryingALatePositionSaveDoesNotReplayACommittedRelink'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
