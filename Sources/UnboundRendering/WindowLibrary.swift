@@ -163,10 +163,13 @@ public final class WindowLibrary {
     }
 
     func contains(_ file: RememberedFile) -> Bool {
-        file.lifetime.isCurrent
-            && listedFiles.contains {
-                $0.lifetime === file.lifetime && $0.revision == file.revision && $0.name == file.name
-            }
+        // The lifetime identifies the catalog entry. It can be shared by two
+        // windows, but the row's authority to open or inspect the file cannot.
+        guard let grant = session.presentationPermit, file.isAuthorized(by: grant), file.lifetime.isCurrent
+        else { return false }
+        return listedFiles.contains {
+            $0.lifetime === file.lifetime && $0.revision == file.revision && $0.name == file.name
+        }
     }
 
     // Queue identities, never PDF buffers. Only one visible row per window

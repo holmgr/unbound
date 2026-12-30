@@ -55,7 +55,7 @@ public final class LibraryDownload: ReadingSurface {
                 return nil
             }
         case .file(let entry):
-            guard entry.isAuthorized(by: grant), library.contains(entry) else { return nil }
+            guard library.contains(entry) else { return nil }
         }
         clearReading()
         library.session.bindWindow(self)

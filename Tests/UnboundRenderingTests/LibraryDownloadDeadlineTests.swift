@@ -133,3 +133,57 @@ func libraryDownloadRejectsAnotherWindowsLocalRowBeforeReplacingThePreview(scope
     await row.inspectVisible(.file(other), in: library)
     #expect(row.preview != nil)
 }
+
+private enum RowAction: CaseIterable, Sendable {
+    case resume, library, recent
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], RowAction.allCases) @MainActor
+private func openingALocalRowRequiresItsIssuingWindow(scope: Protection, action: RowAction) async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: scope)
+    let owner = DownloadOwner()
+    let first = WindowSession(scope: scope, authenticator: owner)
+    let second = WindowSession(scope: scope, authenticator: owner)
+    let reader = ReaderWindow(session: second, store: store)
+    defer {
+        reader.close()
+        first.close()
+    }
+    if scope == .protected {
+        try await first.unlock()
+        try await second.unlock()
+    }
+    let file = root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let files = LocalFiles()
+    try await first.openFile(file, using: files)
+    try await first.rememberLocal(in: store, using: files)
+    let foreign = try #require(try await store.localItems(permit: first.permit()).first)
+    await reader.checkLibrary()
+    let own = try #require(reader.localItems.first)
+    try #require(own.id == foreign.id && own.lifetime === foreign.lifetime)
+    try #require(reader.library.contains(own))
+    #expect(!reader.library.contains(foreign))
+
+    if action == .library { reader.showLibrary() }
+    let token = reader.libraryID
+    func open(_ file: RememberedFile) -> Task<Void, Never>? {
+        if action == .recent { return reader.openRecent(.file(file)) }
+        return reader.openDocument(.file(file), from: token)
+    }
+    let attempt = open(foreign)
+    #expect(attempt == nil && !reader.isOpening && reader.libraryID == token)
+    if let attempt {
+        await attempt.value
+        return
+    }
+    if action == .recent && scope == .protected {
+        #expect(open(own) == nil)
+    } else {
+        try await #require(open(own)).value
+        #expect(reader.display.reading?.document == own.id && reader.problem == nil)
+    }
+}
