@@ -21,7 +21,7 @@ public struct ReadingPage: Sendable, Identifiable {
     public let warning: PageWarning?
     public let bounds: CGRect
     let hasCompleteText: Bool
-    // Keep margin text available for uniqueness checks without offering it as a Reader destination.
+    // Include possible joins across uncertain margins for uniqueness checks only.
     let suppressedLines: [String]
 }
 
@@ -97,6 +97,7 @@ extension PositionedPage {
         // cannot lose an indented continuation that paragraph assembly would have joined.
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
         var suppressedLines: [String] = []
+        var margins: Set<Int> = []
         let body = lines.enumerated().compactMap { i, line -> SourceLine? in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
@@ -104,6 +105,7 @@ extension PositionedPage {
             guard (hasRunningHeader && i == 0) || pageNumber else { return line }
             // Repeated checklists still need the first step as context for the next one.
             if line.startsListItem { return line }
+            margins.insert(line.range.location)
             // A suppressed fragment alone cannot reveal a quote that spans the line break.
             if i > 0, lines[i - 1].canWrap(to: line, normal: largestSize) { return line }
             if i + 1 < lines.count, line.canWrap(to: lines[i + 1], normal: largestSize) { return line }
@@ -117,6 +119,21 @@ extension PositionedPage {
         var current = ReadingBlock.Kind.body
         var issue = warning
         var previous: SourceLine?
+        var possibleWrap: [SourceLine] = []
+        func finishBlock(uncertainBreak: Bool = false) {
+            // A change of type at a margin can turn a page number into a quantity.
+            // Keep both lines mapped separately and check the possible full quote too.
+            if uncertainBreak {
+                issue = issue ?? .complexLayout
+                possibleWrap.append(contentsOf: group)
+            } else if !possibleWrap.isEmpty {
+                suppressedLines.append(
+                    ReadingBlock(lines: possibleWrap + group, kind: current, page: index).text)
+                possibleWrap.removeAll(keepingCapacity: true)
+            }
+            blocks.append(ReadingBlock(lines: group, kind: current, page: index))
+            group.removeAll(keepingCapacity: true)
+        }
         for line in body {
             let kind = line.kind(normal: normal)
             if let prior = previous {
@@ -128,15 +145,18 @@ extension PositionedPage {
                     kind == current && (kind == .body || kind == .code)
                     && prior.canWrap(to: line, normal: normal)
                 if !join {
-                    blocks.append(ReadingBlock(lines: group, kind: current, page: index))
-                    group.removeAll(keepingCapacity: true)
+                    finishBlock()
+                } else if margins.contains(prior.range.location) || margins.contains(line.range.location),
+                    !prior.continuesStyle(into: line)
+                {
+                    finishBlock(uncertainBreak: true)
                 }
             }
             current = kind
             group.append(line)
             previous = line
         }
-        if !group.isEmpty { blocks.append(ReadingBlock(lines: group, kind: current, page: index)) }
+        if !group.isEmpty { finishBlock() }
         if blocks.isEmpty && issue == nil { issue = .noText }
         return ReadingPage(
             index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText,
@@ -151,6 +171,11 @@ extension SourceLine {
 
     fileprivate var startsListItem: Bool {
         text.prefix(10).range(of: #"^(?:[•‣–*-]|[0-9]{1,5}[.)])\s"#, options: .regularExpression) != nil
+    }
+
+    fileprivate func continuesStyle(into next: SourceLine) -> Bool {
+        guard let end = styles.last, let start = next.styles.first else { return false }
+        return end.size == start.size && end.isBold == start.isBold && end.isItalic == start.isItalic
     }
 
     fileprivate func canWrap(to next: SourceLine, normal: Double) -> Bool {

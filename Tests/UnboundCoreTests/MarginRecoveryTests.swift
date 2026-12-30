@@ -103,3 +103,48 @@ func aRepeatedChecklistRequiresAChoiceBeforeChangingTheLinkedDefault() async thr
     #expect(try owner.perform(.read).anchor == SourcePosition(page: 0, offset: 0))
     #expect(try await store.item(original.id, permit: permit).revision == update.id)
 }
+
+private enum NumberStyle: CaseIterable, Sendable {
+    case smaller, italic, smallerItalic
+}
+
+@Test(arguments: NumberStyle.allCases) @MainActor
+private func aDifferentMarginStyleCannotSupplyTheEndOfAnInstruction(style: NumberStyle) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let point = SourcePosition(page: 0, offset: 0)
+    var instruction = ProofPage()
+    instruction.line("Disconnect pump 1", y: 560)
+    let original = SourcePDF(data: SyntheticPDF.render([instruction]), permit: permit)
+    let saved = try await original.readingPage(at: 0).passage(at: point)
+    try #require(saved.quote == "Disconnect pump 1")
+    let size = style == .italic ? 14 : 9
+    let face: ProofPage.Face = style == .smaller ? .serif : .italic
+    func source(footer: Int, extra: [ProofPage] = []) -> SourcePDF {
+        var first = ProofPage()
+        first.line("Disconnect pump", y: 68)
+        first.line("1", y: footer, size: size, face: face)
+        var next = ProofPage()
+        next.line("2 before servicing the engine.", y: 680)
+        next.line("2", y: footer, size: size, face: face)
+        return SourcePDF(data: SyntheticPDF.render([first, next] + extra), permit: permit)
+    }
+
+    let control = source(footer: 32)
+    try #require(try await control.resolve(saved) == .missing(section: nil))
+    let next = SourcePosition(page: 1, offset: 0)
+    let continuing = try await control.readingPage(at: 1).passage(at: next)
+    let update = source(footer: 48)
+    let page = try await update.readingPage(at: 0)
+    #expect(page.blocks.map(\.text) == ["Disconnect pump", "1"])
+    #expect(page.blocks.last?.id == SourcePosition(page: 0, offset: 16))
+    #expect(page.warning == .complexLayout && page.hasCompleteText)
+    #expect(try await update.resolve(saved) == .missing(section: nil))
+    #expect(try await update.resolve(continuing) == .exact(next))
+
+    // A real instruction could also wrap onto a differently styled number.
+    // Only the intact copy is mapped, and the reader must confirm it.
+    let duplicate = source(footer: 48, extra: [instruction])
+    #expect(try await duplicate.resolve(saved) == .ambiguous([SourcePosition(page: 2, offset: 0)]))
+}
