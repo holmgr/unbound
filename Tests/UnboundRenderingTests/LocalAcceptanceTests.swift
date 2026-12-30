@@ -133,3 +133,55 @@ import os
         #expect(restored.display.reading == nil && restored.savedChange == .available)
     }
 }
+
+private enum NewReadingInput: CaseIterable {
+    case selectAgain, returnToPage, changeModeTwice
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], NewReadingInput.allCases)
+@MainActor private func aNewFocusWithdrawsAnAnswerDuringTheFileRead(
+    scope: Protection, input: NewReadingInput
+) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let choice = try await fixture.activeQuestion()
+    let old = fixture.original
+    let focus = try #require(reader.display.focus)
+    let hold = BlockedDocument(fixture.file)
+    NSFileCoordinator.addFilePresenter(hold)
+    defer {
+        hold.releaseRead()
+        NSFileCoordinator.removeFilePresenter(hold)
+    }
+    let opening = try #require(reader.acceptChange(.match(choice)))
+    try await hold.waitForRead()
+    try #require(reader.isOpening)
+    switch input {
+    case .selectAgain: _ = try reader.display.selectInReader(old.anchor, from: focus)
+    case .returnToPage:
+        try await reader.display.go(to: 0)
+        try await reader.display.go(to: old.anchor.page)
+    case .changeModeTwice:
+        try await reader.display.setMode(.original)
+        try await reader.display.setMode(.reader)
+    }
+    let current = try #require(reader.display.focus?.id)
+    try #require(current != focus.id && reader.display.reading?.anchor == old.anchor)
+    try #require(reader.changes.notice == .available)
+    try #require(await reader.finishWrites())
+    hold.releaseRead()
+    await opening.value
+    try #require(await reader.finishWrites())
+
+    #expect(reader.display.focus?.id == current && reader.display.reading?.revision == old.revision)
+    #expect(reader.problem == nil && reader.changes.notice == .available)
+    let saved = try await fixture.fresh.localFile(old.document, permit: reader.session.permit())
+    #expect(saved.access == fixture.initial.access && saved.current == old.revision)
+    #expect(saved.history.windows[fixture.window]?.revision == old.revision)
+    #expect(saved.history.focused[saved.current]?.passage.position == old.anchor)
+    reader.close()
+    let restored = try await fixture.restore(in: fixture.fresh)
+    defer { restored.close() }
+    #expect(restored.display.reading == nil && restored.savedChange == .available)
+}

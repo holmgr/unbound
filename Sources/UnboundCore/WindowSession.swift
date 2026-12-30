@@ -32,7 +32,12 @@ public final class WindowSession {
     private var pendingOpen: UUID?
     private var stopPending: (@Sendable () -> Void)?
     private var installing: UUID?
-    private var openedFrom: (opening: UUID, positionVersion: UInt64)?
+    private struct OpenOrigin {
+        let opening: UUID
+        let positionVersion: UInt64
+        let focuses: Set<UUID>
+    }
+    private var openedFrom: OpenOrigin?
     // Explicit jumps and selections reserve navigation before the anchor changes.
     private(set) var navigation: UUID?
     // Accepted viewport changes also count, without superseding a pending Go.
@@ -290,7 +295,9 @@ public final class WindowSession {
         stopPending = nil
         pendingOpen = ticket.id
         installing = nil
-        openedFrom = content.map { ($0.id, $0.positionVersion) }
+        openedFrom = content.map {
+            OpenOrigin(opening: $0.id, positionVersion: $0.positionVersion, focuses: surfaces.focuses)
+        }
         return ticket
     }
 
@@ -408,6 +415,7 @@ public final class WindowSession {
             switch change.offer.basis {
             case .displayed(let opening):
                 try require(change.offer.context)
+                try requireReviewPosition()
                 let prior = try perform(.inspect)
                 guard try localOpening().id == opening,
                     try localOpening().library === change.offer.access?.store,
@@ -425,6 +433,7 @@ public final class WindowSession {
             switch change.decision {
             case .displayed(let choice, let previous):
                 try require(choice.context)
+                try requireReviewPosition()
                 let prior = try perform(.inspect)
                 guard prior.anchor == previous.passage.position,
                     prior.mode == previous.mode, prior.style == previous.style
@@ -564,6 +573,15 @@ public final class WindowSession {
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
         }
+    }
+
+    // A second selection can start at the very same character. A round trip by
+    // scrolling can keep the same focus. Either one retires the original answer.
+    private func requireReviewPosition() throws {
+        guard let content, let openedFrom, content.id == openedFrom.opening,
+            content.positionVersion == openedFrom.positionVersion,
+            surfaces.focuses == openedFrom.focuses, !surfaces.hasPendingOriginalPosition
+        else { throw CancellationError() }
     }
 
     /// Reopening the displayed document must not undo navigation made since the
@@ -788,6 +806,10 @@ private final class ReadingSurfaces {
             if queue.status == .saving || queue.status == .failed { return queue }
         }
         return nil
+    }
+
+    var focuses: Set<UUID> {
+        Set(views.allObjects.compactMap { ($0 as? ReadingPresentation)?.focus?.id })
     }
 
     var hasPendingOriginalPosition: Bool {

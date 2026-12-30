@@ -838,3 +838,38 @@ func readerRevisionWaitsForABookmarkBeforeUpdatingOrRollingBack(rollback: Bool) 
     #expect(rows.count == 1 && rows.first?.position == before.anchor)
     #expect(rows.first?.isCurrentVersion == false && pair.server.requests.count == 2)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer(scope: Protection) async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.duplicated)),
+            .init(304), .init(304),
+        ], scope: scope)
+    defer { pair.close() }
+    let (choice, target) = try await pair.reviewDuplicateInOriginal()
+    let reader = pair.first
+    let prior = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    let opening = try #require(reader.acceptUpdate(choice, resolution: .match(target)))
+    try await pair.settle { pair.server.requests.count == 4 }
+    try #require(reader.isOpening)
+    let selection = try reader.display.selectInOriginal(prior.anchor, from: focus)
+    try #require(reader.versions.match == nil && selection.id != focus.id)
+    gate.release()
+    await opening.value
+    try #require(await reader.finishWrites())
+    #expect(reader.display.focus?.id == selection.id && reader.display.reading?.revision == prior.revision)
+    #expect(reader.versions.update?.id == choice.id && reader.versions.problem == nil)
+    #expect(reader.problem == nil && !reader.isOpening)
+    let saved = try await pair.store.item(prior.document, permit: pair.second.session.permit())
+    #expect(saved.defaultRevision == prior.revision && pair.server.requests.count == 4)
+    let cold = try await pair.restore(reader.session.id)
+    defer { cold.close() }
+    #expect(cold.display.reading?.revision == prior.revision && cold.display.reading?.anchor == prior.anchor)
+}
