@@ -155,7 +155,7 @@ package struct LocalRegistration {
 }
 
 extension WindowSession {
-    package func prepareRegistration(in store: LibraryStore) throws -> LocalRegistration {
+    func prepareRegistration(in store: LibraryStore) throws -> LocalRegistration {
         let grant = try permit()
         try grant.require(store.scope)
         let opening = try localOpening()
@@ -171,14 +171,14 @@ extension WindowSession {
     }
 
     @discardableResult
-    package func rememberLocal(_ request: LocalRegistration, using files: LocalFiles) async throws -> UUID {
+    func rememberLocal(
+        _ request: LocalRegistration, using files: LocalFiles, tracking progress: WindowProgress? = nil
+    ) async throws -> UUID {
         try validate(request.edit.permit)
         try requireOpening(request.opening)
         let file = try localOpening().file
         let bookmark = try await files.makeBookmark(for: file, permit: request.edit.permit)
-        try await registerLocal(
-            request.store, opening: request.opening, edit: request.edit,
-            bookmark: bookmark, allowText: request.allowText)
+        try await registerLocal(request, bookmark: bookmark, tracking: progress)
         return request.edit.document
     }
 

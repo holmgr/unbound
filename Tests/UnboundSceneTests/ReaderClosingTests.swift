@@ -683,6 +683,66 @@ func rememberStartsAtConsentEvenWhenASelectionPrecedesItsWorker(mode: ReadingMod
     #expect(try await fixture.savedReading(restoring: true).anchor == (returns ? initial : text))
 }
 
+private enum WhileRemembering: CaseIterable {
+    case passiveMove, passiveReturn, focusedStyle, backgroundStyle
+}
+
+@Test(.hostedScene, arguments: WhileRemembering.allCases, [false, true]) @MainActor
+private func rememberKeepsFocusedEditsSeparateFromTheFinalWindowPosition(
+    _ change: WhileRemembering, whileSaving: Bool
+) async throws {
+    let pauses = FileResumePauses()
+    let fixture = try await ClosingFixture(now: pauses.now)
+    defer {
+        pauses.signal()
+        fixture.remove()
+    }
+    let reader = fixture.reader
+    let initial = try #require(reader.display.reading)
+    let text = try #require(try await reader.session.find("upward arrow")).position
+    let other = try #require(try await reader.session.find("station log")).position
+    try #require(initial.anchor != text && text != other)
+    if whileSaving { pauses.hold(1) }
+    let saving = try #require(reader.remember())
+    if whileSaving {
+        try await pauses.wait(for: 1)
+        try #require(reader.isRemembering && reader.rememberedDocument == nil)
+    } else {
+        await saving.value
+        try #require(reader.rememberedDocument != nil)
+    }
+    var preferred = initial.anchor
+    var style = initial.style
+    switch change {
+    case .passiveMove, .passiveReturn:
+        let selected = try reader.display.selectInReader(text, from: #require(reader.display.focus))
+        reader.checkFocus { false }
+        let last = change == .passiveMove ? other : initial.anchor
+        _ = try reader.display.observeReaderViewport(last, from: selected)
+        try #require(reader.display.reading?.anchor == last)
+        preferred = text
+    case .focusedStyle, .backgroundStyle:
+        let focused = change == .focusedStyle
+        reader.checkFocus { focused }
+        var changed = initial.style
+        changed.pointSize = 25
+        try reader.display.setStyle(changed)
+        if focused { style = changed }
+        reader.checkFocus { !focused }
+    }
+    let shown = try #require(reader.display.reading)
+    if whileSaving {
+        #expect(reader.display.progress.status == .inactive && reader.hasPendingWrites)
+        pauses.signal()
+    }
+    await saving.value
+    try #require(await reader.finishWrites() && reader.filePositionStatus == .saved)
+    let restored = try await fixture.savedReading(restoring: true)
+    let fresh = try await fixture.savedReading()
+    #expect(restored.anchor == shown.anchor && restored.style == shown.style)
+    #expect(fresh.anchor == preferred && fresh.style == style)
+}
+
 @Test(arguments: [false, true]) @MainActor
 func rememberingKeepsTheFocusOfAReaderSelectionBeforeRegistrationReturns(focused: Bool) async throws {
     let fixture = try await ClosingFixture()

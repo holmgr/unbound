@@ -209,9 +209,9 @@ public final class WindowSession {
     }
 
     func registerLocal(
-        _ store: LibraryStore, opening: UUID, edit: ProgressEdit,
-        bookmark: Data, allowText: Bool
+        _ request: LocalRegistration, bookmark: Data, tracking progress: WindowProgress?
     ) async throws {
+        let (store, opening, edit) = (request.store, request.opening, request.edit)
         try requireOpening(opening)
         guard let file = content?.local, content?.localLibrary == nil, registering?.opening != opening
         else { throw StorageFailure.conflict }
@@ -220,9 +220,10 @@ public final class WindowSession {
         // suspension would keep the PDF alive after a private lock.
         registering = (opening, store)
         defer { if registering?.opening == opening { registering = nil } }
-        try await store.remember(file, bookmark: bookmark, edit: edit, allowText: allowText)
+        try await store.remember(file, bookmark: bookmark, edit: edit, allowText: request.allowText)
         try validate(edit.permit)
         try attachLibrary(store, to: opening)
+        progress?.registered(edit)
         store.changes.retainedLocal(edit.document, in: store, from: edit.permit)
     }
 

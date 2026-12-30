@@ -301,14 +301,11 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func remember() -> Task<Void, Never>? {
-        guard canRemember, let store, let reading = display.reading,
-            let grant = try? session.permit()
-        else { return nil }
-        let before = (anchor: reading.anchor, mode: reading.mode, style: reading.style)
+        guard canRemember, let store, let grant = try? session.permit() else { return nil }
         if problem != .bookmark { dismissProblem() }
         let request: LocalRegistration
         do {
-            request = try session.prepareRegistration(in: store)
+            request = try display.prepareRegistration(in: store)
         } catch {
             if (try? session.validate(grant)) != nil, problem != .bookmark { problem = .retention }
             return nil
@@ -323,9 +320,8 @@ public final class ReaderWindow: ReadingSurface {
                 }
             }
             do {
-                try await self.session.rememberLocal(request, using: self.files)
+                try await self.display.register(request, using: self.files)
                 try self.session.validate(grant)
-                try self.display.trackRememberedFile(in: store, since: before)
                 try await self.refreshFiles()
                 if self.changes.offer != nil { self.changes.check() }
             } catch {

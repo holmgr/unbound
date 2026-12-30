@@ -21,6 +21,7 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var warning: CatalogDatabase.SealedWarning?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var registration: (id: UUID, document: UUID)?
     @ObservationIgnored private var focused: ProgressEdit?
     @ObservationIgnored private var preferences: ProgressEdit?
     @ObservationIgnored private var passive: ProgressEdit?
@@ -29,19 +30,53 @@ public final class WindowProgress: ReadingSurface {
 
     public init(session: WindowSession) { self.session = session }
 
-    /// Called only following an acknowledged registration or stored open.
-    package func begin(in store: LibraryStore) throws {
+    // Collect edits from consent onward without acknowledging a document
+    // or starting a save before the registration transaction commits.
+    var trackingDocument: UUID? { document ?? registration?.document }
+    private var hasQueuedEdits: Bool { focused != nil || preferences != nil || passive != nil }
+
+    func stage(_ request: LocalRegistration) throws {
+        try session.validate(request.edit.permit)
+        try session.requireOpening(request.opening)
+        let reading = try bind(to: request.store)
+        registration = (request.edit.id, reading.document)
+    }
+
+    func registered(_ edit: ProgressEdit) {
+        guard registration?.id == edit.id else { return }
+        registration = nil
+        document = edit.document
+        if hasQueuedEdits {
+            start()
+        } else {
+            status = .saved
+        }
+    }
+
+    func discardRegistration(_ request: LocalRegistration) -> Bool {
+        guard registration?.id == request.edit.id else { return false }
+        clearReading()
+        return true
+    }
+
+    private func bind(to store: LibraryStore) throws -> ReadingSnapshot {
         let reading = try session.perform(.inspect)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         let grant = try session.permit()
         try grant.require(store.scope)
-        guard document == nil else { throw ReadingError.stale }
+        guard trackingDocument == nil else { throw ReadingError.stale }
         let warning =
             store.scope == .protected
             ? try store.identity.warning(for: reading.document, permit: grant) : nil
         try session.bind(self, to: reading.revision)
         self.warning = warning
         self.store = store
+        return reading
+    }
+
+    /// Called only following an acknowledged registration or stored open.
+    package func begin(in store: LibraryStore) throws {
+        let reading = try bind(to: store)
         document = reading.document
         if reading.origin == .linked {
             // A user can close this scene without navigating. Save its initial
@@ -58,7 +93,7 @@ public final class WindowProgress: ReadingSurface {
     }
 
     func note(_ intent: ProgressIntent, order: InputOrder?) {
-        guard let document, !session.isForgettingLocal else { return }
+        guard let document = trackingDocument, !session.isForgettingLocal else { return }
         guard let edit = try? session.captureProgress(intent, order: order), edit.document == document else {
             status = .failed
             return
@@ -74,12 +109,12 @@ public final class WindowProgress: ReadingSurface {
         case .restoreWindow:
             passive = edit
         }
-        if status != .failed { start() }
+        if registration == nil, status != .failed { start() }
     }
 
     public func retry() {
-        guard status == .failed else { return }
-        if rejected != nil || focused != nil || preferences != nil || passive != nil { start() }
+        guard status == .failed, registration == nil else { return }
+        if rejected != nil || hasQueuedEdits { start() }
     }
 
     public func flush() async -> Status {
@@ -135,9 +170,11 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func clearReading() {
-        if let warning, let store, session.isLocked, status == .saving || status == .failed {
+        let staged = registration != nil && hasQueuedEdits
+        if let warning, let store, session.isLocked, status == .saving || status == .failed || staged {
             store.changes.warnings.enqueue(warning, in: store)
         }
+        registration = nil
         warning = nil
         generation = UUID()
         worker?.cancel()

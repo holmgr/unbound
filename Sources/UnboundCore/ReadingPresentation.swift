@@ -30,12 +30,7 @@ public final class ReadingPresentation: ReadingSurface {
             guard let prior = oldValue, let reading, reading.revision == prior.revision,
                 reading.anchor != prior.anchor || reading.mode != prior.mode || reading.style != prior.style
             else { return }
-            guard reading.document == progress.document else {
-                if reading.anchor != prior.anchor {
-                    temporaryNavigationIntent = navigationInput?.intent ?? navigationIntent
-                }
-                return
-            }
+            guard reading.document == progress.trackingDocument else { return }
             session.fileResume?.invalidate()
             if let navigationInput, reading.anchor != prior.anchor || reading.mode != prior.mode {
                 // Inspecting a graphic at the same passage changes only the
@@ -109,7 +104,6 @@ public final class ReadingPresentation: ReadingSurface {
     }
 
     @ObservationIgnored private var navigationInput: NavigationInput?
-    @ObservationIgnored private var temporaryNavigationIntent: ProgressIntent?
     @ObservationIgnored private var unregisteredInputs: [UnregisteredInput] = []
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
@@ -130,9 +124,10 @@ public final class ReadingPresentation: ReadingSurface {
     // Only the input whose position we accept should order that edit.
     func captureNavigationInput() -> NavigationInput {
         let input = NavigationInput(navigationIntent)
-        if progress.document != nil {
+        if progress.trackingDocument != nil {
             input.order = InputOrder(input.intent)
-        } else if input.intent == .focusedNavigation, reading?.origin == .local {
+        }
+        if progress.document == nil, input.intent == .focusedNavigation, reading?.origin == .local {
             // Until Remember succeeds, only the operation owns its input.
             unregisteredInputs.removeAll { $0.input == nil }
             unregisteredInputs.append(UnregisteredInput(input: input))
@@ -140,31 +135,33 @@ public final class ReadingPresentation: ReadingSurface {
         return input
     }
 
-    package func trackRememberedFile(
-        in store: LibraryStore, since before: (anchor: SourcePosition, mode: ReadingMode, style: ReaderStyle)
-    ) throws {
-        try progress.begin(in: store)
-        // A Reader selection or Original mapping can change the passage while
-        // the bookmark is being registered. Focus may have changed since then.
-        if let reading,
-            before.anchor != reading.anchor || before.mode != reading.mode || before.style != reading.style
-        {
-            let intent = before.anchor == reading.anchor ? nil : temporaryNavigationIntent
-            progress.note(intent ?? navigationIntent)
-        }
-        temporaryNavigationIntent = nil
+    package func prepareRegistration(in store: LibraryStore) throws -> LocalRegistration {
+        let request = try session.prepareRegistration(in: store)
+        try progress.stage(request)
         // A pending selection and a Find submitted after it each need their
         // own place after the initial save and before the next peer input.
         for entry in unregisteredInputs {
             entry.input?.order = InputOrder(.focusedNavigation)
         }
-        unregisteredInputs.removeAll()
+        return request
+    }
+
+    package func register(_ request: LocalRegistration, using files: LocalFiles) async throws {
+        do {
+            try await session.rememberLocal(request, using: files, tracking: progress)
+            if session.installedOpening == request.opening { unregisteredInputs.removeAll() }
+        } catch {
+            if progress.discardRegistration(request) {
+                // A fresh Remember must order any unresolved inputs after its own initial save.
+                for entry in unregisteredInputs { entry.input?.order = nil }
+            }
+            throw error
+        }
     }
 
     public func clearReading() {
         cancelOriginalPosition()
         unregisteredInputs.removeAll()
-        temporaryNavigationIntent = nil
         preparation = nil
         warningSource = nil
         queuedReaderExpansion = nil

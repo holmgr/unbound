@@ -220,7 +220,8 @@ func findSubmittedBeforeProgressTrackingFollowsItsSelectionAndYieldsToALaterPeer
 
     // The initial save has committed, but the submitting window has not
     // attached its progress queue yet. Prepare the peer before delivering input.
-    let document = try await owner.rememberLocal(in: store, using: files)
+    let registration = try display.prepareRegistration(in: store)
+    let document = try await owner.rememberLocal(registration, using: files)
     try await peer.reopenLocal(document, from: store, using: files)
     try await other.presentCurrent()
     try other.progress.begin(in: store)
@@ -232,7 +233,7 @@ func findSubmittedBeforeProgressTrackingFollowsItsSelectionAndYieldsToALaterPeer
     }
     let search = try find.search()
     try #require(display.progress.document == nil && find.isSearching)
-    try display.trackRememberedFile(in: store, since: (initial.anchor, initial.mode, initial.style))
+    display.progress.registered(registration.edit)
     if peerNavigates {
         display.isFocused = { false }
         other.isFocused = { true }
