@@ -39,6 +39,7 @@ private func withoutNeighborRoles(_ passage: Passage) throws -> Passage {
     var context = try #require(saved["context"] as? [String: Any])
     context["beforeIsHeading"] = nil
     context["afterIsHeading"] = nil
+    context["beforeHeadingLength"] = nil
     saved["context"] = context
     return try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: saved))
 }
@@ -277,7 +278,8 @@ func aStoredHeadingAndItsSuffixNeedNotOverlap() async throws {
     let reader = WindowSession(scope: .ordinary)
     defer { reader.close() }
     let permit = try reader.permit()
-    // A 256-character heading left two disjoint excerpts in the saved passage.
+    // Both excerpts reach the limit. Only the current encoding can distinguish
+    // this 256-character label from a longer one with the same two excerpts.
     let prefix = String(repeating: "i", count: 160)
     let suffix = String(repeating: "l", count: 96)
     let stored = Data(
@@ -293,7 +295,26 @@ func aStoredHeadingAndItsSuffixNeedNotOverlap() async throws {
     }
     let full = source(prefix + suffix, "Inspect the dial.")
     try #require(try await full.readingPage(at: 0).blocks.first?.text == prefix + suffix)
-    #expect(try await full.resolve(saved) == .exact(saved.position))
+    #expect(try await full.resolve(saved) == .missing(section: nil))
+    var page = ProofPage()
+    page.line(prefix + suffix, y: 680, size: 5, face: .heading)
+    page.line("Record the water level at noon.", y: 560, size: 3)
+    page.line("Inspect the dial.", y: 500, size: 3)
+    let original = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    let current = try await original.readingPage(at: 0).passage(at: saved.position)
+    try #require(current.section == prefix && current.quote == saved.quote)
+    let encoded = try JSONEncoder().encode(current)
+    let decoded = try JSONDecoder().decode(Passage.self, from: encoded)
+    #expect(try await full.resolve(decoded) == .exact(saved.position))
+    var row = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    var context = try #require(row["context"] as? [String: Any])
+    #expect(context.removeValue(forKey: "beforeHeadingLength") as? Int == 256)
+    row["context"] = context
+    let rolesOnly = try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: row))
+    #expect(try await full.resolve(rolesOnly) == .missing(section: nil))
+    let withdrawn = try JSONEncoder().encode(current.coordinatesOnly())
+    let coordinates = try #require(JSONSerialization.jsonObject(with: withdrawn) as? [String: Any])
+    #expect(coordinates["context"] == nil)
     #expect(try await source(suffix, "Inspect the dial.").resolve(saved) == .missing(section: nil))
     #expect(try await source(suffix, "Inspect the mast.").resolve(saved) == .missing(section: nil))
     #expect(try await source(prefix + suffix, "Inspect the mast.").resolve(saved) == .missing(section: nil))
@@ -882,7 +903,8 @@ func aRestyledHeadingMustMatchItsBeginningAndEnding(length: Int) async throws {
     let moved = try #require(target.blocks.first { $0.text == instruction }?.id)
     try #require(try target.passage(at: moved).section == nil)
     #expect(try await update.resolve(fromSouth) == .exact(moved))
-    #expect(try await update.resolve(withoutNeighborRoles(fromSouth)) == .exact(moved))
+    let legacy: PassageMatch = length < 160 ? .exact(moved) : .missing(section: nil)
+    #expect(try await update.resolve(withoutNeighborRoles(fromSouth)) == legacy)
     #expect(try await update.resolve(fromNorth) == .missing(section: nil))
     let resolved = try await RevisionTarget.resolve(
         fromNorth, in: retained, permit: permit, resolution: .automatic, prior: nil
@@ -1002,4 +1024,50 @@ func aClippedQuotedHeadingCanHideTheOriginalPredecessor(offset: Int) async throw
     try #require(target.blocks.first?.kind == .body && target.blocks.first?.text == label)
     try #require(try target.passage(at: anchor).section == label)
     #expect(try await update.resolve(saved) == .missing(section: nil))
+}
+
+@Test @MainActor
+func introducingAPageCannotRedirectToAShorterHeading() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let prefix = String(repeating: "i", count: 160)
+    let suffix = String(repeating: "l", count: 96)
+    let selected = prefix + "North " + suffix
+    let other = prefix + suffix
+    let instruction = "Record the water level at noon."
+    func page(_ label: String) -> ProofPage {
+        var p = ProofPage()
+        p.line(label, y: 680, size: 5, face: .heading)
+        p.line(instruction, y: 560, size: 3)
+        p.line("Close the cover.", y: 500, size: 3)
+        return p
+    }
+    let pages = [page(selected), page(other)]
+    let old = SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    let original = try await old.readingPage(at: 0)
+    let anchor = try #require(original.blocks.first { $0.text == instruction }?.id)
+    let saved = try original.passage(at: anchor)
+    try #require(saved.section == prefix && original.blocks.first?.text == selected)
+    var intro = ProofPage()
+    intro.line("Introduction", y: 680)
+    let data = SyntheticPDF.render([intro] + pages)
+    let new = SourcePDF(data: data, permit: permit)
+    let correct = try await new.readingPage(at: 1)
+    let wrong = try await new.readingPage(at: 2)
+    try #require(correct.hasCompleteText && wrong.hasCompleteText)
+    try #require(correct.blocks.first?.text == selected && wrong.blocks.first?.text == other)
+    try #require(correct.blocks.contains { $0.text == instruction })
+    try #require(wrong.blocks.contains { $0.text == instruction })
+    for record in [saved, try withoutNeighborRoles(saved)] {
+        let match = try await new.resolve(record)
+        #expect(match == .missing(section: nil))
+        let resolution = try await RevisionTarget.resolve(
+            record, in: data, permit: permit, resolution: .automatic, prior: nil
+        ) {}
+        guard case .needsChoice(.missing(section: nil)) = resolution else {
+            Issue.record("The original heading exceeds both excerpts and requires a choice.")
+            return
+        }
+    }
 }

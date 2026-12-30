@@ -6,6 +6,14 @@ private let neighborLimit = 96
 extension ReadingBlock {
     fileprivate var isHeading: Bool { kind == .title || kind == .heading }
     fileprivate var sectionLabel: String { String(text.prefix(sectionLimit)) }
+
+    // At the prefix limit, equal excerpts can overlap by different amounts.
+    // A longer label leaves a gap. Its length cannot establish a match.
+    fileprivate var coveredLabelLength: Int? {
+        let limit = sectionLimit + neighborLimit
+        let count = text.prefix(limit + 1).count
+        return (sectionLimit...limit).contains(count) ? count : nil
+    }
 }
 
 private enum Neighbor {
@@ -38,6 +46,7 @@ public struct Passage: Codable, Equatable, Sendable {
         // Legacy excerpts do not record whether their text was a heading.
         let beforeIsHeading: Bool?
         let afterIsHeading: Bool?
+        let beforeHeadingLength: Int?
 
         enum Clipping: String, Codable, Sendable {
             case leading, trailing, both
@@ -81,9 +90,14 @@ public struct Passage: Codable, Equatable, Sendable {
             // A complete label must share the saved ending to describe this one.
             guard atLimit || Neighbor.before.excerpt(section) == before else { return knownHeading }
 
-            // Both excerpts must agree and together cover the replacement.
+            // Both excerpts must cover each label at the same offsets. Older
+            // records cannot prove this once the section reaches its limit.
+            if atLimit {
+                guard let beforeHeadingLength, previous.coveredLabelLength == beforeHeadingLength else {
+                    return true
+                }
+            }
             return previous.sectionLabel != section || before != excerpt
-                || !previous.text.dropFirst(sectionLimit + neighborLimit).isEmpty
         }
 
         func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
@@ -159,7 +173,8 @@ extension ReadingPage {
             before: i > 0 ? Neighbor.before.excerpt(blocks[i - 1].text) : nil,
             after: i + 1 < blocks.count ? Neighbor.after.excerpt(blocks[i + 1].text) : nil,
             beforeIsHeading: i > 0 ? blocks[i - 1].isHeading : nil,
-            afterIsHeading: i + 1 < blocks.count ? blocks[i + 1].isHeading : nil)
+            afterIsHeading: i + 1 < blocks.count ? blocks[i + 1].isHeading : nil,
+            beforeHeadingLength: i > 0 && blocks[i - 1].isHeading ? blocks[i - 1].coveredLabelLength : nil)
         return Passage(position: position, block: block.id, bounds: box, context: context)
     }
 }

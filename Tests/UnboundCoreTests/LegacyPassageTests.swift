@@ -17,6 +17,7 @@ private func storeLegacyExcerpts(_ id: UUID, in files: ManagedFiles, permit: Ses
                 guard var context = object["context"] as? [String: Any], context["quote"] is String else {
                     return object.mapValues(legacy)
                 }
+                context["beforeHeadingLength"] = nil
                 context["beforeIsHeading"] = nil
                 context["afterIsHeading"] = nil
                 context["clipping"] = nil
@@ -189,6 +190,28 @@ func withdrawalClearsColdLegacyExcerptsAndKeepsTheOriginalLocations(scope: Prote
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
 func coldUpdatesAndBookmarksRejectChangedHeadingPrefixes(scope: Protection, legacy: Bool) async throws {
+    let suffix =
+        " quay installation and maintenance procedure for automatic tide monitoring equipment during the winter season"
+    try #require(suffix.count >= 96 && suffix.count < 150)
+    try await checkRemovedHeading(
+        scope, legacy: legacy, selected: "North" + suffix, retained: "South" + suffix)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func coldUpdatesAndBookmarksRequireChoiceAfterLengthChange(scope: Protection, legacy: Bool) async throws {
+    let prefix = String(repeating: "i", count: 157) + " 10"
+    let suffix = " bar " + String(repeating: "l", count: 90)
+    let selected = prefix + suffix
+    let retained = prefix + "0" + suffix
+    try #require(selected.count == 255 && retained.count == 256)
+    try #require(selected.prefix(160) == retained.prefix(160) && selected.suffix(96) == retained.suffix(96))
+    try await checkRemovedHeading(
+        scope, legacy: legacy, selected: selected, retained: retained, following: "Leave the cover open.")
+}
+
+@MainActor private func checkRemovedHeading(
+    _ scope: Protection, legacy: Bool, selected: String, retained: String, following: String? = nil
+) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let dates = TestDates()
@@ -201,22 +224,27 @@ func coldUpdatesAndBookmarksRejectChangedHeadingPrefixes(scope: Protection, lega
     let link = try await store.startLink(
         PublisherURL("https://manuals.example.com/quays"), response: dates.response("public"), permit: grant)
     let instruction = "Record the water level at noon."
-    let suffix =
-        " quay installation and maintenance procedure for automatic tide monitoring equipment during the winter season"
-    try #require(suffix.count >= 96 && suffix.count < 150)
-    func page(_ quay: String, heading: Bool) -> ProofPage {
+    let closing = "Close the cover."
+    func page(_ label: String, heading: Bool, after: String?) -> ProofPage {
         var page = ProofPage()
-        page.line(quay + suffix, y: 680, size: heading ? 8 : 5, face: heading ? .heading : .serif)
-        page.line(instruction, y: 560, size: 5)
-        page.line("Close the cover.", y: 500, size: 5)
+        let size = label.count >= 160 ? 3 : 5
+        let titleSize = label.count >= 160 ? 5 : 8
+        page.line(label, y: 680, size: heading ? titleSize : size, face: heading ? .heading : .serif)
+        page.line(instruction, y: 560, size: size)
+        if let after { page.line(after, y: 500, size: size) }
         return page
     }
-    let original = SyntheticPDF.render([page("North", heading: true), page("South", heading: true)])
+    let original = SyntheticPDF.render([
+        page(selected, heading: true, after: closing),
+        page(retained, heading: true, after: following ?? closing),
+    ])
     let initial = SourcePDF(data: original, permit: grant)
     let firstPage = try await initial.readingPage(at: 0)
     let point = try #require(firstPage.blocks.first { $0.text == instruction }?.id)
     let saved = try firstPage.passage(at: point)
-    try #require(saved.section == "North" + suffix)
+    try #require(saved.section == String(selected.prefix(160)) && firstPage.blocks.first?.text == selected)
+    let secondPage = try await initial.readingPage(at: 1)
+    try #require(secondPage.hasCompleteText && secondPage.blocks.first?.text == retained)
     try #require(try await initial.resolve(saved) == .exact(point))
     try await store.append(original, to: link.ticket)
     let first = try await store.finishLink(link).item
@@ -224,9 +252,11 @@ func coldUpdatesAndBookmarksRejectChangedHeadingPrefixes(scope: Protection, lega
     try await writer.showPage(0, at: point)
     try await store.save(writer.captureProgress(.focusedNavigation))
     let bookmark = try await writer.addBookmark(in: store)
-    let update = SyntheticPDF.render([ProofPage(), page("South", heading: false)])
+    let update = SyntheticPDF.render([
+        ProofPage(), page(retained, heading: false, after: following == nil ? closing : nil),
+    ])
     let newPage = try await SourcePDF(data: update, permit: grant).readingPage(at: 1)
-    try #require(newPage.blocks.first?.text == "South" + suffix && newPage.blocks.first?.kind == .body)
+    try #require(newPage.blocks.first?.text == retained && newPage.blocks.first?.kind == .body)
     try #require(newPage.hasCompleteText && newPage.blocks.contains { $0.text == instruction })
     let attempt = try await store.prepareRefresh(first.id, permit: grant)
     let transfer = try await store.startResponse(attempt, response: dates.response("public", etag: "\"b\""))
