@@ -64,7 +64,12 @@ struct ReadingHistory: Codable, Sendable {
     mutating func record(_ edit: ProgressEdit, allowText: Bool) {
         var record = edit.record
         if !allowText { record.passage = record.passage.coordinatesOnly() }
-        if record.order.follows(windows[edit.window]?.order, by: \.windowOrder) {
+        let prior = windows[edit.window]
+        // A late edit can refine the position on the same revision. It
+        // cannot undo a switch to another revision of this same document.
+        let order =
+            prior?.revision == record.revision ? record.order : edit.outgoingOrder ?? record.order
+        if order.follows(prior?.order, by: \.windowOrder) {
             windows[edit.window] = record
         }
         if edit.intent == .focusedNavigation,
@@ -94,6 +99,9 @@ public struct ProgressEdit: Sendable {
     let intent: ProgressIntent
     let record: ReadingRecord
     var file: FileRevision?
+    // Transient. Preserve input order for this passage while ordering the
+    // outgoing window destination before the file that is being installed.
+    var outgoingOrder: InputOrder?
 
     struct FileRevision: Sendable {
         let digest: Data
@@ -122,7 +130,8 @@ extension WindowSession {
         let file = try? localOpening().file
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
-            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) })
+            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
+            outgoingOrder: fileResume?.outgoing)
     }
 }
 

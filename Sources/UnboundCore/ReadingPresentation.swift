@@ -26,6 +26,7 @@ public final class ReadingPresentation: ReadingSurface {
                 }
                 return
             }
+            session.fileResume?.invalidate()
             if reading.anchor != prior.anchor, let navigationInput {
                 progress.note(navigationInput.intent, order: navigationInput.order ?? registrationOrder)
             } else {
@@ -73,7 +74,11 @@ public final class ReadingPresentation: ReadingSurface {
     @ObservationIgnored private var registrationOrder: InputOrder?
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
-    private var pendingOriginalPosition: Task<UUID?, Never>?
+    private var pendingOriginalPosition: Task<UUID?, Never>? {
+        didSet {
+            if pendingOriginalPosition != nil, progress.document != nil { session.fileResume?.invalidate() }
+        }
+    }
     package var hasPendingOriginalPosition: Bool { pendingOriginalPosition != nil }
 
     private var navigationIntent: ProgressIntent { isFocused() ? .focusedNavigation : .restoreWindow }

@@ -1,4 +1,22 @@
 import Foundation
+import os
+
+/// A displayed PDF can still scroll while a remembered file waits for
+/// storage. A change before commit lets the transaction yield to that save.
+struct FileResumeAttempt: Sendable {
+    struct Superseded: Error {}
+
+    @MainActor init() { outgoing = InputOrder(.restoreWindow) }
+
+    let outgoing: InputOrder
+    private let moved = OSAllocatedUnfairLock(initialState: false)
+
+    func invalidate() { moved.withLock { $0 = true } }
+
+    func requireCurrent() throws {
+        if moved.withLock({ $0 }) { throw Superseded() }
+    }
+}
 
 extension WindowSession {
     @discardableResult
@@ -27,7 +45,7 @@ extension WindowSession {
 extension LibraryStore {
     /// Never change a grant until the source, saved page and access generation
     /// have been verified. Re-read inside the write to preserve concurrent edits.
-    func resumeFile(_ request: OpenPDF, edit: ProgressEdit) throws {
+    func resumeFile(_ request: OpenPDF, edit: ProgressEdit, attempt: FileResumeAttempt) throws {
         guard let source = request.local, let access = request.remembered, access.store === self,
             let file = edit.file, edit.document == request.document, edit.record.revision == request.revision,
             file.digest == source.digest, edit.intent == .restoreWindow
@@ -50,6 +68,8 @@ extension LibraryStore {
             latest.history.record(edit, allowText: file.allowsCopy)
             try db.save(latest)
             try db.follow(edit)
+            try attempt.requireCurrent()
         }
+        checkpoint(.committedFileResume)
     }
 }

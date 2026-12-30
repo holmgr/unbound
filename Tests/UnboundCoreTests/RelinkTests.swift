@@ -105,3 +105,38 @@ func relinkRequiresSameScopeAndALiveWindow() async throws {
     let hidden = try !MarkerCheck(marker).detectsFiles(in: space.root)
     #expect(hidden)
 }
+
+@Test(.libraryFixture) @MainActor
+func supersededRememberedInstallationRollsBackTheGrantAndWindowPosition() async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let file = source.root.appending(component: "Gauge.pdf")
+    let replacement = source.root.appending(component: "Relinked.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    try FileManager.default.copyItem(at: file, to: replacement)
+    let root = source.root.appending(component: "store")
+    let store = LibraryStore(root: root, scope: .ordinary)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let grant = try owner.permit()
+    let original = try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    let saved = try await store.localFile(document, permit: grant)
+    let snapshot = try await files.read(replacement, permit: grant)
+    var request = try saved.opening(snapshot, in: store, restoring: owner.id)
+    request.remembered?.renewedBookmark = try await files.makeBookmark(for: snapshot.source, permit: grant)
+    let attempt = FileResumeAttempt()
+    try await owner.showPage(2)
+    let edit = try owner.captureProgress(.restoreWindow)
+    try #require(edit.record.passage.position != original.anchor)
+    attempt.invalidate()
+    await #expect(throws: FileResumeAttempt.Superseded.self) {
+        try await store.resumeFile(request, edit: edit, attempt: attempt)
+    }
+    let cold = LibraryStore(root: root, scope: .ordinary)
+    let persisted = try await cold.localFile(document, permit: grant)
+    #expect(persisted.access == saved.access && persisted.bookmark == saved.bookmark)
+    #expect(persisted.pathKey == saved.pathKey && persisted.name == saved.name)
+    #expect(persisted.history.windows[owner.id]?.passage.position == original.anchor)
+}
