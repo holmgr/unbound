@@ -97,6 +97,7 @@ extension WindowSession {
                 id: saved.revisions.first(where: { $0.value == digest })?.key ?? UUID(),
                 context: context, digest: digest,
                 basis: .saved(ticket: ticket, restoring: restoring, order: previous.order),
+                lifetime: lifetime,
                 access: LocalAccess(store: store, generation: saved.access))
         }
         try validate(grant)
@@ -113,7 +114,7 @@ extension WindowSession {
     ) async throws -> RevisionResult {
         let grant = offer.context.permit
         try validate(grant)
-        guard offer.context.window == id, case .saved(let ticket, _, _) = offer.basis,
+        guard offer.isCurrent, offer.context.window == id, case .saved(let ticket, _, _) = offer.basis,
             var access = offer.access
         else { throw ReadingError.stale }
         try requirePending(ticket)
@@ -147,6 +148,7 @@ extension WindowSession {
         try requirePending(ticket)
         try validate(grant)
         try Task.checkCancellation()
+        guard offer.isCurrent else { throw ReadingError.stale }
         switch mapped {
         case .needsChoice(let choices): return .needsChoice(choices)
         case .position(let position):

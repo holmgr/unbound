@@ -13,6 +13,7 @@ extension LibraryStore {
         let id = saved.revisions.first(where: { $0.value == digest })?.key ?? UUID()
         return LocalReplacement(
             id: id, context: context, digest: digest, basis: .displayed(opening),
+            lifetime: changes.lifetime(for: saved.id),
             access: LocalAccess(store: self, generation: saved.access))
     }
 

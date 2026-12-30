@@ -658,6 +658,7 @@ public final class ReaderWindow: ReadingSurface {
     private var reviewedUpdate: SavedUpdate?
     private var withholdingReview: Bool {
         !session.canPresentMetadata
+            || savedOffer?.isCurrent == false
             || reportedProblem?.download?.isCurrent == false
             || (!isPostponing && !savedLaterFailed && reviewedUpdate?.isCurrent == false)
     }
@@ -787,7 +788,9 @@ public final class ReaderWindow: ReadingSurface {
 
     @discardableResult
     public func acceptSavedChange(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
-        guard let savedOffer, let retrySource, !isOpening, !isRemembering else { return nil }
+        guard let savedOffer, savedOffer.isCurrent, session.canPresentMetadata, let retrySource,
+            !isOpening, !isRemembering
+        else { return nil }
         self.savedOffer = nil
         return open(.accepting(savedOffer, from: retrySource, resolution: resolution))
     }
@@ -795,7 +798,7 @@ public final class ReaderWindow: ReadingSurface {
     // A selected copy may replace only the access that led to this recovery.
     // Never adopt a peer's newer grant while the picker is open or on correction.
     private var locateRequest: (document: UUID, restoring: Bool, generation: UUID)? {
-        guard session.canPresentMetadata else { return nil }
+        guard session.canPresentMetadata, savedOffer?.isCurrent != false else { return nil }
         if let savedOffer, let location = savedOffer.savedLocation {
             return (savedOffer.document, location.restoring, location.generation)
         }
@@ -1154,6 +1157,11 @@ public final class ReaderWindow: ReadingSurface {
 
     private func showChange(_ offer: LocalReplacement, from source: ReaderRequest, notice: SavedChangeNotice)
     {
+        guard offer.isCurrent else {
+            session.cancelOpen()
+            problem = .savedAccessChanged
+            return
+        }
         savedOffer = offer
         savedChange = notice
         retrySource = source
@@ -1621,6 +1629,13 @@ extension ReaderWindow: LibraryObserver {
     package func localFileChanged(_ document: UUID, removed: Bool) {
         guard let grant = try? session.permit() else { return }
         if !removed {
+            if let savedOffer, savedOffer.document == document, !savedOffer.isCurrent {
+                dismissProblem()
+                problem = .savedAccessChanged
+            }
+            if changes.withdrawChangedAccess(for: document), !isOpening, problem == nil {
+                problem = .savedAccessChanged
+            }
             Task { [weak self] in
                 guard let self, (try? self.session.validate(grant)) != nil else { return }
                 await self.library.loadRecentFiles(preservingInspections: true)

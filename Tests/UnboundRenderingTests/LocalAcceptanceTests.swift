@@ -424,3 +424,56 @@ private enum DirectNavigation: CaseIterable {
     #expect(saved.current == old.revision && saved.access == fixture.initial.access)
     #expect(saved.history.windows[fixture.window]?.revision == old.revision)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor private func movingTheSavedFileWithdrawsAnExistingQuestion(scope: Protection, cold: Bool)
+    async throws
+{
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let old = fixture.original
+    let peer = WindowSession(scope: scope, authenticator: fixture.owner)
+    defer { peer.close() }
+    if scope == .protected { try await peer.unlock() }
+    let files = LocalFiles()
+    try await peer.reopenLocal(old.document, from: fixture.store, using: files)
+    let moved = fixture.directory.appending(component: "Moved.pdf")
+    try FileManager.default.copyItem(at: fixture.file, to: moved)
+
+    let reader: ReaderWindow
+    if cold {
+        fixture.reader.close()
+        try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+        reader = try await fixture.restore(in: fixture.store)
+        try await #require(reader.acceptSavedChange()).value
+        guard case .choose = reader.savedChange else { throw ReadingError.invalidPosition }
+        try #require(reader.relinkTarget == old.document)
+    } else {
+        reader = fixture.reader
+        _ = try await fixture.activeQuestion()
+    }
+    defer { reader.close() }
+    let local = reader.localUpdateActions
+    let saved = reader.recoveryActions
+    try await peer.relinkLocal(old.document, to: moved, in: fixture.store, using: files)
+    #expect(reader.savedChange == nil && reader.relinkTarget == nil)
+    #expect(!reader.changes.hasOffer)
+    if case .choose = reader.changes.notice { Issue.record("Kept choices for the previous location") }
+    try #require(reader.savedChange == nil && !reader.changes.hasOffer)
+    #expect(saved.acceptSavedChange(.beginning) == nil)
+    #expect(local.accept(.beginning) == nil)
+    if cold {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while reader.problem != .savedAccessChanged {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        #expect(!reader.canRetry && reader.display.reading == nil)
+    } else {
+        #expect(
+            reader.display.reading?.revision == old.revision && reader.display.reading?.anchor == old.anchor)
+    }
+    let latest = try await fixture.fresh.localFile(old.document, permit: peer.permit())
+    #expect(latest.current == old.revision && latest.access != fixture.initial.access)
+    #expect(latest.pathKey == StoredFile.key(for: moved))
+}

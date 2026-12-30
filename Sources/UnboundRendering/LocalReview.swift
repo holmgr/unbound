@@ -29,6 +29,7 @@ public final class LocalReview: ReadingSurface {
     }
 
     public var notice: Notice {
+        guard replacement?.isCurrent != false else { return .none }
         let match = atReviewedPassage ? review?.match : nil
         let value = match.map(Notice.choose) ?? status
         return session.canPresentMetadata ? value : .none
@@ -62,8 +63,18 @@ public final class LocalReview: ReadingSurface {
     public var isChecking: Bool { checking && session.canPresentMetadata }
     public var isMonitoring: Bool { monitor?.isActive == true && session.canPresentMetadata }
     var offer: LocalReplacement? {
-        guard let replacement, session.canPresentMetadata else { return nil }
+        guard let replacement, replacement.isCurrent, session.canPresentMetadata else { return nil }
         return replacement
+    }
+
+    // A notification can arrive after a fresh Check. Clear only the retired
+    // offer, and leave a deferred or dismissed notice quiet.
+    func withdrawChangedAccess(for document: UUID) -> Bool {
+        guard let replacement, replacement.document == document, !replacement.isCurrent else { return false }
+        let visible = !quiet && (status == .available || (atReviewedPassage && review?.match != nil))
+        self.replacement = nil
+        status = .none
+        return visible
     }
 
     // The alarm may still be pending. Coordinate checks using the actual work.
