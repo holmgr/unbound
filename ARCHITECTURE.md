@@ -21,6 +21,8 @@ Use SQLite for transactional metadata and immutable managed files for eligible l
 
 **Conflict order** Locked sessions deny access first. Storage and reuse restrictions outrank pinning, history and refresh preferences. Within permitted content, preserve the displayed revision until explicit acceptance. Keep the ordinary session independent of private activity.
 
+The [follow-on roadmap](PLAN.md#follow-on-work-after-the-reader-release-candidate) keeps direct access independent of managed import and local reading independent of sync. The current Mac store distinguishes file grants from cached linked bodies. Neither proves ownership of a saved copy. Characterize those records before changing identity, migration or retention. Keep mobile adapters, replica simulations and protected sync experiments outside the M4 app. Require independent review before adopting new persistence or authorization contracts.
+
 ## Saved PDFs
 
 `WindowLibrary` keeps a query, source, ordering and selected document within one authorized window. Continue Reading uses the four most recently read documents across sources. Both surfaces use the focused saved position for the default revision. Browsing never changes that revision. Incomplete listings offer recovery without claiming a count for an unavailable source. A failed catalog recovery blocks both listings.

@@ -71,7 +71,15 @@ Keep the installed reader independent of branch builds. The [shared scheme](docs
 
 ## Follow-on work after the reader release candidate
 
-Keep these milestones outside the initial implementation scope unless requested.
+Use [roadmap #62](https://github.com/holmgr/unbound/issues/62) and its GitHub dependencies to choose work. The [Mac release decision](https://github.com/holmgr/unbound/issues/63) requires the six journeys, hardware and human evidence, the verification lanes and an independent review on the integrated candidate. Keep it open if any required proof is missing. During M4, allow only the [portability assessment](https://github.com/holmgr/unbound/issues/46) and [isolated research](https://github.com/holmgr/unbound/issues/64) alongside Mac release work.
+
+After #63 passes, start three workstreams in parallel.
+
+- Define [saved PDF identity](https://github.com/holmgr/unbound/issues/75) and characterize the existing stores. Preserve direct opening and references. Save an independent, lossless copy only when requested. Preserve reader control over revisions.
+- Begin [native mobile preparation](https://github.com/holmgr/unbound/issues/47) once #46 also passes. Keep reading offline on Mac, iPhone and iPad independent of iCloud.
+- Exercise [replica recovery](https://github.com/holmgr/unbound/issues/76) and [private sync](https://github.com/holmgr/unbound/issues/77) locally. Keep iCloud optional. Give Private the same reading and organizational features behind local authentication. Require explicit consent, device enrollment and end-to-end protection for private sync.
+
+Keep the following extensions deferred unless requested separately.
 
 ### 5 · Extend reference reading
 

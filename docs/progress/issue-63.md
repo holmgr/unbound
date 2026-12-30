@@ -2385,3 +2385,9 @@ do
 done
 UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneSavedChangeSupportsCancelSupersessionAndATwoWayChoice|ordinarySceneSavedLinkNamesTheHostBeforeReconnectingAndOffersRetry|ordinarySceneTransferReportsThePublisherAndCanCancelOrRetryAtMinimumWidth'
 ```
+
+## 30 December 2026 · Scope through the Mac release decision
+
+At `b227b4d` the local follow-on plan listed reference extensions and EPUB, with no route to the approved [roadmap](https://github.com/holmgr/unbound/issues/62). Reconciled the implementation plan, engineering boundaries and agent guidance with #62 and the native dependencies. Keep #46 and the three research exercises isolated. An existing grant or eligible cache entry cannot be treated as an independent saved copy. Storage characterization, mobile changes and local sync experiments await #63, and #47 also needs #46. No new target, shipping capability or schema was adopted.
+
+The documentation changes passed `python3 scripts/check-markdown.py` (544 local links in 64 files), `python3 Tests/Checks/markdown.py` (4 checks) and `git diff --cached --check`. The app and release gates are unchanged. Continue the integrated review and record the decision in the tracker.
