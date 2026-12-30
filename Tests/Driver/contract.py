@@ -53,7 +53,7 @@ def invoke(*args, raw=b"", status=0):
                 capture_output=True, timeout=15, check=False,
             )
             observation = pipe.read(128) or b""
-        if args[0] == "run" and status in (0, 1):
+        if args[:1] == ("run",) and status in (0, 1):
             check_profile_removed(root, observation)
         elif observation:
             raise AssertionError("unexpected scenario profile")
@@ -149,6 +149,7 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(mismatch["trace"][0]["error"], "empty")
 
     def test_rejects_bad_inputs_without_echoing_details(self):
+        self.assertEqual(invoke(status=2)["error"], "invalidInput")
         for raw in [b"DO-NOT-LOG", b"", b"[1]", b" " * 65537]:
             error = invoke("run", "-", raw=raw, status=2)
             self.assertEqual(error["error"], "invalidInput")
