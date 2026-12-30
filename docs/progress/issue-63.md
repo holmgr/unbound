@@ -2163,3 +2163,28 @@ scripts/ui preview reader
 scripts/ui preview open-url
 scripts/ui preview bookmarks
 ```
+
+## 30 December 2026 · R5 native recovery, private Original and selected passages
+
+The independent offscreen recheck passed the earlier 17 reviewer functions and ten repository controls twice. Reading selection and text ranges at overdue expiry, existing guarded PDF descendants and covered recovery commands held. Three more failures remained in native controls, plus a selection problem in both scopes. All permanent changes below were tested in isolated checkouts and then replayed on integration. Only synthetic windows and an injected owner were used. Private coverage stayed capture-free.
+
+- `f686db0`. The old model action was inert but a native Try Again button retained across an accessibility traversal could send a fourth request after a peer changed a publisher decision. Twelve failed assertions across both scopes and no-cache and no-store. Rebuild the buttons for each recovery identity and restore keyboard focus if the prior recovery had it. Nine functions and four drivers passed.
+- `b07765e`. Four retained answers changed a new private removal question. A retained Escape responder in the scrolling fallback could also cancel its replacement. Tie the view to the panel's existing decision in both layouts. The current Confirm still reached working, failed safely with a rejecting owner and allowed Try Again and Cancel. No real prompt or removal. Sixteen functions and four drivers passed. Offscreen AppKit did not expose the fallback accessibility buttons. Its native cancellation path passed.
+- `afe9fdc`. PDFKit could install a new or replacement bar after zoom. Six original assertions and fourteen in the dedicated regression failed. Observe either scroller assignment, preserve native tracking and require the current presentation, attachment and live grant before routing a hit. Observing installation alone left a stale control after reopening. Both axes also needed the passive idle check. Three tracked functions and two drivers passed.
+- `80a973f` and `d524e63`. The singular accessibility setter reported the correct selection then AppKit scrolled it into view. The line above replaced its source anchor, so Original opened at a different passage. Ten reviewer and ten initial permanent assertions failed. Suppress only the selection's own reveal as a navigation event. A subsequent reveal of an existing range exposed eight more failures. Preserve the selection identity and use the exact start for that viewport observation. Ignoring every reveal lost sixteen assertions. The first deliberate scroll, caret movement, changed length and viewport expansion remain active. Each step passed 54 functions and four drivers. Measured reflow differences were 0 or 0.250 points.
+
+At `d524e63` the integrated seven-file independent replay with the dedicated regressions passed 43 functions (35 scene and eight rendering) three times. The reader preview passed. Inspected eight new ordinary Light and Dark images. Welcome, recovery at both widths and the reader were byte-identical to the previous menu checkpoint. These checks do not cover actual dragging, Full Keyboard Access, VoiceOver or a signed app. The separate passage review on `c5d1ad7` passed the five previous reproductions but reported a promoted subheading, two visual-row counterexamples and a 96-character legacy boundary case. Keep R4 open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedRecoveryButtonsCannotAnswerANewPublisherDecision|ReaderRetryConsentTests|readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|ordinarySceneRecoveryMovesFocusToRetryAndBackToThePassage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedRemovalButtonsCannotAnswerAReplacementQuestion|retainedEscapeCannotCancelAReplacementScrollingQuestion|privateRemovalRequestedJustBeforeLockYieldsToUnlock|privateRemovalRespondsOnlyToTheQuestionOnScreen|privateReaderDoesNotRebuildAnExpiredSceneWhenAConfirmationCloses|privateReaderTracksRememberWhileTheRemovalQuestionIsVisible|privateGateCanCancelRemovalWithoutUnlockingOrAuthenticating|retainedRecoveryButtonsCannotAnswerANewPublisherDecision|ReaderRetryConsentTests|readerReconnectAllowsAPublisherRequestOnlyFromTheCurrentOffer|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|ordinarySceneRecoveryMovesFocusToRetryAndBackToThePassage'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'zoomedPrivateOriginalGuardsNewAndReplacedScrollers|protectedOriginalAccessibilityBelongsToOneOpening|observingMountedOriginalCannotLockDuringLayout'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderPassageSelectionTests|AccessibilitySelectionScrollTests|MountedPassageTests|NativeReaderTests|PrivateCanvasTests|ReaderCanvasTests|ReaderScrollTests|ReaderWarningTests|ViewportTests|manualReaderSelectionSupersedesFindAcrossModeAndWarningReturns|quickBookmarkCapturesTheVisibleReaderSelectionWithoutYielding|quickBookmarkUsesAnAlreadyDrawnPassageWhileReaderExpands|privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock private-removal linked-refresh linked-storage reader-smoke local-restart bookmarks
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
