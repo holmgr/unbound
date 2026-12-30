@@ -311,3 +311,42 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · A missed opening request in the R4 extraction checkout
+
+The first standard run on clean `da2ab4af3caf74df03ef2abdacade31196ffe6a3` in the isolated implementation checkout failed with 38 issues across 17 files. This is the two-step extraction change integrated as `8f229fc` and `eeb61f2`. Debug built without launch. Lint, 540 links, 19 harness tests and eight scenes passed. There were 31 issues among 280 rendering functions and seven among 613 core functions. The standard runner stopped before the complete driver contract.
+
+| File | Failing lines | Reports |
+| --- | --- | --- |
+| `ApprovedLinkTests.swift` | 70 | 1 |
+| `FirstLinkViewTests.swift` | 67 | 1 |
+| `LinkReviewDeadlineTests.swift` | 114 | 1 |
+| `LinkedListTests.swift` | 56, 61 | 2 |
+| `NetworkRefreshTests.swift` | 15 | 1 |
+| `PrivatePresentationExpiryTests.swift` | 27 | 1 |
+| `PublisherCheckTests.swift` | 403, 797 | 2 |
+| `ReaderLinkTests.swift` | 41, 42 | 2 |
+| `ReaderRecheckTests.swift` | 127, 308 | 2 |
+| `ReaderReconnectTests.swift` | 525, 868 (×2), 1071, 1590, 1666 | 6 |
+| `ReaderRevisionTests.swift` | 150, 336, 573, 608 (×2) | 5 |
+| `ReaderWithdrawnPublisherTests.swift` | 41 | 1 |
+| `RememberedLinkTests.swift` | 7 | 1 |
+| `RepublishedWithdrawalTests.swift` | 19 (×3), 66 | 4 |
+| `ReturningPublisherTests.swift` | 7 | 1 |
+| `SavedReviewTests.swift` | 155, 181 (×2) | 3 |
+| `SupersededLinkTests.swift` | 79 (×2), 87 (×2) | 4 |
+
+Only `LinkedListTests.swift:56` here identifies a missing opening GET at the synthetic listener accompanied by an additional address-in-use wait for that client. Do not assign this cause to other requests or infer port exhaustion. A separate count-only check of the four ordinary synthetic manual variants found the expected headers on all 17 pages, no wrapping number candidate or checked step and no difference from header-only assembly in blocks, source IDs, hidden text or warnings.
+
+The isolated oldest-first and queued checks passed. Both serial and parallel comparisons passed all 189 functions in the affected files (147 rendering and 42 core). The standalone contract passed all 25 checks. A subsequent unchanged standard run passed all 901 Swift functions and 25 contracts. Both standard runs retained zero automatic word errors in 4,271 reference words and twelve manual transcripts. This leaves the original failure open. No retry, deadline, assertion, listener, request count or parallelism change was applied to the standard lane. Recheck the integrated candidate separately.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test
+selection='ApprovedLinkTests|FirstLinkViewTests|LinkReviewDeadlineTests|LinkedListTests|NetworkRefreshTests|PrivatePresentationExpiryTests|PublisherCheckTests|ReaderLinkTests|ReaderRecheckTests|ReaderReconnectTests|ReaderRevisionTests|ReaderWithdrawnPublisherTests|RememberedLinkTests|RepublishedWithdrawalTests|ReturningPublisherTests|SavedReviewTests|SupersededLinkTests'
+scripts/test-swift --skip-build --filter 'scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404|queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher'
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+scripts/test-swift --skip-build --filter "$selection"
+python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
+scripts/test
+```
