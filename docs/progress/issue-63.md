@@ -2188,3 +2188,27 @@ do
 done
 scripts/ui preview reader
 ```
+
+## 30 December 2026 · R7B bind answers to the local PDF under review
+
+The persistence recheck at `65f59f1` showed that a decision about B could install C. A new review can have the same location, document ID, visible choices and even the same authorization. C passed its own digest check, but the original button had never been presented for C. The independent recheck counted 36 failed assertions for this part. The other parts of the recheck cover accepted navigation, question publication, and a peer changing access.
+
+- `a918eeb` binds live actions to the specific offer, notice, authorization and presentation. The isolated worktree reproduced 39 controller assertions and ten accessibility assertions before changes. The model checks passed with the token while four initial native combinations still failed. The integration passed 40 tracked functions and four driver scenarios.
+- `289dafa` retires the SwiftUI buttons with each new decision. The expanded scene had nine failures before this step. Twenty combinations cover the five actions across replacement in each scope, private reauthentication and cancellation. The integration passed 92 functions and the four scenarios again.
+- `e105dbd` uses the reported problem's decision identity and original grant for saved local choices, cancellation and opening the Locate panel. Require the exact offered resolution. In both scopes, deliberately changing page one while keeping match coordinates yielded twelve failed assertions before this fix. The early test draft needed testable access to compare the stored grant's revision. Two additional failures came from a real retained Open or Cancel action in an ordinary offscreen window. Fresh buttons remain functional. Direct application commands are still available independently of a presented button.
+
+The original button probes referenced the former unbound commands. For replay, only the captured callback expressions changed to use the new action objects, including the earlier deadline probes' Remember and Cancel. All original assertions remained. The integrated selection of 17 independent and permanent functions passed three times. The broader tracked comparison passed 168 functions (58 scene, 75 rendering, 35 core) and eight drivers. Seven focused ordinary scenes passed. Inspected 34 Light and Dark images. The updated-file, superseded, duplicate, section and missing-passage controls fit at minimum width. The long name truncates in the middle and Original keeps its colors. A live file panel's eventual callback and physical keyboard or VoiceOver behavior need separate coverage.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalUpdateActionsTests|LocalReviewTests|LocalReviewDeadlineTests|LocalAcceptanceTests|readerRetentionForgettingALiveReplacementWithdrawsItsFailedRetry|UpdateSceneTests|WindowAuthorizationTests|LocalReplacementTests|RememberedReplacementTests|ActivationBoundaryTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalUpdateActionsTests|LocalReviewTests|LocalReviewDeadlineTests|LocalAcceptanceTests|readerRetentionForgettingALiveReplacementWithdrawsItsFailedRetry|UpdateSceneTests|WindowAuthorizationTests|LocalReplacementTests|RememberedReplacementTests|ActivationBoundaryTests|RetainedFileUpdateTests|ReaderRetentionTests|LocalSelectionTests|ReadingPresentationTests|LocalMonitorTests|OpeningNavigationTests|WindowProtectionTests|ReaderRestorationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerSavedControlsBelongToOneQuestion|retainedSavedControlsCannotAnswerAReplacementOffer'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalUpdateActionsTests|LocalReviewTests|LocalReviewDeadlineTests|LocalAcceptanceTests|readerRetentionForgettingALiveReplacementWithdrawsItsFailedRetry|UpdateSceneTests|WindowAuthorizationTests|LocalReplacementTests|RememberedReplacementTests|ActivationBoundaryTests|RetainedFileUpdateTests|ReaderRetentionTests|LocalSelectionTests|ReadingPresentationTests|LocalMonitorTests|OpeningNavigationTests|WindowProtectionTests|ReaderRestorationTests|SavedReviewTests|SavedChangeSceneTests|RetainedPublisherDecisionTests|RetainedRemovalDecisionTests|HistoricalLocateSceneTests|ReaderRetryConsentTests|SavedReplacementTests|ReaderRecoveryTests|ReaderClosingTests|SavedLinkSceneTests|LocalProgressTests|RevisionMappingTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneSavedChange|ordinarySceneUpdate'
+```
