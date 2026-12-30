@@ -1374,7 +1374,8 @@ public final class ReaderWindow: ReadingSurface {
     public var hasPendingWrites: Bool {
         bookmarks.hasPendingWrites || isPostponing || savedLaterFailed || link.hasPendingWrites
             || versions.hasPendingWrites
-            || removal.isRemoving || management.hasPendingWrites || storage.isSaving || registration != nil
+            || removal.hasPendingWrites || management.hasPendingWrites || storage.isSaving
+            || registration != nil
             || hasPendingOriginalWrite || display.progress.status == .saving
             || display.progress.status == .failed
     }
