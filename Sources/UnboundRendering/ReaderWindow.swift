@@ -1326,6 +1326,9 @@ public final class ReaderWindow: ReadingSurface {
         fileprivate let id: UUID?
         fileprivate let grant: SessionPermit?
 
+        /// Distinguish repeated offers without exposing the source or its grant.
+        public var decisionID: some Hashable { grant == nil ? nil : id }
+
         public var current: ReaderWindow? {
             guard let owner, let grant, owner.reportedProblem?.id == id,
                 owner.problem != nil, owner.savedChange == nil, !owner.recoveryCovered,

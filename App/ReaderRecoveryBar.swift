@@ -93,6 +93,15 @@ struct ReaderRecoveryBar: View {
             .buttonStyle(.borderless)
             .accessibilityIdentifier("open.dismiss")
         }
+        // A retained accessibility button must not inherit a new decision
+        // when a peer change leaves the same explanation on screen.
+        .id(actions.decisionID)
+        // Let SwiftUI release the old focus target before restoring Try Again.
+        .task(id: actions.decisionID) { [wasFocused = focus.wrappedValue == .recovery] in
+            guard wasFocused else { return }
+            await Task.yield()
+            if !Task.isCancelled && reader.canRetry { focus.wrappedValue = .recovery }
+        }
         .padding(.horizontal, missingFile == nil ? 18 : 14)
         .padding(.vertical, missingFile == nil ? 14 : 11)
         .background(Color.libraryWarning.opacity(missingFile == nil ? 0 : 0.055))
