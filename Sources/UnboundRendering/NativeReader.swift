@@ -119,7 +119,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         defer { aligningViewport = false }
         super.setFrameSize(newSize)
         tile()
-        try? reveal(saved.position, distanceFromTop: saved.y)
+        guard let slice, let flow = owner?.presentedFlow(for: slice) else { return }
+        try? positionViewport(at: saved.position, in: flow, distanceFromTop: saved.y)
+        guard text.canPresent else { return }
         onViewportChange?()
     }
 
@@ -176,7 +178,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     }
 
     public var selectionStart: SourcePosition? {
-        guard let owner, let slice, let flow = try? owner.read(slice) else { return nil }
+        guard let slice, let flow = owner?.presentedFlow(for: slice) else { return nil }
         return flow.position(at: text.selectedRange().location)
     }
 
@@ -290,12 +292,12 @@ final class PassageView: NSTextView {
 extension NativeReader {
     var needsMoreText: Bool {
         let visible = contentView.documentVisibleRect
-        guard !visible.isEmpty, slice != nil else { return false }
+        guard !visible.isEmpty, text.canPresent else { return false }
         return text.bounds.height - visible.maxY < max(100, visible.height * 0.25)
     }
 
     public var visiblePosition: SourcePosition? {
-        guard let owner, let slice, let flow = try? owner.read(slice),
+        guard text.canPresent, let slice, let flow = owner?.presentedFlow(for: slice),
             !flow.text.isEmpty, !contentView.documentVisibleRect.isEmpty
         else { return nil }
         // The text view is already clipped by the new window during setFrameSize.
@@ -308,11 +310,11 @@ extension NativeReader {
             x: text.textContainerOrigin.x + 1,
             y: visible.minY + min(20, visible.height * 0.1))
         let index = text.characterIndexForInsertion(at: point)
-        return flow.position(at: index)
+        return text.canPresent ? flow.position(at: index) : nil
     }
 
     private func captureViewport() -> (position: SourcePosition, y: CGFloat)? {
-        guard let owner, let slice, let flow = try? owner.read(slice),
+        guard let slice, let flow = owner?.presentedFlow(for: slice),
             let position = visiblePosition, let index = flow.offset(for: position),
             let line = lineFrame(at: index), line.intersects(contentView.documentVisibleRect)
         else { return nil }
@@ -339,7 +341,12 @@ extension NativeReader {
         guard let owner else { throw ReadingError.closed }
         _ = try owner.permit()
         guard let slice else { throw ReadingError.empty }
-        let flow = try owner.read(slice)
+        try positionViewport(at: position, in: owner.read(slice), distanceFromTop: distanceFromTop)
+    }
+
+    private func positionViewport(
+        at position: SourcePosition, in flow: ReadingFlow, distanceFromTop: CGFloat
+    ) throws {
         guard distanceFromTop.isFinite, let index = flow.offset(for: position) else {
             throw ReadingError.invalidPosition
         }

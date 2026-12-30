@@ -134,3 +134,27 @@ func mountedPassagePreservesAccessibleSelectionOnlyForThePresentedOpening(scope:
     let freshSelection = fresh.text.accessibilitySelectedText() == "the two readings"
     #expect(freshSelection && fresh.text.selectedRange() == original)
 }
+
+@Test(.readerFixture, arguments: ["selection", "viewport", "resize"]) @MainActor
+func observingAMountedPassageDoesNotLockInsideLayout(_ observation: String) async throws {
+    let book = MountedPassage()
+    defer { book.close() }
+    let reader = try await book.open()
+    book.clock.advance(.seconds(299), deliver: false)
+    try #require(reader.selectionStart != nil && reader.visiblePosition != nil)
+
+    var callbacks = 0
+    reader.onPosition = { _ in callbacks += 1 }
+    reader.onViewportChange = { callbacks += 1 }
+    book.clock.advance(.seconds(1), deliver: false)
+    switch observation {
+    case "selection": #expect(reader.selectionStart == nil)
+    case "viewport": #expect(reader.visiblePosition == nil)
+    default: reader.setFrameSize(NSSize(width: 720, height: 480))
+    }
+    #expect(book.protection?.state == .unlocked)
+    #expect(!reader.needsMoreText && callbacks == 0)
+    #expect(throws: ReadingError.locked) { _ = try book.session.permit() }
+    #expect(book.protection?.state == .locked())
+    #expect(reader.text.string.isEmpty)
+}

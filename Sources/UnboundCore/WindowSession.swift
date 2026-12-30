@@ -838,6 +838,13 @@ extension WindowSession {
         return slice.flow
     }
 
+    /// AppKit can query selection and viewport during layout. Do not clear the
+    /// mounted text from inside those calls if the idle alarm is still queued.
+    package func presentedFlow(for slice: ReadingSlice) -> ReadingFlow? {
+        guard content?.id == slice.opening, presentationPermit != nil else { return nil }
+        return slice.flow
+    }
+
     /// Scrolling is an observation of existing content. It must never supersede
     /// a pending open or intentional navigation by acquiring its own ticket.
     func observeViewport(
