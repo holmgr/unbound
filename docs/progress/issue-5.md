@@ -45,3 +45,17 @@ This confirms the local ordering and current coverage. The historical timeouts d
 At `d5630c8` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47), `xcodebuild -checkFirstLaunchStatus` returned 0 and `DevToolsSecurity -status` reported disabled. `swift scripts/display.swift` returned 0 before and after the attempt. The console was awake and unlocked at both checks. No independent occlusion observation. The last boot was 15 December, so the fresh-boot comparison remains pending.
 
 `scripts/verify ui WelcomeTests/testWelcomeAccessibility` exited 65. The last runner marker was “Running tests”. After 60 seconds XCTest reported code 1000 enabling automation, before either appearance reached the audit. No evidence of an in-audit −56. `xcrun xcresulttool get test-results summary --path .build/WindowTests/Runs/tmp21ci3aj9/focused.xcresult` reported failure and zero passes. Only the ordinary fixture was requested. No settings changed. Repeat on a fresh boot with working automation. Use the individual probes and historical control if an audit itself stalls.
+
+## 30 December 2026 · M4 retry after native reader changes
+
+At `5d297b7` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47), `xcodebuild -checkFirstLaunchStatus` returned 0 and `DevToolsSecurity -status` reported disabled. The repository display probe found an awake, unlocked console with active primary display before and after the run. Occlusion remains unverified. The boot date remained 15 December, so this is not the fresh-boot comparison.
+
+The ordinary runner reached “Running tests” at 10:58:24 local time. At 10:59:25 it reported XCTFuture code 1000 while enabling automation. The command exited 65 and the result summary identifies the runner as the sole failure, with zero passes. Neither appearance reached the Welcome audit. This does not reproduce the historical audit timeout (−56). No settings or permissions changed. The individual audit probes and historical comparison still depend on reaching an audit.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift scripts/display.swift
+scripts/verify ui WelcomeTests/testWelcomeAccessibility
+swift scripts/display.swift
+xcrun xcresulttool get test-results summary --path .build/WindowTests/Runs/tmp33qx3nk5/focused.xcresult
+```

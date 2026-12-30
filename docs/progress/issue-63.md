@@ -1784,3 +1784,24 @@ do
 done
 scripts/ui preview reader
 ```
+
+## 30 December 2026 · R5 native deadline and reopening checks
+
+- `481b36d` enforces overdue idle deadlines before AppKit updates private windows. A redraw does not extend the grant. Covering one private window leaves a peer with a current grant usable. All 40 focused tests and both driver scenarios passed.
+- `588b250` requires a live grant to mount or restore the private reader. This covers the gap between the deadline and alarm delivery while leaving the session untouched during a presentation read. All 42 focused tests and both scenarios passed.
+- `5d297b7` checks the opening and grant before native layout, deferred sizing, focus, selection and navigation. Reopening the same revision cannot revive callbacks from an earlier opening. Denied surfaces release their content. All 134 broader tests, seven selected deadline tests and both scenarios passed.
+
+The independent implementation used failing regressions before the fixes in `02a3e9b`, `ca0af7b` and `8ebbde1`. Its standard run passed 741 Swift tests and 24 contracts. The three integrated patches matched. All eight new ordinary previews matched `602f47f` byte for byte. I visually checked Light and Dark reading, narrow and regular recovery and Welcome. No private captures. The [ordinary native retry](issue-5.md#30-december-2026--m4-retry-after-native-reader-changes) failed while XCTest enabled automation. This leaves real input, accessibility, composited transitions and hardware authentication unverified. Release review remains open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateWindowsEnforceIdle|privateReaderAppUpdate|privateReaderDoesNotRebuild|privateCanvas|WindowProtectionTests|WindowAuthorizationTests|PrivateWindowsTests|PrivateReaderTests|PrivateOpeningTests|ReaderCanvasTests|ReaderRestorationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateWindowsEnforceIdle|privateReaderAppUpdate|privateReaderDoesNotRebuild|privateCanvas|privateCanvas|PrivateWindowsTests|PrivateReaderTests|PrivateOpeningTests|WindowProtectionTests|WindowAuthorizationTests|ReaderCanvasTests|ReaderScrollTests|OriginalReaderTests|ReaderWindowTests|ReaderClosingTests|ReaderControlsTests|ReaderFitTests|WindowReadingTests|ReadingPresentationTests|WindowProgressTests|ReaderKeyboardTests|ReaderRestorationTests|DocumentLifetimeTests|ReaderPreferencesTests|ReaderFocusTests|OriginalSelectionTests|ReaderSelectionTests|ReaderSceneTests|ReaderExpansionTests|ReaderModeTests|FindSceneTests|BookmarksSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateWindowsEnforceIdle|privateReaderAppUpdate|privateReaderDoesNotRebuild|privateCanvas'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock reader-smoke
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
