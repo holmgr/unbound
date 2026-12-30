@@ -258,6 +258,7 @@ extension SourcePDF {
         var matchingLabels = 0
         var textMayBeMissing = false
         var hiddenPredecessorMayDiffer = false
+        var hiddenPredecessorMayMatch = false
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
             // Extraction can skip a whole page or individual lines with unusable bounds.
@@ -301,9 +302,14 @@ extension SourcePDF {
                         // A suppressed first line might have been the saved predecessor.
                         // Only an untruncated match can rule out a lost contradiction.
                         if i == 0, block.id.offset > 0, let header = page.runningHeader,
-                            let before = context.before, before != header || before.count == neighborLimit
+                            let before = context.before
                         {
-                            hiddenPredecessorMayDiffer = true
+                            if before != header || before.count == neighborLimit {
+                                hiddenPredecessorMayDiffer = true
+                            }
+                            // A label hidden on this page and visible on another
+                            // must not give the visible copy a stronger match.
+                            if Neighbor.before.excerpt(header) == before { hiddenPredecessorMayMatch = true }
                         }
                         agreement = context.compare(
                             with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first
@@ -332,7 +338,7 @@ extension SourcePDF {
             return .exact(first.position)
         }
         let contextual = matches.filter { $0.agreement == .contextual }
-        if complete, contextual.count == 1, let first = contextual.first,
+        if complete, !hiddenPredecessorMayMatch, contextual.count == 1, let first = contextual.first,
             !matches.contains(where: { $0.agreement == .unconfirmed })
         {
             return .exact(first.position)

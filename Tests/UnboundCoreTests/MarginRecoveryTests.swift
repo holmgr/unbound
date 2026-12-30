@@ -313,3 +313,32 @@ func aRepeatedMarginLabelCannotBecomeAUniqueSectionOnOnePage() async throws {
     let unique = update(bodyY: 736, label: "Channel")
     #expect(try await unique.resolve(saved) == .missing(section: SourcePosition(page: 1, offset: 0)))
 }
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func hidingOneOfTwoMatchingLabelsCannotBreakATie(heading: Bool, reverse: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let quote = "Record the pressure."
+    func page(_ text: String, top: Int) -> ProofPage {
+        var p = ProofPage()
+        p.line("North inlet", y: top, size: 10, face: heading ? .heading : .serif)
+        p.line(text, y: 680, size: heading ? 6 : 10)
+        p.line("Close the valve.", y: 620, size: heading ? 6 : 10)
+        return p
+    }
+    let first = page(quote, top: 750)
+    let filler = page("Wait for the light.", top: 750)
+    let copy = page(quote, top: 740)
+    let original = SourcePDF(data: SyntheticPDF.render([first]), permit: permit)
+    let start = SourcePosition(page: 0, offset: 12)
+    let saved = try await original.readingPage(at: 0).passage(at: start)
+    try #require(saved.quote == quote && saved.section == (heading ? "North inlet" : nil))
+    let pages = reverse ? [copy, filler, first] : [first, filler, copy]
+    let update = SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    let suppressed = try await update.readingPage(at: reverse ? 2 : 0)
+    let shown = try await update.readingPage(at: reverse ? 0 : 2)
+    try #require(suppressed.blocks.first?.text == quote && shown.blocks.first?.text == "North inlet")
+    let last = SourcePosition(page: 2, offset: 12)
+    #expect(try await update.resolve(saved) == .ambiguous([start, last]))
+}
