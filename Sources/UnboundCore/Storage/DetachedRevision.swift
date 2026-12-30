@@ -2,7 +2,7 @@ import Foundation
 
 /// A removed download can be recognized by a subsequent full response.
 /// This has no storage location or capability to reuse a response.
-struct DetachedIdentity: Codable, Sendable {
+struct DetachedIdentity: Codable, Hashable, Sendable {
     let digest: Data
     let byteCount: Int
 }

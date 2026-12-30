@@ -135,9 +135,18 @@ extension StoredDocument {
     mutating func withdraw(
         _ ids: [UUID], verified: Date, generation: UUID, scope: Protection, displayed: Set<UUID> = []
     ) throws -> (bodies: Set<UUID>, displayed: [UUID]?) {
-        // A displayed match can suppress a duplicate offer. It cannot confer
-        // reuse, advance verification or change the publisher pointer.
-        let live = displayed.subtracting(ids).filter {
+        // Content equality can suppress a duplicate offer across addresses or
+        // validators. It cannot extend the authority of the withdrawal. Derive
+        // these matches from the same receipts during journal replay.
+        let denied = Set(ids)
+        let identities = Set(try ids.compactMap { try revision($0).storedIdentity })
+        let independent = revisions.compactMap { id, revision -> UUID? in
+            guard !denied.contains(id), let identity = revision.storedIdentity,
+                identities.contains(identity)
+            else { return nil }
+            return id
+        }.sorted { $0.uuidString < $1.uuidString }
+        let live = displayed.subtracting(denied).filter {
             revisions[$0]?.response.policy.allowsStorage == false
         }.sorted { $0.uuidString < $1.uuidString }
         var bodies = Set<UUID>()
@@ -159,7 +168,7 @@ extension StoredDocument {
         }
         if let matched = ids.first { publisher = matched }
         onlineChange = ids.first == defaultRevision ? nil : verified
-        onlineMatches = ids.isEmpty && live.isEmpty ? nil : ids + live
+        onlineMatches = ids.isEmpty && live.isEmpty ? nil : ids + independent + live
         onlineGeneration = generation
         deferred = nil
         refreshID = nil
