@@ -10,7 +10,7 @@ final class PrivateRemovalPanel {
     private var step: Step? {
         didSet { decision = UUID() }
     }
-    private var decision = UUID()
+    fileprivate private(set) var decision = UUID()
     private var grant: SessionPermit?
     private(set) var completion = UUID()
 
@@ -196,6 +196,9 @@ struct PrivateRemovalView: View {
         .onChange(of: step, initial: true) { _, step in
             announcement = true
         }
+        // SwiftUI can coalesce a dismissal and a new question into one
+        // update. Retire the old accessibility buttons in either layout.
+        .id(panel.decision)
     }
 
     private func title(_ text: LocalizedStringKey) -> some View {
