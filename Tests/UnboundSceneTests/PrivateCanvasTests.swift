@@ -7,6 +7,20 @@ import UnboundFixtures
 
 @testable import UnboundRendering
 
+@MainActor @Observable private final class CanvasLayout {
+    var covered = false
+    var width: CGFloat = 480
+}
+
+private struct ResizableCanvas: View {
+    let canvas: ReaderCanvas
+    let layout: CanvasLayout
+
+    var body: some View {
+        canvas.disabled(layout.covered).frame(width: layout.width, height: 420)
+    }
+}
+
 @MainActor private final class PrivateCanvas {
     let clock = FixtureWindowClock()
     let session = WindowSession(scope: .protected, authenticator: SceneOwner())
@@ -34,6 +48,18 @@ import UnboundFixtures
             onOriginal: { _ in Issue.record("Unexpected warning action") },
             onFailure: { Issue.record("Unexpected render failure") })
     }
+
+    func mount(in host: ShieldedHost) async throws -> NSView {
+        switch request.mode {
+        case .reader:
+            try await host.settle { host.child(NativeReader.self)?.text.string.isEmpty == false }
+            return try #require(host.child(NativeReader.self))
+        case .original:
+            try await host.settle { host.child(PDFView.self)?.document != nil }
+            return try #require(host.child(OriginalReader.self))
+        case nil: throw ReadingError.empty
+        }
+    }
 }
 
 @Test(.hostedScene, arguments: [ReadingMode.reader, .original]) @MainActor
@@ -43,12 +69,7 @@ func privateCanvasRefusesToMountAnExpiredPageWithoutChangingTheLockState(mode: R
     book.clock.advance(.seconds(299), deliver: false)
     let first = ShieldedHost(dark: false) { book.canvas }
     defer { first.window.close() }
-    try await first.settle {
-        switch mode {
-        case .reader: first.child(NativeReader.self)?.text.string.isEmpty == false
-        case .original: first.child(PDFView.self)?.document != nil
-        }
-    }
+    _ = try await book.mount(in: first)
     book.clock.advance(.seconds(1), deliver: false)
     let late = ShieldedHost(dark: true) { book.canvas }
     defer { late.window.close() }
@@ -58,10 +79,104 @@ func privateCanvasRefusesToMountAnExpiredPageWithoutChangingTheLockState(mode: R
     #expect(book.protection.state == .unlocked)
     book.protection.lock()
     try await book.reopen()
-    try await late.settle {
-        switch mode {
-        case .reader: late.child(NativeReader.self)?.text.string.isEmpty == false
-        case .original: late.child(PDFView.self)?.document != nil
-        }
+    _ = try await book.mount(in: late)
+}
+
+@Test(.hostedScene, arguments: [ReadingMode.reader, .original]) @MainActor
+func privateCanvasClearsAnExpiredNativeViewBeforeUncoveringIt(mode: ReadingMode) async throws {
+    let book = try await PrivateCanvas(mode)
+    let layout = CanvasLayout()
+    let host = ShieldedHost(dark: false) { ResizableCanvas(canvas: book.canvas, layout: layout) }
+    defer {
+        book.session.close()
+        host.window.close()
     }
+    let view = try await book.mount(in: host)
+    func hasContent() -> Bool {
+        if let text = view as? NativeReader { return !text.text.string.isEmpty }
+        return (view as? OriginalReader)?.pdf.document != nil
+    }
+    layout.covered = true
+    try await host.settle { view.isHidden }
+    book.clock.advance(.seconds(299), deliver: false)
+    layout.covered = false
+    try await host.settle { !view.isHidden && hasContent() }
+    layout.covered = true
+    try await host.settle { view.isHidden }
+    try #require(hasContent())
+
+    book.clock.advance(.seconds(1), deliver: false)
+    layout.covered = false
+    try await host.settle { !view.isHidden || !hasContent() }
+    #expect(view.isHidden && !hasContent())
+    #expect(book.protection.state == .unlocked)
+    book.protection.lock()
+    try await book.reopen()
+    let fresh = try await book.mount(in: host)
+    #expect(!fresh.isHiddenOrHasHiddenAncestor)
+}
+
+@Test(.hostedScene, arguments: [ReadingMode.reader, .original]) @MainActor
+func privateCanvasChecksTheDeadlineAgainWhenADeferredLayoutRuns(mode: ReadingMode) async throws {
+    let book = try await PrivateCanvas(mode)
+    let layout = CanvasLayout()
+    let host = ShieldedHost(dark: true) { ResizableCanvas(canvas: book.canvas, layout: layout) }
+    defer {
+        book.session.close()
+        host.window.close()
+    }
+    let view = try await book.mount(in: host)
+    book.clock.advance(.seconds(299), deliver: false)
+    layout.width = 0
+    try await host.settle { view.bounds.isEmpty }
+    layout.covered = true
+    try await host.settle { view.isHidden }
+    layout.covered = false
+    try await host.settle { !view.isHidden }
+    let text = view as? NativeReader
+    let original = view as? OriginalReader
+    try #require(text?.whenSized != nil || original?.whenSized != nil)
+    book.clock.advance(.seconds(1), deliver: false)
+    view.setFrameSize(NSSize(width: 480, height: 420))
+    view.layoutSubtreeIfNeeded()
+    #expect(view.isHidden && book.protection.state == .unlocked)
+    if let text {
+        #expect(text.text.string.isEmpty && text.text.selectedRange().length == 0)
+        #expect(text.whenSized == nil && text.onPosition == nil && text.onSelection == nil)
+        #expect(text.onOriginal == nil && text.onViewportChange == nil)
+    }
+    if let original {
+        #expect(original.pdf.isHidden && original.pdf.document == nil && original.pdf.currentSelection == nil)
+        #expect(original.whenSized == nil && original.onPosition == nil && original.onSelection == nil)
+    }
+}
+
+@Test(.hostedScene, arguments: [ReadingMode.reader, .original]) @MainActor
+func privateCanvasIgnoresNativeCallbacksAfterReopeningTheSameRevision(mode: ReadingMode) async throws {
+    let book = try await PrivateCanvas(mode)
+    let host = ShieldedHost(dark: false) { book.canvas }
+    defer {
+        book.session.close()
+        host.window.close()
+    }
+    let old = try await book.mount(in: host)
+    let text = old as? NativeReader
+    let original = old as? OriginalReader
+    let report = try #require(text?.onPosition ?? original?.onPosition)
+    let select = try #require(text?.onSelection ?? original?.onSelection)
+    let link = text?.onOriginal
+    if mode == .reader { try #require(link != nil) }
+    let other = try #require(try await book.session.find("the two readings"))
+
+    book.protection.lock()
+    try await book.reopen()
+    let fresh = try await book.mount(in: host)
+    let position = try #require(book.display.reading?.anchor)
+    try #require(position != other.position)
+    report(other.position)
+    select(other.position)
+    link?(2)
+    await book.display.waitForOriginalPosition()
+    #expect(book.display.reading?.anchor == position && !fresh.isHiddenOrHasHiddenAncestor)
+    #expect(try book.session.perform(.read).anchor == position)
 }

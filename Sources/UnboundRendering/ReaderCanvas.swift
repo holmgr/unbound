@@ -6,6 +6,12 @@ extension ReadingPresentation {
     /// The app and its native surfaces must be able to decline a frame without
     /// revoking an expired session from inside a SwiftUI view update.
     public var canPresentContent: Bool { session.canPresentMetadata }
+
+    // A fresh grant can reopen the very same revision. A retained native
+    // callback belongs only to the opening that supplied its content.
+    fileprivate func canPresent(_ opening: UUID) -> Bool {
+        canPresentContent && session.installedOpening == opening
+    }
 }
 
 public struct ReaderCanvas: View {
@@ -32,25 +38,27 @@ public struct ReaderCanvas: View {
     public var body: some View {
         let scheme: Scheme = colorScheme == .dark ? .dark : .light
         let stronger = contrast == .increased
-        if let current = display.reading, display.canPresentContent, let focus = display.focus {
+        if let current = display.reading, display.canPresentContent,
+            let opening = display.session.installedOpening, let focus = display.focus
+        {
             let paper = current.style.palette.colors(system: scheme, increasedContrast: stronger).canvas
             let surround = scheme == .dark ? 0x151619 : 0xE9E9EB
             ZStack {
                 Color(nsColor: NSColor(readerRGB: current.mode == .reader ? paper : surround))
                 if current.mode == .original {
                     OriginalSurface(
-                        display: display, revision: current.revision, focus: focus,
+                        display: display, opening: opening, revision: current.revision, focus: focus,
                         scheme: scheme, dim: dimOriginal, wantsFocus: wantsFocus, failure: onFailure)
                 } else if let slice = display.slice {
                     TextSurface(
-                        display: display, slice: slice, focus: focus, style: current.style,
+                        display: display, opening: opening, slice: slice, focus: focus, style: current.style,
                         scheme: scheme, stronger: stronger, expanding: display.isExpanding,
                         wantsFocus: wantsFocus, link: onOriginal, failure: onFailure)
                 } else if display.isExpanding {
                     ProgressView("Preparing page…").accessibilityIdentifier("reader.preparing")
                 }
             }
-            .id(current.revision)
+            .id(opening)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             // An empty SwiftUI view gives its NSHostingView a zero maximum size.
@@ -67,22 +75,24 @@ private final class DocumentFocus {
     private var requested = false
     private var pending: Task<Void, Never>?
 
-    func update(_ requested: Bool, target: NSView, owner: WindowSession, revision: UUID) {
+    func update(_ requested: Bool, target: NSView, display: ReadingPresentation, opening: UUID) {
         guard self.requested != requested else { return }
         self.requested = requested
         pending?.cancel()
-        guard requested, let permit = try? owner.permit() else { return }
-        pending = Task { [weak target, weak owner] in
+        guard requested else { return }
+        pending = Task { [weak target, weak display] in
             await Task.yield()
             guard !Task.isCancelled, let target, let window = target.window, window.attachedSheet == nil,
-                let owner, (try? owner.validate(permit)) != nil,
-                (try? owner.perform(.read).revision) == revision
+                !target.isHiddenOrHasHiddenAncestor, display?.canPresent(opening) == true
             else { return }
             window.makeFirstResponder(target)
         }
     }
 
-    func stop() { pending?.cancel() }
+    func stop() {
+        pending?.cancel()
+        requested = false
+    }
 }
 
 /// Commit each visible line immediately. Coalesce only the extraction work
@@ -172,7 +182,7 @@ private final class ViewportReporter {
 
     func stop() {
         focus = nil
-        if let next { next.display.cancelReaderExpansion(next.request) }
+        if let next, next.display.canPresentContent { next.display.cancelReaderExpansion(next.request) }
         next = nil
         trailing = nil
         work?.cancel()
@@ -181,6 +191,7 @@ private final class ViewportReporter {
 
 private struct TextSurface: NSViewRepresentable {
     let display: ReadingPresentation
+    let opening: UUID
     var session: WindowSession { display.session }
     let slice: ReadingSlice
     let focus: ReadingFocus
@@ -213,13 +224,22 @@ private struct TextSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NativeReader, context: Context) {
+        update(view, state: context.coordinator, hidden: !context.environment.isEnabled)
+    }
+
+    private func update(_ view: NativeReader, state: Coordinator, hidden: Bool) {
+        guard display.canPresent(opening) else {
+            Self.dismantleNSView(view, coordinator: state)
+            return
+        }
+        view.whenSized = nil
+        view.onOriginal = nil
         view.onPosition = nil
         view.onSelection = nil
         view.onViewportChange = nil
         // TextKit can put a short final page above the usual scroll limit.
         // Constrain the clip as we cover it, before AppKit reports the same
         // adjustment as a new scroll on return from the panel.
-        let hidden = !context.environment.isEnabled
         if hidden && !view.isHidden {
             let clip = view.contentView
             let origin = clip.constrainBoundsRect(clip.bounds).origin
@@ -230,20 +250,14 @@ private struct TextSurface: NSViewRepresentable {
         }
         // SwiftUI can hide its own accessibility group while AppKit still exposes the document.
         view.isHidden = hidden
-        let state = context.coordinator
         // SwiftUI can insert the text surface at zero width on a mode change.
         // TextKit cannot resolve a line or an insertion point until it is sized.
         guard !view.bounds.isEmpty else {
             view.whenSized = { [weak state] view in
-                if let state { update(view, state: state) }
+                if let state { update(view, state: state, hidden: hidden) }
             }
             return
         }
-        update(view, state: state)
-    }
-
-    private func update(_ view: NativeReader, state: Coordinator) {
-        view.onOriginal = link
         let layout = Layout(pages: slice.pages, style: style, scheme: scheme, stronger: stronger)
         do {
             if state.layout != layout || view.selectionStart == nil {
@@ -255,18 +269,24 @@ private struct TextSurface: NSViewRepresentable {
                 try view.select(focus.position, length: focus.selectionLength)
                 state.reporter.focus = focus
             }
-            view.onPosition = { [weak view, weak reporter = state.reporter] position in
-                guard let view, !view.isHiddenOrHasHiddenAncestor else { return }
+            let visible = { [weak view, weak display, opening] in
+                view?.isHiddenOrHasHiddenAncestor == false && display?.canPresent(opening) == true
+            }
+            view.onOriginal = { [link] page in
+                if visible() { link(page) }
+            }
+            view.onPosition = { [weak reporter = state.reporter] position in
+                guard visible() else { return }
                 reporter?.report(position, to: display, failure: failure)
             }
-            view.onSelection = { [weak view, weak reporter = state.reporter] position in
-                guard let view, !view.isHiddenOrHasHiddenAncestor else { return }
+            view.onSelection = { [weak reporter = state.reporter] position in
+                guard visible() else { return }
                 reporter?.select(position, in: display, failure: failure)
             }
-            state.keyboard.update(wantsFocus, target: view.text, owner: session, revision: slice.revision)
+            state.keyboard.update(wantsFocus, target: view.text, display: display, opening: opening)
             if !expanding, slice.pages.upperBound < (display.reading?.summary.pageCount ?? 0) {
                 view.onViewportChange = { [weak view, weak reporter = state.reporter] in
-                    guard let view else { return }
+                    guard let view, visible() else { return }
                     reporter?.fill(view, after: slice.pages, in: display, failure: failure)
                 }
                 view.onViewportChange?()
@@ -276,7 +296,7 @@ private struct TextSurface: NSViewRepresentable {
             state.layout = nil
             state.reporter.focus = nil
             Task { @MainActor in
-                if (try? session.read(slice)) != nil { failure() }
+                if display.canPresent(opening), (try? session.read(slice)) != nil { failure() }
             }
         }
     }
@@ -284,13 +304,16 @@ private struct TextSurface: NSViewRepresentable {
     static func dismantleNSView(_ view: NativeReader, coordinator: Coordinator) {
         coordinator.keyboard.stop()
         coordinator.reporter.stop()
+        coordinator.layout = nil
         view.onOriginal = nil
+        view.isHidden = true
         view.clearReading()
     }
 }
 
 private struct OriginalSurface: NSViewRepresentable {
     let display: ReadingPresentation
+    let opening: UUID
     var session: WindowSession { display.session }
     let revision: UUID
     let focus: ReadingFocus
@@ -313,25 +336,28 @@ private struct OriginalSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: OriginalReader, context: Context) {
+        update(view, state: context.coordinator, hidden: !context.environment.isEnabled)
+    }
+
+    private func update(_ view: OriginalReader, state: Coordinator, hidden: Bool) {
+        guard display.canPresent(opening) else {
+            Self.dismantleNSView(view, coordinator: state)
+            return
+        }
+        view.whenSized = nil
+        view.onPosition = nil
+        view.onSelection = nil
         // SwiftUI can hide its own accessibility group while AppKit still exposes the document.
-        view.isHidden = !context.environment.isEnabled
-        let state = context.coordinator
+        view.isHidden = hidden
         // The size SwiftUI proposes before insertion can put the center of
         // the viewport on an adjacent page. Wait for the first real layout.
         guard view.window != nil, !view.bounds.isEmpty else {
             view.whenSized = { [weak state] view in
-                if let state { update(view, state: state) }
+                if let state { update(view, state: state, hidden: hidden) }
             }
             view.needsLayout = true
             return
         }
-        view.whenSized = nil
-        update(view, state: state)
-    }
-
-    private func update(_ view: OriginalReader, state: Coordinator) {
-        view.onPosition = nil
-        view.onSelection = nil
         do {
             if state.focus != focus.id || view.pdf.document == nil {
                 try view.display(
@@ -342,13 +368,17 @@ private struct OriginalSurface: NSViewRepresentable {
             }
             state.scheme = scheme
             view.isDimmed = dim
-            state.keyboard.update(wantsFocus, target: view.pdf, owner: session, revision: revision)
-            view.onPosition = { [weak state] position in
-                guard let state, let origin = display.focus, state.focus == origin.id else { return }
+            state.keyboard.update(wantsFocus, target: view.pdf, display: display, opening: opening)
+            view.onPosition = { [weak state, weak view] position in
+                guard view?.isHiddenOrHasHiddenAncestor == false, display.canPresent(opening),
+                    let state, let origin = display.focus, state.focus == origin.id
+                else { return }
                 display.observeOriginalPage(position, from: origin, failure: failure)
             }
-            view.onSelection = { [weak state] position in
-                guard let state, let origin = display.focus, state.focus == origin.id else { return }
+            view.onSelection = { [weak state, weak view] position in
+                guard view?.isHiddenOrHasHiddenAncestor == false, display.canPresent(opening),
+                    let state, let origin = display.focus, state.focus == origin.id
+                else { return }
                 // Invalidate queued observations without asking PDFKit to scroll
                 // or replace the selection it just made.
                 try? display.selectInOriginal(position, from: origin) { [weak state] selected in
@@ -359,13 +389,18 @@ private struct OriginalSurface: NSViewRepresentable {
             view.clearReading()
             state.focus = nil
             Task { @MainActor in
-                if (try? session.perform(.read).revision) == revision { failure() }
+                if display.canPresent(opening), (try? session.perform(.read).revision) == revision {
+                    failure()
+                }
             }
         }
     }
 
     static func dismantleNSView(_ view: OriginalReader, coordinator: Coordinator) {
         coordinator.keyboard.stop()
+        coordinator.focus = nil
+        coordinator.scheme = nil
+        view.isHidden = true
         view.clearReading()
     }
 }
