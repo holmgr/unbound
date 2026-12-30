@@ -1875,3 +1875,23 @@ do
 done
 scripts/ui preview bookmarks
 ```
+
+### 2026-12-30 · R5 · Forget PDF and download limits
+
+- `488e357` and `5e56147` integrate `3b4e988` and `074da80` with reader-level coordination. The isolated checks found ten assertions across four removal stages and 21 across five storage stages at the withheld idle deadline. Three additional failures on an intermediate fix showed that the next unlock could revive a detached storage review. Bind the display and action to the original grant. A retained prompt returns the public default instead of the proposed limit after expiry. Only the original reviewed value can reach the command.
+- Each worker patch passed its integration selection (51 and 53 tests and three scenarios). One new assertion per operation still failed. The window had been using the now-hidden spinner to decide whether there was work to drain. Count actual writes for closing and switching PDFs. The combined fixes passed 104 and 106 overlapping tests respectively, with five scenarios each. All three deadline functions passed three additional runs at `5e56147`. Both expired actions left the synthetic saved state intact.
+- `164428e`, `8b01da3` and `8314bba` integrate `85af44c`, `aba891e` and `95de0e7`. The previous Cancel button dismissed another question twice. After isolating the sheet setter without changing behavior, three stale setters dismissed a new question and missed observation, six assertions in total. Observe and capture the review identifier on construction. Require the exact review at dismissal, including after unlocking and reviewing the same PDF again.
+- The three steps passed 26, 26 and eight checks with two scenarios each. A combined 33 passed. The Library preview and ordinary removal preview each passed three checks. Inspected 22 Library and ten removal images across both appearances. Confirm, Cancel, retry, stale, unavailable and unsaved feedback stayed readable. Private checks were capture-free with disposable profiles. Real keyboard, sheet transitions and VoiceOver remain open. The separate private-library removal gate is under review.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PrivateOperationDeadlineTests|privateLibraryWithholds|libraryStorage|privatePressureAction|linkManagement|readerRemoval|readerReinspection|DownloadUsageTests|DownloadRetentionTests|DownloadLimitTests|ForgetLocalTests|ForgetWindowTests|ordinarySceneLibraryStorage|ordinarySceneDownloadPressure|ordinarySceneRemoval|privateLibraryStorage|privateLibraryManagesAnUnavailable|privateLinkManagement|CommittedRemovalRecoveryTests|WindowAuthorizationTests|WindowProtectionTests|ReaderRetentionTests|ReaderReviewBoundaryTests|ReaderOpeningTests|ReaderLibraryTests|LibraryChangesTests|WindowRecoveryTests|ReaderCloseTests|PrivatePresentationExpiryTests|ReaderWindowTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateForgetFile|ordinarySceneRemoval|ordinarySceneLibraryKeyboardCancelsForget|privateLibraryManagesAnUnavailableFifthFile|privateFileRemovalWithholdsReviewBeforeTheIdleAlarm|readerRemoval|forgetLocal|forgetWindow|privateForgetFile|ordinarySceneLibraryRestoresTheScrolledSelectionAndRecoversAfterForgettingIt|ordinarySceneForgettingFromAnotherWindowClearsTheRestorationTokenAndList|privateLibraryWithholdsManagementBeforeTheIdleAlarm|privateStorageWithholdsUsageBeforeTheIdleAlarm|scrollingDuringForget|nativeMovementDuringForget'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock linked-storage local-restart private-removal linked-refresh
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview library
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneRemoval
+```
