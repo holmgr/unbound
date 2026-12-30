@@ -135,7 +135,7 @@ public struct Passage: Codable, Equatable, Sendable {
         }
 
         private func mayHaveChangedHeading(
-            from saved: Self, previous: ReadingBlock?, block: ReadingBlock
+            from saved: Self, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock
         ) -> Bool {
             guard section != saved.section, before == saved.before, after == saved.after,
                 saved.beforeParagraphDigest == nil || saved.beforeParagraphDigest == beforeParagraphDigest,
@@ -144,15 +144,26 @@ public struct Passage: Codable, Equatable, Sendable {
             // Either the selected line or its predecessor can replace the
             // enclosing section simply by becoming a heading.
             if block.isHeading || saved.section == block.sectionLabel { return true }
-            guard let previous else { return false }
+            guard let previous = priorBlocks.last else { return false }
             if previous.isHeading { return saved.beforeIsHeading != true }
-            return saved.beforeIsHeading != false && previous.sectionLabel == saved.section
+            if saved.beforeIsHeading != false, previous.sectionLabel == saved.section { return true }
+
+            // A demoted subheading can still precede several paragraphs.
+            // Stop at the visible heading that starts this section.
+            guard saved.beforeIsHeading != true, let label = saved.section else { return false }
+            for earlier in priorBlocks.dropLast().reversed() {
+                if earlier.isHeading { break }
+                if earlier.sectionLabel == label { return true }
+            }
+            return false
         }
 
         func compare(
-            with other: Self?, previous: ReadingBlock?, block: ReadingBlock, next: ReadingBlock?
+            with other: Self?, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock,
+            next: ReadingBlock?
         ) -> Agreement {
             guard let other else { return .compatible }
+            let previous = priorBlocks.last
             let longParagraph = beforeIsHeading == false && before?.count == neighborLimit
             // A style change can promote the original paragraph to a heading
             // while demoting a different label with the same ending to body.
@@ -162,7 +173,7 @@ public struct Passage: Codable, Equatable, Sendable {
                 }
                 return .unconfirmed
             }
-            let restyled = other.mayHaveChangedHeading(from: self, previous: previous, block: block)
+            let restyled = other.mayHaveChangedHeading(from: self, priorBlocks: priorBlocks, block: block)
             if let section, let found = other.section, section != found {
                 return restyled ? .unconfirmed : .conflict
             }
@@ -350,7 +361,7 @@ extension SourcePDF {
                                 header, firstBlock: i == 0, hasSection: other?.section != nil, saved: context)
                         }
                         agreement = context.compare(
-                            with: other, previous: page.blocks[..<i].last, block: block,
+                            with: other, priorBlocks: page.blocks[..<i], block: block,
                             next: page.blocks[(i + 1)...].first
                         )
                     } else {

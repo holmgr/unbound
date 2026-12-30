@@ -936,6 +936,44 @@ func aSharedLabelChangingStyleCannotPickAnotherCopy(titled: Bool, label: String)
     }
 }
 
+@Test(arguments: [false, true]) @MainActor
+func aRestyledSubheadingStillMattersBeyondItsFirstParagraph(extraParagraph: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    func page(_ chapter: String, styled: Bool, newSection: Bool = false) -> ProofPage {
+        var page = ProofPage()
+        page.line(chapter, y: 680, size: 22, face: .heading)
+        page.line("Calibration", y: 630, size: styled ? 15 : 11, face: styled ? .heading : .serif)
+        if newSection { page.line("Maintenance", y: 590, size: 15, face: .heading) }
+        if extraParagraph { page.line("Check the seal.", y: 550, size: 11) }
+        page.line("Open the gauge.", y: 510, size: 11)
+        page.line("Record the pressure.", y: 470, size: 11)
+        page.line("Close the valve.", y: 430, size: 11)
+        return page
+    }
+    func source(_ pages: [ProofPage]) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let north = page("North inlet", styled: true)
+    let south = page("South inlet", styled: false)
+    let original = source([north, south])
+    let first = SourcePosition(page: 0, offset: extraParagraph ? 63 : 47)
+    let second = SourcePosition(page: 1, offset: first.offset)
+    let saved = try await original.readingPage(at: 0).passage(at: first)
+    try #require(saved.section == "Calibration" && saved.quote == "Record the pressure.")
+    let plain = page("North inlet", styled: false)
+    let swapped = source([plain, page("South inlet", styled: true)])
+    let chapter = try await swapped.readingPage(at: 0).passage(at: first)
+    try #require(chapter.section == "North inlet" && chapter.quote == saved.quote)
+    let separated = source([page("South inlet", styled: false, newSection: true), north])
+    for record in [saved, try withoutNeighborRoles(saved)] {
+        #expect(try await swapped.resolve(record) == .ambiguous([first, second]))
+        #expect(try await separated.resolve(record) == .exact(second))
+    }
+    #expect(try await source([south, plain]).resolve(chapter) == .exact(second))
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func changingLabelStylesCannotMoveARepeatedObservation(repeatedTitle: Bool, reverse: Bool) async throws {
     let owner = WindowSession(scope: .ordinary)
