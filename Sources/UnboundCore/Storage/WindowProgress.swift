@@ -2,7 +2,12 @@ import Foundation
 import Observation
 
 /// A window cannot replace a revision while its progress still needs a retry.
-package struct UnsavedProgress: Error {}
+package struct UnsavedProgress: Error {
+    // Retry a position write without replaying a committed file selection.
+    package let renewedAccess: UUID?
+
+    init(renewedAccess: UUID? = nil) { self.renewedAccess = renewedAccess }
+}
 
 /// One queue per displayed opening. Capture the input order and anchor before
 /// handing work to storage. A passive update can never displace a pending jump.

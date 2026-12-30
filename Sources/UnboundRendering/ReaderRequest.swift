@@ -40,6 +40,10 @@ struct SavedTarget {
 /// driver. Only the window decides when to publish a page or offer a retry.
 enum ReaderRequest {
     enum LinkAccess { case restore, selected, reconnect }
+    enum FileAccess {
+        case saved(expecting: UUID?)
+        case locate(URL)
+    }
 
     case file(URL, reviewed: UUID? = nil)
     case publisher(ApprovedLink)
@@ -49,7 +53,7 @@ enum ReaderRequest {
     case linked(SavedTarget, access: LinkAccess = .restore)
     case savedRevision(SavedUpdate, RevisionResolution)
     case online(OnlineUpdate, restoring: Bool?)
-    case remembered(UUID, restoring: Bool, relink: URL? = nil)
+    case remembered(UUID, restoring: Bool, access: FileAccess = .saved(expecting: nil))
 
     enum Outcome {
         case displayed(FileRetention)
@@ -136,12 +140,14 @@ enum ReaderRequest {
                     generation: generation, expecting: revision)
             }
             return .displayed(.remembered)
-        case .remembered(let id, let restoring, let relink):
+        case .remembered(let id, let restoring, let access):
             guard let store else { throw StorageFailure.unavailable }
-            if let relink {
-                try await session.relinkLocal(id, to: relink, in: store, using: files, restoring: restoring)
-            } else {
-                try await session.reopenLocal(id, from: store, using: files, restoring: restoring)
+            switch access {
+            case .locate(let file):
+                try await session.relinkLocal(id, to: file, in: store, using: files, restoring: restoring)
+            case .saved(let expected):
+                try await session.reopenLocal(
+                    id, from: store, using: files, restoring: restoring, expecting: expected)
             }
             return .displayed(.remembered)
         }
@@ -176,7 +182,7 @@ extension ReaderRequest {
     var selection: URL? {
         switch self {
         case .file(let file, _): file
-        case .remembered(_, _, let url): url
+        case .remembered(_, _, .locate(let url)): url
         default: nil
         }
     }
@@ -207,9 +213,9 @@ extension ReaderRequest {
         case .file(let file, let reviewed):
             try await session.reviewSavedChange(
                 reviewed, choosing: file, in: store, using: files, identified: identified)
-        case .remembered(let id, let restoring, let relink):
+        case .remembered(let id, let restoring, _):
             try await session.reviewSavedChange(
-                id, choosing: relink, in: store, using: files, restoring: restoring)
+                id, choosing: selection, in: store, using: files, restoring: restoring)
         default: nil
         }
     }

@@ -718,9 +718,9 @@ public final class ReaderWindow: ReadingSurface {
     public func relink(_ document: UUID, to file: URL) -> Task<Void, Never>? {
         guard document == relinkTarget else { return nil }
         if case .remembered(_, let restoring, _) = retrySource {
-            return open(.remembered(document, restoring: restoring, relink: file))
+            return open(.remembered(document, restoring: restoring, access: .locate(file)))
         }
-        return open(.remembered(document, restoring: true, relink: file))
+        return open(.remembered(document, restoring: true, access: .locate(file)))
     }
 
     @discardableResult
@@ -1027,7 +1027,13 @@ public final class ReaderWindow: ReadingSurface {
     ) async {
         if failure is UnsavedProgress || failure is UnsavedBookmark {
             problem = failure is UnsavedBookmark ? .bookmark : .progress
-            retrySource = source?.original
+            if let renewed = (failure as? UnsavedProgress)?.renewedAccess,
+                case .remembered(let document, let restoring, _) = source
+            {
+                retrySource = .remembered(document, restoring: restoring, access: .saved(expecting: renewed))
+            } else {
+                retrySource = source?.original
+            }
             return
         }
         if source?.webLocation != nil {
@@ -1104,6 +1110,10 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         let stale = (failure as? ReadingError) == .stale
+        if stale, case .remembered(_, _, .saved(.some)) = source {
+            problem = .savedAccessChanged
+            return
+        }
         if stale, !isOpening || source?.accepting != true {
             if case .replacement = source { changes.check() }
             return
@@ -1115,7 +1125,7 @@ public final class ReaderWindow: ReadingSurface {
         let original = source?.original
         let changed = stale || (failure as? LocalFailure) == .changed
         var issue: ReaderProblem = changed ? .changed : ReaderProblem(opening: failure)
-        if case .remembered(_, _, .some) = original,
+        if case .remembered(_, _, .locate) = original,
             changed || (failure as? StorageFailure) == .conflict
         {
             issue = .differentFile

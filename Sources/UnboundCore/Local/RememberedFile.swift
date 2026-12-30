@@ -162,12 +162,21 @@ extension WindowSession {
     public func reopenLocal(
         _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool = false
     ) async throws -> ReadingSnapshot {
+        try await reopenLocal(document, from: store, using: files, restoring: restoring, expecting: nil)
+    }
+
+    @discardableResult
+    package func reopenLocal(
+        _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool,
+        expecting access: UUID?
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = restoring ? id : nil
         let request = try await duringOpen(ticket) {
             let saved = try await store.localFile(document, permit: grant)
+            if let access, saved.access != access { throw ReadingError.stale }
             let snapshot = try await files.read(bookmark: saved.bookmark, permit: grant)
             return try saved.opening(snapshot, in: store, restoring: window)
         }

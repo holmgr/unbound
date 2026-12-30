@@ -467,12 +467,14 @@ public final class WindowSession {
                 window: id, permit: grant, document: reading.document, intent: intent,
                 record: record, file: .init(digest: digest, allowsCopy: reading.summary.allowsCopy))
             var committed = true
+            var renewedAccess: UUID?
             if let change = request.localChange {
                 try await access.store.acceptFile(change, request: request, edit: edit)
             } else {
                 guard let fileResume else { throw ReadingError.stale }
                 do {
-                    try await access.store.resumeFile(request, edit: edit, attempt: fileResume)
+                    renewedAccess = try await access.store.resumeFile(
+                        request, edit: edit, attempt: fileResume)
                 } catch is FileResumeAttempt.Superseded {
                     committed = false
                 }
@@ -480,7 +482,8 @@ public final class WindowSession {
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
             guard fileResume != nil else { return }
-            try await finishOutgoingPositions(grant: grant, ticket: ticket, committed: committed)
+            try await finishOutgoingPositions(
+                grant: grant, ticket: ticket, committed: committed, renewedAccess: renewedAccess)
             if let current = content?.reading, current.document == reading.document,
                 current.revision == reading.revision, content?.positionVersion != before
             {
@@ -497,9 +500,9 @@ public final class WindowSession {
 
     // Even after SQLite commits, the old PDF can receive input before
     // publication. Never retry a committed grant renewal.
-    private func finishOutgoingPositions(grant: SessionPermit, ticket: OpenTicket, committed: Bool)
-        async throws
-    {
+    private func finishOutgoingPositions(
+        grant: SessionPermit, ticket: OpenTicket, committed: Bool, renewedAccess: UUID?
+    ) async throws {
         while true {
             if let display = surfaces.pendingOriginalWrite {
                 await display.waitForOriginalPosition()
@@ -509,7 +512,7 @@ public final class WindowSession {
                     // old PDF, Retry must also restore its destination.
                     fileResume = nil
                     if committed { queue.note(.restoreWindow) }
-                    throw UnsavedProgress()
+                    throw UnsavedProgress(renewedAccess: renewedAccess)
                 }
                 _ = await queue.flush()
             } else {

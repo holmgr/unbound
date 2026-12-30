@@ -47,7 +47,7 @@ extension WindowSession {
 extension LibraryStore {
     /// Never change a grant until the source, saved page and access generation
     /// have been verified. Re-read inside the write to preserve concurrent edits.
-    func resumeFile(_ request: OpenPDF, edit: ProgressEdit, attempt: FileResumeAttempt) throws {
+    func resumeFile(_ request: OpenPDF, edit: ProgressEdit, attempt: FileResumeAttempt) throws -> UUID? {
         guard let source = request.local, let access = request.remembered, access.store === self,
             let file = edit.file, edit.document == request.document, edit.record.revision == request.revision,
             file.digest == source.digest, edit.intent == .restoreWindow
@@ -57,7 +57,9 @@ extension LibraryStore {
                 changes.replacedLocal(edit.document, in: self, from: edit.permit)
             }
         }
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
+        let renewed: UUID? = try CatalogDatabase.transaction(
+            files, .write, permit: edit.permit, didCommit: committed
+        ) { db in
             var latest = try file.document(for: edit, in: db)
             guard latest.access == access.generation else { throw ReadingError.stale }
             if let bookmark = access.renewedBookmark {
@@ -76,7 +78,9 @@ extension LibraryStore {
             try db.save(latest)
             try db.follow(edit)
             try attempt.requireCurrent()
+            return access.renewedBookmark == nil ? nil : latest.access
         }
         checkpoint(.committedFileResume)
+        return renewed
     }
 }

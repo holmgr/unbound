@@ -239,3 +239,108 @@ private func sameFileReopenFollowsTheLastVisibleChoice(_ action: SameFileInput, 
     #expect(reader.display.reading?.anchor == expected)
     #expect(try reader.session.perform(.read).anchor == restored.anchor)
 }
+
+private enum RelinkProgressFailure: CaseIterable {
+    case noFailure, retry, peerRelinkThenRetry, peerRelinkDuringRetry
+}
+
+@Test(.hostedScene, arguments: RelinkProgressFailure.allCases) @MainActor
+private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: RelinkProgressFailure)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let missing = directory.appending(component: "Old.pdf")
+    let relinked = directory.appending(component: "Relinked.pdf")
+    let newer = directory.appending(component: "New.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let bytes = ReferenceManual.pdf(.inserted)
+    for url in [missing, relinked, newer] { try bytes.write(to: url) }
+    let root = directory.appending(component: "store")
+    let aside = directory.appending(component: "aside")
+    let gate = CommittedFileGate()
+    let store = LibraryStore(root: root, scope: .ordinary, now: { Date() }, checkpoint: gate.checkpoint)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    let peer = WindowSession(scope: .ordinary)
+    defer {
+        reader.close()
+        peer.close()
+    }
+    await reader.openFile(missing).value
+    try await #require(reader.remember()).value
+    let destination = try #require(reader.rememberedDocument)
+    await reader.openFile(file).value
+    try await #require(reader.remember()).value
+    let original = try #require(reader.rememberedDocument)
+    let text = try #require(try await reader.session.find("upward arrow")).position
+    try FileManager.default.removeItem(at: missing)
+    await reader.reopenLocal(destination).value
+    try #require(reader.relinkTarget == destination)
+    reader.checkFocus { true }
+    gate.arm()
+    let opening = try #require(reader.relink(destination, to: relinked))
+    defer { gate.signal() }
+    try await gate.wait()
+    try #require(reader.isOpening && reader.rememberedDocument == original)
+    _ = try reader.display.selectInReader(text, from: #require(reader.display.focus))
+    if action != .noFailure {
+        try FileManager.default.moveItem(at: root, to: aside)
+        try Data([0]).write(to: root)
+    }
+    gate.signal()
+    await opening.value
+    if action != .noFailure {
+        try #require(reader.problem == .progress && reader.canRetry && reader.rememberedDocument == original)
+        try #require(try Data(contentsOf: root) == Data([0]))
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: aside, to: root)
+    }
+    let committed = try await store.localFile(destination, permit: peer.permit())
+    try #require(committed.name == relinked.lastPathComponent)
+    if action == .peerRelinkThenRetry {
+        try await peer.relinkLocal(destination, to: newer, in: store, using: LocalFiles())
+    }
+    let read = PendingReopen(relinked)
+    if action == .peerRelinkDuringRetry { NSFileCoordinator.addFilePresenter(read) }
+    defer {
+        read.resume.signal()
+        if action == .peerRelinkDuringRetry { NSFileCoordinator.removeFilePresenter(read) }
+    }
+    let retry = action == .noFailure ? nil : reader.retry()
+    if action != .noFailure { try #require(retry != nil) }
+    if action == .peerRelinkDuringRetry {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !read.reading.withLock({ $0 }) {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        try await peer.relinkLocal(destination, to: newer, in: store, using: LocalFiles())
+    }
+    let peerChanged = action == .peerRelinkThenRetry || action == .peerRelinkDuringRetry
+    let prior = peerChanged ? try await store.localFile(destination, permit: peer.permit()) : committed
+    if peerChanged {
+        try #require(prior.name == newer.lastPathComponent && prior.access != committed.access)
+    }
+    read.resume.signal()
+    await retry?.value
+    try #require(await reader.finishWrites())
+    let cold = LibraryStore(root: root, scope: .ordinary)
+    let result = try await cold.localFile(destination, permit: peer.permit())
+    let outgoing = try await cold.localFile(original, permit: peer.permit())
+    #expect(outgoing.history.windows[reader.session.id]?.passage.position == text)
+    #expect(result.access == prior.access)
+    #expect(result.bookmark == prior.bookmark && result.pathKey == prior.pathKey)
+    #expect(result.name == prior.name)
+    if peerChanged {
+        #expect(reader.display.fileName != relinked.lastPathComponent)
+        #expect(reader.rememberedDocument == original)
+        #expect(reader.problem == .savedAccessChanged && !reader.canRetry && reader.relinkTarget == nil)
+        await reader.reopenLocal(destination).value
+        #expect(reader.problem == nil && reader.display.fileName == newer.lastPathComponent)
+    } else {
+        #expect(reader.problem == nil && reader.rememberedDocument == destination)
+        #expect(reader.display.fileName == relinked.lastPathComponent)
+    }
+}
