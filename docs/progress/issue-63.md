@@ -2105,3 +2105,27 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · Driver profile evidence and archive exclusion
+
+The bookmark investigation identified an independent blind spot in the test contract. A temporary directory supplied through `TMPDIR` did not always contain the generated profile. The integration reproduced two deliberate leftovers with disposable empty profiles. The old check passed both, on normal success and expected assertion failure. This does not establish a leak in the normal driver or explain the earlier intermittent bookmark result.
+
+- `36f6cc9` reports the generated name and parent device and inode to the contract through a private inherited pipe. Only the exact entry is checked after exit, under a recognized temporary parent. No host directory inventory, profile selection or new JSON data. A stock binary with no observation failed the new check. Both deliberate leftovers were rejected. A disconnected observer without signal protection terminated a disposable mutation with signal 13 and left a directory. With protection the same test exited 0 with cleanup complete.
+- `4b34889` handles an omitted command in the harness. The first implementation reproduced an index error on this input. The public driver returns the existing invalid-input result and creates no profile. Both commits passed all 25 contracts and the completeness check separately. The independent edge controls and integration replay matched the stock bytes for eight normal and eight observed responses, checked five unique profiles, ten presence and malformed observation cases and seven invalid or non-pipe descriptors.
+- `1d710e7` adds the development-only marker to the archive exclusions. A disposable re-signed archive containing only the added fixture marker escaped the previous resource checks. The same mutation was then rejected. The prior clean local archive, ten archive checks including all scenario and restart worker mutations, three personal build checks and eight driver scenarios passed. The first combined command used a nonexistent personal test filename after archive success. The corrected command below ran the entire set. No Release launch, signing identity change or installation. A fresh archive is required on the final candidate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke linked-refresh linked-storage linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+python3 -B Tests/Driver/contract.py .build/debug/unbound-driver --complete
+python3 -B Tests/Checks/standard.py StandardChecks.test_complete_contract_rejects_empty_skipped_and_failed_runs
+release=.build/Unbound.xcarchive/Products/Applications/Unbound.app
+testApp=.build/DerivedData/Build/Products/UITest/Unbound.app
+python3 scripts/check-archive.py "$release"
+python3 -B Tests/Checks/archive.py "$release" "$testApp"
+python3 -B Tests/Checks/personal_build.py
+```
