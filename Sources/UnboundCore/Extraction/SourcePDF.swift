@@ -246,14 +246,14 @@ extension SourcePDF {
             return found
         }
         try checkAccess()
-        let unresolved = numbers.filter { !found.numbers.contains($0.range.location) }
+        let unresolved = numbers.filter { !found.numbers.contains($0.line.range.location) }
         let next = try alignedMargins(on: page, in: pdf, at: page.index + 1, header: nil, numbers: unresolved)
         return (found.header, found.numbers.union(next.numbers))
     }
 
     private func alignedMargins(
         on page: PositionedPage, in pdf: PDFDocument, at neighbor: Int, header: SourceLine?,
-        numbers: [SourceLine]
+        numbers: [(line: SourceLine, number: Int)]
     ) throws -> (header: Bool, numbers: Set<Int>) {
         guard let adjacent = pdf.page(at: neighbor) else { return (false, []) }
         let count = adjacent.numberOfCharacters
@@ -282,8 +282,10 @@ extension SourcePDF {
                 && abs(box.height - line.bounds.height) <= 1
         }
         let repeated = try header.map { try aligned($0, expected: $0.text) } ?? false
-        let offsets = try numbers.compactMap { line in
-            try aligned(line, expected: String(neighbor + 1)) ? line.range.location : nil
+        let offsets = try numbers.compactMap { line, number -> Int? in
+            let expected = number + (neighbor - page.index)
+            guard expected > 0, try aligned(line, expected: String(expected)) else { return nil }
+            return line.range.location
         }
         return (repeated, Set(offsets))
     }

@@ -95,21 +95,24 @@ extension PositionedPage {
     }
 
     // Only inspect a neighbor for a page number that could join the text.
-    var wrappingNumbers: [SourceLine] {
+    var wrappingNumbers: [(line: SourceLine, number: Int)] {
         guard lines.count > 1 else { return [] }
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
         return [0, lines.count - 1].compactMap { i in
             let line = lines[i]
-            guard line.text == String(index + 1) else { return nil }
+            // A cover can shift printed numbering away from the PDF's page indices.
+            guard line.text.utf8.count <= 5, let number = Int(line.text),
+                number > 0, String(number) == line.text
+            else { return nil }
             if i == 0, line.bounds.midY > bounds.maxY - bounds.height * 0.09,
                 line.canWrap(to: lines[1], normal: largestSize)
             {
-                return line
+                return (line, number)
             }
             if i > 0, line.bounds.midY < bounds.minY + bounds.height * 0.09,
                 lines[i - 1].canWrap(to: line, normal: largestSize)
             {
-                return line
+                return (line, number)
             }
             return nil
         }
@@ -124,7 +127,9 @@ extension PositionedPage {
         let body = lines.enumerated().compactMap { i, line -> SourceLine? in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
-            let pageNumber = (top || bottom) && line.text == String(index + 1)
+            let pageNumber =
+                (top || bottom)
+                && (line.text == String(index + 1) || numberedOffsets.contains(line.range.location))
             guard (hasRunningHeader && i == 0) || pageNumber else { return line }
             // Repeated checklists still need the first step as context for the next one.
             if line.startsListItem { return line }
