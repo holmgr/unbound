@@ -59,7 +59,9 @@ final class WindowContent {
     let source: SourcePDF
     let bytes: Data
     let local: LocalSource?
-    var localLibrary: LibraryStore?
+    // Keep only the identity of the installed grant, never a second bookmark.
+    var localGrant: (store: LibraryStore, generation: UUID)?
+    var localLibrary: LibraryStore? { localGrant?.store }
     var linkedLibrary: LibraryStore?
     // A round trip to the same anchor is still navigation. Count only
     // accepted changes, never an attempted jump or a redraw.

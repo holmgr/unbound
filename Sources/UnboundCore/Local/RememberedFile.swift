@@ -124,12 +124,13 @@ extension LibraryStore {
     func remember(
         _ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool,
         receipt: RegistrationReceipt
-    ) throws {
+    ) throws -> UUID {
         let committed = {
             receipt.confirm()
             self.checkpoint(.committedFileRegistration)
         }
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
+        return try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) {
+            db in
             let key = StoredFile.key(for: source.url)
             for id in try db.ids(.local) {
                 guard id != edit.document, try db.local(id).pathKey != key else {
@@ -143,6 +144,7 @@ extension LibraryStore {
             record.history.record(edit, allowText: allowText)
             try db.follow(edit)
             try db.save(record)
+            return record.access
         }
     }
 
@@ -232,15 +234,20 @@ extension WindowSession {
     @discardableResult
     package func reopenLocal(
         _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool,
-        expecting access: UUID?
+        expecting access: UUID?, identified: @MainActor (UUID) -> Void = { _ in }
     ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = restoring ? id : nil
+        let saved = try await duringOpen(ticket) { try await store.localFile(document, permit: grant) }
+        try validate(grant)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        if let access, saved.access != access { throw ReadingError.stale }
+        // A missing file still identifies the grant the reader may want to replace.
+        identified(saved.access)
         let request = try await duringOpen(ticket) {
-            let saved = try await store.localFile(document, permit: grant)
-            if let access, saved.access != access { throw ReadingError.stale }
             let snapshot = try await files.read(bookmark: saved.bookmark, permit: grant)
             return try saved.opening(snapshot, in: store, restoring: window)
         }

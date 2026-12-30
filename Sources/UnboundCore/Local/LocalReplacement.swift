@@ -12,6 +12,11 @@ public struct LocalReplacement: Identifiable, Sendable {
     let basis: Basis
     public var document: UUID { context.document }
 
+    package var savedLocation: (restoring: Bool, generation: UUID)? {
+        guard case .saved(_, let restoring, _) = basis, let access else { return nil }
+        return (restoring, access.generation)
+    }
+
     package func matches(_ other: Self) -> Bool {
         guard case .displayed(let opening) = basis, case .displayed(opening) = other.basis else {
             return false

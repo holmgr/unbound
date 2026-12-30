@@ -33,14 +33,13 @@ extension WindowSession {
         restoring: Bool = false
     ) async throws -> ReadingSnapshot {
         try await relinkLocal(
-            document, to: file, in: store, using: files, restoring: restoring, expecting: nil,
-            identified: { _ in })
+            document, to: file, in: store, using: files, restoring: restoring, expecting: nil)
     }
 
     @discardableResult
     package func relinkLocal(
         _ document: UUID, to file: URL, in store: LibraryStore, using files: LocalFiles,
-        restoring: Bool, expecting access: UUID?, identified: @MainActor (UUID) -> Void
+        restoring: Bool, expecting access: UUID?
     ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(store.scope)
@@ -51,9 +50,6 @@ extension WindowSession {
         try requirePending(ticket)
         try Task.checkCancellation()
         if let access, record.access != access { throw ReadingError.stale }
-        // A failed save can send this selection back through Try Again.
-        // Preserve the grant the reader chose to replace before reading.
-        identified(record.access)
         let request = try await duringOpen(ticket) {
             let snapshot = try await files.read(file, permit: grant)
             var request = try record.opening(snapshot, in: store, restoring: window)

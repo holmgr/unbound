@@ -708,27 +708,32 @@ public final class ReaderWindow: ReadingSurface {
         return open(.accepting(savedOffer, from: retrySource, resolution: resolution))
     }
 
-    public var relinkTarget: UUID? {
-        if let savedOffer { return savedOffer.document }
-        if case .remembered(let id, _, _) = retrySource, problem != nil, !blockedOnSave {
-            return id
+    // A selected copy may replace only the access that led to this recovery.
+    // Never adopt a peer's newer grant while the picker is open or on correction.
+    private var locateRequest: (document: UUID, restoring: Bool, generation: UUID)? {
+        guard session.canPresentMetadata else { return nil }
+        if let savedOffer, let location = savedOffer.savedLocation {
+            return (savedOffer.document, location.restoring, location.generation)
         }
-        guard problem == nil, changes.notice == .moved || changes.notice == .removed else { return nil }
-        return display.progress.document
+        if case .remembered(let id, let restoring, let access) = retrySource,
+            let generation = access.generation, problem != nil, !blockedOnSave
+        {
+            return (id, restoring, generation)
+        }
+        guard problem == nil, changes.notice == .moved || changes.notice == .removed,
+            let document = display.progress.document, let generation = session.installedFileGeneration
+        else { return nil }
+        return (document, true, generation)
     }
+
+    public var relinkTarget: UUID? { locateRequest?.document }
 
     @discardableResult
     public func relink(_ document: UUID, to file: URL) -> Task<Void, Never>? {
-        guard document == relinkTarget else { return nil }
-        // A direct selection reviews the Library edition even in a window
-        // that previously read an older copy. Keep that choice on correction.
-        let restoring =
-            switch retrySource {
-            case .remembered(_, let restoring, _): restoring
-            case .file: false
-            default: true
-            }
-        return open(.remembered(document, restoring: restoring, access: .locate(file)))
+        guard let target = locateRequest, target.document == document else { return nil }
+        return open(
+            .remembered(
+                document, restoring: target.restoring, access: .locate(file, expecting: target.generation)))
     }
 
     @discardableResult

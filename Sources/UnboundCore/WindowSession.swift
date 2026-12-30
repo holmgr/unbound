@@ -222,18 +222,22 @@ public final class WindowSession {
         defer { if registering?.opening == opening { registering = nil } }
         // The post-commit grant check may fail after an overlapping lock.
         defer { request.receipt.deliverIfCommitted(in: store) }
-        try await store.remember(
+        let generation = try await store.remember(
             file, bookmark: bookmark, edit: edit, allowText: request.allowText, receipt: request.receipt)
         try validate(edit.permit)
-        try attachLibrary(store, to: opening)
+        try attachLibrary(store, generation: generation, to: opening)
         progress?.registered(edit)
         store.changes.retainedLocal(edit.document, in: store, from: edit.permit)
     }
 
-    private func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
+    private func attachLibrary(_ store: LibraryStore, generation: UUID, to opening: UUID) throws {
         try requireOpening(opening)
         guard let content, content.local != nil, content.localLibrary == nil else { throw ReadingError.stale }
-        content.localLibrary = store
+        content.localGrant = (store, generation)
+    }
+
+    package var installedFileGeneration: UUID? {
+        canPresentMetadata ? content?.localGrant?.generation : nil
     }
 
     func localOpening() throws -> (id: UUID, file: LocalSource, library: LibraryStore?) {
@@ -433,14 +437,16 @@ public final class WindowSession {
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
         }
+        var localGrant: (store: LibraryStore, generation: UUID)?
         if let access = request.remembered, let local = request.local {
-            try await installFile(
+            let generation = try await installFile(
                 request, access: access, digest: local.digest, reading: &reading, grant: grant, ticket: ticket
             )
+            localGrant = (access.store, generation)
         }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
         linkedLease = lease
-        content?.localLibrary = request.remembered?.store
+        content?.localGrant = localGrant
         content?.linkedLibrary = library
         library?.changes.watch(self)
         surfaces.clear()
@@ -451,7 +457,7 @@ public final class WindowSession {
     private func installFile(
         _ request: OpenPDF, access: LocalAccess, digest: Data, reading: inout ReadingSnapshot,
         grant: SessionPermit, ticket: OpenTicket
-    ) async throws {
+    ) async throws -> UUID {
         committingRevision = true
         access.store.changes.watch(self)
         installingLocal = (reading.document, access.store)
@@ -476,7 +482,7 @@ public final class WindowSession {
             var committed = true
             var renewedAccess: UUID?
             if let change = request.localChange {
-                try await access.store.acceptFile(change, request: request, edit: edit)
+                renewedAccess = try await access.store.acceptFile(change, request: request, edit: edit)
             } else {
                 guard let fileResume else { throw ReadingError.stale }
                 do {
@@ -494,7 +500,7 @@ public final class WindowSession {
             }
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
-            guard fileResume != nil else { return }
+            if fileResume == nil, let renewedAccess { return renewedAccess }
             try await finishOutgoingPositions(
                 grant: grant, ticket: ticket, committed: committed, renewedAccess: renewedAccess)
             if let current = content?.reading, current.document == reading.document,
@@ -505,7 +511,7 @@ public final class WindowSession {
                 reading.mode = current.mode
                 reading.style = current.style
             }
-            if committed { return }
+            if committed { return renewedAccess ?? access.generation }
             try requireFileResumeRetry()
         }
     }

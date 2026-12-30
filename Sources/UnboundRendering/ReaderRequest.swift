@@ -42,7 +42,14 @@ enum ReaderRequest {
     enum LinkAccess { case restore, selected, reconnect }
     enum FileAccess {
         case saved(expecting: UUID?)
-        case locate(URL, expecting: UUID? = nil)
+        case locate(URL, expecting: UUID)
+
+        var generation: UUID? {
+            switch self {
+            case .saved(let generation): generation
+            case .locate(_, let generation): generation
+            }
+        }
     }
 
     case file(URL, reviewed: UUID? = nil)
@@ -145,14 +152,13 @@ enum ReaderRequest {
             switch access {
             case .locate(let file, let expected):
                 try await session.relinkLocal(
-                    id, to: file, in: store, using: files, restoring: restoring, expecting: expected
-                ) { access in
-                    identified(
-                        .remembered(id, restoring: restoring, access: .locate(file, expecting: access)))
-                }
+                    id, to: file, in: store, using: files, restoring: restoring, expecting: expected)
             case .saved(let expected):
                 try await session.reopenLocal(
-                    id, from: store, using: files, restoring: restoring, expecting: expected)
+                    id, from: store, using: files, restoring: restoring, expecting: expected
+                ) { access in
+                    identified(.remembered(id, restoring: restoring, access: .saved(expecting: access)))
+                }
             }
             return .displayed(.remembered)
         }
