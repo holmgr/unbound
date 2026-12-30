@@ -322,19 +322,29 @@ final class SnapshotPDFView: PDFView {
         with printInfo: NSPrintInfo, autoRotate doRotate: Bool, pageScaling scale: PDFPrintScalingMode
     ) {}
 
+    private func canCopy() -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, let opening, let owner,
+            owner.installedOpening == opening, let snapshot = try? owner.perform(.copy)
+        else { return false }
+        return snapshot.revision == revision
+    }
+
+    func textForCopy() -> String? {
+        guard canCopy(), let value = currentSelection?.string, !value.isEmpty,
+            !isHiddenOrHasHiddenAncestor, presentedReading != nil
+        else { return nil }
+        return value
+    }
+
     override func copy(_ sender: Any?) {
-        guard let owner, let revision, let snapshot = try? owner.perform(.copy),
-            snapshot.revision == revision,
-            let value = currentSelection?.string, !value.isEmpty
-        else { return }
+        guard let value = textForCopy() else { return }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(value, forType: .string)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let owner, let revision, let snapshot = try? owner.perform(.copy), snapshot.revision == revision
-        else { return nil }
+        guard canCopy() else { return nil }
         let menu = NSMenu()
         menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "c")
         return menu

@@ -276,9 +276,16 @@ final class PassageView: NSTextView {
         owner?.scope == .ordinary && canPresent && presentation?.allowsCopy == true ? [.string] : []
     }
 
+    func textForCopy() -> String? {
+        guard canPerform(.copy) else { return nil }
+        let range = layoutSelection
+        guard range.length > 0 else { return nil }
+        let selection = (string as NSString).substring(with: range)
+        return canPresent ? selection : nil
+    }
+
     override func copy(_ sender: Any?) {
-        guard canPerform(.copy), selectedRange().length > 0 else { return }
-        let selection = (string as NSString).substring(with: selectedRange())
+        guard let selection = textForCopy() else { return }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(selection, forType: .string)

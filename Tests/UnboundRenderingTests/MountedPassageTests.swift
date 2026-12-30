@@ -275,3 +275,68 @@ private func observingMountedOriginalCannotLockDuringLayout(_ observation: Origi
     #expect(book.protection?.state == .locked())
     #expect(reader.pdf.document == nil && reader.pageIndex == nil)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func aCoveredDocumentDoesNotOfferItsCopyCommand(scope: Protection, original: Bool) async throws {
+    let book = MountedPassage(scope)
+    defer { book.close() }
+    let surface: NSView
+    let target: NSView
+    if original {
+        let reader = try await book.openOriginal()
+        surface = reader
+        target = reader.pdf
+    } else {
+        let reader = try await book.open()
+        surface = reader
+        target = reader.text
+    }
+    let event = try #require(
+        NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: book.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+            pressure: 1))
+    try #require(target.menu(for: event)?.items.first?.action == #selector(NSText.copy(_:)))
+    surface.isHidden = true
+    #expect(target.menu(for: event) == nil)
+    surface.isHidden = false
+    #expect(target.menu(for: event)?.items.first?.action == #selector(NSText.copy(_:)))
+    book.session.close()
+    #expect(target.menu(for: event) == nil)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func preparingCopyRequiresTheVisibleSelectionThroughTheEndOfTheRead(original: Bool) async throws {
+    let clock = ReviewReadClock()
+    let book = MountedPassage(sampling: clock)
+    defer { book.close() }
+    let surface: NSView
+    let selection: @MainActor () -> String?
+    if original {
+        let reader = try await book.openOriginal()
+        surface = reader
+        selection = { reader.pdf.textForCopy() }
+    } else {
+        let reader = try await book.open()
+        surface = reader
+        selection = { reader.text.textForCopy() }
+    }
+    surface.isHidden = true
+    let covered = selection() == nil
+    #expect(covered)
+    surface.isHidden = false
+    let grant = try book.session.permit()
+    let start = clock.count
+    let matches = selection() == "the two readings"
+    let samples = clock.count - start
+    try #require(matches && samples > 0)
+
+    // Exercise preparation only. A test must never write the system clipboard.
+    clock.expire(on: samples)
+    let withheld = selection() == nil
+    #expect(withheld)
+    #expect((try? grant.check()) == nil)
+    book.protection?.lock()
+    let afterLock = selection() == nil
+    #expect(afterLock)
+}
