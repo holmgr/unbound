@@ -79,11 +79,19 @@ extension WindowSession {
         try require(offer.context)
         guard snapshot.source.digest == offer.digest else { throw ReadingError.stale }
         let mapped = try await duringOpen(ticket) {
-            try await self.mapRevision(
+            let result = try await self.mapRevision(
                 previous, in: snapshot.bytes, context: offer.context, resolution: resolution, prior: nil)
+            // A question skips the accepting transaction. A peer can move
+            // the file during mapping without changing this window's passage.
+            if case .needsChoice = result, let access = offer.access {
+                let latest = try await access.store.localFile(offer.document, permit: offer.context.permit)
+                guard latest.access == access.generation else { throw ReadingError.stale }
+            }
+            return result
         }
         try requirePending(ticket)
         try require(offer.context)
+        try Task.checkCancellation()
         switch mapped {
         case .needsChoice(let result): return .needsChoice(result)
         case .position(let position):

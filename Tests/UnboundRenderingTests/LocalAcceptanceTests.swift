@@ -238,3 +238,53 @@ private enum NewReadingInput: CaseIterable {
     let reading = try #require(restored.display.reading)
     #expect(reading.anchor == chosen.anchor && reading.mode == chosen.mode && reading.style == chosen.style)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false])
+@MainActor private func anActiveQuestionRequiresTheSameFileGrantAfterMapping(
+    scope: Protection, relink: Bool
+) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let old = fixture.original
+    let peer = WindowSession(scope: scope, authenticator: fixture.owner)
+    defer { peer.close() }
+    if scope == .protected { try await peer.unlock() }
+    let files = LocalFiles()
+    try await peer.reopenLocal(old.document, from: fixture.store, using: files)
+    let copy = fixture.directory.appending(component: "Moved.pdf")
+    try FileManager.default.copyItem(at: fixture.file, to: copy)
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    try await #require(reader.changes.check()).value
+    let hold = BlockedDocument(fixture.file)
+    NSFileCoordinator.addFilePresenter(hold)
+    defer {
+        hold.releaseRead()
+        NSFileCoordinator.removeFilePresenter(hold)
+    }
+    let opening = try #require(reader.acceptChange())
+    try await hold.waitForRead()
+    if relink {
+        try await peer.relinkLocal(old.document, to: copy, in: fixture.store, using: files)
+    } else {
+        try await peer.showPage(2)
+        try await fixture.store.save(peer.captureProgress(.focusedNavigation))
+    }
+    let before = try await fixture.fresh.localFile(old.document, permit: peer.permit())
+    try #require((before.access != fixture.initial.access) == relink)
+    hold.releaseRead()
+    await opening.value
+    #expect(reader.display.reading?.revision == old.revision && reader.display.reading?.anchor == old.anchor)
+    if relink {
+        if case .choose = reader.changes.notice { Issue.record("Offered matches for a replaced file grant") }
+    } else {
+        guard case .choose(.ambiguous(let points)) = reader.changes.notice else {
+            Issue.record("A peer page turn withdrew the active window’s question")
+            return
+        }
+        #expect(points.contains(old.anchor))
+    }
+    let latest = try await fixture.fresh.localFile(old.document, permit: peer.permit())
+    #expect(latest.access == before.access && latest.current == before.current)
+    #expect(latest.history.focused[latest.current]?.order == before.history.focused[before.current]?.order)
+}
