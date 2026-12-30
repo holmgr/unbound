@@ -111,6 +111,23 @@ public actor SourcePDF {
         try permit.check()
     }
 
+    /// Compare a fresh response against a still-authorized view without
+    /// exporting that view's bytes or keeping a fingerprint after withdrawal.
+    func matches(_ incoming: Data, requestedBy requester: SessionPermit) throws -> Bool {
+        try checkAccess()
+        guard bytes.count == incoming.count else { return false }
+        for offset in stride(from: 0, to: bytes.count, by: BodyStream.chunkSize) {
+            try requester.check()
+            try checkAccess()
+            guard
+                bytes.dropFirst(offset).prefix(BodyStream.chunkSize)
+                    == incoming.dropFirst(offset).prefix(BodyStream.chunkSize)
+            else { return false }
+        }
+        try checkAccess()
+        return true
+    }
+
     private func document() throws -> PDFDocument {
         try checkAccess()
         if let opened { return opened }

@@ -15,6 +15,7 @@ struct RefreshAttempt: Sendable {
     let publisher: UUID
     let response: Representation
     let mayValidate: Bool
+    var withdrawn: Set<UUID> = []
     func conditions(for destination: PublisherURL) -> [String: String] {
         mayValidate ? response.conditions(for: destination) : [:]
     }
@@ -106,7 +107,11 @@ extension LibraryStore {
             let current = try record.revision(record.publisher)
             let attempt = RefreshAttempt(
                 permit: permit, document: id, source: record.source, publisher: current.id,
-                response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
+                response: current.response, mayValidate: record.onlineChange == nil && current.body != nil,
+                withdrawn: Set(
+                    record.revisions.values.compactMap {
+                        $0.response.policy.allowsStorage ? nil : $0.id
+                    }))
             if let previous = record.policyReservation { db.retirePolicies.insert(previous) }
             reserving = true
             try db.policies.reserve(attempt.id)

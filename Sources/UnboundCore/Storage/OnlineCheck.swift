@@ -19,9 +19,12 @@ extension LibraryStore {
             hash.update(data: bytes[start..<end])
             start = end
         }
+        let displayed =
+            attempt.withdrawn.isEmpty
+            ? [] : try await changes.displayedMatches(attempt, bytes: bytes, in: self)
         return try finishRestricted(
             attempt, verified: response.policy.verifiedAt,
-            match: .bytes(response.effective, Data(hash.finalize()), bytes.count))
+            match: .bytes(response.effective, Data(hash.finalize()), bytes.count), displayed: displayed)
     }
 
     enum RestrictedMatch {
@@ -42,7 +45,9 @@ extension LibraryStore {
 
     /// Commit the denial, delete quotes and detach each matching body atomically.
     /// A crash or failed unlink then leaves an unreachable object for authenticated recovery.
-    func finishRestricted(_ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch) throws
+    func finishRestricted(
+        _ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch, displayed: Set<UUID> = []
+    ) throws
         -> RefreshResult
     {
         var orphans = Set<UUID>()
@@ -81,6 +86,14 @@ extension LibraryStore {
             let matches = try match.revisions(in: record, current: current)
             let ids = matches.map(\.id)
             orphans = try record.withdraw(ids, verified: verified, generation: attempt.id, scope: scope)
+            // A live match can suppress a duplicate offer. It cannot confer
+            // reuse, advance verification or change the publisher pointer.
+            if record.onlineChange != nil, !displayed.isEmpty {
+                let live = displayed.filter { record.revisions[$0]?.response.policy.allowsStorage == false }
+                if !live.isEmpty {
+                    record.onlineMatches = ids + live.sorted { $0.uuidString < $1.uuidString }
+                }
+            }
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }
                 changes.restrictReuse(of: ids, in: record)

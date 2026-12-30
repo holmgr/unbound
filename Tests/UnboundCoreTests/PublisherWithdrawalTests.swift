@@ -322,6 +322,21 @@ func withdrawnOnlineEditionIsAnUpdateOnlyForTheOtherReader(scope: Protection, ro
     #expect(try await same.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
     #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == true)
 
+    // A peer fetches the same edition again after the first withdrawal
+    // removed its receipt. Only the displayed copy can establish identity.
+    let repeatView = try await p.store.prepareRefresh(id, permit: other.permit())
+    defer { repeatView.activity.finish() }
+    let identical = try same.originalBytes(for: visible.revision)
+    _ = try await p.store.finishOnlineCheck(repeatView, response: response, bytes: identical)
+    await link.inspect()?.value
+    await alternate.inspect()?.value
+    #expect(link.item?.hasOnlineUpdate == false && link.onlineUpdate == nil)
+    #expect(alternate.item?.hasOnlineUpdate == true && alternate.onlineUpdate != nil)
+    let repeated = try #require(try await same.reviewOnlineUpdate(id, in: cold))
+    await #expect(throws: ReadingError.stale) { try await same.later(repeated) }
+    #expect(try await same.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
+    #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
+
     // A different response at exactly the same instant still belongs to both readers.
     let next = try await p.store.prepareRefresh(id, permit: p.permit)
     defer { next.activity.finish() }
@@ -333,6 +348,55 @@ func withdrawnOnlineEditionIsAnUpdateOnlyForTheOtherReader(scope: Protection, ro
     #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
     #expect(try !MarkerCheck(marker).detectsFiles(in: p.space.root))
     #expect(server.requests.isEmpty)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func repeatedWithdrawalRequiresALiveReadingInTheSameStore(scope: Protection, otherStore: Bool) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let bytes = try p.reader.originalBytes(for: p.first.revision)
+    let response = try p.dates.response("no-store")
+    let first = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { first.activity.finish() }
+    _ = try await p.store.finishOnlineCheck(first, response: response, bytes: bytes)
+    if !otherStore {
+        if scope == .protected { p.reader.lock() } else { p.reader.close() }
+    }
+    let store = otherStore ? LibraryStore(root: p.space.root, scope: scope) : p.store
+    let next = try await store.prepareRefresh(id, permit: p.permit)
+    defer { next.activity.finish() }
+    _ = try await store.finishOnlineCheck(next, response: response, bytes: bytes)
+    let after = try await store.storedLink(id, permit: p.permit)
+    #expect(after.onlineMatches == nil && after.onlineChange != nil)
+    let revision = try after.revision(p.first.revision)
+    #expect(revision.body == nil && revision.detached == nil && revision.title == nil)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func anInterruptedDisplayComparisonCannotIdentifyWithdrawnBytes(scope: Protection) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let bytes = try p.reader.originalBytes(for: p.first.revision)
+    let first = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { first.activity.finish() }
+    _ = try await p.store.finishOnlineCheck(first, response: p.dates.response("no-store"), bytes: bytes)
+    let next = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { next.activity.finish() }
+    let before = try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store)
+    try #require(before == [p.first.revision])
+    let compare: Task<Set<UUID>, any Error>
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        compare = Task { try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store) }
+        await Task {
+            if scope == .protected { p.reader.lock() } else { p.reader.close() }
+        }.value
+    }
+    #expect(try await compare.value.isEmpty)
+    #expect(try p.manager.permit() === p.permit)
 }
 
 @Test(.libraryFixture) @MainActor

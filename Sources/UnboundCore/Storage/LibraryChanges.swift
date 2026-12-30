@@ -237,6 +237,21 @@ extension ListingLifetime: ReadingSurface {
         sessions.add(session)
     }
 
+    func displayedMatches(_ attempt: RefreshAttempt, bytes: Data, in store: LibraryStore) async throws
+        -> Set<UUID>
+    {
+        var matches = Set<UUID>()
+        for session in sessions.allObjects {
+            try Task.checkCancellation()
+            try attempt.permit.require(store.scope)
+            if let id = await session.matchingDisplay(attempt, bytes: bytes, in: store, excluding: matches) {
+                matches.insert(id)
+                if matches == attempt.withdrawn { break }
+            }
+        }
+        return matches
+    }
+
     // Check and reserve in a single turn on the same actor that captures
     // edits. No window can start saving a page or bookmark in the gap.
     func beginLocalRemoval(_ document: UUID, in store: LibraryStore) throws {
