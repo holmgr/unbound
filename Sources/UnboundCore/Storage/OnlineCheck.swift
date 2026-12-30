@@ -33,9 +33,9 @@ extension LibraryStore {
             case .validator:
                 return try record.copiesValidated(with: current)
             case .bytes(let target, let digest, let count):
-                let matches = try record.matchingBodies(at: target, digest: digest, byteCount: count)
-                if matches.isEmpty && !current.response.policy.allowsStorage { return [current] }
-                return matches
+                // A withdrawn copy no longer has a retained digest. An
+                // unmatched 200 verifies the publisher, not that older copy.
+                return try record.matchingBodies(at: target, digest: digest, byteCount: count)
             }
         }
     }
