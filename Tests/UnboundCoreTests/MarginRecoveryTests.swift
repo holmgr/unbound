@@ -1,0 +1,105 @@
+import Foundation
+import Testing
+
+@testable import UnboundCore
+@testable import UnboundFixtures
+
+private let secondStep = "2. Record the water level at noon."
+private let north = "1. Open the north valve."
+private let south = "1. Open the south valve."
+private let savedStep = SourcePosition(page: 0, offset: north.utf16.count + 1)
+
+private func checklist(_ step: String, _ following: String = secondStep) -> ProofPage {
+    var page = ProofPage()
+    page.line(step, y: 750, size: 10)
+    page.line(following, y: 680, size: 10)
+    return page
+}
+
+private let bothValves = SyntheticPDF.render([checklist(north), checklist(south)])
+private let onlySouth = SyntheticPDF.render([checklist(south, "2. Test the alarm."), checklist(south)])
+
+@Test(arguments: [south, "1) Open the south valve.", "- Open the south valve."]) @MainActor
+func repeatedListItemsKeepTheirSourcePositionsAndContradictoryContext(first: String) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let original = SourcePDF(data: bothValves, permit: permit)
+    let saved = try await original.readingPage(at: 0).passage(at: savedStep)
+    try #require(saved.quote == secondStep && saved.section == nil)
+    try #require(try await original.resolve(saved) == .exact(savedStep))
+
+    let pages = [checklist(first, "2. Test the alarm."), checklist(first)]
+    let updated = SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    let page = try await updated.readingPage(at: 1)
+    #expect(page.blocks.map(\.text) == [first, secondStep])
+    #expect(page.blocks.map(\.kind) == [.listItem, .listItem])
+    #expect(page.blocks.first?.id == SourcePosition(page: 1, offset: 0))
+    #expect(page.warning == nil && page.hasCompleteText)
+    #expect(try await updated.resolve(saved) == .missing(section: nil))
+    let single = SourcePDF(data: SyntheticPDF.render([checklist(first)]), permit: permit)
+    let retained = try await single.readingPage(at: 0).passage(at: SourcePosition(page: 0, offset: 0))
+    #expect(try await updated.resolve(retained) == .exact(SourcePosition(page: 1, offset: 0)))
+}
+
+@Test(.libraryFixture) @MainActor
+func aRepeatedChecklistCannotRedirectLocalProgressOrAnOldBookmark() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Checklists.pdf")
+    try bothValves.write(to: file)
+    let files = LocalFiles()
+    let store = LibraryStore(root: space.root, scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let original = try await owner.openFile(file, using: files)
+    try await owner.showPage(0, at: savedStep)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    let saved = try await owner.addBookmark(in: store)
+    try replaceFile(file, contents: onlySouth)
+    let offer = try #require(try await owner.replacement(using: files))
+    let result = try await owner.acceptReplacement(offer, using: files)
+    #expect(try owner.perform(.read).anchor == savedStep)
+    #expect(try await store.localFile(document, permit: owner.permit()).current == original.revision)
+    try #require(result == .needsChoice(.missing(section: nil)))
+
+    try await owner.acceptReplacement(offer, using: files, resolution: .beginning)
+    let start = SourcePosition(page: 0, offset: 0)
+    let mark = try #require(try await owner.bookmarks(in: store).first)
+    try #require(mark.id == saved.id && !mark.isCurrentVersion && mark.position == savedStep)
+    #expect(try await owner.visit(mark, in: store) == .needsChoice(.missing(section: nil)))
+    #expect(try owner.perform(.read).anchor == start)
+    #expect(try await owner.bookmarks(in: store).first?.position == savedStep)
+    #expect(try Data(contentsOf: file) == onlySouth)
+}
+
+@Test(.libraryFixture) @MainActor
+func aRepeatedChecklistRequiresAChoiceBeforeChangingTheLinkedDefault() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let link = try await store.startLink(
+        PublisherURL("https://manuals.example.com/checklist"), response: dates.response("public"),
+        permit: permit)
+    try await store.append(bothValves, to: link.ticket)
+    let original = try await store.finishLink(link).item
+    try await owner.openSaved(original.id, from: store)
+    try await owner.showPage(0, at: savedStep)
+    let attempt = try await store.prepareRefresh(original.id, permit: permit)
+    let transfer = try await store.startResponse(attempt, response: dates.response("public", etag: "\"b\""))
+    try await store.append(onlySouth, to: transfer.ticket)
+    _ = try await store.finishResponse(transfer)
+    let update = try #require(try await owner.revisionChoices(in: store).first)
+    try await owner.later(update, in: store)
+    let result = try await owner.activate(update, in: store)
+    #expect(try owner.perform(.read).anchor == savedStep)
+    #expect(try await store.item(original.id, permit: permit).revision == original.revision)
+    try #require(result == .needsChoice(.missing(section: nil)))
+    #expect(try await owner.activate(update, in: store, resolution: .beginning) == .displayed(update.id))
+    #expect(try owner.perform(.read).anchor == SourcePosition(page: 0, offset: 0))
+    #expect(try await store.item(original.id, permit: permit).revision == update.id)
+}

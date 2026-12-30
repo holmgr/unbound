@@ -102,6 +102,8 @@ extension PositionedPage {
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
             let pageNumber = (top || bottom) && line.text == String(index + 1)
             guard (hasRunningHeader && i == 0) || pageNumber else { return line }
+            // Repeated checklists still need the first step as context for the next one.
+            if line.startsListItem { return line }
             // A suppressed fragment alone cannot reveal a quote that spans the line break.
             if i > 0, lines[i - 1].canWrap(to: line, normal: largestSize) { return line }
             if i + 1 < lines.count, line.canWrap(to: lines[i + 1], normal: largestSize) { return line }
@@ -147,6 +149,10 @@ extension SourceLine {
         max(1, styles.first?.size ?? bounds.height)
     }
 
+    fileprivate var startsListItem: Bool {
+        text.prefix(10).range(of: #"^(?:[•‣–*-]|[0-9]{1,5}[.)])\s"#, options: .regularExpression) != nil
+    }
+
     fileprivate func canWrap(to next: SourceLine, normal: Double) -> Bool {
         let descent = bounds.midY - next.bounds.midY
         guard descent > 0, descent < 1.8 * size else { return false }
@@ -157,9 +163,7 @@ extension SourceLine {
         if styles.first?.isCode == true { return .code }
         if size >= normal * 1.6 { return .title }
         if size >= normal * 1.2 && styles.first?.isBold == true { return .heading }
-        if text.prefix(10).range(of: #"^(?:[•‣–*-]|[0-9]{1,5}[.)])\s"#, options: .regularExpression) != nil {
-            return .listItem
-        }
+        if startsListItem { return .listItem }
         return .body
     }
 }
