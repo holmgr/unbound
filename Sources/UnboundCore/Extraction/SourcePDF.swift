@@ -112,18 +112,30 @@ public actor SourcePDF {
         try permit.check()
     }
 
+    struct Candidate: Sendable {
+        let revision: UUID
+        let byteCount: Int
+        let digest: Data
+    }
+
     enum Comparison: Sendable {
         case response(Data)
-        case stored(count: Int, digest: Data)
+        case stored([Candidate])
+    }
+
+    enum Match: Sendable {
+        case response
+        case stored(Set<UUID>)
     }
 
     /// Compare against a still-authorized view without exporting its bytes
     /// or keeping a fingerprint after withdrawal.
-    func matches(_ incoming: Comparison, requestedBy requester: SessionPermit) throws -> Bool {
+    func match(_ incoming: Comparison, requestedBy requester: SessionPermit) throws -> Match? {
         try checkAccess()
         switch incoming {
-        case .response(let data): guard bytes.count == data.count else { return false }
-        case .stored(let count, _): guard bytes.count == count else { return false }
+        case .response(let data): guard bytes.count == data.count else { return nil }
+        case .stored(let candidates):
+            guard candidates.contains(where: { $0.byteCount == bytes.count }) else { return nil }
         }
         var hash = SHA256()
         for offset in stride(from: 0, to: bytes.count, by: BodyStream.chunkSize) {
@@ -132,14 +144,18 @@ public actor SourcePDF {
             let chunk = bytes.dropFirst(offset).prefix(BodyStream.chunkSize)
             switch incoming {
             case .response(let data):
-                guard chunk == data.dropFirst(offset).prefix(BodyStream.chunkSize) else { return false }
+                guard chunk == data.dropFirst(offset).prefix(BodyStream.chunkSize) else { return nil }
             case .stored: hash.update(data: chunk)
             }
         }
         try requester.check()
         try checkAccess()
-        if case .stored(_, let digest) = incoming { return Data(hash.finalize()) == digest }
-        return true
+        guard case .stored(let candidates) = incoming else { return .response }
+        let digest = Data(hash.finalize())
+        let copies = candidates.compactMap { candidate in
+            candidate.byteCount == bytes.count && candidate.digest == digest ? candidate.revision : nil
+        }
+        return copies.isEmpty ? nil : .stored(Set(copies))
     }
 
     private func document() throws -> PDFDocument {

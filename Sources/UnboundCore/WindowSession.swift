@@ -666,10 +666,10 @@ public final class WindowSession {
             content?.reading.document == attempt.document, let revision = content?.reading.revision,
             attempt.withdrawn.contains(revision),
             let source = content?.source, canPresentMetadata,
-            (try? await source.matches(comparison, requestedBy: attempt.permit)) == true,
+            let match = try? await source.match(comparison, requestedBy: attempt.permit),
             content?.source === source, let linkedLease, let current
         else { return nil }
-        return try? DisplayMatch(revision: revision, lease: linkedLease, permit: current)
+        return try? DisplayMatch(revision: revision, lease: linkedLease, permit: current, match: match)
     }
 
     public func originalBytes(for revision: UUID) throws(ReadingError) -> Data {

@@ -8,6 +8,12 @@ struct DetachedIdentity: Codable, Sendable {
 }
 
 extension StoredRevision {
+    var storedIdentity: DetachedIdentity? {
+        guard response.policy.allowsStorage else { return nil }
+        if let body { return DetachedIdentity(digest: body.digest, byteCount: body.byteCount) }
+        return detached
+    }
+
     mutating func detachDownload() {
         if let body, response.policy.allowsStorage {
             detached = DetachedIdentity(digest: body.digest, byteCount: body.byteCount)

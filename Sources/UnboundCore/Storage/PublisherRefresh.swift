@@ -16,7 +16,15 @@ struct RefreshAttempt: Sendable {
     let response: Representation
     let mayValidate: Bool
     var withdrawn: Set<UUID> = []
+    fileprivate(set) var preflight: [DisplayMatch] = []
     fileprivate(set) var conditionalDisplay: (body: UUID, matches: [DisplayMatch])?
+
+    func matchingViews(of revisions: [UUID]) -> [DisplayMatch] {
+        preflight.filter {
+            guard case .stored(let copies) = $0.match else { return false }
+            return !copies.isDisjoint(with: revisions)
+        }
+    }
 
     func conditions(for destination: PublisherURL) -> [String: String] {
         mayValidate ? response.conditions(for: destination) : [:]
@@ -89,15 +97,18 @@ extension LibraryStore {
             id, permit: permit, automatic: automatic, trigger: trigger, onlineVersion: onlineVersion,
             downloadGeneration: downloadGeneration, view: view)
         var attempt = reservation.attempt
-        // A 304 has no bytes. Compare before contacting the publisher so a
-        // restrictive answer never waits on the UI or PDF processing queue.
-        if let body = reservation.body, body.scope == scope, !attempt.withdrawn.isEmpty,
-            !attempt.conditions(for: attempt.response.effective).isEmpty,
-            let matches = try? await changes.displayedMatches(
-                attempt, comparing: .stored(count: body.byteCount, digest: body.digest), in: self),
-            !matches.isEmpty
-        {
-            attempt.conditionalDisplay = (body.id, matches)
+        // A restrictive 200 can withdraw an older copy even on an unconditional
+        // request. Compare each window once before contact, outside the writer.
+        if !reservation.candidates.isEmpty {
+            attempt.preflight =
+                (try? await changes.displayedMatches(
+                    attempt, comparing: .stored(reservation.candidates), in: self)) ?? []
+            if let body = reservation.body, body.scope == scope,
+                !attempt.conditions(for: attempt.response.effective).isEmpty
+            {
+                let matches = attempt.matchingViews(of: [attempt.publisher])
+                if !matches.isEmpty { attempt.conditionalDisplay = (body.id, matches) }
+            }
         }
         return attempt
     }
@@ -106,7 +117,7 @@ extension LibraryStore {
     private func reserveRefresh(
         _ id: UUID, permit: SessionPermit, automatic: Bool, trigger: RefreshTrigger?,
         onlineVersion: UUID?, downloadGeneration: UUID?, view: ViewIntent?
-    ) throws -> (attempt: RefreshAttempt, body: BodyReceipt?) {
+    ) throws -> (attempt: RefreshAttempt, body: BodyReceipt?, candidates: [SourcePDF.Candidate]) {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
@@ -152,7 +163,15 @@ extension LibraryStore {
             // Register before another connection can see the commit. The
             // attempt releases the registration if the transaction fails.
             attempt.activity.begin(directory: directory, scope: scope, permit: permit)
-            return (attempt, current.body)
+            let candidates: [SourcePDF.Candidate] =
+                attempt.withdrawn.isEmpty
+                ? []
+                : record.revisions.values.compactMap { revision in
+                    guard let identity = revision.storedIdentity else { return nil }
+                    return SourcePDF.Candidate(
+                        revision: revision.id, byteCount: identity.byteCount, digest: identity.digest)
+                }
+            return (attempt, current.body, candidates)
         }
     }
 

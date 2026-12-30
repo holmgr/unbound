@@ -41,9 +41,11 @@ struct DisplayMatch: Sendable {
     private weak var lease: RevisionLease?
     private weak var permit: SessionPermit?
     private let deadline: WindowDeadline.Check?
+    let match: SourcePDF.Match
 
-    init(revision: UUID, lease: RevisionLease, permit: SessionPermit) throws {
+    init(revision: UUID, lease: RevisionLease, permit: SessionPermit, match: SourcePDF.Match) throws {
         self.revision = revision
+        self.match = match
         self.lease = lease
         self.permit = permit
         deadline = try permit.checkedDeadline()

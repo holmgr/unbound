@@ -19,13 +19,20 @@ extension LibraryStore {
             hash.update(data: bytes[start..<end])
             start = end
         }
-        let displayed =
-            attempt.withdrawn.isEmpty
-            ? [] : try await changes.displayedMatches(attempt, comparing: .response(bytes), in: self)
-        return try finishRestricted(
-            attempt, verified: response.policy.verifiedAt,
-            match: .bytes(response.effective, Data(hash.finalize()), bytes.count), displayed: displayed)
+        let match = RestrictedMatch.bytes(response.effective, Data(hash.finalize()), bytes.count)
+        let verified = response.policy.verifiedAt
+        do {
+            return try finishRestricted(attempt, verified: verified, match: match)
+        } catch is UnknownResponse {
+            // The writer found no reusable copy to withdraw. Only this case
+            // may wait for a live view. Recheck the attempt and all targets.
+            let displayed = try await changes.displayedMatches(
+                attempt, comparing: .response(bytes), in: self)
+            return try finishRestricted(attempt, verified: verified, match: match, displayed: displayed)
+        }
     }
+
+    private struct UnknownResponse: Error {}
 
     enum RestrictedMatch {
         case validator
@@ -46,7 +53,7 @@ extension LibraryStore {
     /// Commit the denial, delete quotes and detach each matching body atomically.
     /// A crash or failed unlink then leaves an unreachable object for authenticated recovery.
     func finishRestricted(
-        _ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch, displayed: [DisplayMatch] = []
+        _ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch, displayed: [DisplayMatch]? = nil
     ) throws
         -> RefreshResult
     {
@@ -93,7 +100,16 @@ extension LibraryStore {
                 } else {
                     views = []
                 }
-            case .bytes: views = displayed
+            case .bytes:
+                if !ids.isEmpty {
+                    views = attempt.matchingViews(of: ids)
+                } else if let displayed {
+                    views = displayed
+                } else if attempt.withdrawn.isEmpty {
+                    views = []
+                } else {
+                    throw UnknownResponse()
+                }
             }
             let withdrawal = try record.withdraw(
                 ids, verified: verified, generation: attempt.id, scope: scope,
