@@ -82,6 +82,16 @@ extension LibraryStore {
     func prepareRefresh(
         _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
         onlineVersion: UUID? = nil, downloadGeneration: UUID? = nil, view: ViewIntent? = nil
+    ) async throws -> RefreshAttempt {
+        try reserveRefresh(
+            id, permit: permit, automatic: automatic, trigger: trigger, onlineVersion: onlineVersion,
+            downloadGeneration: downloadGeneration, view: view)
+    }
+
+    /// Keep the directory lease and writer confined to synchronous reservation.
+    private func reserveRefresh(
+        _ id: UUID, permit: SessionPermit, automatic: Bool, trigger: RefreshTrigger?,
+        onlineVersion: UUID?, downloadGeneration: UUID?, view: ViewIntent?
     ) throws -> RefreshAttempt {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
