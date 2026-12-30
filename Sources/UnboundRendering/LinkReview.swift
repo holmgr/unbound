@@ -6,11 +6,19 @@ import UnboundCore
 public final class LinkReview: ReadingSurface {
     public enum Problem: Equatable { case superseded, unavailable }
 
-    public private(set) var problem: Problem?
-    public var isDeferring: Bool { deferral != nil }
+    private var reportedProblem: Problem?
+    public private(set) var problem: Problem? {
+        get {
+            guard let reportedProblem, session.canPresentMetadata else { return nil }
+            return reportedProblem
+        }
+        set { reportedProblem = newValue }
+    }
+    public var isDeferring: Bool { deferral != nil && session.canPresentMetadata }
     private var deferral: UUID?
     private var unsaved: RevisionChoice?
-    var hasPendingWrites: Bool { isDeferring || unsaved != nil }
+    // A hidden Later operation still has to finish or be cancelled on lock.
+    var hasPendingWrites: Bool { deferral != nil || unsaved != nil }
     @ObservationIgnored private var saving: Task<Void, Never>?
     public var update: RevisionChoice? { link.choices.first { $0.action == .viewUpdate } }
 
@@ -150,8 +158,9 @@ public final class LinkReview: ReadingSurface {
     }
 
     func isCurrent(_ choice: RevisionChoice) -> Bool {
-        guard !isDeferring, !link.isChecking, !link.isSavingSetting, link.status == .ready,
-            (try? session.permit()) != nil
+        // Previous Versions also asks during presentation. Leave revocation to commands.
+        guard deferral == nil, !link.isChecking, !link.isSavingSetting, link.status == .ready,
+            session.canPresentMetadata
         else { return false }
         return link.choices.contains { $0.inspection == choice.inspection }
     }
@@ -170,7 +179,7 @@ public final class LinkReview: ReadingSurface {
     }
 
     private func saveDeferral(_ choice: RevisionChoice) -> Task<Void, Never>? {
-        guard !isDeferring, let store,
+        guard deferral == nil, let store,
             let grant = try? session.permit(), let revision = display.reading?.revision,
             (try? session.bind(self, to: revision)) != nil
         else { return nil }
