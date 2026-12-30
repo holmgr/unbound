@@ -1603,3 +1603,35 @@ run=$(uuidgen)
 mkdir -p ".build/OrdinaryScene/$run"
 UNBOUND_PREVIEW_RUN="$run" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages|ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearances'
 ```
+
+## 30 December 2026 · R1/R4 location changes between read and review
+
+The previous independent review ended before a verdict. It identified a second lookup after a read failed. Holding the coordinated read while a peer moved the saved file reproduced a change of location under the original window's question. That probe reported ten failures. Adding the equivalent direct selection between the two application commands raised the count to fourteen, and exercising its retry raised it to sixteen. Both ordinary and protected fixtures were affected.
+
+At `f9ae725`, a direct selection carries the matched document and grant generation through review and retry. A Library open uses its existing generation at review too. A stale selection leaves the outgoing reading in place, reports the changed access and offers no action on the peer's file. A fresh explicit open can still proceed. Matching just the document or repeating the path lookup loses the identity seen when the reader first chose the file.
+
+The focused 75 and broader 253 tests passed. All 13 timing cases passed on three more runs. Eight driver journeys passed. A fresh independent persistence review is pending. These checks cover application commands, with native sheet interaction still outstanding.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests|RememberedFileTests|LocalReplacementTests|LocalReviewTests|LocalProgressTests|LocalBookmarkTests|WindowDestinationTests|ReaderRestorationTests|LocalFileTests|LocalRemovalTests|PrivateRemovalTests|LocalWindowTests|ReadingHistoryTests|WindowBookmarksTests|WindowSessionTests|WindowProgressTests|LocalMonitorTests|LocalActivationTests|ReaderMonitoringTests|LibraryPreviewTests|ReaderOpeningTests|WindowRecoveryTests|FileAccessTests|RememberedReadingTests|ReaderFileTests|ReaderWindowTests|ReaderReconnectTests|LibraryFileTests|LibraryLifecycleTests|PrivateWindowsTests|ReaderProtectionTests|ReaderAuthorizationTests|RelinkPublicationTests|ReaderLibraryTests|LocalRetentionTests|DocumentLifecycleTests|WindowNavigationTests|WindowProtectionTests|ReaderRequestTests|ReaderRevisionTests|ReaderOpeningTests|ReaderDefaultsTests|LocalFilesTests|SavedChangeSceneTests|ReaderReaderTests|WindowRecoveryTests|FileOpenTests|FileEventsTests|LibraryFileTests|LibrarySceneTests|LocalSelectionTests|LibraryKeyboardTests|UpdateSceneTests|LibraryRevisionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerRetentionBindsAChangedSelectionBeforeLookingUpItsReview|readerRetentionDoesNotSwitchLocationsBetweenReadingAndReview|ConcurrentLocateTests|historicalLocate|readerRetentionForgettingDuringDirectReplacementReview|readerRetentionRetriesADirectSelection|readerRetentionForgettingAPrivateRestore|readerRetentionForgettingAFileCancels'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal linked-refresh cold-restart offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+### Owner CI change
+
+Integrated merged [PR #112](https://github.com/holmgr/unbound/pull/112) at `5a368c5` from `c888fc7`. GitHub reported one successful check on the owner's PR. Main protection readback required Standard suite from app 15368 with strict matching and enforcement for admins. This checkout keeps the candidate rehearsal links. The workflow, plan, agent instructions and issue 41 record match main. No settings were changed here. The link check passed for 537 links in 64 files and all 28 checks in `markdown`, `standard`, `nightly`, `window_tests` and `launch` passed. Full verification remains a separate release requirement. No hosted result for this candidate is implied.
+
+```sh
+python3 scripts/check-markdown.py
+for check in markdown standard nightly window_tests launch
+do
+    python3 "Tests/Checks/$check.py" || exit 1
+done
+```
