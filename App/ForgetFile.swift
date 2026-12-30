@@ -68,7 +68,7 @@ struct ForgetFile: View {
                         ProgressView().controlSize(.small).accessibilityLabel("Forgetting PDF")
                     }
                     Spacer()
-                    CancelRemoval { removal.cancel() }
+                    CancelRemoval { removal.cancel(token) }
                         // Restore keyboard focus after a disabled confirmation,
                         // even when Forget PDF disappears from the sheet.
                         .id(removal.isRemoving)

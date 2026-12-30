@@ -60,6 +60,12 @@ public final class FileRemoval {
         return task
     }
 
+    /// A retained control can outlive its question, even for the same PDF.
+    public func cancel(_ token: UUID) {
+        guard prompt?.id == token else { return }
+        cancel()
+    }
+
     public func cancel() {
         guard !hasPendingWrites else { return }
         clear()

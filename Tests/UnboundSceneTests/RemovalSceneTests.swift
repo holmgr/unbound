@@ -7,6 +7,54 @@ import UnboundRendering
 
 @testable import UnboundViews
 
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateForgetFileCancelOnlyDismissesItsOwnReview(relock: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Waves.pdf")
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: SceneOwner())
+    let reader = ReaderWindow(session: session, store: store)
+    defer { reader.close() }
+    try await session.unlock()
+    try ReferenceManual.pdf(.original).write(to: file)
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let document = try #require(reader.rememberedDocument)
+    let removal = reader.removal
+    await reader.requestRemoval(document)?.value
+    let first = try #require(removal.prompt?.id)
+    let host = ShieldedHost(dark: true) { ForgetFile(removal: removal, token: first) }
+    defer { host.window.close() }
+    try await host.settle { host.element("forget.cancel") != nil }
+    let oldButton = try #require(host.element("forget.cancel"))
+
+    if relock {
+        session.lock()
+        try await session.unlock()
+        await reader.loadRecentFiles()
+    } else {
+        removal.cancel()
+    }
+    try #require(removal.prompt == nil && removal.confirm(first) == nil)
+    let checking = try #require(reader.requestRemoval(document))
+    let second = try #require(removal.prompt?.id)
+    try #require(first != second)
+    // The old control can deliver its action before SwiftUI updates the sheet.
+    _ = oldButton.accessibilityPerformPress?()
+    await checking.value
+    try #require(removal.prompt?.id == second && removal.state == .ready)
+    #expect(removal.confirm(first) == nil)
+    let current = ShieldedHost(dark: false) { ForgetFile(removal: removal, token: second) }
+    defer { current.window.close() }
+    try await current.settle { current.element("forget.cancel") != nil }
+    try #require(current.press("forget.cancel"))
+    try await current.settle { removal.prompt == nil }
+    #expect(removal.confirm(second) == nil)
+    #expect(try await store.localItems(permit: session.permit()).count == 1)
+}
+
 @Test(.hostedScene) @MainActor
 func ordinarySceneRemovalExposesAConfirmationActionForMissingPDFs() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
