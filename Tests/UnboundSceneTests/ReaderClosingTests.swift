@@ -20,10 +20,13 @@ import UnboundRendering
     let store: LibraryStore
     let root: URL
     let other: URL
-    init(scope: Protection = .ordinary, now: @escaping @Sendable () -> Date = { Date() }) async throws {
+    init(
+        scope: Protection = .ordinary, now: @escaping @Sendable () -> Date = { Date() },
+        checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
+    ) async throws {
         root = folder.appending(component: "store")
         other = folder.appending(component: "aside")
-        store = LibraryStore(root: root, scope: scope, now: now)
+        store = LibraryStore(root: root, scope: scope, now: now, checkpoint: checkpoint)
         reader = ReaderWindow(
             session: WindowSession(scope: scope, authenticator: credentials), store: store)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -1091,4 +1094,86 @@ func readerClosingWarnsWhenPrivateLockPrecedesBookmarkRegistration() async throw
     try await reader.session.unlock()
     #expect(try await reader.session.interruptions(in: fixture.store) != nil)
     #expect(try await fixture.store.localItems(permit: reader.session.permit()).isEmpty)
+}
+
+private enum RegistrationAtQuit: CaseIterable {
+    case rollback, noEdit, selection, style, failedAppend
+}
+
+@Test(.hostedScene, arguments: RegistrationAtQuit.allCases, [false, true]) @MainActor
+private func readerClosingTracksTheRegistrationOutcomeBeforeItsReceiptArrives(
+    _ timing: RegistrationAtQuit, closing: Bool
+) async throws {
+    let pauses = FileResumePauses()
+    pauses.hold(1)
+    let stop: StorageCheckpoint =
+        timing == .rollback ? .willCommitFileRegistration : .willConfirmFileRegistration
+    let fixture = try await ClosingFixture(
+        scope: .protected,
+        checkpoint: { step in
+            if step == stop { _ = pauses.now() }
+        })
+    defer {
+        pauses.signal()
+        fixture.remove()
+    }
+    let store = fixture.store
+    let reader = fixture.reader
+    let windows = fixture.trackingReader()
+    let grant = try reader.session.permit()
+    try #require(try await store.localItems(permit: grant).isEmpty)
+    let initial = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let point = try #require(try await reader.session.find("Before you begin")).position
+    try #require(point != initial.anchor && point.page == initial.anchor.page)
+    let work = try #require(reader.remember())
+    try await pauses.wait(for: 1)
+    try #require(reader.isRemembering && reader.rememberedDocument == nil)
+    switch timing {
+    case .noEdit: break
+    case .style:
+        var style = initial.style
+        style.pointSize = 29
+        try reader.setStyle(style)
+        try #require(reader.display.reading?.style == style)
+    default:
+        _ = try reader.display.selectInReader(point, from: focus)
+        try #require(reader.display.reading?.anchor == point)
+    }
+    if closing { windows.close(reader) } else { reader.session.lock() }
+    #expect(reader.session.isLocked && reader.session.isClosed == closing)
+    #expect(reader.display.reading == nil && reader.display.focus == nil && !windows.hasPendingWrites)
+    #expect((try? grant.check()) == nil)
+    #expect(windows.needsTerminationWait(including: store) == (timing != .noEdit))
+    if timing == .failedAppend { try fixture.blockStorage() }
+    pauses.signal()
+    if timing == .failedAppend {
+        #expect(await !windows.finishForTermination(including: store))
+        #expect(windows.needsTerminationWait(including: store))
+        try fixture.restoreStorage()
+    }
+    #expect(await windows.finishForTermination(including: store))
+    await work.value
+    #expect(!windows.needsTerminationWait(including: store))
+
+    let fresh = LibraryStore(root: fixture.root, scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: fixture.credentials)
+    defer { session.close() }
+    try await session.unlock()
+    let permit = try session.permit()
+    let items = try await fresh.localItems(permit: permit)
+    let owesNotice = timing != .rollback && timing != .noEdit
+    #expect(try await fresh.recover(permit: permit).interrupted == (owesNotice ? 1 : 0))
+    if owesNotice {
+        let notice = try #require(try await session.interruptions(in: fresh))
+        try await session.acknowledge(notice)
+    }
+    #expect(try await session.interruptions(in: fresh) == nil)
+    if timing == .rollback {
+        #expect(items.isEmpty)
+    } else {
+        let item = try #require(items.first)
+        let saved = try await session.reopenLocal(item.id, from: fresh, using: LocalFiles())
+        #expect(saved.anchor == initial.anchor && saved.style == initial.style)
+    }
 }

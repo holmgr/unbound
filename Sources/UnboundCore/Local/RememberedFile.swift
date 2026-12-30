@@ -133,6 +133,7 @@ extension LibraryStore {
         receipt: RegistrationReceipt
     ) throws -> UUID {
         let committed = {
+            self.checkpoint(.willConfirmFileRegistration)
             receipt.confirm()
             self.checkpoint(.committedFileRegistration)
         }
@@ -151,6 +152,10 @@ extension LibraryStore {
             record.history.record(edit, allowText: allowText)
             try db.follow(edit)
             try db.save(record)
+            // From here until SQLite returns, a lock cannot tell whether
+            // the transaction will pass its final grant check and commit.
+            receipt.prepareToCommit()
+            checkpoint(.willCommitFileRegistration)
             return record.access
         }
     }
@@ -183,23 +188,19 @@ package struct LocalRegistration {
 
 /// A lock can race SQLite's final commit. A rolled-back registration has
 /// no progress to recover. Only an already sealed notice may cross the lock.
-@MainActor final class RegistrationReceipt {
-    private nonisolated let committed = OSAllocatedUnfairLock(initialState: false)
-    private var interrupted: CatalogDatabase.SealedWarning?
+final class RegistrationReceipt: Sendable {
+    private enum State { case preparing, committing, committed }
+    private let state = OSAllocatedUnfairLock(initialState: State.preparing)
 
-    nonisolated init() {}
+    func prepareToCommit() { state.withLock { $0 = .committing } }
+    func confirm() { state.withLock { $0 = .committed } }
+    var committed: Bool { state.withLock { $0 == .committed } }
 
-    nonisolated func confirm() { committed.withLock { $0 = true } }
-
-    func interrupt(_ warning: CatalogDatabase.SealedWarning, in store: LibraryStore) {
-        interrupted = warning
-        deliverIfCommitted(in: store)
-    }
-
-    func deliverIfCommitted(in store: LibraryStore) {
-        guard let interrupted, committed.withLock({ $0 }) else { return }
-        self.interrupted = nil
-        store.changes.warnings.enqueue(interrupted, in: store)
+    @MainActor func interrupt(_ warning: CatalogDatabase.SealedWarning, in store: LibraryStore) {
+        // Revocation before the last validation guarantees rollback. Otherwise
+        // quit must see the pending notice even before the window task resumes.
+        guard state.withLock({ $0 != .preparing }) else { return }
+        store.changes.warnings.enqueue(warning, in: store, registration: self)
     }
 }
 

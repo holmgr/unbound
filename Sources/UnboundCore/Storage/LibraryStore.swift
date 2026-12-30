@@ -12,7 +12,8 @@ package enum StorageCheckpoint: Sendable {
     case queuedPreview, willReadPreview, didDrawPreview
     case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
-    case committedFileRegistration, committedFileResume
+    case willCommitFileRegistration, willConfirmFileRegistration, committedFileRegistration
+    case committedFileResume
     case willCommitUpgrade
     case willCommitActivation, committedActivation
     case willCommitLinkSetting, committedLinkSetting
