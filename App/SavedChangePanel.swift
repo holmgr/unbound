@@ -8,6 +8,7 @@ struct SavedChangePanel: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let actions = reader.recoveryActions
         VStack(spacing: 0) {
             Image(systemName: "doc.on.doc")
                 .font(.system(size: 36, weight: .light))
@@ -34,9 +35,9 @@ struct SavedChangePanel: View {
                 .accessibilityIdentifier("saved.explanation")
             Group {
                 if case .choose(let match) = notice {
-                    PassageButtons(match: match) { reader.acceptSavedChange($0) }
+                    PassageButtons(match: match) { actions.acceptSavedChange($0) }
                 } else {
-                    Button("Open Updated PDF") { reader.acceptSavedChange() }
+                    Button("Open Updated PDF") { actions.acceptSavedChange() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
@@ -45,11 +46,11 @@ struct SavedChangePanel: View {
             }
             .padding(.top, 22)
             HStack(spacing: 14) {
-                Button("Cancel") { reader.dismissProblem() }
+                Button("Cancel") { actions.currentSavedFile?.dismissProblem() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("saved.cancel")
                 if let document = reader.relinkTarget {
-                    Button("Locate Original…") { reader.choosePDF(relinking: document) }
+                    Button("Locate Original…") { actions.currentSavedFile?.choosePDF(relinking: document) }
                         .accessibilityIdentifier("saved.locate")
                 }
             }
@@ -59,6 +60,7 @@ struct SavedChangePanel: View {
         .frame(maxWidth: 384)
         .padding(24)
         .scrollablePrompt()
+        .id(actions.decisionID)
     }
 
     private var title: LocalizedStringKey {

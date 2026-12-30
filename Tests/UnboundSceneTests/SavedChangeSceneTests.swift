@@ -115,3 +115,45 @@ func ordinarySceneSavedChangeLetsTheSameRecentButtonReviewAgainAfterCancel() asy
         #expect(scene.reader.display.reading?.anchor.page == 2)
     }
 }
+
+@Test(.hostedScene, arguments: ["saved.accept", "saved.cancel"]) @MainActor
+func retainedSavedControlsCannotAnswerAReplacementOffer(button: String) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LibraryStore(root: directory.appending(component: "Library"), scope: .ordinary)
+    let file = directory.appending(component: "Tides.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let setup = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer { if !setup.session.isClosed { setup.close() } }
+    await setup.openFile(file).value
+    try await setup.display.go(to: 1)
+    try await #require(setup.remember()).value
+    let document = try #require(setup.rememberedDocument)
+    setup.close()
+
+    let scene = OrdinaryScene(dark: false, width: 480, height: 420, store: store)
+    defer { scene.close() }
+    let reader = scene.reader
+    try await scene.settle { reader.localItems.count == 1 }
+    try ReferenceManual.pdf(.inserted).write(to: file)
+    await reader.reopenLocal(document).value
+    try await scene.settle { scene.element(button) != nil }
+    let held = try reviewButton(button, in: scene)
+    try ReferenceManual.pdf(.duplicated).write(to: file)
+    try await #require(reader.acceptSavedChange()).value
+    try await scene.settle { reader.savedChange == .superseded && scene.element(button) != nil }
+    let current = try reviewButton(button, in: scene)
+    _ = held.accessibilityPerformPress?()
+    let started = reader.isOpening
+    try await scene.settle { !reader.isOpening }
+    try #require(!started && reader.savedChange == .superseded && reader.display.reading == nil)
+    try #require(current.accessibilityPerformPress?() == true)
+    if button == "saved.cancel" {
+        try await scene.settle { scene.element("welcome.open") != nil }
+        #expect(reader.savedChange == nil)
+    } else {
+        try await scene.settle { scene.element("change.match.1") != nil }
+        #expect(reader.display.reading == nil)
+    }
+}

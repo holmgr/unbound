@@ -1329,12 +1329,38 @@ public final class ReaderWindow: ReadingSurface {
         /// Distinguish repeated offers without exposing the source or its grant.
         public var decisionID: some Hashable { grant == nil ? nil : id }
 
-        public var current: ReaderWindow? {
+        private var presentingWindow: ReaderWindow? {
             guard let owner, let grant, owner.reportedProblem?.id == id,
-                owner.problem != nil, owner.savedChange == nil, !owner.recoveryCovered,
+                owner.problem != nil, !owner.recoveryCovered,
                 (try? owner.session.validate(grant)) != nil
             else { return nil }
             return owner
+        }
+
+        public var current: ReaderWindow? {
+            guard owner?.savedChange == nil else { return nil }
+            return presentingWindow
+        }
+
+        public var currentSavedFile: ReaderWindow? {
+            guard owner?.savedOffer != nil, owner?.savedChange != nil else { return nil }
+            return presentingWindow
+        }
+
+        /// A replacement can offer the same coordinates as the file just reviewed.
+        /// A button can answer only its own question with one of its visible choices.
+        @discardableResult
+        public func acceptSavedChange(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+            guard let reader = currentSavedFile else { return nil }
+            switch (reader.savedChange, resolution) {
+            case (.available, .automatic), (.superseded, .automatic),
+                (.choose(.exact), .automatic), (.choose, .beginning):
+                break
+            case (.choose(.ambiguous(let points)), .match(let point)) where points.contains(point): break
+            case (.choose(.missing(let section)), .match(let point)) where section == point: break
+            default: return nil
+            }
+            return reader.acceptSavedChange(resolution)
         }
 
         @discardableResult public func retry() -> Task<Void, Never>? { current?.retry() }

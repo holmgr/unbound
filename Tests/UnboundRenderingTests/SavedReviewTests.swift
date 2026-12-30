@@ -1,9 +1,10 @@
 import CryptoKit
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+
+@testable import UnboundCore
 
 @MainActor private final class SavedOwner: SessionAuthenticating {
     let key = SymmetricKey(size: .bits256)
@@ -376,4 +377,51 @@ func savedRecoveryWithdrawsPrivateOffersBeforeTheIdleAlarm(online: Bool) async t
     await reader.restoreWindow(fixture.window)?.value
     #expect(reader.savedUpdate?.id == offer.id && reader.acceptSavedUpdate(offer) == nil)
     #expect(fixture.server.requests.count == (online ? 3 : 2))
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func readerSavedControlsBelongToOneQuestion(scope: Protection, beginning: Bool) async throws {
+    let f = try await SavedReviewFixture(scope)
+    defer { f.finish() }
+    let reader = f.reader
+    let window = reader.session.id
+    try ReferenceManual.pdf(.duplicated).write(to: f.file)
+    try await #require(reader.restoreWindow(window)).value
+    try #require(reader.savedChange == .available)
+    let original = reader.recoveryActions
+    try #require(original.current == nil && original.acceptSavedChange(.beginning) == nil)
+    let openOffer = { original.acceptSavedChange() }
+    try await #require(openOffer()).value
+    guard case .choose(.ambiguous(let points)) = reader.savedChange, let second = points.last else {
+        throw ReadingError.invalidPosition
+    }
+    let actions = reader.recoveryActions
+    try #require(openOffer() == nil && actions.acceptSavedChange() == nil)
+    try #require(actions.acceptSavedChange(.match(SourcePosition(page: 0, offset: 0))) == nil)
+    let choose = { actions.acceptSavedChange(beginning ? .beginning : .match(second)) }
+    let cancel = { actions.currentSavedFile?.dismissProblem() }
+
+    // The replacement differs in bytes, but exposes exactly the same two choices.
+    try ReferenceManual.pdf(.duplicated, sentinel: UUID()).write(to: f.file)
+    try await #require(choose()).value
+    try #require(reader.savedChange == .superseded && reader.display.reading == nil)
+    try #require(choose() == nil && openOffer() == nil)
+    if scope == .protected {
+        reader.session.lock()
+        try #require(reader.savedChange == nil && choose() == nil)
+        try await reader.session.unlock()
+        try await #require(reader.restoreWindow(window)).value
+        try #require(reader.savedChange == .available)
+    }
+    try await #require(reader.recoveryActions.acceptSavedChange()).value
+    try #require(reader.savedChange == .choose(.ambiguous(points)))
+    let late = choose()
+    #expect(late == nil)
+    await late?.value
+    cancel()
+    #expect(reader.savedChange == .choose(.ambiguous(points)) && reader.display.reading == nil)
+    let saved = try await f.store.localFile(f.document, permit: reader.session.permit())
+    #expect(saved.current == f.revision && saved.history.windows[window]?.revision == f.revision)
+    try await #require(reader.recoveryActions.acceptSavedChange(.match(second))).value
+    #expect(reader.display.reading?.anchor == second && reader.savedChange == nil)
 }
