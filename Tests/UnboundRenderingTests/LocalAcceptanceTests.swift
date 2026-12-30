@@ -185,3 +185,56 @@ private enum NewReadingInput: CaseIterable {
     defer { restored.close() }
     #expect(restored.display.reading == nil && restored.savedChange == .available)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false])
+@MainActor private func reopeningTheSamePassageKeepsNewlySavedPreferences(
+    scope: Protection, changeMode: Bool
+) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let old = fixture.original
+    await reader.loadRecentFiles()
+    reader.showLibrary()
+    let row = try #require(reader.library.results.first { $0.id == old.document })
+    let token = try #require(reader.libraryID)
+    let hold = BlockedDocument(fixture.file)
+    NSFileCoordinator.addFilePresenter(hold)
+    defer {
+        hold.releaseRead()
+        NSFileCoordinator.removeFilePresenter(hold)
+    }
+    let opening = try #require(reader.openDocument(row, from: token))
+    try await hold.waitForRead()
+    try #require(reader.isOpening)
+    if changeMode {
+        try await reader.display.setMode(.original)
+    } else {
+        var style = old.style
+        style.pointSize = 25
+        try reader.setStyle(style)
+    }
+    let chosen = try #require(reader.display.reading)
+    try #require(chosen.anchor == old.anchor && (chosen.mode != old.mode || chosen.style != old.style))
+    try #require(await reader.finishWrites() && reader.filePositionStatus == .saved)
+    let grant = try reader.session.permit()
+    let interim = try await fixture.fresh.localFile(old.document, permit: grant)
+    let acknowledged = try #require(interim.history.windows[fixture.window])
+    try #require(acknowledged.mode == chosen.mode && acknowledged.style == chosen.style)
+    hold.releaseRead()
+    await opening.value
+    try #require(await reader.finishWrites() && reader.problem == nil)
+
+    let visible = try #require(reader.display.reading)
+    #expect(visible.mode == chosen.mode && visible.style == chosen.style)
+    let latest = try await fixture.fresh.localFile(old.document, permit: grant)
+    let window = try #require(latest.history.windows[fixture.window])
+    #expect(window.mode == chosen.mode && window.style == chosen.style)
+    let preferred = try #require(latest.history.focused[old.revision])
+    #expect(preferred.order == fixture.initial.history.focused[old.revision]?.order)
+    reader.close()
+    let restored = try await fixture.restore(in: fixture.fresh)
+    defer { restored.close() }
+    let reading = try #require(restored.display.reading)
+    #expect(reading.anchor == chosen.anchor && reading.mode == chosen.mode && reading.style == chosen.style)
+}

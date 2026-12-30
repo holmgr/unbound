@@ -35,6 +35,7 @@ public final class WindowSession {
     private struct OpenOrigin {
         let opening: UUID
         let positionVersion: UInt64
+        let preferenceVersion: UInt64
         let focuses: Set<UUID>
     }
     private var openedFrom: OpenOrigin?
@@ -296,7 +297,9 @@ public final class WindowSession {
         pendingOpen = ticket.id
         installing = nil
         openedFrom = content.map {
-            OpenOrigin(opening: $0.id, positionVersion: $0.positionVersion, focuses: surfaces.focuses)
+            OpenOrigin(
+                opening: $0.id, positionVersion: $0.positionVersion,
+                preferenceVersion: $0.preferenceVersion, focuses: surfaces.focuses)
         }
         return ticket
     }
@@ -397,16 +400,17 @@ public final class WindowSession {
             guard queue.status != .failed else { throw UnsavedProgress() }
             _ = await queue.flush()
         }
-        let moved = readingMoved(during: request)
-        let page = moved?.page ?? firstPage
-        let start = moved?.anchor ?? request.position ?? page.start
+        let requested = request.position ?? firstPage.start
+        let continued = continuedReading(during: request, startingAt: requested)
+        let page = continued?.page ?? firstPage
+        let start = continued?.anchor ?? requested
         guard page.contains(start) else { throw ReadingError.invalidPosition }
-        let preferredMode = moved?.mode ?? request.mode ?? (page.blocks.isEmpty ? .original : .reader)
+        let preferredMode = continued?.mode ?? request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         var reading = ReadingSnapshot(
             origin: request.cachedAccess != nil || request.activation != nil ? .linked : request.origin,
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: summary.allowsCopy ? preferredMode : .original,
-            style: moved?.style ?? request.style ?? ReaderStyle()
+            style: continued?.style ?? request.style ?? ReaderStyle()
         )
         if let access = request.cachedAccess { reading.reopenedOffline = access.validation == nil }
         try request.cachedAccess?.check(grant, ticket: ticket)
@@ -584,15 +588,19 @@ public final class WindowSession {
         else { throw CancellationError() }
     }
 
-    /// Reopening the displayed document must not undo navigation made since the
-    /// open began, when its saved position was read.
-    private func readingMoved(during request: OpenPDF) -> ReadingSnapshot? {
-        guard request.localChange == nil, request.activation == nil,
-            let current = content?.reading, let openedFrom,
-            current.document == request.document, current.revision == request.revision,
-            openedFrom.opening == content?.id, openedFrom.positionVersion != content?.positionVersion
+    /// Keep later navigation when reopening the displayed edition. Changes
+    /// to mode or style alone belong only to the same passage.
+    private func continuedReading(during request: OpenPDF, startingAt start: SourcePosition)
+        -> ReadingSnapshot?
+    {
+        guard request.localChange == nil, request.activation == nil, let content, let openedFrom,
+            openedFrom.opening == content.id, content.reading.document == request.document,
+            content.reading.revision == request.revision
         else { return nil }
-        return current
+        if openedFrom.positionVersion != content.positionVersion { return content.reading }
+        guard start == content.reading.anchor, openedFrom.preferenceVersion != content.preferenceVersion
+        else { return nil }
+        return content.reading
     }
 
     func selectInReader(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)

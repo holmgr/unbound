@@ -66,9 +66,12 @@ final class WindowContent {
     // A round trip to the same anchor is still navigation. Count only
     // accepted changes, never an attempted jump or a redraw.
     private(set) var positionVersion: UInt64 = 0
+    // A preference can change at a fixed passage without superseding Find.
+    private(set) var preferenceVersion: UInt64 = 0
     var reading: ReadingSnapshot {
         didSet {
             if reading.anchor != oldValue.anchor { positionVersion &+= 1 }
+            if reading.mode != oldValue.mode || reading.style != oldValue.style { preferenceVersion &+= 1 }
         }
     }
 
