@@ -877,7 +877,7 @@ public final class ReaderWindow: ReadingSurface {
             }
             return Task {}
         }
-        if management.hasPendingWrites || storage.isSaving, let grant = try? session.permit() {
+        if management.hasPendingWrites || storage.hasPendingWrites, let grant = try? session.permit() {
             return Task { [weak self, management, storage] in
                 await management.finish()
                 await storage.finish()
@@ -1374,7 +1374,7 @@ public final class ReaderWindow: ReadingSurface {
     public var hasPendingWrites: Bool {
         bookmarks.hasPendingWrites || isPostponing || savedLaterFailed || link.hasPendingWrites
             || versions.hasPendingWrites
-            || removal.hasPendingWrites || management.hasPendingWrites || storage.isSaving
+            || removal.hasPendingWrites || management.hasPendingWrites || storage.hasPendingWrites
             || registration != nil
             || hasPendingOriginalWrite || display.progress.status == .saving
             || display.progress.status == .failed
