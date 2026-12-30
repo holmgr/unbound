@@ -84,7 +84,7 @@ public struct Passage: Codable, Equatable, Sendable {
             // A compatible copy can also prove a legacy predecessor was complete.
             case coveredParagraph(String)
             // Another copy must show the same words as ordinary text.
-            case possiblePromotion(String)
+            case possiblePromotion([String])
         }
 
         private func conflictsWithHeading(_ previous: ReadingBlock?, excerpt: String?) -> Bool {
@@ -164,24 +164,27 @@ public struct Passage: Codable, Equatable, Sendable {
             if previous.isHeading { return saved.beforeIsHeading != true ? .restyled : nil }
             if saved.beforeIsHeading != false, previous.sectionLabel == label { return .restyled }
 
-            // A demoted subheading can still precede several paragraphs.
-            // Look past one possible promotion for the enclosing title.
+            // Several subheadings can change style at once. Look back to the
+            // saved title, but require corroboration across additional headings.
             guard saved.beforeIsHeading != true else { return nil }
-            var promoted: String?
+            var promoted: [String] = []
             var plainTitle = false
+            func enclosingTitle() -> Agreement {
+                promoted.count <= 1 ? .restyled : .possiblePromotion(promoted)
+            }
             for earlier in priorBlocks.dropLast().reversed() {
                 if earlier.isHeading {
-                    if earlier.sectionLabel == label { return .restyled }
-                    if let promoted { return plainTitle ? .possiblePromotion(promoted) : nil }
-                    promoted = earlier.text
+                    if earlier.sectionLabel == label { return enclosingTitle() }
+                    if plainTitle { return .possiblePromotion(promoted) }
+                    promoted.append(earlier.text)
                 } else if earlier.sectionLabel == label {
-                    if promoted == nil { return .restyled }
+                    if promoted.isEmpty { return .restyled }
                     if earlier.kind == .body { plainTitle = true }
                 }
             }
-            if plainTitle { return .restyled }
-            if promoted != nil, let hiddenHeader, hiddenHeader.prefix(sectionLimit) == label {
-                return .restyled
+            if plainTitle { return enclosingTitle() }
+            if !promoted.isEmpty, let hiddenHeader, hiddenHeader.prefix(sectionLimit) == label {
+                return enclosingTitle()
             }
             return nil
         }
@@ -228,7 +231,7 @@ public struct Passage: Codable, Equatable, Sendable {
                     change == .restyled, !block.isHeading, let previous, previous.isHeading,
                     previous.fragments.count == 1, previous.text.utf8.elementsEqual(before.utf8)
                 {
-                    return .possiblePromotion(previous.text)
+                    return .possiblePromotion([previous.text])
                 }
                 // In an older record the section can be an earlier heading
                 // whose ending happens to match the intervening paragraph.
@@ -381,7 +384,7 @@ extension SourcePDF {
         else { return .missing(section: nil) }
         let limit = 64
         var candidates: [(position: SourcePosition, agreement: Passage.TextContext.Agreement)] = []
-        var ordinaryLabels: Set<String> = []
+        var ordinaryLabels: [[String]] = []
         var heading: SourcePosition?
         var matchingLabels = 0
         var textMayBeMissing = false
@@ -436,17 +439,19 @@ extension SourcePDF {
                             next: page.blocks[(i + 1)...].first, savedBlock: passage.block,
                             hiddenHeader: hiddenHeader
                         )
-                        if case .coveredParagraph(let text) = agreement { ordinaryLabels.insert(text) }
+                        if case .coveredParagraph(let text) = agreement { ordinaryLabels.append([text]) }
                         // Even a clipped legacy record can justify offering
                         // both copies when neither could prove a move alone.
                         if let other, context.section != nil, other.section == context.section,
                             !block.isHeading, other.beforeIsHeading == false,
                             agreement != .conflict, other.matchesExcerpts(of: context)
                         {
+                            var labels: [String] = []
                             for prior in page.blocks[..<i].dropLast().reversed() {
                                 if prior.isHeading { break }
-                                if prior.kind == .body { ordinaryLabels.insert(prior.text) }
+                                if prior.kind == .body { labels.append(prior.text) }
                             }
+                            if !labels.isEmpty { ordinaryLabels.append(labels) }
                         }
                     } else {
                         agreement = .conflict
@@ -462,10 +467,19 @@ extension SourcePDF {
         // An incomplete search cannot prove that a passage or section is unique.
         let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
-        // Check both page orders. Corroboration only adds a choice.
+        // Check both page orders. One copy must account for the whole sequence
+        // in order. Never combine unrelated labels to invent a competing copy.
         for i in candidates.indices {
-            guard case .possiblePromotion(let title) = candidates[i].agreement else { continue }
-            candidates[i].agreement = ordinaryLabels.contains(title) ? .unconfirmed : .conflict
+            guard case .possiblePromotion(let titles) = candidates[i].agreement else { continue }
+            let supported = ordinaryLabels.contains { labels in
+                var remaining = titles[...]
+                for label in labels where remaining.first == label {
+                    remaining.removeFirst()
+                    if remaining.isEmpty { return true }
+                }
+                return false
+            }
+            candidates[i].agreement = supported ? .unconfirmed : .conflict
         }
         let matches = candidates.filter { $0.agreement != .conflict }
         // Several plausible copies remain selectable even when none can stand alone.

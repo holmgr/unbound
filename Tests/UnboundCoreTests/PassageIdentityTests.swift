@@ -12,17 +12,27 @@ private func originalRecord(_ passage: Passage) throws -> Passage {
     return try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: row))
 }
 
-@Test(arguments: [1, 4], [false, true]) @MainActor
-func promotingASubheadingCannotSendTheReaderToAnotherInlet(paragraphs: Int, reverse: Bool) async throws {
+@Test(arguments: [1, 2, 3], [false, true]) @MainActor
+func promotingASubheadingCannotSendTheReaderToAnotherInlet(depth: Int, reverse: Bool) async throws {
+    for paragraphs in depth == 1 ? [1, 4] : [4] {
+        try await checkInlets(depth: depth, paragraphs: paragraphs, reverse: reverse)
+    }
+}
+
+@MainActor private func checkInlets(depth: Int, paragraphs: Int, reverse: Bool) async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
     let permit = try owner.permit()
     func inlet(_ name: String, styled: Bool, separate: Bool = false) -> ProofPage {
         var page = ProofPage()
-        page.line("Pump installation", y: 698, size: 22, face: .heading)
-        page.line(name, y: 657, size: 11)
-        if separate { page.line("Maintenance", y: 618, size: 15, face: .heading) }
-        page.line("Calibration", y: 580, size: styled ? 15 : 11, face: styled ? .heading : .serif)
+        page.line("Pump installation", y: 722, size: 22, face: .heading)
+        page.line(name, y: 692, size: 11)
+        if separate { page.line("Replacement", y: 664, size: 15, face: .heading) }
+        let headings = ["Inspection", "Maintenance", "Calibration"].suffix(depth)
+        for (i, label) in headings.enumerated() {
+            let y = 580 + (depth - 1 - i) * 28
+            page.line(label, y: y, size: styled ? 15 : 11, face: styled ? .heading : .serif)
+        }
         for i in 0..<paragraphs { page.line("Check gauge \(i).", y: 540 - 38 * i, size: 11) }
         page.line("Record the pressure.", y: 380, size: 11)
         page.line("Close the valve.", y: 340, size: 11)
@@ -44,6 +54,9 @@ func promotingASubheadingCannotSendTheReaderToAnotherInlet(paragraphs: Int, reve
         let new = try await swapped.readingPage(at: index)
         try #require(old.hasCompleteText && new.hasCompleteText)
         try #require(old.blocks.map(\.text) == new.blocks.map(\.text))
+        let labels = try #require(new.blocks.firstIndex { $0.text == "Calibration" })
+        let promoted = new.blocks[...labels].suffix(depth)
+        try #require(promoted.allSatisfy { $0.kind == (index == north ? .heading : .body) })
         let step = try #require(new.blocks.first { $0.text == "Record the pressure." })
         let point = step.position(atUTF16: 7)
         let section = try new.passage(at: point).section
@@ -53,7 +66,9 @@ func promotingASubheadingCannotSendTheReaderToAnotherInlet(paragraphs: Int, reve
     let saved = try await original.readingPage(at: north).passage(at: choices[north])
     try #require(saved.section == "Pump installation" && saved.quote == "Record the pressure.")
     for record in [saved, try originalRecord(saved)] {
-        #expect(try await swapped.resolve(record) == .ambiguous(choices))
+        let result = try await swapped.resolve(record)
+        #expect(result != .exact(choices[1 - north]))
+        #expect(result == .ambiguous(choices))
         #expect(try await separate.resolve(record) == .exact(choices[north]))
     }
 }
