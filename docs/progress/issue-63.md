@@ -2025,3 +2025,22 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · Decisions that outlive a file read
+
+- `2334654` addresses the first local persistence objection. Six local cases had 36 failures during a coordinated read. Two linked cases failed eight checks, including the cold wait, while validating the newer copy. Reselecting the same character, navigating away and back, or changing modes twice invalidates the old answer even when anchor and mode compare equal. Check both the focus identities and accepted position sequence before committing a displayed revision. A cancelled turn or a redraw can retain a valid question. Ten focused and 172 adjacent checks passed, followed by three repeats of ten. Three independent tests including retry and unchanged/away controls and two permanent tests passed three times.
+- `75170fa` addresses the third objection. Acknowledged mode or type edits disappeared from the display, window record and next restore in both scopes (12 failures). Count preferences separately from navigation so they survive reopening the same passage but cannot redirect a request for another passage or advance the shared reading order. 128 checks and three repeats of nine passed. The independent reopens, retries and controls plus the two permanent checks passed three times.
+- `3cf0289` addresses the fourth objection. A different window relocating the registered file during mapping left a question on screen in both scopes. Two failures, with peer navigation controls passing. Recheck the stored grant before returning a question. The consenting window still owns its passage. 113 checks and three repeats of ten passed. Three independent read, retry and control checks plus the permanent check passed three times.
+- All three integration passes also ran the eight scenarios below. Each used synthetic temporary profiles. The first cold destination failure remains open. A separate independent review on `408b4fb` found a possible quit before Remember's receipt confirms. Eleven existing checks passed but none paused at that boundary. Investigate before clearing persistence.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'cancellingAnOfflineRollbackRespectsTheCommit|ReaderRevisionTests|SupersededLinkTests|SavedReviewTests|ReaderMonitoringTests|ActivationBoundaryTests|RevisionActivationTests|ValidatedActivationTests|SavedActivationTests|DownloadRetentionTests|LocalAcceptanceTests|RememberedReplacementTests|OfflineVersionTests|ReaderReviewBoundaryTests|LocalReviewTests|WindowAuthorizationTests|SavedReplacementTests|FileResumeCancellationTests|FileResumePublicationTests|LocalReplacementTests|OpenTicketTests|ReaderNavigationTests|WindowSessionTests|OpeningNavigationTests|WindowProgressTests|LocalSelectionTests|ReaderRetentionTests|LocalMonitorTests|ReadingPresentationTests|WindowProtectionTests|ReaderRestorationTests|LocalProgressTests|FileResumeTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalAcceptanceTests|OpeningNavigationTests|WindowProgressTests|LocalProgressTests|WindowSessionTests|WindowFindTests|ReadingHistoryTests|WindowDestinationTests|ReadingPresentationTests|OriginalReaderTests|WindowAuthorizationTests|LocalReviewTests|WindowProtectionTests|ReaderRestorationTests|WindowRecoveryTests|FileResumeCancellationTests|FileResumePublicationTests|ReaderRetentionTests|LocalSelectionTests|RememberedFileTests|RememberedReplacementTests|LinkProgressTests|ReopenTests|ReaderPreferencesTests|ReaderWindowTests|ReadingStyleTests|ReaderPreferencesSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalAcceptanceTests|LocalReplacementTests|LocalReviewTests|SavedReplacementTests|SavedReviewTests|ReaderRetentionTests|LocalProgressTests|LocalSelectionTests|RememberedReplacementTests|LocalMonitorTests|WindowAuthorizationTests|ReaderMonitoringTests|WindowSessionTests|RememberedFileTests|ReaderRestorationTests|HistoricalRelinkTests|ReaderWindowTests|ReadingHistoryTests|WindowProtectionTests|RegistrationInterruptionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke linked-refresh linked-storage linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
