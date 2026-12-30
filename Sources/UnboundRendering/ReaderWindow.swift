@@ -104,7 +104,7 @@ public final class ReaderWindow: ReadingSurface {
         storage.clear()
         // A peer can offer an update while the Library covers the reader.
         // Its availability timer starts only when the review becomes visible.
-        if savedUpdate?.offlineLifetime == 0 { reinspectSavedAvailability() }
+        if reviewedUpdate?.offlineLifetime == 0 { reinspectSavedAvailability() }
         libraryID = nil
         return true
     }
@@ -603,14 +603,25 @@ public final class ReaderWindow: ReadingSurface {
         return reviewingLink
     }
 
+    /// An opaque trigger for the scene. The panel can disappear at the deadline
+    /// while this inspection still needs to discover the next eligible choice.
+    public var savedAvailabilityID: UUID? {
+        guard libraryID == nil, !isPostponing, !savedLaterFailed, session.canPresentMetadata else {
+            return nil
+        }
+        return reviewedUpdate?.inspection
+    }
+
     public func monitorSavedAvailability() async {
         await monitorSavedAvailability { try await Task.sleep(for: .seconds($0)) }
     }
 
     package func monitorSavedAvailability(wait: @Sendable (TimeInterval) async throws -> Void) async {
-        // SwiftUI can reuse the panel for a newer inspection of the same
-        // revision. Always check the live offer and its clock after waking.
-        while !Task.isCancelled, let update = savedUpdate, let remaining = update.offlineLifetime {
+        // Inspect the retained ticket even when the expired action is hidden.
+        // Recheck the latest inspection and its clock after each wake.
+        while !Task.isCancelled, savedAvailabilityID != nil, let update = reviewedUpdate,
+            let remaining = update.offlineLifetime
+        {
             if remaining > 0 {
                 do { try await wait(min(86_400, remaining)) } catch { return }
                 continue
@@ -645,9 +656,21 @@ public final class ReaderWindow: ReadingSurface {
     public func acceptSavedUpdate(
         _ update: SavedUpdate, resolution: RevisionResolution = .automatic
     ) -> Task<Void, Never>? {
-        guard libraryID == nil, let review = savedUpdate, !isOpening, !isRemembering,
+        guard libraryID == nil, let review = reviewedUpdate, !isOpening, !isRemembering,
             !isPostponing, !savedLaterFailed, (try? session.permit()) != nil
         else { return nil }
+        guard review.isCurrent else {
+            // A click can already be in flight when the rollback expires.
+            // Explain that loss without opening or authorizing a request.
+            if review.inspection == update.inspection, review.isPreviousVersion,
+                review.isListed, review.offlineLifetime == 0
+            {
+                dismissProblem()
+                problem = .previousVersion
+                retrySource = .linked(SavedTarget(review))
+            }
+            return nil
+        }
         if review.inspection != update.inspection {
             guard review.previousVersion?.inspection == update.inspection,
                 savedChange == .available || savedChange == .superseded

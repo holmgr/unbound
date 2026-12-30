@@ -114,6 +114,14 @@ struct ReaderScene: View {
             reader.changes.checkOnReturn()
         }
         .task { await reader.checkLibrary() }
+        .task(id: reader.savedAvailabilityID) { await reader.monitorSavedAvailability() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
+            _ in
+            if reader.savedAvailabilityID != nil { reader.reinspectSavedAvailability() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            if reader.savedAvailabilityID != nil { reader.reinspectSavedAvailability() }
+        }
         .sheet(
             item: Binding(
                 get: { reader.removal.prompt },

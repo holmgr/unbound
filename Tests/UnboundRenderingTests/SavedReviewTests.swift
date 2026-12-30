@@ -168,6 +168,7 @@ func savedReviewRejectsAnExpiredRollbackBeforeOpeningOrReconnecting() async thro
     await reader.restoreWindow(fixture.window)?.value
     let offer = try #require(reader.savedUpdate)
     fixture.clock.withLock { $0?.addTimeInterval(60) }
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
     await reader.acceptSavedUpdate(offer)?.value
     #expect(reader.display.reading == nil && reader.savedChange == nil && reader.savedUpdate == nil)
     #expect(reader.problem == .previousVersion && reader.canRetry)
@@ -312,6 +313,11 @@ func offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification(
     await reader.monitorSavedAvailability { [clock = fixture.clock] remaining in
         try #require(remaining == 60)
         clock.withLock { $0?.addTimeInterval(backwards ? -61 : remaining) }
+        await MainActor.run {
+            #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+            #expect(reader.problem == nil && reader.reconnectHost == nil && !reader.canRetry)
+            #expect(reader.reconnectInstead(of: offer) == nil)
+        }
     }
     #expect(reader.savedUpdate == nil && reader.savedChange == nil)
     #expect(reader.problem == .publisher(.restricted) && reader.canRetry)

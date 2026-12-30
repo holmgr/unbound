@@ -805,6 +805,13 @@ func ordinarySceneOfflineRecoveryRechecksTheUpdatesOwnDeadline() async throws {
         #expect(value as? String == "Offline until \(deadline)")
         try scene.snapshot("update-deadline")
         fixture.clock.withLock { $0.addTimeInterval(60) }
+        #expect(reader.savedChange == nil && reader.savedUpdate == nil)
+        #expect(reader.postponeSavedUpdate(offer) == nil)
+        // Force a redraw before the notification. The panel can disappear
+        // without cancelling the inspection that will replace its controls.
+        reader.showsDropTarget = true
+        try await scene.settle { scene.element("saved.verified") == nil }
+        reader.showsDropTarget = false
         if dark {
             NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
         } else {
@@ -868,6 +875,8 @@ func ordinarySceneOfflineRecoveryWithdrawsOnlyTheExpiredChoice(
         }
         if alternative == .publisher { try scene.snapshot("previous-deadline") }
         fixture.clock.withLock { $0.addTimeInterval(60) }
+        #expect(reader.savedChange == nil && reader.savedUpdate == nil && reader.savedOnline == nil)
+        #expect(reader.reconnectInstead(of: previous) == nil)
         if dark {
             NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
         } else {

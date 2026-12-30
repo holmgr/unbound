@@ -11,8 +11,11 @@ public struct SavedUpdate: Identifiable, Sendable {
     package var downloadGeneration: UUID { choice.downloadGeneration }
     package var displayedRevision: UUID { choice.context.displayed }
     package var inspection: UUID { choice.inspection }
-    package var isCurrent: Bool {
+    package var isListed: Bool {
         choice.lifetime.isCurrent && alternative?.lifetime.isCurrent != false
+    }
+    package var isCurrent: Bool {
+        (try? choice.context.permit.permitsReuse({ offlineLifetime != 0 })) == true && isListed
     }
     let expectedDefault: UUID
     let order: InputOrder?
@@ -41,11 +44,13 @@ public struct SavedUpdate: Identifiable, Sendable {
     /// A time-limited body loses offline permission at its deadline, or
     /// when the wall clock moves behind the response that authorized it.
     package var offlineLifetime: TimeInterval? {
-        let now = store.now()
-        return [choice, alternative].compactMap { option -> TimeInterval? in
+        let limits = [choice, alternative].compactMap { option -> (verified: Date, until: Date)? in
             guard let option, case .offlineUntil(let deadline) = option.reuse else { return nil }
-            return now < option.verifiedAt ? 0 : max(0, deadline.timeIntervalSince(now))
-        }.min()
+            return (option.verifiedAt, deadline)
+        }
+        guard !limits.isEmpty else { return nil }
+        let now = store.now()
+        return limits.map { now < $0.verified ? 0 : max(0, $0.until.timeIntervalSince(now)) }.min()
     }
 }
 

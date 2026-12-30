@@ -6,11 +6,6 @@ struct SavedLinkPanel: View {
     let reader: ReaderWindow
     let update: SavedUpdate
     let notice: SavedChangeNotice
-    private struct Availability: Equatable {
-        let revision: UUID
-        let reuse: Reuse
-        let previous: Reuse?
-    }
 
     private var requiresConnection: Bool { update.reuse == .connectionRequired }
     private var offlineCopy: SavedUpdate? {
@@ -37,15 +32,6 @@ struct SavedLinkPanel: View {
         .frame(maxWidth: 384)
         .padding(24)
         .scrollablePrompt()
-        .task(id: Availability(revision: update.id, reuse: update.reuse, previous: offlineCopy?.reuse)) {
-            await reader.monitorSavedAvailability()
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
-            _ in reader.reinspectSavedAvailability()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
-            reader.reinspectSavedAvailability()
-        }
     }
 
     private var review: some View {
