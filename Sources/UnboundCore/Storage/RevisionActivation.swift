@@ -36,6 +36,7 @@ enum RevisionDecision: Sendable {
 }
 
 struct RevisionActivation: Sendable {
+    let cancellation = ActivationCancellation()
     let decision: RevisionDecision
     var choice: RevisionChoice { decision.choice }
     let previous: ReadingRecord?
@@ -258,6 +259,7 @@ extension LibraryStore {
                     in: files, permit: context.permit, limit: nil, only: document.id)
             }
             checkpoint(.willCommitActivation)
+            try change.cancellation.check()
         }
     }
 }

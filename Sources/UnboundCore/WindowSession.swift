@@ -443,7 +443,11 @@ public final class WindowSession {
                 window: id, permit: grant, document: reading.document, intent: .focusedNavigation,
                 record: record)
             committingRevision = true
-            defer { committingRevision = false }
+            stopPending = change.cancellation.cancel
+            defer {
+                stopPending = nil
+                committingRevision = false
+            }
             try await change.store.commit(change, edit: edit)
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }

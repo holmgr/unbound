@@ -1715,3 +1715,58 @@ private func readerProgressRetryCannotReplaceARemovedDownload(source: RetryOpeni
     let reopened = try await peer.reopenLocal(origin, from: store, using: LocalFiles())
     #expect(reopened.anchor == position)
 }
+
+@Test(
+    .readerFixture, arguments: [Protection.ordinary, .protected],
+    [StorageCheckpoint.willCommitActivation, .committedActivation])
+@MainActor
+func cancellingAnOfflineRollbackRespectsTheCommit(scope: Protection, stop: StorageCheckpoint) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted))
+        ], scope: scope, policy: "public")
+    defer { fixture.close() }
+    let previous = try await fixture.expireDefault(online: false)
+    let paused = OSAllocatedUnfairLock(initialState: false)
+    let release = DispatchSemaphore(value: 0)
+    let store = LibraryStore(
+        root: fixture.root, scope: scope,
+        now: { [clock = fixture.clock] in clock.withLock { $0 ?? Date() } },
+        checkpoint: { step in
+            guard step == stop else { return }
+            paused.withLock { $0 = true }
+            #expect(release.wait(timeout: .now() + 6) == .success)
+        })
+    let session = try await fixture.manager(id: fixture.window)
+    let reader = ReaderWindow(
+        session: session, client: LinkedLibrary(store: store, route: fixture.server.route))
+    defer { reader.close() }
+    let expired = try await store.item(previous.document, permit: session.permit())
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let choice = try #require(reader.savedUpdate)
+    try #require(choice.isPreviousVersion && choice.id == previous.revision && choice.hasPreviousPosition)
+    let work = try #require(reader.acceptSavedUpdate(choice, resolution: .previousPosition))
+    defer { release.signal() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !paused.withLock({ $0 }) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(reader.isOpening && reader.display.reading == nil)
+    reader.cancelOpen()
+    release.signal()
+    await work.value
+    #expect(!reader.isOpening && reader.problem == nil)
+    let committed = stop == .committedActivation
+    let current = try await store.item(previous.document, permit: session.permit())
+    #expect(current.revision == (committed ? previous.revision : expired.revision))
+    #expect(reader.display.reading?.revision == (committed ? previous.revision : nil))
+    let next = try await fixture.cold()
+    defer { next.close() }
+    try await #require(next.restoreWindow(fixture.window)).value
+    #expect(next.display.reading?.revision == (committed ? previous.revision : nil))
+    #expect(next.savedUpdate?.id == (committed ? nil : previous.revision))
+    #expect(fixture.server.requests.count == 2)
+}
