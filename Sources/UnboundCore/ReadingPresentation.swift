@@ -113,7 +113,9 @@ public final class ReadingPresentation: ReadingSurface {
     @ObservationIgnored private var unregisteredInputs: [UnregisteredInput] = []
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
-    typealias OriginalPosition = (focus: UUID, anchor: SourcePosition)
+    // Keep the accepted version with the mapping. A later turn can finish
+    // before the Find waiting for this particular input resumes.
+    typealias OriginalPosition = (focus: UUID, anchor: SourcePosition, version: UInt64)
     private typealias OriginalMapping = (position: OriginalPosition, turn: NavigationInput?)
     private var pendingOriginalPosition: Task<OriginalMapping?, Never>? {
         didSet {
@@ -349,12 +351,14 @@ extension ReadingPresentation {
             do {
                 let next = try await session.showPage(position.page, at: position, originalSelection: ticket)
                 let selected = acceptSelection(next)
+                guard let version = session.positionVersion else { return nil }
                 accepted(selected)
-                return ((selected.id, next.anchor), nil)
+                return ((selected.id, next.anchor, version), nil)
             } catch ReadingError.invalidPosition {
                 // Selecting an omitted line alone preserves the warning or Find origin.
                 guard let turn = originalPageTurn else {
-                    return reading.map { ((origin.id, $0.anchor), nil) }
+                    guard let version = session.positionVersion else { return nil }
+                    return reading.map { ((origin.id, $0.anchor, version), nil) }
                 }
                 // A later turn can supersede this fallback while it extracts.
                 originalSelectionPage = nil
@@ -393,7 +397,8 @@ extension ReadingPresentation {
         navigationInput = turn.input
         do {
             try await applyViewport(turn.position, from: origin)
-            return ((origin.id, turn.position), turn.input)
+            guard let version = session.positionVersion else { return nil }
+            return ((origin.id, turn.position, version), turn.input)
         } catch is CancellationError {
         } catch ReadingError.stale {
         } catch {

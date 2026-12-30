@@ -68,13 +68,15 @@ public final class WindowFind: ReadingSurface {
     @discardableResult
     public func search(_ direction: SearchDirection = .forward) throws(ReadingError) -> Task<Void, Never> {
         let reading = try display.session.perform(.inspect)
-        guard focusRequest != nil, let start = display.focus?.id else { throw .stale }
+        guard focusRequest != nil, let start = display.focus?.id,
+            let version = display.session.positionVersion
+        else { throw .stale }
         guard canSearch else { return Task {} }
         cancel()
         let id = UUID()
         let needle = searchText
         let input = display.captureNavigationInput()
-        let origin = (focus: start, anchor: reading.anchor)
+        let origin = (focus: start, anchor: reading.anchor, version: version)
         let mapping = display.pendingOriginalMapping()
         let navigation = display.session.navigation
         request = id
@@ -94,6 +96,7 @@ public final class WindowFind: ReadingSurface {
                     self.request == id && !self.display.hasPendingOriginalPosition
                         && self.display.focus?.id == position.focus
                         && self.display.reading?.anchor == position.anchor
+                        && self.display.session.positionVersion == position.version
                 }
                 guard self.display.session.navigation == navigation, isCurrent() else {
                     throw ReadingError.stale

@@ -35,6 +35,8 @@ public final class WindowSession {
     private var openedFrom: (opening: UUID, positionVersion: UInt64)?
     // Explicit jumps and selections reserve navigation before the anchor changes.
     private(set) var navigation: UUID?
+    // Accepted viewport changes also count, without superseding a pending Go.
+    var positionVersion: UInt64? { canPresentMetadata ? content?.positionVersion : nil }
     private var committingRevision = false
     private(set) var fileResume: FileResumeAttempt?
     private var installingLocal: (document: UUID, store: LibraryStore)?
