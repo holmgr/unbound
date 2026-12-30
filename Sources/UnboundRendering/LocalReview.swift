@@ -30,19 +30,29 @@ public final class LocalReview: ReadingSurface {
     }
 
     public var notice: Notice {
-        guard atReviewedPassage, let match = review?.match else { return status }
-        return .choose(match)
+        let match = atReviewedPassage ? review?.match : nil
+        let value = match.map(Notice.choose) ?? status
+        return session.canPresentMetadata ? value : .none
     }
-    public var showsNotice: Bool { notice != .none && notice != .later && !quiet }
+    public var showsNotice: Bool {
+        let value = notice
+        return value != .none && value != .later && !quiet
+    }
     public var hasOffer: Bool { offer != nil }
     public func dismissNotice() { quiet = true }
     public func showNotice() { quiet = false }
 
-    public private(set) var isChecking = false
+    public var isChecking: Bool { checking && session.canPresentMetadata }
+    public var isMonitoring: Bool { monitor?.isActive == true && session.canPresentMetadata }
+    var offer: LocalReplacement? {
+        guard let replacement, session.canPresentMetadata else { return nil }
+        return replacement
+    }
 
-    public var isMonitoring: Bool { monitor?.isActive == true }
+    // The alarm may still be pending. Coordinate checks using the actual work.
+    private var checking = false
     private var monitor: LocalMonitor?
-    private(set) var offer: LocalReplacement? {
+    private var replacement: LocalReplacement? {
         didSet { review = nil }
     }
     private let files: LocalFiles
@@ -78,10 +88,10 @@ public final class LocalReview: ReadingSurface {
         switch event {
         case .moved:
             stopCheck()
-            offer = nil
+            replacement = nil
             status = .moved
         case .changed, .removed:
-            guard notice != .moved else { return }
+            guard status != .moved else { return }
             // A coordinated replacement can first signal deletion. Confirm a
             // missing file only by reading again after the writer finishes.
             let prior = work
@@ -96,29 +106,31 @@ public final class LocalReview: ReadingSurface {
 
     @discardableResult
     public func check() -> Task<Void, Never>? {
-        guard isMonitoring, notice != .moved, let grant = try? session.permit() else { return nil }
+        guard monitor?.isActive == true, status != .moved, let grant = try? session.permit() else {
+            return nil
+        }
         stopCheck()
         let id = current
-        isChecking = true
+        checking = true
         let check = Task { [weak self] in
             guard let self, self.current == id else { return }
             defer {
                 if self.current == id {
                     self.work = nil
-                    self.isChecking = false
+                    self.checking = false
                 }
             }
             do {
                 let latest = try await self.session.replacement(using: self.files)
                 guard self.current == id, (try? self.session.validate(grant)) != nil else { return }
-                if let latest, let previous = self.offer, latest.matches(previous) { return }
-                self.offer = latest
+                if let latest, let previous = self.replacement, latest.matches(previous) { return }
+                self.replacement = latest
                 self.status = latest == nil ? .none : .available
             } catch {
                 guard self.current == id, (try? self.session.validate(grant)) != nil, !Task.isCancelled else {
                     return
                 }
-                self.offer = nil
+                self.replacement = nil
                 self.status = (error as? LocalFailure) == .missing ? .removed : .unavailable
             }
         }
@@ -128,7 +140,7 @@ public final class LocalReview: ReadingSurface {
 
     @discardableResult
     public func checkOnReturn() -> Task<Bool, Never>? {
-        guard let monitor, monitor.isActive, notice != .moved, !isChecking else { return nil }
+        guard let monitor, monitor.isActive, status != .moved, !checking else { return nil }
         let id = current
         return Task { [weak self] in
             guard await monitor.hasChanged(), let self, self.current == id,
@@ -190,7 +202,7 @@ public final class LocalReview: ReadingSurface {
 
     private func stopCheck() {
         current = UUID()
-        isChecking = false
+        checking = false
         work?.cancel()
         work = nil
         debounce?.cancel()
@@ -201,7 +213,7 @@ public final class LocalReview: ReadingSurface {
         stopCheck()
         monitor?.clearReading()
         monitor = nil
-        offer = nil
+        replacement = nil
         status = .none
     }
 }
