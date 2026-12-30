@@ -57,6 +57,8 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
         try await session.open(request)
         let hit = try #require(try await session.find(phrase))
         try reader.display(request.revision, at: hit.position, scheme: .dark, selecting: hit.utf16Count)
+        // Make the scrollbar a deterministic hit target even on a trackpad.
+        reader.pdf.documentView?.enclosingScrollView?.scrollerStyle = .legacy
         reader.layoutSubtreeIfNeeded()
         try #require(window.makeFirstResponder(reader.pdf))
     }
@@ -105,14 +107,39 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
     let restored = reader.pdf.currentSelection?.string == phrase
     #expect(restored)
     let scroll = nodes.first { $0.accessibilityRole() == .scrollArea }
-    let bar = scroll?.accessibilityVerticalScrollBar() as? NSAccessibilityProtocol
-    let navigable = bar.map { control in nodes.contains { $0 === control } } == true
+    let bar = try #require(scroll?.accessibilityVerticalScrollBar() as? NSAccessibilityProtocol)
+    let navigable = nodes.contains { $0 === bar }
     #expect(navigable)
-    let start = bar?.accessibilityValue() as? NSNumber
-    bar?.setAccessibilityValue(NSNumber(value: 0.6))
+    #expect(bar.accessibilityOrientation() == .vertical)
+    let barFrame = bar.accessibilityFrame()
+    let barPoint = NSPoint(x: barFrame.midX, y: barFrame.midY)
+    let part = try #require(window.accessibilityHitTest(barPoint) as? NSAccessibilityProtocol)
+    let hitBar =
+        part.accessibilityRole() == .scrollBar ? part : part.accessibilityParent() as? NSAccessibilityProtocol
+    let sameBar = hitBar === bar
+    #expect(sameBar)
+    let start = bar.accessibilityValue() as? NSNumber
+    bar.setAccessibilityValue(NSNumber(value: 0.6))
     let moved = reader.pdf.documentView?.enclosingScrollView?.verticalScroller?.doubleValue ?? 0
     #expect(moved > 0.5)
-    bar?.setAccessibilityValue(start)
+    bar.setAccessibilityValue(start)
+
+    // At low magnification there is space outside the document. An ignored
+    // clip view in this margin belongs to the scroll area, never to the page.
+    reader.pdf.scaleFactor = 0.2
+    reader.layoutSubtreeIfNeeded()
+    let surface = try #require(reader.pdf.documentView)
+    let documentBounds = reader.pdf.convert(surface.bounds, from: surface)
+    try #require(documentBounds.minX > 0)
+    let margin = NSPoint(x: documentBounds.minX / 2, y: reader.pdf.bounds.midY)
+    let marginPoint = reader.pdf.convert(margin, to: nil)
+    let marginView = try #require(reader.hitTest(marginPoint))
+    let marginParent = marginView.accessibilityParent() as? NSAccessibilityProtocol
+    try #require(marginParent === scroll)
+    let marginHit = try #require(
+        window.accessibilityHitTest(window.convertPoint(toScreen: marginPoint)) as AnyObject?)
+    let marginReads = originalNodes(from: marginHit).contains(where: exposesContent)
+    #expect(marginReads)
 
     func checkRetained() {
         let stale = nodes.contains(where: exposesContent)
@@ -128,7 +155,12 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
         #expect(text.accessibilitySelectedTextRange().length == 0)
         #expect(!text.isAccessibilitySelectorAllowed(select))
         #expect(text.accessibilityParent() == nil)
-        #expect(bar?.accessibilityValue() == nil)
+        #expect(bar.accessibilityValue() == nil)
+        #expect(bar.accessibilityOrientation() == .unknown)
+        #expect(hitBar?.accessibilityValue() == nil)
+        #expect(part.accessibilityParent() == nil)
+        let oldMargin = originalNodes(from: marginHit).contains(where: exposesContent)
+        #expect(!oldMargin)
     }
     reader.isHidden = true
     checkRetained()
@@ -159,6 +191,10 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
     try await open()
     #expect(session.installedOpening != opening)
     #expect((try session.permit() === grant) == (transition == .reopen))
+    let freshPart = try #require(window.accessibilityHitTest(barPoint) as? NSAccessibilityProtocol)
+    let freshParent = freshPart.accessibilityParent() as? NSAccessibilityProtocol
+    try #require(
+        freshPart.accessibilityRole() == .scrollBar || freshParent?.accessibilityRole() == .scrollBar)
     checkRetained()
     text.setAccessibilitySelectedTextRange(short)
     let unchanged = reader.pdf.currentSelection?.string == phrase

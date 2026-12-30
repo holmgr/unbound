@@ -77,6 +77,9 @@ final class OriginalAccessibilityElement: NSAccessibilityElement {
     override func isAccessibilitySelected() -> Bool { read { $0.isAccessibilitySelected() } ?? false }
     override func accessibilityRole() -> NSAccessibility.Role? { read { $0.accessibilityRole() } }
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { read { $0.accessibilitySubrole() } }
+    override func accessibilityOrientation() -> NSAccessibilityOrientation {
+        read { $0.accessibilityOrientation() } ?? .unknown
+    }
     override func accessibilityRoleDescription() -> String? { read { $0.accessibilityRoleDescription() } }
     override func accessibilityFrame() -> NSRect { read { $0.accessibilityFrame() } ?? .zero }
     override func accessibilityLabel() -> String? { read { $0.accessibilityLabel() } }

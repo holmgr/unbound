@@ -113,6 +113,7 @@ public final class OriginalReader: NSView, ReadingSurface {
             }
             pdf.revision = revision
             pdf.document = doc
+            if owner.scope == .protected { pdf.guardScrollerHits() }
             pdf.autoScales = true
         }
         // A clip-view scroll alone can report the new page while its canvas is still blank.
@@ -253,7 +254,7 @@ final class SnapshotPDFView: PDFView {
 
     // These NSObject entry points also run before installation and during teardown.
     // Never fall back to unguarded PDFKit objects in a private window.
-    nonisolated private var accessibleRoot: OriginalAccessibilityElement? {
+    nonisolated fileprivate var accessibleRoot: OriginalAccessibilityElement? {
         guard Thread.isMainThread else { return nil }
         return NSAccessibility.unignoredDescendant(of: self) as? OriginalAccessibilityElement
     }
@@ -274,12 +275,28 @@ final class SnapshotPDFView: PDFView {
         // NSWindow can start an accessibility hit on the innermost mouse target,
         // skipping PDFView entirely. Preserve PDFKit's gesture handling while
         // routing the ignored page surface back through its guarded parent.
-        if !hit.isAccessibilityElement() || hit is NSScroller {
-            let parent = hit is NSScroller ? hit.enclosingScrollView : documentView
+        if hit is OriginalScroller { return hit }
+        if !hit.isAccessibilityElement() {
+            let parent =
+                documentView.flatMap { hit.isDescendant(of: $0) ? $0 : nil }
+                ?? hit.enclosingScrollView
             hit.setAccessibilityParent(protectedPages?.element(parent) ?? self)
             return hit
         }
         return self
+    }
+
+    fileprivate func guardScrollerHits() {
+        guard let scroll = documentView?.enclosingScrollView else { return }
+        for key in [\NSScrollView.verticalScroller, \.horizontalScroller] {
+            guard let bar = scroll[keyPath: key], !(bar is OriginalScroller) else { continue }
+            let replacement = OriginalScroller(frame: bar.frame)
+            replacement.pdf = self
+            replacement.controlSize = bar.controlSize
+            replacement.scrollerStyle = bar.scrollerStyle
+            replacement.knobStyle = bar.knobStyle
+            scroll[keyPath: key] = replacement
+        }
     }
 
     // The Original surface is read-only. PDF actions never control the app or open external content.
@@ -313,6 +330,18 @@ final class SnapshotPDFView: PDFView {
         let menu = NSMenu()
         menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "c")
         return menu
+    }
+}
+
+// NSScroller hit tests can return a button whose parent is the live native
+// bar. Keep AppKit's drawing and tracking, and bind those hits just like pages.
+private final class OriginalScroller: NSScroller {
+    weak var pdf: SnapshotPDFView?
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        guard Thread.isMainThread, let pdf = MainActor.assumeIsolated({ self.pdf }) else { return nil }
+        return pdf.accessibleRoot?.represent(super.accessibilityHitTest(point))
     }
 }
 
