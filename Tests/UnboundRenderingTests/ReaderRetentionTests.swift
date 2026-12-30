@@ -133,7 +133,6 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     let file: URL
     let other: URL
-    let root: URL
     let store: LibraryStore
     let owner: WindowSession
     let reader: ReaderWindow
@@ -143,8 +142,7 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
         let identity = FileOwner()
         file = directory.appending(component: "Gauge.pdf")
         other = directory.appending(component: "Another.pdf")
-        root = directory.appending(component: "store")
-        let store = LibraryStore(root: root, scope: scope)
+        let store = LibraryStore(root: directory.appending(component: "store"), scope: scope)
         self.store = store
         owner = WindowSession(scope: scope, authenticator: identity)
         let session = WindowSession(scope: scope, authenticator: identity)
@@ -166,16 +164,6 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
         document = try await owner.rememberLocal(in: store, using: files)
     }
 
-    func blockStorage() throws {
-        try FileManager.default.moveItem(at: root, to: directory.appending(component: "aside"))
-        try Data([1]).write(to: root)
-    }
-
-    func restoreStorage() throws {
-        try FileManager.default.removeItem(at: root)
-        try FileManager.default.moveItem(at: directory.appending(component: "aside"), to: root)
-    }
-
     func forget() async throws {
         let removal = try await owner.reviewLocalRemoval(document, in: store)
         try await owner.confirmRemoval(removal)
@@ -185,6 +173,22 @@ func readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen() async throw
         reader.close()
         owner.close()
         try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+// A focused save can still be refreshing the Library after finishWrites().
+// Keep each swap on the store actor so a read cannot recreate the missing root.
+extension LibraryStore {
+    private var aside: URL { root.deletingLastPathComponent().appending(component: "aside") }
+
+    fileprivate func blockStorage() throws {
+        try FileManager.default.moveItem(at: root, to: aside)
+        try Data([1]).write(to: root)
+    }
+
+    fileprivate func restoreStorage() throws {
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: aside, to: root)
     }
 }
 
@@ -212,7 +216,7 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
         try await reader.display.go(to: 2)
         try #require(await reader.finishWrites())
     }
-    try pair.blockStorage()
+    try await pair.store.blockStorage()
     if selection != .bookmark {
         try await reader.display.go(to: 2)
         try #require(await reader.display.progress.flush() == .failed)
@@ -231,7 +235,7 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
     }
     let problem: ReaderProblem = bookmarking ? .bookmark : .progress
     try #require(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
-    try pair.restoreStorage()
+    try await pair.store.restoreStorage()
     try await pair.forget()
     #expect(reader.problem == problem && reader.canRetry && reader.hasPendingWrites)
     #expect(reader.relinkTarget == nil && !reader.removedDestination)
@@ -239,11 +243,11 @@ private func readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditR
         let token = try #require(reader.bookmarks.id)
         try #require(reader.bookmarks.dismiss(token, discardFailedEdit: true))
     }
-    try pair.blockStorage()
+    try await pair.store.blockStorage()
     await reader.retry()?.value
     let stillBlocked: ReaderProblem = selection == .discardBookmark ? .progress : problem
     #expect(reader.problem == stillBlocked && reader.canRetry && reader.hasPendingWrites)
-    try pair.restoreStorage()
+    try await pair.store.restoreStorage()
     let retry = try #require(reader.retry())
     let opening = reader.isOpening
     #expect(!opening)
@@ -283,11 +287,11 @@ func readerRetentionForgettingTheRequestedFileKeepsTheLinkSettingRetry() async t
     try await reader.display.go(to: 1)
     try #require(await reader.finishWrites())
     let before = try #require(reader.display.reading?.anchor)
-    try pair.blockStorage()
+    try await pair.store.blockStorage()
     await reader.link.change(.pin(true), for: item)?.value
     await reader.reopenLocal(pair.document).value
     try #require(reader.problem == .linkSettings && reader.needsLinkRetry)
-    try pair.restoreStorage()
+    try await pair.store.restoreStorage()
     try await pair.forget()
     #expect(reader.canRetry && reader.relinkTarget == nil)
     let retry = try #require(reader.retry())
@@ -309,11 +313,11 @@ func readerRetentionForgettingALiveReplacementWithdrawsItsFailedRetry(scope: Pro
     try ReferenceManual.pdf(.inserted).write(to: pair.file)
     await reader.changes.check()?.value
     try #require(reader.changes.hasOffer)
-    try pair.blockStorage()
+    try await pair.store.blockStorage()
     let opening = try #require(reader.acceptChange(.beginning))
     await opening.value
     try #require(reader.canRetry && reader.problem == .unavailable)
-    try pair.restoreStorage()
+    try await pair.store.restoreStorage()
     try await pair.forget()
     #expect(reader.display.reading == nil && reader.removedDestination)
     let clear = reader.problem == nil && !reader.canRetry && reader.relinkTarget == nil
@@ -539,13 +543,13 @@ private func readerRetentionRetriesADirectSelectionOnlyWhileItsSavedDestinationS
     }
     let opening = reader.openFile(pair.file)
     try await gate.waitForRead()
-    try pair.blockStorage()
+    try await pair.store.blockStorage()
     try await reader.display.go(to: 2)
     try #require(await reader.display.progress.flush() == .failed)
     let before = try #require(reader.display.reading?.anchor)
     let focus = try #require(reader.display.focus?.id)
     // The catalog must be readable when the direct open checks the file.
-    try pair.restoreStorage()
+    try await pair.store.restoreStorage()
     if selection == .forgottenBeforeMatch { try await pair.forget() }
     gate.releaseRead()
     await opening.value
