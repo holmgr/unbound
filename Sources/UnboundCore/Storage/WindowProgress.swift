@@ -219,7 +219,9 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func clearReading() {
-        if let warning, let store, session.isLocked {
+        // A post-commit grant check may report expiry before the idle
+        // alarm has locked the window. Keep the sealed warning either way.
+        if let warning, let store, !session.canPresentMetadata {
             if let registration, hasQueuedEdits {
                 registration.receipt.interrupt(warning, in: store)
             } else if status == .saving || status == .failed {

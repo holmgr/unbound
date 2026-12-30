@@ -337,6 +337,63 @@ private func losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable(
     #expect(reader.problem != .progress)
 }
 
+private enum RegistrationExpiry: CaseIterable { case beforeCommit, afterCommit, afterCommitWithoutEdits }
+
+@Test(.readerFixture, arguments: RegistrationExpiry.allCases) @MainActor
+private func idleExpiryOnlyWarnsAboutStagedEditsAfterCommit(_ timing: RegistrationExpiry) async throws {
+    let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)
+    defer { fixture.close() }
+    let clock = FixtureWindowClock()
+    let binding = WindowProtection(session: fixture.session, clock: clock, visible: { true }, cover: {})
+    let controller = try #require(binding)
+    await controller.unlock()?.value
+    try #require(controller.state == .unlocked)
+    let initial = try await fixture.open()
+    let grant = try fixture.session.permit()
+    let pending: Task<Void, Never>
+    if timing == .afterCommitWithoutEdits {
+        pending = try #require(fixture.reader.remember())
+        try await fixture.gate.wait()
+    } else {
+        pending = try await fixture.stage().task
+    }
+    try #require(clock.count == 1)
+    if timing != .beforeCommit {
+        fixture.gate.release()
+        try await fixture.gate.wait(afterCommit: true)
+    }
+    try #require(fixture.reader.isRemembering && fixture.reader.rememberedDocument == nil)
+    clock.advance(.seconds(300), deliver: false)
+    try #require(controller.state == .unlocked && fixture.reader.display.reading == nil)
+    fixture.gate.release()
+    await pending.value
+    #expect(fixture.session.isLocked && !fixture.reader.hasPendingWrites)
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    try #require(await fixture.store.finishWarnings())
+    await controller.unlock()?.value
+    try #require(controller.state == .unlocked)
+    let cold = LibraryStore(root: fixture.store.root, scope: .protected)
+    await fixture.reader.recovery.check()
+    let committed = timing != .beforeCommit
+    let expectedWarning = committed && timing != .afterCommitWithoutEdits
+    let destination = try await fixture.session.destination(in: cold)
+    #expect(destination == (committed ? .local(initial.document) : nil))
+    if committed {
+        #expect(try await fixture.savedAnchor(initial.document) == initial.anchor)
+        #expect(try await fixture.savedAnchor(initial.document, restoring: true) == initial.anchor)
+    }
+    let recovered = try await cold.recover(permit: fixture.session.permit())
+    if !expectedWarning {
+        #expect(recovered.interrupted == 0 && fixture.reader.recovery.state == .clear)
+        return
+    }
+    #expect(recovered.interrupted == 1)
+    guard case .interrupted = fixture.reader.recovery.state else {
+        Issue.record("Missing interrupted-save warning after reauthorization")
+        return
+    }
+}
+
 @Test(.readerFixture) @MainActor
 func lockingAfterRegistrationCommitsButBeforeAttachmentWarnsAboutStagedEdits() async throws {
     let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)
