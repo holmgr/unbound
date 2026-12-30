@@ -14,6 +14,7 @@ struct ReaderRecoveryBar: View {
     }
 
     var body: some View {
+        let actions = reader.recoveryActions
         HStack(spacing: missingFile == nil ? 12 : 8) {
             Image(systemName: "exclamationmark.triangle")
                 .imageScale(.large)
@@ -52,37 +53,37 @@ struct ReaderRecoveryBar: View {
             }
             Spacer(minLength: 4)
             if let offer = reader.savedOnline {
-                publisherAction("Open Online") { reader.acceptOnline(offer) }
+                publisherAction("Open Online") { actions.current?.acceptOnline(offer) }
                     .focused(focus, equals: .recovery)
                     .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
                     .accessibilityIdentifier("open.online")
             } else if let document = reader.relinkTarget {
-                Button("Locate PDF…") { reader.choosePDF(relinking: document) }
+                Button("Locate PDF…") { actions.current?.choosePDF(relinking: document) }
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.relink")
-                Button("Try Again") { reader.retry() }
+                Button("Try Again") { actions.retry() }
                     .accessibilityIdentifier("open.retry")
             } else if reader.canRetry {
                 if problem == .missing || problem == .permission {
-                    Button("Open PDF…", action: reader.choosePDF)
+                    Button("Open PDF…") { actions.current?.choosePDF() }
                         .accessibilityIdentifier("open.choose")
                 }
                 if let storage = reader.openingStorageAction {
-                    Button("Storage…", action: storage)
+                    Button("Storage…") { if actions.current != nil { storage() } }
                         .accessibilityLabel("Download Storage…")
                         .accessibilityIdentifier("open.storage")
                 }
                 let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
-                publisherAction(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
+                publisherAction(reconnect ? "Reconnect" : "Try Again") { actions.retry() }
                     .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
             } else {
-                Button("Open PDF…", action: reader.choosePDF)
+                Button("Open PDF…") { actions.current?.choosePDF() }
                     .focused(focus, equals: .recovery)
             }
             Button {
-                reader.dismissProblem()
+                actions.current?.dismissProblem()
             } label: {
                 Label("Dismiss", systemImage: "xmark")
                     .frame(width: 23, height: 24)

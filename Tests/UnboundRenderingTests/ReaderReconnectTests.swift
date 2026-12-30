@@ -1432,43 +1432,103 @@ func standaloneReconnectFollowsRestoredAccessWithoutChoosingForTheReader(
     #expect(reader.publisherRecoveryDocument == nil && reader.display.reading == nil)
     #expect(reader.savedUpdate == nil && reader.savedOnline == nil)
     try #require(fixture.server.requests.count == 2)
-    try await #require(reader.retry()).value
+    try await #require(reader.recoveryActions.retry()).value
     #expect(reader.display.reading?.revision == saved.revision)
     #expect(reader.display.reading?.anchor == saved.anchor)
     #expect(reader.problem == nil && reader.reconnectHost == nil && !reader.canRetry)
     #expect(fixture.server.requests.count == 2)
 }
 
-@Test(.readerFixture) @MainActor
-func aLocalRetryRequiresFreshConsentIfOfflineAccessIsLostAgain() async throws {
-    let fixture = try await SavedReader([
-        .init(304, headers: ["Cache-Control": "public"]),
-        .init(304, headers: ["Cache-Control": "no-cache"]),
-    ])
+private enum RetryWindow: CaseIterable { case ordinary, protected, reauthorized }
+
+@Test(.readerFixture, arguments: RetryWindow.allCases, [false, true]) @MainActor
+private func retainedLocalRetryCannotAuthorizeReconnect(window: RetryWindow, restoring: Bool) async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(304, headers: ["Cache-Control": "public"]),
+            .init(304, headers: ["Cache-Control": "no-cache"]),
+            .init(304),
+        ], scope: window == .ordinary ? .ordinary : .protected)
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+
+    func openSaved() async throws {
+        if restoring {
+            try await #require(reader.restoreWindow(fixture.window)).value
+        } else {
+            await reader.checkLibrary()
+            let entry = try #require(reader.library.linkedItems.first)
+            try await #require(reader.openEntry(entry)).value
+        }
+    }
+
+    try await openSaved()
+    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
+    let originalReconnect = reader.recoveryActions.retry
+    _ = try await client.check(saved.document, permit: peer.permit())
+    try await finishReinspection(reader)
+    try #require(reader.problem == .savedAccessChanged && reader.canRetry)
+    #expect(reader.publisherRecoveryDocument == nil && reader.display.reading == nil)
+    try #require(fixture.server.requests.count == 2)
+    let localRetry = reader.recoveryActions.retry
+    if window == .reauthorized {
+        reader.session.lock()
+        #expect(localRetry() == nil && !reader.canRetry)
+        try await reader.session.unlock()
+    }
+
+    _ = try await client.check(saved.document, permit: peer.permit())
+    try await finishReinspection(reader)
+    if window == .reauthorized { try await openSaved() }
+    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
+    try #require(reader.publisherRecoveryDocument == saved.document && fixture.server.requests.count == 3)
+    let routes = fixture.server.activity.routed
+    for retained in [localRetry, originalReconnect] {
+        let task = retained()
+        #expect(task == nil && !reader.isOpening)
+        await task?.value
+        #expect(reader.display.reading == nil && reader.problem == .publisher(.restricted))
+        #expect(fixture.server.activity.routed == routes && fixture.server.requests.count == 3)
+    }
+    let dismissed = reader.recoveryActions
+    dismissed.current?.dismissProblem()
+    #expect(reader.retry() == nil && fixture.server.requests.count == 3)
+    try await openSaved()
+    #expect(dismissed.retry() == nil && !reader.isOpening)
+    try await #require(reader.recoveryActions.retry()).value
+    #expect(reader.display.reading?.anchor == saved.anchor && reader.problem == nil)
+    #expect(fixture.server.requests.count == 4)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
+func readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure(scope: Protection) async throws {
+    let fixture = try await SavedReader([.init(404), .init(404), .init(304)], scope: scope)
     defer { fixture.close() }
     let saved = try await fixture.save()
     let reader = try await fixture.cold()
     defer { reader.close() }
     try await #require(reader.restoreWindow(fixture.window)).value
-    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
-    let store = try #require(reader.library.store)
-    let peer = try await fixture.manager()
-    defer { peer.close() }
-    let client = LinkedLibrary(store: store, route: fixture.server.route)
-    for check in 1...2 {
-        _ = try await client.check(saved.document, permit: peer.permit())
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while reader.isOpening {
-            guard .now < deadline else { throw TransportFailure.timedOut }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let expected: ReaderProblem = check == 1 ? .savedAccessChanged : .publisher(.restricted)
-        #expect(reader.problem == expected && reader.canRetry)
-        #expect(reader.publisherRecoveryDocument == (check == 1 ? nil : saved.document))
-        #expect(reader.display.reading == nil && fixture.server.requests.count == check + 1)
-    }
-    reader.dismissProblem()
-    #expect(reader.retry() == nil && fixture.server.requests.count == 3)
+    try await #require(reader.recoveryActions.retry()).value
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    let retained = reader.recoveryActions.retry
+    try await #require(retained()).value
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    try #require(fixture.server.requests.count == 3)
+    let routes = fixture.server.activity.routed
+    let task = retained()
+    #expect(task == nil && !reader.isOpening)
+    await task?.value
+    #expect(reader.display.reading == nil && reader.problem == .publisher(.missing))
+    #expect(fixture.server.activity.routed == routes && fixture.server.requests.count == 3)
+    try await #require(reader.recoveryActions.retry()).value
+    #expect(reader.display.reading?.anchor == saved.anchor && reader.problem == nil)
+    #expect(fixture.server.requests.count == 4)
 }
 
 private enum RetryOpening: CaseIterable { case repeatedAddress, selected, library, restoration }

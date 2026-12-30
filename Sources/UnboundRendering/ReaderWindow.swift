@@ -28,10 +28,10 @@ public final class ReaderWindow: ReadingSurface {
     }
     public private(set) var isOpening = false
     public var showsDropTarget = false
-    private var reportedProblem: ReaderProblem?
+    private var reportedProblem: (id: UUID, problem: ReaderProblem)?
     public private(set) var problem: ReaderProblem? {
-        get { withholdingReview ? nil : reportedProblem }
-        set { reportedProblem = newValue }
+        get { withholdingReview ? nil : reportedProblem?.problem }
+        set { reportedProblem = newValue.map { (UUID(), $0) } }
     }
     public var dimOriginal: Bool { preferences.dimOriginal }
     private var retrySource: ReaderRequest?
@@ -1222,6 +1222,29 @@ public final class ReaderWindow: ReadingSurface {
         }
         problem = issue
         retrySource = retry
+    }
+
+    /// Capture the decision when the control is built. Even the same failure
+    /// on the same document can be a new request for publisher access.
+    public var recoveryActions: RecoveryActions {
+        let grant = problem == nil ? nil : try? session.permit()
+        return RecoveryActions(owner: self, id: reportedProblem?.id, grant: grant)
+    }
+
+    @MainActor public struct RecoveryActions {
+        fileprivate weak var owner: ReaderWindow?
+        fileprivate let id: UUID?
+        fileprivate let grant: SessionPermit?
+
+        public var current: ReaderWindow? {
+            guard let owner, let grant, owner.reportedProblem?.id == id,
+                owner.problem != nil, owner.savedChange == nil, owner.libraryID == nil,
+                (try? owner.session.validate(grant)) != nil
+            else { return nil }
+            return owner
+        }
+
+        @discardableResult public func retry() -> Task<Void, Never>? { current?.retry() }
     }
 
     @discardableResult
