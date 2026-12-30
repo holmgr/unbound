@@ -484,6 +484,12 @@ public final class WindowSession {
                         request, edit: edit, attempt: fileResume)
                 } catch is FileResumeAttempt.Superseded {
                     committed = false
+                } catch {
+                    // A write can fail before the transaction checks for a
+                    // superseding edit. Never offer the cancelled file again
+                    // when the reader retries the old window's position.
+                    try requireFileResumeRetry()
+                    throw error
                 }
             }
             try validate(grant)

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 import UnboundFixtures
 import UnboundRendering
@@ -204,4 +205,121 @@ func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: B
             && saved.bookmark == expected.bookmark)
     #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == point)
     #expect(try await session.destination(in: cold) == .local(current))
+}
+
+extension LibraryStore {
+    // As in CatalogPressureTests, the disposable SQLite catalog
+    // returns SQLITE_FULL during db.save, before FileResumeAttempt.requireCurrent.
+    fileprivate func rejectLocalWrites(_ enabled: Bool) throws {
+        let parent = try #require(realpath(files.directory.path, nil))
+        defer { free(parent) }
+        let path = String(cString: parent) + "/catalog.sqlite"
+        var raw: OpaquePointer?
+        let status = sqlite3_open_v2(path, &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil)
+        defer { if let raw { sqlite3_close(raw) } }
+        try #require(status == SQLITE_OK)
+        let sql =
+            enabled
+            ? """
+            CREATE TABLE pressure (id INTEGER PRIMARY KEY AUTOINCREMENT, value INTEGER);
+            INSERT INTO pressure(id) VALUES(9223372036854775807);
+            CREATE TRIGGER reject_local BEFORE INSERT ON objects
+            WHEN NEW.kind = \(CatalogKind.local.rawValue)
+            BEGIN
+                INSERT INTO pressure(value) VALUES(1);
+            END;
+            """ : "DROP TRIGGER reject_local; DROP TABLE pressure;"
+        try #require(sqlite3_exec(raw, sql, nil, nil, nil) == SQLITE_OK)
+    }
+}
+
+private enum StopLocate: CaseIterable { case none, task, window }
+
+@Test(.hostedScene, arguments: StopLocate.allCases) @MainActor
+private func cancelPreventsRetryWhenTheLocateWriteFailsBeforeCheckingForMovement(_ action: StopLocate)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let root = directory.appending(component: "store")
+    let pauses = FileResumePauses()
+    let store = LibraryStore(root: root, scope: .ordinary, now: pauses.now, checkpoint: pauses.checkpoint)
+    let session = WindowSession(scope: .ordinary)
+    let reader = ReaderWindow(session: session, store: store)
+    defer {
+        pauses.signal()
+        reader.close()
+    }
+    let missing = directory.appending(component: "Missing.pdf")
+    let replacement = directory.appending(component: "Located.pdf")
+    let bytes = ReferenceManual.pdf(.inserted)
+    try bytes.write(to: missing)
+    try bytes.write(to: replacement)
+    await reader.openFile(missing).value
+    try await #require(reader.remember()).value
+    let destination = try #require(reader.rememberedDocument)
+    await reader.openFile(file).value
+    try await #require(reader.remember()).value
+    let source = try #require(reader.rememberedDocument)
+    let text = try #require(try await session.find("station log")).position
+    let prior = try await store.localFile(destination, permit: session.permit())
+    try FileManager.default.removeItem(at: missing)
+    await reader.reopenLocal(destination).value
+    try #require(reader.relinkTarget == destination)
+    reader.checkFocus { true }
+    try await store.rejectLocalWrites(true)
+    pauses.hold(1)
+    let opening = try #require(reader.relink(destination, to: replacement))
+    try await pauses.wait(for: 1)
+    try #require(reader.isOpening && session.fileResume != nil)
+    _ = try reader.display.selectInReader(text, from: #require(reader.display.focus))
+    switch action {
+    case .task: opening.cancel()
+    case .window: reader.cancelOpen()
+    case .none: break
+    }
+    pauses.signal()
+    await opening.value
+    try #require(await reader.display.progress.flush() == .failed)
+    try #require(!reader.isOpening && reader.rememberedDocument == source && pauses.commits == 0)
+    try await store.rejectLocalWrites(false)
+    let rolledBack = try await store.localFile(destination, permit: session.permit())
+    try #require(rolledBack.access == prior.access && rolledBack.bookmark == prior.bookmark)
+    if action != .none {
+        #expect(reader.relinkTarget == nil)
+        #expect(reader.problem == nil || reader.problem == .progress)
+    }
+    // Use only the available recovery actions. After Cancel the only remaining
+    // unsaved input should be the position on the still-visible PDF.
+    if reader.canRetry && reader.problem != .progress {
+        try #require(reader.problem == .unavailable && reader.relinkTarget == destination)
+        try await #require(reader.retry()).value
+        try #require(reader.problem == .progress && reader.filePositionStatus == .failed)
+    }
+    if reader.problem == .progress {
+        try await #require(reader.retry()).value
+    } else {
+        reader.display.progress.retry()
+    }
+    try #require(await reader.finishWrites())
+    let cold = LibraryStore(root: root, scope: .ordinary)
+    let saved = try await cold.localFile(destination, permit: session.permit())
+    let outgoing = try await cold.localFile(source, permit: session.permit())
+    #expect(outgoing.history.windows[session.id]?.passage.position == text)
+    #expect(outgoing.history.focused[outgoing.current]?.passage.position == text)
+    if action == .none {
+        #expect(pauses.commits == 1 && saved.name == replacement.lastPathComponent)
+        #expect(reader.rememberedDocument == destination)
+    } else {
+        #expect(pauses.commits == 0)
+        #expect(saved.access == prior.access)
+        #expect(saved.bookmark == prior.bookmark)
+        #expect(saved.name == prior.name)
+        #expect(saved.pathKey == prior.pathKey)
+        #expect(reader.rememberedDocument == source)
+        #expect(try await session.destination(in: cold) == .local(source))
+    }
 }
