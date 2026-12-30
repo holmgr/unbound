@@ -1915,3 +1915,25 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+### 2026-12-30 · R5 · Covered and active publisher decisions
+
+The independent review of `ca704b2` found a reconnect button that could discard an unsent address before the next view update. A previous retry could also replace the displayed PDF after a peer changed its reading position or settings. Replaying all eight probes and controls together on `280bb5e` failed eight scene assertions and 64 rendering assertions. All contacts here were through synthetic loopback publishers.
+
+- `89b50c9` retires the action when Open URL or Library covers the problem. Keep the explanation for Cancel. Reject the prior button, a button captured behind the overlay and a direct retry while editing. Permit a fresh choice on return. The new tests failed 28 and two checks before repair. All 214 related tests and seven scenarios passed. All three original transition and control probes passed twice, including the offscreen accessibility press.
+- `bdb4407` uses the reviewed document for both an active online copy and a revision requiring revalidation. Neither needs a restoration target. Renew the decision when a peer changes this document. Keep the same explanation and allow fresh consent. The two new tests failed 36 checks before repair. All five independent checks passed three times, including an unrelated document changed or removed on the same host. Seven related checks and seven driver scenarios also passed.
+
+The first parallel comparison at `bdb4407` failed 93 assertions in the 102-test rendering selection. The 31 core tests passed. Other test processes were active. The filtered log includes no transport phase, so the cause remains unclassified. Preserve the failure alongside [the linked-PDF investigation](issue-31.md). The same 133 checks passed serially and then in a separate parallel comparison. See the local filtered logs under `.build/M4/r5-peer-*`. No retry was added to a test and no deadline changed. Live input and hosted checks are still pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetryConsentTests|ReaderReconnectTests|ReaderRecheckTests|ReaderRecoveryRetentionTests|ReaderReviewBoundaryTests|ReaderWindowTests|ReaderOpeningTests|LinkDraftTests|ReaderLinkTests|PrivatePresentationExpiryTests|ReaderRevisionTests|ReaderLinkRecoveryTests|WindowAuthorizationTests|CommittedRemovalRecoveryTests|LinkEntrySceneTests|LinkStatusTests|SaveRecoveryTests|SavedLinkSceneTests|SupersededLinkTests|SavedReviewTests|ReaderRestorationTests|WindowRecoveryTests|ReaderRetentionTests|LibraryChangesTests|ReaderBookmarkTests|UpdateSceneTests|LinkUpdateTests|PublisherWithdrawalTests|ReaderWithdrawnPublisherTests|RevisionActivationTests|ValidatedActivationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetryConsentTests|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|privatePresentationWithholdsOwnPublisherStatusAtIdleDeadline'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetryConsentTests|ReaderReconnectTests|ReaderRecheckTests|CommittedRemovalRecoveryTests|ReaderRevisionTests|ReaderLinkTests|SupersededLinkTests|ReaderReviewBoundaryTests|ReaderWithdrawnPublisherTests|RevisionChoiceTests|RevisionActivationTests|ValidatedActivationTests|LinkRemovalTests|WindowLinkExpiryTests|LibraryChangesTests|WindowAuthorizationTests|DocumentPermissionTests|WindowRecoveryTests|OnlineOpeningTests|OfflineVersionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version private-lock bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/test-swift --skip-build --no-parallel --filter 'ReaderRetryConsentTests|ReaderReconnectTests|ReaderRecheckTests|CommittedRemovalRecoveryTests|ReaderRevisionTests|ReaderLinkTests|SupersededLinkTests|ReaderReviewBoundaryTests|ReaderWithdrawnPublisherTests|RevisionChoiceTests|RevisionActivationTests|ValidatedActivationTests|LinkRemovalTests|WindowLinkExpiryTests|LibraryChangesTests|WindowAuthorizationTests|DocumentPermissionTests|WindowRecoveryTests|OnlineOpeningTests|OfflineVersionTests'
+```
