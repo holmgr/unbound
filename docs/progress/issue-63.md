@@ -1701,3 +1701,22 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1/R4 selecting an edition while a peer commits
+
+At `9a818f7` a Library, Continue Reading or ordinary Open Recent selection now carries the listed file generation before the first read, including while a failed outgoing save waits for retry. A lookup by document ID alone could adopt another window’s moved file or new edition and persist it as this window’s destination. Treating every click as a successful Locate would also refresh unrelated entries or offer Locate without a confirmed file. The request keeps the two states separate.
+
+The isolated worker at `fae96ae` reproduced the 65 independent failures and 24 failures in two permanent tests covering eight selections. It verified the five original probes and six controls, ran the combined timing checks three times and passed 178 broader tests, eight driver journeys and its standard suite (855 Swift tests and 25 driver contracts).
+
+The integrated patch matched the worker patch. All 205 focused tests and eight scenarios passed. The two new tests and all 15 independent checkpoint tests passed together on three runs. This resolves the three reproduced groups from the review of `5a368c5` at the application layer. The earlier review stopped before a verdict. Native menu and file-panel delivery, live authentication and independent release review remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalSelectionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalSelectionTests|ConcurrentLocateTests|HistoricalLocateSceneTests|ReaderRetentionTests|ReaderRequestTests|ReaderRestorationTests|LocalReviewTests|LibraryChangesTests|LinkedListTests|OpeningNavigationTests|FileResumeCancellationTests|FileResumePublicationTests|RelinkTests|HistoricalRelinkTests|SavedReplacementTests|RememberedReplacementTests|RememberedFileTests|LocalReplacementTests|LocalMonitorTests|LocalProgressTests|LocalFileTests|LocalBookmarkTests|ReadingHistoryTests|WindowAuthorizationTests|WindowDestinationTests|WindowSessionTests|WindowProgressTests|WindowRecoveryTests|RegistrationInterruptionTests|readerSavedChange|openedFileIsMonitoredWhenPreparationIsInterrupted|RememberedSwitchTests|SavedReviewTests|WindowProtectionTests|ReaderLibraryTests|LibrarySceneTests|ReaderRecoveryTests|LibraryFileTests|ReaderMonitoringTests|RecentDocumentTests|ReaderRecentsTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal linked-refresh cold-restart offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
