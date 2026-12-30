@@ -43,6 +43,44 @@ import UnboundFixtures
     }
 }
 
+@Test(arguments: [Protection.protected, .ordinary], [ReadingMode.reader, .original]) @MainActor
+func readingPresentationWithholdsTheViewportBeforeTheIdleAlarm(scope: Protection, mode: ReadingMode)
+    async throws
+{
+    let window = try await PanelWindow(scope)
+    defer { window.session.close() }
+    let display = window.display
+    try await window.session.open(OpenPDF(data: ReferenceManual.pdf(.inserted), mode: mode))
+    try await display.presentCurrent()
+    let focus = try #require(display.focus)
+    let center = SourcePosition(page: 3, offset: 0)
+    if mode == .reader {
+        try #require(try display.observeReaderViewport(center, from: focus) != nil)
+    } else {
+        display.observeOriginalPage(center, from: focus) { Issue.record("Unexpected turn failure") }
+    }
+    let protection = try window.reachDeadline {
+        display.reading?.mode == mode && display.focus?.id == focus.id && display.visiblePage == center.page
+            && (display.slice != nil) == (mode == .reader) && display.isExpanding == (mode == .reader)
+    }
+    guard let protection else { return }
+    // Sample all projections before an input or the queued turn can revoke access.
+    let hiddenReading = display.reading == nil
+    let hiddenFocus = display.focus == nil && display.visiblePage == nil
+    let hiddenSlice = display.slice == nil && !display.isExpanding
+    #expect(hiddenReading)
+    #expect(hiddenFocus)
+    #expect(hiddenSlice)
+    #expect(protection.state == .unlocked && !window.session.isLocked)
+    #expect(throws: ReadingError.locked) { _ = try window.session.perform(.read) }
+    await protection.unlock()?.value
+    await display.waitForOriginalPosition()
+    #expect(display.reading == nil && display.focus == nil && display.slice == nil)
+    #expect(!display.isExpanding && display.visiblePage == nil)
+    try await window.openManual()
+    #expect(display.focus?.id != focus.id && display.visiblePage == 0)
+}
+
 @MainActor private final class FindEditorProbe: ReadingSurface {
     var cleared = false
     func clearReading() { cleared = true }

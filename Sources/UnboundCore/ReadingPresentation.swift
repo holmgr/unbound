@@ -13,7 +13,17 @@ public struct ReadingFocus: Identifiable, Sendable {
 @MainActor @Observable
 public final class ReadingPresentation: ReadingSurface {
     public let session: WindowSession
+    // Read the observable backing value even while hidden. A new opening
+    // after unlock must still invalidate a view of the empty presentation.
+    private func presented<Value>(_ value: Value?) -> Value? {
+        session.canPresentMetadata ? value : nil
+    }
+
     public private(set) var reading: ReadingSnapshot? {
+        get { presented(snapshot) }
+        set { snapshot = newValue }
+    }
+    private var snapshot: ReadingSnapshot? {
         didSet {
             // Publishing another slice, redrawing or restoring the first frame
             // is never a new choice of reading position.
@@ -41,10 +51,24 @@ public final class ReadingPresentation: ReadingSurface {
             }
         }
     }
-    public private(set) var slice: ReadingSlice?
-    public private(set) var focus: ReadingFocus?
-    public private(set) var fileName: String?
-    public var isExpanding: Bool { preparation != nil || queuedReaderExpansion != nil }
+    private var preparedSlice: ReadingSlice?
+    private var currentFocus: ReadingFocus?
+    private var sourceName: String?
+    public private(set) var slice: ReadingSlice? {
+        get { presented(preparedSlice) }
+        set { preparedSlice = newValue }
+    }
+    public private(set) var focus: ReadingFocus? {
+        get { presented(currentFocus) }
+        set { currentFocus = newValue }
+    }
+    public private(set) var fileName: String? {
+        get { presented(sourceName) }
+        set { sourceName = newValue }
+    }
+    public var isExpanding: Bool {
+        (preparation != nil || queuedReaderExpansion != nil) && session.canPresentMetadata
+    }
 
     /// PDFKit reports its center before extraction can commit the new anchor.
     /// A selection alone can be on a neighboring page without moving that center.
