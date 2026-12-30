@@ -50,7 +50,7 @@ final class OriginalAccessibility {
 
 /// Forward only reading, selection and navigation. In particular, never
 /// return a native parent, child, focused element or hit-test result.
-final class OriginalAccessibilityElement: NSAccessibilityElement {
+final class OriginalAccessibilityElement: NSAccessibilityElement, NSAccessibilityElementProtocol {
     private weak var presentation: OriginalAccessibility?
     private weak var source: (NSObject & NSAccessibilityProtocol)?
 
@@ -83,6 +83,9 @@ final class OriginalAccessibilityElement: NSAccessibilityElement {
     override func accessibilityRoleDescription() -> String? { read { $0.accessibilityRoleDescription() } }
     override func accessibilityFrame() -> NSRect { read { $0.accessibilityFrame() } ?? .zero }
     override func accessibilityLabel() -> String? { read { $0.accessibilityLabel() } }
+    // The navigation protocol requires a nonoptional identifier. The named
+    // Original group owns the stable ID. Never derive one from PDF content.
+    override func accessibilityIdentifier() -> String { "" }
     override func accessibilityTitle() -> String? { read { $0.accessibilityTitle() } }
     override func accessibilityHelp() -> String? { read { $0.accessibilityHelp() } }
     override func accessibilityValueDescription() -> String? { read { $0.accessibilityValueDescription() } }
@@ -101,11 +104,15 @@ final class OriginalAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityChildren() -> [Any]? {
+        read { presentation?.elements($0.accessibilityChildren()) }
+    }
+
+    override func accessibilityChildrenInNavigationOrder() -> [any NSAccessibilityElementProtocol]? {
         read { source in
-            if let ordered = source.accessibilityChildrenInNavigationOrder() as NSArray? {
-                return ordered.compactMap { presentation?.element($0) }
-            }
-            return presentation?.elements(source.accessibilityChildren())
+            // Some native PDFKit children implement accessibility without
+            // declaring the navigation protocol. Wrap them before bridging.
+            let ordered = source.accessibilityChildrenInNavigationOrder() as NSArray?
+            return ordered?.compactMap { presentation?.element($0) }
         }
     }
 

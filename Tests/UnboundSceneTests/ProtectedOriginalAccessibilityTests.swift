@@ -77,6 +77,13 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
     let grant = try session.permit()
     let opening = try #require(session.installedOpening)
     let nodes = originalNodes(from: window)
+    // AppKit bridges this Objective-C array lazily. Check each element's
+    // protocol before a typed Swift traversal can force a failing cast.
+    let typed = originalNodes(from: reader).allSatisfy { $0 is NSAccessibilityElementProtocol }
+    try #require(typed)
+    let scroll = try #require(
+        reader.accessibilityChildrenInNavigationOrder()?.first as? NSAccessibilityProtocol)
+    #expect(scroll.accessibilityRole() == .scrollArea)
     let hasGroup = nodes.contains {
         $0 === reader && $0.accessibilityLabel() == String(localized: "Original PDF")
     }
@@ -84,6 +91,8 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
     try #require(hasGroup && hasMarker)
     let passage = nodes.first { value($0)?.contains(phrase) == true }
     let text = try #require(passage)
+    #expect(text.accessibilityWindow() as AnyObject? === window)
+    #expect(text.accessibilityTopLevelUIElement() as AnyObject? === window)
     let range = text.accessibilitySelectedTextRange()
     let selected = text.accessibilitySelectedText() == phrase
     let plain = text.accessibilityString(for: range) == phrase
@@ -106,8 +115,7 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
     text.setAccessibilitySelectedTextRanges([NSValue(range: range)])
     let restored = reader.pdf.currentSelection?.string == phrase
     #expect(restored)
-    let scroll = nodes.first { $0.accessibilityRole() == .scrollArea }
-    let bar = try #require(scroll?.accessibilityVerticalScrollBar() as? NSAccessibilityProtocol)
+    let bar = try #require(scroll.accessibilityVerticalScrollBar() as? NSAccessibilityProtocol)
     let navigable = nodes.contains { $0 === bar }
     #expect(navigable)
     #expect(bar.accessibilityOrientation() == .vertical)
@@ -155,6 +163,9 @@ private func protectedOriginalAccessibilityBelongsToOneOpening(_ transition: Ori
         #expect(text.accessibilitySelectedTextRange().length == 0)
         #expect(!text.isAccessibilitySelectorAllowed(select))
         #expect(text.accessibilityParent() == nil)
+        #expect(text.accessibilityWindow() == nil)
+        #expect(text.accessibilityTopLevelUIElement() == nil)
+        #expect(scroll.accessibilityChildrenInNavigationOrder() == nil)
         #expect(bar.accessibilityValue() == nil)
         #expect(bar.accessibilityOrientation() == .unknown)
         #expect(hitBar?.accessibilityValue() == nil)
