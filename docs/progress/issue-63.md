@@ -2506,3 +2506,16 @@ The owner deferred live VoiceOver trials to [#56](https://github.com/holmgr/unbo
 | `scripts/verify tls` | Pending, exit 2. The isolated fixture certificate and key were unavailable. |
 
 Local logs are under `.build/M4/rc-a20fda5-*.log`. The rehearsal used synthetic profiles and injected authentication. Optimized and sanitizer lanes, hosted Full verification, attended release journeys, reference performance, provisioned signing and upgrade, and independent release review remain pending. The ad hoc archive check provides local packaging evidence.
+
+## 30 December 2026 · Native verification on the unlocked desktop
+
+Replayed the native lane on clean main at `a20fda5e4f3edde3d0eb61ef5483df07f6d24f15` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47), with an awake, unlocked console and an active display. The isolated UITest app survived the 15-second launch check. The ordinary stage reported 32 passes, one failure and zero skips. All four automated accessibility audits passed in their separate stage. Overall exit was 65. The passing cases include renewing file access, remembering and resuming in Light and Dark, quitting after closing a window, and deferring and explicitly accepting a replacement.
+
+`LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting` exceeded XCTest's 60-second allowance during the final reopen after changing the sort order. The full run and a focused rerun both reached this step at about 60 seconds and both exited 65. The reports identify a test execution timeout. Neither report identifies a failed reader assertion. Keep the native lane and the M4 decision open.
+
+```sh
+scripts/verify ui all
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+```
+
+Local result bundles are under `.build/WindowTests/Runs/tmpj5ou8gy2/` and `.build/WindowTests/Runs/tmpk8fa8_4k/`. Logs are `.build/M4/rc-a20fda5-ui-unlocked.log` and `.build/M4/rc-a20fda5-ui-keyboard-focused.log`. No test or timeout configuration changed during this replay.
