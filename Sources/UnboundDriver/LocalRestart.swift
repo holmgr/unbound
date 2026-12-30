@@ -83,6 +83,7 @@ enum LocalRestart {
         let root: URL
         let file: URL
         let copy: URL
+        let revisions: URL
         let store: LibraryStore
         let old: WindowSession
         let files = LocalFiles()
@@ -99,6 +100,7 @@ enum LocalRestart {
             root = location(profile).root.appending(component: "History")
             file = root.appending(component: "Guide.pdf")
             copy = root.appending(component: "Original.pdf")
+            revisions = root.appending(component: "revisions.json")
             store = LibraryStore(root: root, scope: .ordinary, now: { instant })
             var style = ReaderStyle()
             style.pointSize = 26
@@ -125,8 +127,6 @@ enum LocalRestart {
             try old.perform(.style(oldStyle))
             try old.perform(.mode(.original))
             try await store.save(old.captureProgress(.restoreWindow))
-            // A current-version bookmark identifies the original revision across processes.
-            try await old.addBookmark(in: store)
 
             try replacement.write(to: file, options: .atomic)
             guard let change = try await reader.replacement(using: files), change.id != first.revision,
@@ -137,6 +137,9 @@ enum LocalRestart {
             try await reader.showPage(accepted.page, at: accepted)
             try reader.perform(.style(newStyle))
             try await store.save(reader.captureProgress(.focusedNavigation))
+            // Only the fixture carries these expected identities across processes.
+            try JSONEncoder().encode([first.revision, change.id]).write(
+                to: revisions, options: .withoutOverwriting)
         }
 
         func inspect(firstRestore: Bool) async throws {
@@ -158,12 +161,11 @@ enum LocalRestart {
 
             let recovered = try await old.relinkLocal(
                 item.id, to: copy, in: store, using: files, restoring: true)
-            let marks = try await old.bookmarks(in: store)
+            let expected = try JSONDecoder().decode([UUID].self, from: Data(contentsOf: revisions))
             guard recovered.origin == .local, recovered.document == item.id,
-                recovered.revision != item.revision,
+                [recovered.revision, item.revision] == expected,
                 recovered.anchor == (firstRestore ? previous : continued),
                 recovered.mode == .original, recovered.style == oldStyle,
-                marks.count == 1, let mark = marks.first, mark.isCurrentVersion, mark.position == previous,
                 try old.originalBytes(for: recovered.revision) == original
             else { throw InputError.profileFailure }
             if firstRestore {

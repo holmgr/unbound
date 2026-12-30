@@ -391,11 +391,11 @@ class DriverContract(unittest.TestCase):
             self.assertNotIn("hasBookmark", step)
         self.assertNotIn("hasBookmark", report["trace"][-1])
 
-    def test_local_restart_recovers_a_real_bookmark_and_never_accepts_paths(self):
+    def test_local_restart_restores_the_original_revision_and_rejects_paths(self):
         report = invoke("run", "local-restart")
         self.assertEqual(report, invoke("run", "local-restart"))
         self.assertEqual(report["state"], "ready")
-        self.assertEqual(report["trace"][0]["command"], "recoverLocal")
+        self.assertEqual(report["trace"][0], {"command": "recoverLocal", "state": "ready"})
         self.assertNotIn(".pdf", json.dumps(report).lower())
         self.assertNotIn("tides", json.dumps(report).lower())
         custom([{"command": "recoverLocal", "expect": {"error": "locked"}}],
@@ -570,6 +570,7 @@ REQUIRED = {
     "test_discovery_and_locked_access",
     "test_rejects_bad_inputs_without_echoing_details",
     "test_cold_restart_isolated_per_scenario_and_stable_across_replay",
+    "test_local_restart_restores_the_original_revision_and_rejects_paths",
     "test_private_removal_resumes_after_each_committed_interruption",
     "test_private_bookmark_survives_lock_without_granting_action_to_a_locked_session",
     "test_linked_storage_retains_the_pinned_revision_and_redacts_usage_after_lock",
