@@ -60,19 +60,6 @@ public final class WindowFind: ReadingSurface {
         state = .ready
     }
 
-    // Observe just the mapping in flight at submission. Draining all pending
-    // positions would let a later page turn become the origin of this search.
-    private func pendingOriginalTurn() -> AsyncStream<Void>? {
-        guard display.hasPendingOriginalPosition else { return nil }
-        return AsyncStream { completion in
-            withObservationTracking {
-                _ = display.hasPendingOriginalPosition
-            } onChange: {
-                completion.finish()
-            }
-        }
-    }
-
     @discardableResult
     public func search(_ direction: SearchDirection = .forward) throws(ReadingError) -> Task<Void, Never> {
         let reading = try display.session.perform(.inspect)
@@ -81,9 +68,8 @@ public final class WindowFind: ReadingSurface {
         cancel()
         let id = UUID()
         let needle = query
-        let origin = reading.anchor
-        let page = display.visiblePage
-        let turn = pendingOriginalTurn()
+        let origin = (focus: start, anchor: reading.anchor)
+        let mapping = display.pendingOriginalMapping()
         let navigation = display.session.navigation
         request = id
         state = .searching(checked: 0, total: reading.summary.pageCount)
@@ -96,20 +82,17 @@ public final class WindowFind: ReadingSurface {
                 }
             }
             do {
-                let anchor: SourcePosition
-                if let turn {
-                    var completion = turn.makeAsyncIterator()
-                    _ = await completion.next()
-                    try Task.checkCancellation()
-                    guard self.request == id, self.display.session.navigation == navigation,
-                        self.display.focus?.id == start, !self.display.hasPendingOriginalPosition,
-                        let mapped = self.display.reading?.anchor, mapped.page == page
-                    else { throw ReadingError.stale }
-                    anchor = mapped
-                } else {
-                    anchor = origin
+                let position = try await mapping?() ?? origin
+                try Task.checkCancellation()
+                let isCurrent = {
+                    self.request == id && !self.display.hasPendingOriginalPosition
+                        && self.display.focus?.id == position.focus
+                        && self.display.reading?.anchor == position.anchor
                 }
-                let prior = self.last?.position == anchor ? self.last : nil
+                guard self.display.session.navigation == navigation, isCurrent() else {
+                    throw ReadingError.stale
+                }
+                let prior = self.last?.position == position.anchor ? self.last : nil
                 let match = try await self.display.session.find(needle, after: prior, direction: direction) {
                     [weak self] checked, total in
                     guard let self, self.request == id else { return }
@@ -120,10 +103,6 @@ public final class WindowFind: ReadingSurface {
                 try Task.checkCancellation()
                 // Visiting the hit reserves its own navigation ticket. Recheck
                 // the viewport as well when the destination finishes extracting.
-                let isCurrent = {
-                    self.request == id && !self.display.hasPendingOriginalPosition
-                        && self.display.focus?.id == start && self.display.reading?.anchor == anchor
-                }
                 guard self.display.session.navigation == navigation, isCurrent() else {
                     throw ReadingError.stale
                 }
