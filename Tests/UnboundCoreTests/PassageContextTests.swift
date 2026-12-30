@@ -33,6 +33,16 @@ private func labeledObservation(
     return page
 }
 
+private func withoutNeighborRoles(_ passage: Passage) throws -> Passage {
+    let data = try JSONEncoder().encode(passage)
+    var saved = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var context = try #require(saved["context"] as? [String: Any])
+    context["beforeIsHeading"] = nil
+    context["afterIsHeading"] = nil
+    saved["context"] = context
+    return try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: saved))
+}
+
 // Equal-length headings and paragraphs keep the quote at the same offset.
 private enum Conflict: CaseIterable, Sendable {
     case heading, neighbors, repeatedHeading, removedSection, precedingHeading, followingHeading
@@ -830,6 +840,15 @@ func aSurvivingSectionCannotHideAChangedPrecedingLabel() async throws {
     // when the independent closing paragraph confirms the move.
     let edited = source(labeledObservation("Ocean " + suffix, heading: false, section: north))
     #expect(try await edited.resolve(changed) == .exact(moved))
+
+    // Even without roles, the short section cannot be this long predecessor.
+    let separated = source(labeledObservation(south, heading: false, section: "Quays"))
+    let earlier = try await separated.readingPage(at: 0)
+    let position = try #require(earlier.blocks.first { $0.text == quote }?.id)
+    let older = try withoutNeighborRoles(earlier.passage(at: position))
+    try #require(older.section == "Quays")
+    let unheaded = source(labeledObservation(south, heading: false))
+    #expect(try await unheaded.resolve(older) == .exact(anchor))
 }
 
 @Test(arguments: [95, 96, 97, 101, 103, 159, 160, 161]) @MainActor
@@ -863,6 +882,7 @@ func aRestyledHeadingMustMatchItsBeginningAndEnding(length: Int) async throws {
     let moved = try #require(target.blocks.first { $0.text == instruction }?.id)
     try #require(try target.passage(at: moved).section == nil)
     #expect(try await update.resolve(fromSouth) == .exact(moved))
+    #expect(try await update.resolve(withoutNeighborRoles(fromSouth)) == .exact(moved))
     #expect(try await update.resolve(fromNorth) == .missing(section: nil))
     let resolved = try await RevisionTarget.resolve(
         fromNorth, in: retained, permit: permit, resolution: .automatic, prior: nil
@@ -871,4 +891,115 @@ func aRestyledHeadingMustMatchItsBeginningAndEnding(length: Int) async throws {
         Issue.record("The removed section requires an explicit recovery choice")
         return
     }
+}
+
+@Test(arguments: [95, 96, 97, 161]) @MainActor
+func aPromotedHeadingNeedsMoreThanAnOldParagraphEnding(length: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let suffix = String(repeating: "i", count: length - 1)
+    let north = "N" + suffix
+    let south = "S" + suffix
+    func source(_ label: String, heading: Bool) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render([labeledObservation(label, heading: heading)]), permit: permit)
+    }
+    let original = try await source(north, heading: false).readingPage(at: 0)
+    let anchor = SourcePosition(page: 0, offset: length + 1)
+    let saved = try original.passage(at: anchor)
+    try #require(saved.section == nil && saved.quote == "Record the water level at noon.")
+    let promoted = source(north, heading: true)
+    let changed = source(south, heading: true)
+    try #require(try await promoted.readingPage(at: 0).blocks.first?.text == north)
+    let target = try await changed.readingPage(at: 0).passage(at: anchor)
+    try #require(target.section == String(south.prefix(160)) && target.quote == saved.quote)
+    // At the limit the old paragraph may have had a different beginning,
+    // even if its entire stored ending is now the heading.
+    let expected: PassageMatch = length < 96 ? .exact(anchor) : .missing(section: nil)
+    for passage in [saved, try withoutNeighborRoles(saved)] {
+        #expect(try await changed.resolve(passage) == .missing(section: nil))
+        #expect(try await promoted.resolve(passage) == expected)
+    }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func matchingHeadingExcerptsCannotProveAnUnseenMiddle(stillHeading: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let prefix = String(repeating: "i", count: 160)
+    let suffix = String(repeating: "l", count: 96)
+    func source(_ middle: String, heading: Bool) -> SourcePDF {
+        var page = ProofPage()
+        page.line(prefix + middle + suffix, y: 680, size: heading ? 6 : 4, face: heading ? .heading : .serif)
+        page.line("Record the water level at noon.", y: 560, size: 4)
+        page.line("Close the cover.", y: 500, size: 4)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let original = try await source("N", heading: true).readingPage(at: 0)
+    let anchor = SourcePosition(page: 0, offset: 258)
+    let saved = try original.passage(at: anchor)
+    try #require(original.blocks.first?.text == prefix + "N" + suffix && saved.section == prefix)
+    let updated = source("S", heading: stillHeading)
+    let current = try await updated.readingPage(at: 0)
+    try #require(current.hasCompleteText && current.blocks.first?.text == prefix + "S" + suffix)
+    let target = try current.passage(at: anchor)
+    try #require(target.section == (stillHeading ? prefix : nil) && target.quote == saved.quote)
+    #expect(try await updated.resolve(saved) == .missing(section: nil))
+    #expect(try await updated.resolve(withoutNeighborRoles(saved)) == .missing(section: nil))
+}
+
+@Test @MainActor
+func aQuotedHeadingCannotSupplyTheMissingStartOfItsPredecessor() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let suffix = String(repeating: "i", count: 96)
+    func source(_ initial: String, heading: Bool) -> SourcePDF {
+        var page = ProofPage()
+        page.line(initial + suffix, y: 680, size: heading ? 10 : 6, face: heading ? .heading : .serif)
+        page.line("Daily observations", y: 620, size: 8, face: .heading)
+        page.line("Inspect the dial.", y: 560, size: 6)
+        page.line("Close the cover.", y: 500, size: 6)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let anchor = SourcePosition(page: 0, offset: 98)
+    let original = try await source("N", heading: true).readingPage(at: 0)
+    let saved = try original.passage(at: anchor)
+    try #require(original.blocks.first?.kind == .title)
+    try #require(saved.section == "Daily observations" && saved.quote == saved.section)
+    let update = source("S", heading: false)
+    let target = try await update.readingPage(at: 0)
+    try #require(target.blocks.first?.kind == .body && target.blocks.first?.text == "S" + suffix)
+    try #require(try target.passage(at: anchor).section == saved.section)
+    #expect(try await update.resolve(saved) == .missing(section: anchor))
+    #expect(try await update.resolve(withoutNeighborRoles(saved)) == .missing(section: anchor))
+}
+
+@Test(arguments: [0, 193, 385]) @MainActor
+func aClippedQuotedHeadingCanHideTheOriginalPredecessor(offset: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let suffix = String(repeating: "i", count: 159)
+    let label = "S" + suffix
+    let heading = label + String(repeating: "l", count: 226)
+    func source(_ initial: String, restyled: Bool) -> SourcePDF {
+        var page = ProofPage()
+        page.line(initial + suffix, y: 680, size: restyled ? 3 : 5, face: restyled ? .serif : .heading)
+        page.line(heading, y: 620, size: 4, face: .heading)
+        page.line("Inspect the dial.", y: 560, size: 3)
+        page.line("Close the cover.", y: 500, size: 3)
+        return SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+    }
+    let original = try await source("N", restyled: false).readingPage(at: 0)
+    let anchor = SourcePosition(page: 0, offset: 161 + offset)
+    let saved = try original.passage(at: anchor)
+    try #require(original.blocks.first?.kind == .title && saved.section == label)
+    try #require(saved.quote?.utf16.count == 384)
+    let update = source("S", restyled: true)
+    let target = try await update.readingPage(at: 0)
+    try #require(target.blocks.first?.kind == .body && target.blocks.first?.text == label)
+    try #require(try target.passage(at: anchor).section == label)
+    #expect(try await update.resolve(saved) == .missing(section: nil))
 }

@@ -63,21 +63,33 @@ public struct Passage: Codable, Equatable, Sendable {
             case contextual, compatible, conflict
         }
 
-        // A full-length predecessor excerpt may show only the end of a heading.
-        // The section can also describe the quote itself or an earlier heading.
-        // Consider it a possible prefix only if the two excerpts can belong to
-        // one label, including legacy records with no heading flag.
-        private var precedingLabel: String? {
-            guard beforeIsHeading != false, let section, let before, before.count == neighborLimit,
-                section.count == sectionLimit || Neighbor.before.excerpt(section) == before
-            else { return nil }
-            return section
+        private func conflictsWithHeading(_ previous: ReadingBlock?, excerpt: String?) -> Bool {
+            guard let previous, let before, let excerpt else { return false }
+            let knownHeading = beforeIsHeading == true || previous.isHeading
+            guard before.count == neighborLimit else { return knownHeading && before != excerpt }
+
+            // A saved paragraph has no prefix to check when it becomes a heading.
+            guard beforeIsHeading != false, let section else { return knownHeading }
+
+            // The quote can itself be the heading that supplied the section.
+            // A clipped start can hide that overlap with a full-length label.
+            let atLimit = section.count == sectionLimit
+            let clippedStart = clipping == .leading || clipping == .both
+            if section == quote.prefix(sectionLimit) || (atLimit && clippedStart) { return true }
+
+            // In legacy records the section may belong to an earlier heading.
+            // A complete label must share the saved ending to describe this one.
+            guard atLimit || Neighbor.before.excerpt(section) == before else { return knownHeading }
+
+            // Both excerpts must agree and together cover the replacement.
+            return previous.sectionLabel != section || before != excerpt
+                || !previous.text.dropFirst(sectionLimit + neighborLimit).isEmpty
         }
 
         func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
             guard let other else { return .compatible }
             if let section, let found = other.section, section != found { return .conflict }
-            if let precedingLabel, let previous, previous.sectionLabel != precedingLabel { return .conflict }
+            if conflictsWithHeading(previous, excerpt: other.before) { return .conflict }
             if section == other.section, before == other.before, after == other.after,
                 before != nil || after != nil
             {
@@ -86,11 +98,6 @@ public struct Passage: Codable, Equatable, Sendable {
             let changedBefore = before != nil && other.before != nil && before != other.before
             let changedAfter = after != nil && other.after != nil && after != other.after
             guard changedBefore || changedAfter else { return .compatible }
-            // A section label can be clipped or restyled as ordinary text.
-            // If either predecessor is a heading, their excerpts must agree.
-            if changedBefore, beforeIsHeading == true || other.beforeIsHeading == true {
-                return .conflict
-            }
 
             // A repeated section can disappear, leaving its heading unique. Even if restyled
             // as ordinary text, the same label is not an independent neighboring paragraph.
