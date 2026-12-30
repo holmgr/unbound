@@ -46,10 +46,12 @@ extension LibraryStore {
     public let id = UUID()
     private var address = ""
     private var publisher: String?
+    private var validationFailure: LinkFailure?
+    private var preference = UpdatePreference.automatic
     public var text: String { canPresent ? address : "" }
     public var host: String? { canPresent ? publisher : nil }
-    public private(set) var failure: LinkFailure?
-    public private(set) var updates = UpdatePreference.automatic
+    public var failure: LinkFailure? { canPresent ? validationFailure : nil }
+    public var updates: UpdatePreference { canPresent ? preference : .automatic }
 
     @ObservationIgnored private weak var session: WindowSession?
     @ObservationIgnored private var grant: SessionPermit?
@@ -78,17 +80,17 @@ extension LibraryStore {
         guard text.utf8.prefix(16_385).count <= 16_384 else {
             address = ""
             publisher = nil
-            failure = .invalidLink
+            validationFailure = .invalidLink
             return
         }
         address = text
         publisher = try? PublisherURL(text).host
-        failure = nil
+        validationFailure = nil
     }
 
     public func choose(_ preference: UpdatePreference) throws(ReadingError) {
         _ = try authorize()
-        updates = preference
+        self.preference = preference
     }
 
     public func bindEditor(_ surface: any ReadingSurface) throws(ReadingError) {
@@ -102,11 +104,11 @@ extension LibraryStore {
         do {
             let input = try PublisherURL(text)
             let result = ApprovedLink(
-                source: input, updates: updates, approval: LinkApproval(input), grant: permit)
+                source: input, updates: preference, approval: LinkApproval(input), grant: permit)
             clearReading()
             return result
         } catch let error as LinkFailure {
-            failure = error
+            validationFailure = error
             throw error
         }
     }
@@ -116,8 +118,8 @@ extension LibraryStore {
         session = nil
         address = ""
         publisher = nil
-        failure = nil
-        updates = .automatic
+        validationFailure = nil
+        preference = .automatic
         let control = editor
         editor = nil
         control?.clearReading()

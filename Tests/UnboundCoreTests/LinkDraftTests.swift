@@ -121,3 +121,43 @@ func privateAddressEntryWithholdsBothFieldsWhenTheAlarmIsLate() async throws {
     #expect(entry.text.isEmpty && entry.host == nil)
     #expect(throws: ReadingError.stale) { try entry.submit() }
 }
+
+@Test @MainActor
+func linkDraftWithholdsValidationAndUpdateChoiceBeforeTheIdleAlarm() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    let ordinary = WindowSession(scope: .ordinary)
+    defer {
+        owner.close()
+        ordinary.close()
+    }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: owner, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let entry = try LinkDraft(in: owner)
+    let control = try LinkDraft(in: ordinary)
+    let editor = DraftEditor()
+    try entry.bindEditor(editor)
+    for draft in [entry, control] {
+        try draft.choose(.manualOnly)
+        try draft.edit("http://manuals.example.com/book")
+        #expect(throws: LinkFailure.httpsRequired) { try draft.submit() }
+    }
+    clock.advance(.seconds(299), deliver: false)
+    try #require(entry.failure == .httpsRequired && entry.updates == .manualOnly)
+    clock.advance(.seconds(1), deliver: false)
+    #expect(entry.failure == nil)
+    #expect(entry.updates == .automatic)
+    #expect(protection.state == .unlocked && !owner.isLocked && !editor.cleared)
+    #expect(control.failure == .httpsRequired && control.updates == .manualOnly)
+
+    #expect(throws: ReadingError.locked) { try entry.choose(.automatic) }
+    #expect(editor.cleared)
+    await protection.unlock()?.value
+    let fresh = try LinkDraft(in: owner, text: "https://manuals.example.com/book")
+    try fresh.choose(.manualOnly)
+    #expect(entry.failure == nil && entry.updates == .automatic)
+    #expect(throws: ReadingError.stale) { try entry.choose(.automatic) }
+    #expect(throws: ReadingError.stale) { try entry.submit() }
+    #expect(try fresh.submit().updates == .manualOnly)
+}
