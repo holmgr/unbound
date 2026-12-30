@@ -1635,3 +1635,25 @@ do
     python3 "Tests/Checks/$check.py" || exit 1
 done
 ```
+
+## 30 December 2026 · R4 repeated instructions under restyled labels
+
+The independent recheck of `94bc370` passed 71 repository tests and three evidence controls. It also found two silent moves. Inserting a page before an older bookmark could send the reader to the general section instead of the individual quay. With newer records, swapping only the heading and paragraph styles could send the reader to the other quay without changing any words. I reproduced all 24 failed assertions from the four additional probes on `5a368c5`, including cold ordinary and protected update and bookmark cases.
+
+- `d10cb15` keeps an earlier heading from supplying the start of an unknown predecessor. Both page orders failed first. The corrected window keeps both plausible destinations for an explicit choice. All 48 focused tests and nine driver scenarios passed. The two independent legacy probes passed twice.
+- `d554a73` distinguishes a promoted paragraph from another label with the same ending. The four combinations of title and page order produced eight failures. A new withdrawal check failed at all 18 stored excerpts before the comparison was added. The 50 focused and 329 broader tests passed. Eight sensitive cases passed on three repeats, as did nine driver scenarios. All seven independent tests passed three times.
+- `4c4e9b3` handles an edition that removes the original passage and leaves one matching quote with a different label before or after it. The first new test reported three failures. Including records without the comparison and the new stored-field checks produced 23. The 51 focused and 330 broader checks passed. Nine targeted cases passed on three repeats and all nine driver scenarios passed. The seven independent tests passed twice again.
+
+Two labels can have equal lengths and identical excerpts. Guessing from typography or the old coordinates also fails after insertion or reordering. Store only an optional comparison of the full adjacent block where the saved excerpt reaches its limit, using the existing evidence for preceding headings. The existing per-page extraction bound applies. No additional PDF words are stored. A changed neighbor needs independent corroboration. An older clipped neighbor with no comparison cannot establish a match on its own. The withdrawal test checked the focused, per-window and bookmark records in ordinary and protected stores before and after no-store, no-cache and must-revalidate. The coordinates survived and the entire text context was removed. These are isolated synthetic checks. Independent re-review remains open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageNeighborTests|PassageContextTests|LegacyPassageTests|PassageTests|PassageCoverageTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests|LibraryRevisionTests|LocalReviewTests|WithdrawalRecoveryTests|PolicyJournalTests|PublisherWithdrawalTests|ReaderWithdrawalTests|ReaderWithdrawnPublisherTests|RetentionTests|DetachedRevisionTests|DatabaseUpgradeTests|LinkRemovalTests|HistoricalLocateSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageNeighborTests|anEarlierSectionIsNotALegacyParagraphPrefix|changingLabelStylesCannotMoveARepeatedObservation|withdrawalDropsLongParagraphEvidenceWithTheExcerpt|introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
