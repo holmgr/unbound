@@ -1207,3 +1207,30 @@ done
 ```
 
 `dba1c7e` · Integrated `817cdb6` after [PR 60](https://github.com/holmgr/unbound/pull/60) merged. Verified all seven active documents changed only their repository URLs. The PR evidence matches main. The Markdown checker passed 526 links in 64 files and all four controls. No candidate CI result is implied.
+
+## 30 December 2026 · R1/R3 Locate recovery and later input
+
+A separate review of `90e0c88` passed the 15 earlier probes and the 156-test selection. Four new comparisons passed and four failures reproduced three times. Replaying the independent test files on the integration branch reproduced 22 scene and nine core assertions. Checks below include overlapping controls and the independent reproductions.
+
+| Commit | Red before the change | Green after the change |
+| --- | --- | --- |
+| `2f536ea` | Cancel after rollback and fail the outgoing position save. Retrying could reinstate a cancelled destination over a peer's new access. 16 local and 14 independent assertions. | 43 tests. Both the window action and task cancellation leave the position retry available without the cancelled Locate. |
+| `1e824b2` | A committed Locate followed by a failed save and successful retry left an obsolete Open Recent item. Four local and eight independent assertions. | 81 tests. Refresh the writer's menu for the expected generation. The original item remains invalid in focused and background windows. |
+| `2e504b1` | A pending Find used the page turn that replaced its omitted selection after submission. Six local and six independent assertions. | 100 tests. Distinguish the turn that supplied the fallback from a center that only confirmed a valid range. |
+| `e376cea` | Inspecting or leaving a graphic could overwrite a later style at the same passage. Six local and three independent assertions. | 131 tests. Use the original input for shared preferences and completion for the window. Both save orders keep the later size. The extra order stays in the pending edit. |
+
+All four steps passed the four driver scenarios. The combined eight independent probes and the graphic test passed three consecutive runs. With temporary probes removed, 258 repository tests passed at `e376cea`, followed by three repeats of the four regression tests and the same scenarios. Strict Swift lint and staged whitespace passed. The new implementation has a separate review pending. These simulated windows do not settle live input or installation.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OriginalNavigationTests|ReaderClosingTests|RelativePageTests|ReaderScrollTests|ReadingPresentationTests|ReadingWarningTests|OriginalReaderTests|WindowFindTests|WindowProtectionTests|ReaderWarningTests|WindowProgressTests|DocumentSearchTests|FindSceneTests|FieldEditorTests|ReaderCanvasTests|WindowAuthorizationTests|SourceSelectionTests|CoveredReaderTests|NavigationOrderTests|WindowContentsTests|DocumentContentsTests|WindowBookmarksTests|BookmarkVisitTests|PersonalBookmarkTests|ReaderBookmarkTests|BookmarkSceneTests|ReaderControlsTests|ReadingHistoryTests|WindowReadingTests|OpeningNavigationTests|WindowDestinationTests|ReaderRestorationTests|RememberedSwitchTests|RememberedInstallation|LibraryChangesTests|RelinkTests|RememberedReplacementTests|WindowRecoveryTests|DocumentLifetimeTests|ReaderWindowTests|readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice|readerRetentionForgettingAFileCancelsAPeerReadDuringCoordination|readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination|readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen|readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditRetry|readerRetentionForgettingAPrivateRestoreSparesANewerSelection|readerRetentionForgettingAQueuedReopenPreservesANewerFileSelection|FileResumePublicationTests|FileResumeCancellationTests|SavedUpdateTests|SavedReplacementTests|WindowAuthorizationTests|RecentDocumentTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for i in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'retryingALatePositionSaveDoesNotReplayACommittedRelink|cancelledLocateCannotReturnOnPositionRetry|findOnlyFollowsAnOmittedLineFallbackThatPrecedesIt|inspectingAGraphicAtTheSameAnchor' || exit 1
+done
+```
