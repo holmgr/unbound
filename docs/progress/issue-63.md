@@ -1657,3 +1657,25 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1/R4 questions and cancellation after page mapping
+
+The independent review at `5a368c5` ran 52 selected checks and another 70 controls. Its additional 15 synthetic tests produced the same 93 failed assertions on three attempts. I reproduced all 93 at `edf53a6`. The review run stopped before a final verdict. The counts separate 65 failures selecting a local row, 12 showing obsolete matches and 16 interrupting a worker after commit. Row selection is tracked separately. Nothing here clears the independent persistence gate.
+
+- `5e0ee0d` rechecks the saved file and the previous reading order after mapping, immediately before returning a question. The transaction already checked both when an answer opened the PDF, but the question itself returned early. A peer moving the file now requires a fresh selection. Advancing its passage prompts a new review. Unchanged input still offers both matches. Six new assertions failed first. All 141 tests and eight scenarios passed, plus three runs of the three independent direct-open and Library mapping checks.
+- `f963ff6` preserves a committed private reading when the opening task is cancelled during progress setup. The window had already cleared the previous surfaces. Preparing a private recovery marker then threw before progress, focus, reading and monitoring were installed. A fresh main-actor task completes only the interrupted binding, after checking the original request, installed opening and permit. No file write or choice is replayed. A precommit cancellation, close, lock or different authorization remains effective. Cancelling the worker reproduced ten new failures. The reviewer did not establish a native button path for this timing. Explicit Cancel after commit already worked.
+
+All 85 focused checks and 308 broader checks passed. The ten independent non-row tests passed three times across the integrated fixes, including earlier-edition and ordinary controls. Eleven timing checks passed on three repeats and eight driver scenarios passed. Private checks used synthetic data without captures or hardware authentication.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests|LegacyPassageTests|ReaderRevisionTests|LocalReviewTests|RevisionActivationTests|ReadingHistoryTests|SavedActivationTests|SavedUpdateTests|SavedReplacementTests|BookmarkVisitTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumePublicationTests|FileResumeCancellationTests|RememberedSwitchTests|LocalReviewTests|SavedReviewTests|ReaderRetentionTests|LocalReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|WindowProtectionTests|WindowProgressTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests|LegacyPassageTests|ReaderRevisionTests|LocalReviewTests|RevisionActivationTests|ReadingHistoryTests|SavedActivationTests|SavedUpdateTests|BookmarkVisitTests|RememberedSwitchTests|LocalReplacementTests|WindowProtectionTests|WindowProgressTests|LinkedListTests|ReaderMonitoringTests|ReaderOpeningTests|ReaderProtectionTests|ReaderWindowTests|ReadingPresentationTests|ReadingProgressTests|ReaderAuthorizationTests|SavedLinkSceneTests|ReaderReconnectTests|ReaderBookmarkTests|RememberedFileTests|ReaderRecoveryTests|WindowRecoveryTests|WindowNavigationTests|WindowDestinationTests|BookmarkSceneTests|PrivateWindowsTests|ReaderRegistrationTests|CommittedOpenTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|readerRetentionRechecksTheSavedPassageBeforeOfferingMatches'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal linked-refresh cold-restart offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
