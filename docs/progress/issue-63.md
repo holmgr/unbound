@@ -2003,3 +2003,25 @@ do
 done
 scripts/ui preview reader
 ```
+
+## 30 December 2026 · Lock during bookmark navigation and cancellation at commit
+
+- An independent check of `cc7b437` reported 163 repository tests, 20 earlier controls and four scenarios passing. Its new focus callback test had ten failures here on `75b11ab`. Explicit lock or idle expiry while checking focus could install a failed panel after the old one had been cleared. The old passage remained hidden, but reopening bookmarks after unlock was blocked. The review stopped without a verdict. The additional stopped-process probe recovered the committed passage, with one notice after the warning drained and none if the process died before the warning reached disk. Keep that boundary and normal termination under review.
+- Four permanent cases had nine failures before `75f24d8`. Recheck panel identity, phase and membership after the focus callback, including dismissal and removal. 93 checks and four scenarios passed. Six focused tests and four including the independent cases each passed three times.
+- Fourteen separate bookmark recovery runs on the earlier `83760c7` base passed. Seven instrumented runs measured 73–118 ms for writer and 160–460 ms for inspector. Controlled wrong mode gave ready with no inner error. A synthetic directory collision gave empty and restartFailed. Both returned step 1 assertion and exit 1. Neither explains the earlier failure. Preserve state, error and elapsed time on recurrence. Three controls showed Foundation using a different root from the contract's TMPDIR. Their actual profiles were removed. The contract check needs correction.
+- Independent local persistence review of `a5e4a8a` confirmed the three previous fixes. The new 16-test probe had 106 failures across nine functions in each of three runs and again here on `75f24d8`. Seven control functions passed. The review requested changes for stale answers, precommit Cancel, per-window preferences, grant changes during active review and retry of a failed initial destination lookup. The next two commits address Cancel.
+- On both sides of the commit barrier, check the installed reading, durable default and fresh restoration in both scopes. A live or restored local choice ignored window Cancel before commit (24 failures). Cancelling a child task broke the original writer's cancellation check. `beddf0e` instead signals the original transaction and checks that signal at its last activation checkpoint. 20 tests and three scenarios passed. Four independent cancellation cases and the new repository test passed three times.
+- The equivalent linked offline rollback had eight failures. `36a2cf5` uses the same signal, keeping a committed rollback visible even on late Cancel. 106 tests passed, with six focused checks three more times. The final formatting pass reran all six. Eight scenarios passed on both passes. These are controller calls, with no physical Cancel button or signed launch. The other four persistence findings and release decision remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowBookmarksTests|ReaderBookmarkTests|BookmarkVisitTests|PersonalBookmarkTests|ReaderRetentionTests|AppBookmarkTests|WindowAuthorizationTests|WindowProtectionTests|ReadingPresentationTests|RegistrationInterruptionTests|LocalBookmarkTests|PrivateOperationDeadlineTests|BookmarkSceneTests|BookmarkDeadlineTests|BookmarkSelectionTests|BookmarkEditTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'cancellingAFileChoiceRespectsTheCommit|committedReplacementRemainsVisibleAfterLateInput|RememberedReplacementTests|ActivationBoundaryTests|FileResumeCancellationTests|LocalSelectionTests|FileResumePublicationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'cancellingAnOfflineRollbackRespectsTheCommit|ReaderRevisionTests|SupersededLinkTests|SavedReviewTests|ReaderMonitoringTests|ActivationBoundaryTests|RevisionActivationTests|ValidatedActivationTests|SavedActivationTests|DownloadRetentionTests|LocalAcceptanceTests|RememberedReplacementTests|OfflineVersionTests|ReaderReviewBoundaryTests|LocalReviewTests|WindowAuthorizationTests|SavedReplacementTests|FileResumeCancellationTests|FileResumePublicationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'cancellingAnOfflineRollbackRespectsTheCommit|cancellingAFileChoiceRespectsTheCommit|ActivationBoundaryTests|rememberedReplacementHonorsCancellationAtTheTransactionBoundary|committedReplacementRemainsVisibleAfterLateInput'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke linked-refresh linked-storage linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
