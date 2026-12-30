@@ -13,7 +13,7 @@ public struct ApprovedLink: Sendable, CustomStringConvertible, CustomDebugString
     public var debugDescription: String { description }
 
     @MainActor package func savedDocument(in store: LibraryStore, for session: WindowSession) async throws
-        -> (id: UUID, generation: UUID)?
+        -> PublisherRegistration?
     {
         try validate(in: session)
         let document = try await store.approvedDocument(self)
@@ -33,10 +33,10 @@ extension LibraryStore {
         return input.approval.isCurrent(in: files)
     }
 
-    fileprivate func approvedDocument(_ input: ApprovedLink) throws -> (id: UUID, generation: UUID)? {
+    fileprivate func approvedDocument(_ input: ApprovedLink) throws -> PublisherRegistration? {
         guard accepts(input, permit: input.grant) else { throw ReadingError.stale }
         guard let record = try linkedRecord(for: input.source, permit: input.grant) else { return nil }
-        return (record.id, record.downloadGeneration)
+        return PublisherRegistration(record)
     }
 }
 

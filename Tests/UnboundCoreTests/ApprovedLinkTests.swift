@@ -182,7 +182,7 @@ private actor FirstOpenPause {
 }
 
 private enum ConcurrentDecision: CaseIterable, Sendable {
-    case noStore, noCache, forget, removeDownload
+    case noStore, noCache, forget, removeDownload, acceptUpdate
 }
 
 @Test(.libraryFixture, arguments: [Protection.ordinary, .protected], ConcurrentDecision.allCases) @MainActor
@@ -210,7 +210,7 @@ private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
     let policy = decision == .noStore ? "no-store" : (decision == .noCache ? "no-cache" : "public")
     let server = try await LocalPublisher.start([
         .manual(.original, policy: "public", etag: "\"a\""),
-        .manual(.original, policy: policy, etag: "\"b\""),
+        .manual(decision == .acceptUpdate ? .inserted : .original, policy: policy, etag: "\"b\""),
     ])
     defer { server.stop() }
     let marker = UUID()
@@ -233,7 +233,19 @@ private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
         first.submit(), using: LinkedLibrary(store: store, route: server.route))
     #expect(server.requests.count == 1)
     let grant = try manager.permit()
-    if decision == .forget || decision == .removeDownload {
+    if decision == .acceptUpdate {
+        // The waiting window joined A's registration. A peer can accept B
+        // before the connecting callback returns without replacing the download.
+        let client = LinkedLibrary(store: store, route: server.route)
+        _ = try await client.check(original.document, permit: grant)
+        let update = try #require(try await a.revisionChoices(in: store).first { $0.action == .viewUpdate })
+        let result = try await a.activate(update, in: store, resolution: .beginning)
+        try #require(result == .displayed(update.id) && update.id != original.revision)
+        pause.resume()
+        await #expect(throws: ReadingError.stale) { try await delayed.value }
+        #expect(throws: ReadingError.empty) { try b.perform(.inspect) }
+        #expect(try await peer.item(original.document, permit: grant).revision == update.id)
+    } else if decision == .forget || decision == .removeDownload {
         a.close()
         let entry = try #require(try await store.linkedItems(permit: grant).first)
         let removal = try await manager.reviewRemoval(
@@ -252,7 +264,7 @@ private func delayedFirstOpenCannotIgnoreAnotherWindowsRegistrationOrRemoval(
         let item = try await peer.item(original.document, permit: grant)
         #expect(item.updates == .manualOnly && item.reuse == .offline)
     }
-    #expect(server.requests.count == 1)
+    #expect(server.requests.count == (decision == .acceptUpdate ? 2 : 1))
     #expect(!space.files.contains { $0.pathExtension == "partial" })
     if scope == .protected { #expect(try !MarkerCheck(marker).detectsFiles(in: space.root)) }
 }

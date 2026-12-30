@@ -30,6 +30,10 @@ struct SavedTarget {
     init(_ entry: RememberedLink) {
         self.init(entry.id, restoring: false, generation: entry.downloadGeneration, revision: entry.revision)
     }
+
+    init(_ saved: PublisherRegistration) {
+        self.init(saved.id, restoring: false, generation: saved.generation, revision: saved.revision)
+    }
 }
 
 /// The request owns its source and calls the same session commands as the
@@ -63,9 +67,8 @@ enum ReaderRequest {
             guard let client else { throw StorageFailure.unavailable }
             let reading = try await session.openApproved(
                 link, using: client,
-                identified: { document, generation in
-                    let target = SavedTarget(document, restoring: false, generation: generation)
-                    identified(.linked(target, access: .reconnect))
+                identified: { saved in
+                    identified(.linked(SavedTarget(saved), access: .reconnect))
                 }, progress: progress)
             return .displayed(reading.origin == .linked ? .remembered : .temporary)
         case .accepting(let offer, let original, let resolution):

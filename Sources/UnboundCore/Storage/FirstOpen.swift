@@ -31,14 +31,14 @@ final class FirstOpen: Sendable {
         }
     }
 
-    private typealias Waiting = CheckedContinuation<UUID?, any Error>
+    private typealias Waiting = CheckedContinuation<PublisherRegistration?, any Error>
     private struct Request: Sendable {
         let id: UUID
         let owner: Owner
         let scope: Protection
         let address: Data
         var sending = false
-        var registered: UUID?
+        var registered: PublisherRegistration?
         var waiting: Waiting?
 
         func matches(_ other: Request) -> Bool {
@@ -79,12 +79,12 @@ final class FirstOpen: Sendable {
     }
 
     /// Enter after the connecting callback. A prior winner can be used
-    /// only by its original catalog ID, never by looking up a later replacement.
-    func enter(publishing: Bool = false) async throws -> UUID? {
+    /// only by its original registration, including the first revision.
+    func enter(publishing: Bool = false) async throws -> PublisherRegistration? {
         try Task.checkCancellation()
         let hook = try permit.cancelOnRevoke { [weak self] in self?.withdraw(ReadingError.stale) }
         defer { permit.finished(hook) }
-        let result: UUID? = try await withTaskCancellationHandler {
+        let result: PublisherRegistration? = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { ready in
                 Self.requests.withLock { list in
                     if Task.isCancelled {
@@ -96,8 +96,8 @@ final class FirstOpen: Sendable {
                         return
                     }
                     let current = list[index]
-                    if let id = current.registered {
-                        ready.resume(returning: id)
+                    if let registration = current.registered {
+                        ready.resume(returning: registration)
                     } else if current.sending && publishing {
                         ready.resume(returning: nil)
                     } else if current.sending || current.waiting != nil {
@@ -120,7 +120,7 @@ final class FirstOpen: Sendable {
 
     /// Called only on a successful catalog commit, before any observer can
     /// remove the link. Include windows still in their connecting callback.
-    func registered(_ document: UUID) {
+    func registered(_ document: PublisherRegistration) {
         Self.requests.withLock { list in
             guard let current = list.first(where: { $0.id == id && $0.sending }) else { return }
             for i in list.indices where list[i].matches(current) && list[i].registered == nil {

@@ -574,3 +574,47 @@ func readerReconnectBeforeRollbackAsksBeforeOpeningAnotherRevision(scope: Protec
         #expect(fixture.server.requests.count == 2)
     }
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func retryOfAnExistingAddressRequiresConsentForAPeersNewDefault(scope: Protection, repeatedURL: Bool)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(404),
+            .init(
+                200, headers: ["Cache-Control": "public", "ETag": "\"b\""],
+                body: ReferenceManual.pdf(.inserted)),
+        ], scope: scope)
+    defer { fixture.close() }
+    let first = try await fixture.save()
+    let reader = try await fixture.cold(UUID())
+    defer { reader.close() }
+    if repeatedURL {
+        let draft = try #require(reader.enterLink(fixture.address))
+        try draft.choose(.manualOnly)
+        try await #require(reader.submitLink(draft)).value
+    } else {
+        try await #require(reader.reopenLinked(first.document)).value
+    }
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry && reader.display.reading == nil)
+    try #require(fixture.server.requests.count == 2)
+
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = LibraryStore(root: fixture.root, scope: scope)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    _ = try await client.check(first.document, permit: peer.permit())
+    let choice = try #require(try await peer.reviewSavedUpdate(first.document, in: store))
+    try await peer.acceptSavedUpdate(choice, resolution: .beginning)
+    try #require(try peer.perform(.inspect).revision == choice.id && choice.id != first.revision)
+
+    // Retry was offered for the failed validation of A. The peer has
+    // since made B readable locally without registering a new download.
+    try await #require(reader.retry()).value
+    #expect(reader.display.reading == nil && reader.problem == .savedAccessChanged && reader.canRetry)
+    try #require(fixture.server.requests.count == 3)
+    try await #require(reader.retry()).value
+    #expect(reader.display.reading?.revision == choice.id && reader.problem == nil)
+    #expect(fixture.server.requests.count == 3)
+}

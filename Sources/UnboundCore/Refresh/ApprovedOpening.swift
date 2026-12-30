@@ -44,7 +44,7 @@ extension WindowSession {
 
     package func openApproved(
         _ input: ApprovedLink, using client: LinkedLibrary,
-        identified: (@MainActor @Sendable (UUID, UUID) -> Void)?,
+        identified: (@MainActor @Sendable (PublisherRegistration) -> Void)?,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> ReadingSnapshot {
         try input.validate(in: self)

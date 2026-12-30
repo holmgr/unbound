@@ -81,7 +81,7 @@ extension ReaderRequest {
             // Bind a failed repeat open to its saved identity. Forgetting the
             // link must also withdraw this window's old permission to retry.
             if let store, let saved = try? await link.savedDocument(in: store, for: session) {
-                let target = SavedTarget(saved.id, restoring: false, generation: saved.generation)
+                let target = SavedTarget(saved)
                 return LinkRecovery(
                     problem: problem, retry: .linked(target, access: .reconnect),
                     host: openingHost)
@@ -134,7 +134,7 @@ extension ReaderRequest {
             guard stale || restricted,
                 let saved = try await link.savedDocument(in: store, for: session)
             else { return nil }
-            target = SavedTarget(saved.id, restoring: false, generation: saved.generation)
+            target = SavedTarget(saved)
             notice = .available
             recheckTarget = false
         case .online(let update, .some(let restore)):

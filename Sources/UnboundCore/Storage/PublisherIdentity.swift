@@ -126,9 +126,29 @@ extension LibraryStore {
     }
 }
 
+/// Capture the chosen default in the same catalog read as its download.
+/// A peer can change one without replacing the other.
+package struct PublisherRegistration: Sendable, Equatable {
+    package let id: UUID
+    package let generation: UUID
+    package let revision: UUID
+
+    init(_ record: StoredDocument) {
+        id = record.id
+        generation = record.downloadGeneration
+        revision = record.defaultRevision
+    }
+
+    init(newDocument id: UUID, revision: UUID) {
+        self.id = id
+        generation = id
+        self.revision = revision
+    }
+}
+
 extension LibraryStore {
     enum FirstTarget: Sendable {
-        case saved(UUID, generation: UUID)
+        case saved(PublisherRegistration)
         case new(FirstOpen)
     }
 
@@ -146,12 +166,12 @@ extension LibraryStore {
         try permit.require(scope)
         guard approval?.isCurrent(in: files) != false else { throw ReadingError.stale }
         if let record = try linkedRecord(for: source, permit: permit) {
-            return .saved(record.id, generation: record.downloadGeneration)
+            return .saved(PublisherRegistration(record))
         }
         let first = try FirstOpen(files: files, source: source, permit: permit)
         // Another process may have registered between the first read and the lock.
         if let record = try linkedRecord(for: source, permit: permit) {
-            return .saved(record.id, generation: record.downloadGeneration)
+            return .saved(PublisherRegistration(record))
         }
         return .new(first)
     }

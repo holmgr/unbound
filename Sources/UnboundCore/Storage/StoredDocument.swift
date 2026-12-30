@@ -234,8 +234,8 @@ extension LibraryStore {
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)
-        try await admitDownload(receipt, permit: ticket.permit, registration: (transfer.registration, id)) {
-            db in
+        let registration = (transfer.registration, PublisherRegistration(record))
+        try await admitDownload(receipt, permit: ticket.permit, registration: registration) { db in
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
             // Two windows may have looked up the same new link before either
             // finished downloading it. The first commit owns that source.
