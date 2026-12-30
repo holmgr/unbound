@@ -153,16 +153,27 @@ extension LibraryStore {
 
 @Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
 func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: Bool) async throws {
+    try await retryAfterRollback(peerRelinks: peerRelinks, action: cancelTask ? .cancelTask : .cancelWindow)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func retryingLocateAfterRollbackRequiresTheOriginalGrant(peerRelinks: Bool) async throws {
+    try await retryAfterRollback(peerRelinks: peerRelinks, action: .tryAgain)
+}
+
+private enum RollbackAction { case cancelTask, cancelWindow, tryAgain }
+
+@MainActor private func retryAfterRollback(peerRelinks: Bool, action: RollbackAction) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
     let file = directory.appending(component: "Gauge.pdf")
     let missing = directory.appending(component: "Missing.pdf")
-    let cancelled = directory.appending(component: "Cancelled.pdf")
+    let selected = directory.appending(component: "Selected.pdf")
     let newer = directory.appending(component: "Newer.pdf")
     try ReferenceManual.pdf(.original).write(to: file)
     let bytes = ReferenceManual.pdf(.inserted)
-    for url in [missing, cancelled, newer] { try bytes.write(to: url) }
+    for url in [missing, selected, newer] { try bytes.write(to: url) }
     let root = directory.appending(component: "store")
     let pauses = FileResumePauses()
     let store = LibraryStore(root: root, scope: .ordinary, now: pauses.now, checkpoint: pauses.checkpoint)
@@ -187,7 +198,7 @@ func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: B
     await reader.reopenLocal(target).value
     reader.checkFocus { true }
     pauses.hold(1)
-    let opening = try #require(reader.relink(target, to: cancelled))
+    let opening = try #require(reader.relink(target, to: selected))
     try await pauses.wait(for: 1)
     do {
         SourcePDF.workQueue.suspend()
@@ -197,7 +208,11 @@ func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: B
         pauses.signal()
         let prior = try await store.localFile(target, permit: session.permit())
         try #require(prior.name == missing.lastPathComponent && pauses.commits == 0)
-        if cancelTask { opening.cancel() } else { reader.cancelOpen() }
+        switch action {
+        case .cancelTask: opening.cancel()
+        case .cancelWindow: reader.cancelOpen()
+        case .tryAgain: break
+        }
         try await store.setPositionStorageBlocked(true)
     }
     await opening.value
@@ -206,6 +221,7 @@ func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: B
     if peerRelinks { try await peer.relinkLocal(target, to: newer, in: store, using: LocalFiles()) }
     let expected = try await store.localFile(target, permit: peer.permit())
     let commits = pauses.commits
+    if action == .tryAgain { try #require(reader.problem == .progress && reader.canRetry) }
     if reader.problem == .progress {
         try await #require(reader.retry()).value
     } else {
@@ -217,6 +233,13 @@ func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: B
     let outgoing = try await cold.localFile(current, permit: session.permit())
     #expect(outgoing.history.windows[session.id]?.passage.position == point)
     #expect(outgoing.history.focused[outgoing.current]?.passage.position == point)
+    if action == .tryAgain && !peerRelinks {
+        #expect(pauses.commits == commits + 1 && saved.name == selected.lastPathComponent)
+        #expect(reader.rememberedDocument == target && reader.problem == nil)
+        #expect(try await session.destination(in: cold) == .local(target))
+        return
+    }
+    if action == .tryAgain { #expect(reader.problem == .savedAccessChanged && !reader.canRetry) }
     #expect(pauses.commits == commits && saved.access == expected.access)
     #expect(
         saved.name == expected.name && saved.pathKey == expected.pathKey

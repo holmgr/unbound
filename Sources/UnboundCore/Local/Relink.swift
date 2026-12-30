@@ -32,12 +32,29 @@ extension WindowSession {
         _ document: UUID, to file: URL, in store: LibraryStore, using files: LocalFiles,
         restoring: Bool = false
     ) async throws -> ReadingSnapshot {
+        try await relinkLocal(
+            document, to: file, in: store, using: files, restoring: restoring, expecting: nil,
+            identified: { _ in })
+    }
+
+    @discardableResult
+    package func relinkLocal(
+        _ document: UUID, to file: URL, in store: LibraryStore, using files: LocalFiles,
+        restoring: Bool, expecting access: UUID?, identified: @MainActor (UUID) -> Void
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = restoring ? id : nil
+        let record = try await duringOpen(ticket) { try await store.localFile(document, permit: grant) }
+        try validate(grant)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        if let access, record.access != access { throw ReadingError.stale }
+        // A failed save can send this selection back through Try Again.
+        // Preserve the grant the reader chose to replace before reading.
+        identified(record.access)
         let request = try await duringOpen(ticket) {
-            let record = try await store.localFile(document, permit: grant)
             let snapshot = try await files.read(file, permit: grant)
             var request = try record.opening(snapshot, in: store, restoring: window)
             guard request.revision == record.current else { throw LocalFailure.changed }

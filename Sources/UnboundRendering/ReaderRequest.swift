@@ -42,7 +42,7 @@ enum ReaderRequest {
     enum LinkAccess { case restore, selected, reconnect }
     enum FileAccess {
         case saved(expecting: UUID?)
-        case locate(URL)
+        case locate(URL, expecting: UUID? = nil)
     }
 
     case file(URL, reviewed: UUID? = nil)
@@ -143,8 +143,13 @@ enum ReaderRequest {
         case .remembered(let id, let restoring, let access):
             guard let store else { throw StorageFailure.unavailable }
             switch access {
-            case .locate(let file):
-                try await session.relinkLocal(id, to: file, in: store, using: files, restoring: restoring)
+            case .locate(let file, let expected):
+                try await session.relinkLocal(
+                    id, to: file, in: store, using: files, restoring: restoring, expecting: expected
+                ) { access in
+                    identified(
+                        .remembered(id, restoring: restoring, access: .locate(file, expecting: access)))
+                }
             case .saved(let expected):
                 try await session.reopenLocal(
                     id, from: store, using: files, restoring: restoring, expecting: expected)
@@ -182,7 +187,7 @@ extension ReaderRequest {
     var selection: URL? {
         switch self {
         case .file(let file, _): file
-        case .remembered(_, _, .locate(let url)): url
+        case .remembered(_, _, .locate(let url, _)): url
         default: nil
         }
     }

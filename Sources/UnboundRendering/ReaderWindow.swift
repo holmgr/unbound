@@ -1123,9 +1123,13 @@ public final class ReaderWindow: ReadingSurface {
             return
         }
         let stale = (failure as? ReadingError) == .stale
-        if stale, case .remembered(_, _, .saved(.some)) = source {
-            problem = .savedAccessChanged
-            return
+        if stale, case .remembered(_, _, let access) = source {
+            switch access {
+            case .saved(.some), .locate:
+                problem = .savedAccessChanged
+                return
+            case .saved(nil): break
+            }
         }
         if stale, !isOpening || source?.accepting != true {
             if case .replacement = source { changes.check() }
