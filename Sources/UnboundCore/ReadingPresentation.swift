@@ -23,6 +23,8 @@ public final class ReadingPresentation: ReadingSurface {
         get { presented(snapshot) }
         set { snapshot = newValue }
     }
+    // Capturing progress can synchronously lock the session and clear this
+    // surface. Recheck reading before publishing focus or preparing more pages.
     private var snapshot: ReadingSnapshot? {
         didSet {
             // Publishing another slice, redrawing or restoring the first frame
@@ -207,6 +209,7 @@ public final class ReadingPresentation: ReadingSurface {
         navigationInput = input
         reading = current
         navigationInput = nil
+        guard reading != nil else { throw ReadingError.stale }
         if scroll { focus = ReadingFocus(position: current.anchor, match: match) }
         guard current.mode == .reader else {
             slice = nil
@@ -306,7 +309,7 @@ extension ReadingPresentation {
         try validate(current, from: origin)
         guard current.mode == .reader, let slice else { throw ReadingError.stale }
         defer { realignDuringRemoval(from: origin) }
-        return acceptSelection(try session.selectInReader(position, within: slice))
+        return try acceptSelection(session.selectInReader(position, within: slice))
     }
 
     /// An explicit selection supersedes Find and the warning return even when
@@ -320,7 +323,7 @@ extension ReadingPresentation {
         defer { realignDuringRemoval(from: origin) }
         let next = try session.selectInOriginal(position, for: current.revision)
         cancelOriginalPosition()
-        return acceptSelection(next)
+        return try acceptSelection(next)
     }
 
     /// Accept a selection on the current page immediately. Otherwise keep
@@ -350,7 +353,7 @@ extension ReadingPresentation {
             }
             do {
                 let next = try await session.showPage(position.page, at: position, originalSelection: ticket)
-                let selected = acceptSelection(next)
+                let selected = try acceptSelection(next)
                 guard let version = session.positionVersion else { return nil }
                 accepted(selected)
                 return ((selected.id, next.anchor, version), nil)
@@ -460,8 +463,9 @@ extension ReadingPresentation {
         }
     }
 
-    private func acceptSelection(_ next: ReadingSnapshot) -> ReadingFocus {
+    private func acceptSelection(_ next: ReadingSnapshot) throws -> ReadingFocus {
         reading = next
+        guard reading != nil else { throw ReadingError.stale }
         warningSource = nil
         let selected = ReadingFocus(position: next.anchor, match: nil)
         focus = selected

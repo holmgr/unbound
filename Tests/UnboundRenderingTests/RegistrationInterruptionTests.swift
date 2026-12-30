@@ -330,11 +330,68 @@ private func losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable(
     #expect(reader.filePositionStatus == .inactive)
     await controller.unlock()?.value
     try #require(controller.state == .unlocked)
+    #expect(reader.display.focus == nil && reader.display.slice == nil && !reader.display.isExpanding)
     reader.retryWrite()
     #expect(await reader.finishWrites())
     await reader.openFile(fixture.file).value
     #expect(reader.display.reading?.anchor == initial.anchor)
     #expect(reader.problem != .progress)
+}
+
+@Test(.readerFixture, arguments: [ReadingMode.reader, .original], [false, true]) @MainActor
+func expiryDuringSelectionOrModeChangeLeavesNoFocusAfterUnlock(mode: ReadingMode, selecting: Bool)
+    async throws
+{
+    let fixture = try RegistrationFixture(.protected)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let display = reader.display
+    let clock = FixtureWindowClock()
+    let binding = WindowProtection(session: fixture.session, clock: clock, visible: { true }, cover: {})
+    let controller = try #require(binding)
+    await controller.unlock()?.value
+    let initial = try await fixture.open()
+    let grant = try fixture.session.permit()
+    let destination = try #require(try await fixture.session.find("Before you begin")).position
+    try #require(destination.page == initial.anchor.page && destination != initial.anchor)
+    if mode == .original { try await display.setMode(mode) }
+    fixture.gate.release()
+    try await #require(reader.remember()).value
+    try #require(await reader.finishWrites() && reader.filePositionStatus == .saved)
+    let focus = try #require(display.focus)
+
+    // Let progress capture discover the expiry while publishing the new snapshot.
+    clock.advance(.seconds(300) - .nanoseconds(1), deliver: false)
+    reader.checkFocus {
+        clock.advance(.nanoseconds(1), deliver: false)
+        return false
+    }
+    var deliveredSelection = false
+    do {
+        if !selecting {
+            try await display.setMode(mode == .reader ? .original : .reader)
+        } else if mode == .reader {
+            _ = try display.selectInReader(destination, from: focus)
+            deliveredSelection = true
+        } else {
+            try display.selectInOriginal(destination, from: focus) { _ in deliveredSelection = true }
+        }
+    } catch ReadingError.stale {
+    } catch ReadingError.locked {}
+    reader.checkFocus { true }
+    try #require(fixture.session.isLocked && display.reading == nil && display.focus == nil)
+    #expect(!deliveredSelection)
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    #expect(throws: ReadingError.locked) { try fixture.session.perform(.read) }
+    #expect(!reader.hasPendingWrites && reader.filePositionStatus == .inactive)
+    await controller.unlock()?.value
+    try #require(controller.state == .unlocked)
+    #expect(throws: ReadingError.empty) { try fixture.session.perform(.read) }
+    #expect(display.reading == nil && display.slice == nil && !display.isExpanding)
+    #expect(display.focus == nil)
+    await reader.reopenLocal(initial.document).value
+    #expect(reader.problem == nil && display.reading?.mode == mode)
+    #expect(display.reading?.anchor == initial.anchor && display.focus?.position == initial.anchor)
 }
 
 private enum RegistrationExpiry: CaseIterable { case beforeCommit, afterCommit, afterCommitWithoutEdits }
