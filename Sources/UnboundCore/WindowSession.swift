@@ -35,6 +35,7 @@ public final class WindowSession {
     private struct OpenOrigin {
         let opening: UUID
         let positionVersion: UInt64
+        let reviewVersion: UInt64
         let preferenceVersion: UInt64
         let focuses: Set<UUID>
     }
@@ -297,6 +298,7 @@ public final class WindowSession {
         openedFrom = content.map {
             OpenOrigin(
                 opening: $0.id, positionVersion: $0.positionVersion,
+                reviewVersion: $0.reviewVersion,
                 preferenceVersion: $0.preferenceVersion, focuses: surfaces.focuses)
         }
         return ticket
@@ -581,7 +583,7 @@ public final class WindowSession {
     // scrolling can keep the same focus. Either one retires the original answer.
     private func requireReviewPosition() throws {
         guard let content, let openedFrom, content.id == openedFrom.opening,
-            content.positionVersion == openedFrom.positionVersion,
+            content.reviewVersion == openedFrom.reviewVersion,
             surfaces.focuses == openedFrom.focuses, !surfaces.hasPendingOriginalPosition
         else { throw CancellationError() }
     }
@@ -606,6 +608,7 @@ public final class WindowSession {
     {
         _ = try perform(.copy)
         let selected = try observeReaderViewport(position, within: slice)
+        content?.retireReview()
         navigation = UUID()
         return selected
     }
@@ -629,6 +632,7 @@ public final class WindowSession {
         -> ReadingSnapshot
     {
         let selected = try perform(.move(revision: revision, to: position))
+        content?.retireReview()
         navigation = UUID()
         return selected
     }
@@ -673,6 +677,7 @@ public final class WindowSession {
         }
         content.reading.page = page
         content.reading.anchor = location
+        content.retireReview()
         return content.reading
     }
 
@@ -700,6 +705,7 @@ public final class WindowSession {
             guard page.contains(point) else { throw ReadingError.invalidPosition }
             content.reading.page = page
             content.reading.anchor = point
+            content.retireReview()
             return .displayed
         }
     }

@@ -288,3 +288,69 @@ private enum NewReadingInput: CaseIterable {
     #expect(latest.access == before.access && latest.current == before.current)
     #expect(latest.history.focused[latest.current]?.order == before.history.focused[before.current]?.order)
 }
+
+private enum DirectNavigation: CaseIterable {
+    case modeRoundTrip, samePassage, rejected, redraw
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], DirectNavigation.allCases)
+@MainActor private func onlyAcceptedNavigationRetiresADirectAnswer(
+    scope: Protection, input: DirectNavigation
+) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    fixture.reader.close()
+    // The driver has no presentation or focus object.
+    let session = WindowSession(scope: scope, id: fixture.window, authenticator: fixture.owner)
+    defer { session.close() }
+    if scope == .protected { try await session.unlock() }
+    let store = fixture.fresh
+    let files = LocalFiles()
+    let old = try await session.reopenLocal(
+        fixture.original.document, from: store, using: files, restoring: true)
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    let change = try #require(try await session.replacement(using: files))
+    let review = try await session.acceptReplacement(change, using: files)
+    guard case .needsChoice(.ambiguous(let points)) = review, let answer = points.last else {
+        throw ReadingError.invalidPosition
+    }
+    let hold = BlockedDocument(fixture.file)
+    NSFileCoordinator.addFilePresenter(hold)
+    defer {
+        hold.releaseRead()
+        NSFileCoordinator.removeFilePresenter(hold)
+    }
+    let work = Task {
+        try await session.acceptReplacement(change, using: files, resolution: .match(answer))
+    }
+    try await hold.waitForRead()
+    switch input {
+    case .modeRoundTrip:
+        try session.perform(.mode(.original))
+        try session.perform(.mode(.reader))
+    case .samePassage:
+        try await session.showPage(old.anchor.page, at: old.anchor)
+    case .rejected:
+        do {
+            try await session.showPage(old.summary.pageCount)
+            Issue.record("Invalid page accepted")
+        } catch PDFReadError.pageOutOfBounds {}
+    case .redraw:
+        try session.perform(.move(revision: old.revision, to: old.anchor))
+    }
+    let before = try session.perform(.inspect)
+    try #require(before.anchor == old.anchor && before.mode == old.mode)
+    hold.releaseRead()
+    let shouldSwitch = input == .rejected || input == .redraw
+    do {
+        let result = try await work.value
+        #expect(shouldSwitch && result == .displayed(change.id))
+    } catch is CancellationError {
+        #expect(!shouldSwitch)
+    }
+    let after = try session.perform(.inspect)
+    let saved = try await fixture.fresh.localFile(old.document, permit: session.permit())
+    let expected = shouldSwitch ? change.id : old.revision
+    #expect(after.revision == expected && after.anchor == (shouldSwitch ? answer : old.anchor))
+    #expect(saved.current == expected && saved.history.windows[fixture.window]?.revision == expected)
+}
