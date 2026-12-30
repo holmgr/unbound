@@ -71,3 +71,35 @@ func preparingRecoveryButtonsCannotLockTheReaderDuringPresentation() async throw
     #expect(expired.retry() == nil && actions.retry() == nil)
     #expect(fixture.server.requests.count == requests)
 }
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func bookmarkAvailabilityCannotLockTheReaderDuringPresentation(adding: Bool) async throws {
+    let fixture = try await SavedReader([], scope: .protected, policy: "public")
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let clock = ReviewReadClock()
+    reader.session.lock()
+    let binding = WindowProtection(session: reader.session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(binding)
+    await protection.unlock()?.value
+    let grant = try reader.session.permit()
+    let store = try #require(reader.library.store)
+    _ = try await store.pin(saved.document, enabled: true, permit: grant)
+    try await reader.session.openSaved(saved.document, from: store)
+    try await reader.display.presentCurrent()
+    await reader.link.attach()?.value
+    let before = clock.count
+    let available = adding ? reader.canAddBookmark : reader.canShowBookmarks
+    let samples = clock.count - before
+    try #require(samples > 0 && available)
+    clock.expire(on: samples)
+    let expired = adding ? reader.canAddBookmark : reader.canShowBookmarks
+    try #require((try? grant.check()) == nil)
+    #expect(!expired && reader.bookmarks.id == nil)
+    #expect(!reader.session.isLocked && protection.state == .unlocked)
+    #expect((adding ? reader.addBookmark() : reader.showBookmarks()) == nil)
+    #expect(!reader.bookmarks.hasPendingWrites)
+    protection.lock()
+}

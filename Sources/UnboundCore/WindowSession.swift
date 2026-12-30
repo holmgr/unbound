@@ -259,7 +259,7 @@ public final class WindowSession {
     // the already displayed surface during a plain remembered-file resume.
     private var viewportBlocked: Bool { (committingRevision && fileResume == nil) || isForgettingLocal }
 
-    package var canEditBookmarks: Bool { !editingBlocked && (try? permit()) != nil }
+    package var canEditBookmarks: Bool { !editingBlocked && canPresentMetadata }
 
     func bookmarkAccess(in store: LibraryStore) throws -> BookmarkAccess {
         let grant = try permit()
