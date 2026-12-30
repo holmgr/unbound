@@ -33,7 +33,7 @@ private final class CommittedFileGate: Sendable {
 }
 
 private enum FileWriterState {
-    case present, cancel, close, lock, reauthorize
+    case present, cancel, cancelPrivateTask, close, lock, reauthorize
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
@@ -44,6 +44,11 @@ private func currentWriterRetiresChangedRows(newRevision: Bool) async throws {
 @Test(.hostedScene) @MainActor
 private func cancelAfterCommitStillInstallsTheRelinkedFile() async throws {
     try await checkCommittedFileChange(.cancel, newRevision: false)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+private func cancellingTheWorkerCannotHideACommittedPrivateReading(newRevision: Bool) async throws {
+    try await checkCommittedFileChange(.cancelPrivateTask, newRevision: newRevision)
 }
 
 @Test(.hostedScene, arguments: [FileWriterState.close, .lock, .reauthorize], [false, true]) @MainActor
@@ -67,7 +72,8 @@ private func committedFileChangeOutlivesItsWriter(_ action: FileWriterState, new
     let root = directory.appending(component: "store")
     let gate = CommittedFileGate()
     let owner = SceneOwner()
-    let scope: Protection = action == .lock || action == .reauthorize ? .protected : .ordinary
+    let scope: Protection =
+        action == .lock || action == .reauthorize || action == .cancelPrivateTask ? .protected : .ordinary
     let store = LibraryStore(root: root, scope: scope, now: { Date() }, checkpoint: gate.checkpoint)
     let writer = WindowSession(scope: scope, authenticator: owner)
     let reader = ReaderWindow(session: writer, store: store)
@@ -111,6 +117,7 @@ private func committedFileChangeOutlivesItsWriter(_ action: FileWriterState, new
     switch action {
     case .present: break
     case .cancel: reader.cancelOpen()
+    case .cancelPrivateTask: opening.cancel()
     case .close: reader.close()
     case .lock, .reauthorize:
         writer.lock()
@@ -134,6 +141,14 @@ private func committedFileChangeOutlivesItsWriter(_ action: FileWriterState, new
         #expect(reader.display.reading == nil && !reader.isOpening)
     } else {
         #expect(reader.rememberedDocument == document)
+        if action == .cancelPrivateTask {
+            let current = try writer.perform(.read)
+            #expect(current.document == document && current.revision == committed.current)
+            #expect(reader.display.reading?.revision == current.revision)
+            #expect(reader.display.focus?.position == current.anchor)
+            #expect(reader.display.progress.status == .saved)
+            #expect(reader.changes.isMonitoring && !reader.isOpening && reader.problem == nil)
+        }
     }
     let retired = !prior.lifetime.isCurrent && !peer.library.contains(prior)
     let stale = peer.openDocument(.file(prior))

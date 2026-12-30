@@ -819,7 +819,27 @@ public final class ReaderWindow: ReadingSurface {
             // A direct open can discover a storage failure. Only a fresh
             // listing can restore the other files and clear their retry.
             if case .file = source, retention == .unavailable { library.filesUnavailable = true }
-            if retention == .remembered, let store { try display.progress.begin(in: store) }
+            if retention == .remembered, let store {
+                do {
+                    try display.progress.begin(in: store)
+                } catch is CancellationError {
+                    // The new reading already replaced the old surfaces. Finish
+                    // binding its progress even if the opening task was cancelled
+                    // while preparing the private recovery marker.
+                    guard let opening = session.installedOpening, opening != priorOpening else {
+                        throw CancellationError()
+                    }
+                    try await Task { @MainActor in
+                        try session.validate(grant)
+                        guard request == id, session.installedOpening == opening else {
+                            throw ReadingError.stale
+                        }
+                        try display.progress.begin(in: store)
+                    }.value
+                    try session.validate(grant)
+                    guard session.installedOpening == opening else { throw ReadingError.stale }
+                }
+            }
             return nil
         }
     }
