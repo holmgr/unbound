@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | M0 | [Architectural review](docs/m0-review.md), [storage](docs/storage-trial.md) and [transport](docs/transport-trial.md) trials | Installed icon, hardware and protected rendering, controlled HTTPS and performance on the reference Mac |
 | M1 | [Fidelity corpus](docs/fixtures.md), [renderer comparison](docs/renderer-trial.md) and [development survey](docs/progress/issue-12.md) | Human assessment, illustrated memory and progressive rendering targets, final renderer decision |
-| M2 | [Persistence and authorization review](docs/m2-review.md), local progress and lock regression coverage | Signed offline reopening, Keychain and real authentication, private removal, keyboard, VoiceOver and appearance |
+| M2 | [Persistence and authorization review](docs/m2-review.md), local progress and lock regression coverage | Signed offline reopening, Keychain and real authentication, private removal, keyboard and appearance |
 | M3 | [Update review](docs/m3-review.md), restart, revision choice, rollback and recovery tests | Integrated offline and publisher trials, [intermittent request admission](docs/progress/issue-31.md) and hosted coverage |
 | M4 | [Continue Reading and Library](docs/progress/issue-42.md), [native Library guide](docs/testing/library-rehearsal.md) and [independent component reviews](docs/progress/issue-63.md) | First-time use, oldest and current OS, signed installation and upgrade, complete verification and independent release review |
 
@@ -28,8 +28,10 @@
 
 ## Reader release candidate
 
+Live VoiceOver trials are deferred to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, protected accessibility-state checks and all four automated audits remain required for the M4 decision.
+
 - [ ] M1 Expand corpus and pass reading quality, source mapping and progressive rendering gates.
-- [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard, VoiceOver and editor-switch exercise.
+- [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard and editor-switch exercise.
 - [x] Independent [persistence and authorization reviews](docs/m2-review.md) received. Both interfaces remain provisional.
 - [ ] M3 Linked PDFs, offline restart, storage management, refresh, deferred acceptance and recovery.
 - [ ] M4 Automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.

@@ -2488,3 +2488,7 @@ On the clean application revision `7644fcb9703f774191b4b691437121942ae1945f` wit
 [Native coverage](issue-5.md#30-december-2026--integrated-mac-accessibility-checks) passed all 33 ordinary cases and four accessibility audits with `scripts/verify ui all`. The app renewed file access, resumed in Light and Dark, kept the last page after closing the window and quitting, and required a new decision when the PDF changed again.
 
 Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Run Standard on the PR merge revision. Repeat all six Full verification lanes and the four audits on the eventual main candidate. The [manual setup and engineering checks](#30-december-2026--integrated-mac-checkpoint) still apply.
+
+## 30 December 2026 · M4 verification scope
+
+The owner deferred live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56) while stabilizing the reader. Keeping them in the M4 checklist would postpone the release decision for the deferred usability work. Keep Full Keyboard Access, accessible controls, capture-free protected accessibility-state checks and all four automated accessibility audits. [#22](https://github.com/holmgr/unbound/issues/22) still blocks the decision for the remaining hardware, signing and participant evidence. The decision remains on hold.

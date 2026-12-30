@@ -60,4 +60,4 @@ Use one row per trial. Keep observations anonymous and categorical. Record a def
 | --- | --- | --- | --- | --- |
 | — | — | Pending | — | — |
 
-Track [linked failures](https://github.com/holmgr/unbound/issues/31), [hardware and human checks](https://github.com/holmgr/unbound/issues/22), [live VoiceOver](https://github.com/holmgr/unbound/issues/56) and [the release decision](https://github.com/holmgr/unbound/issues/63) separately. A passed dry run leaves those gates open.
+Track [linked failures](https://github.com/holmgr/unbound/issues/31), [hardware and human checks](https://github.com/holmgr/unbound/issues/22) and [the release decision](https://github.com/holmgr/unbound/issues/63) separately. A passed dry run leaves those gates open. [Live VoiceOver](https://github.com/holmgr/unbound/issues/56) is a deferred follow-up.
