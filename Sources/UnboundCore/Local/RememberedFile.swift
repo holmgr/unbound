@@ -146,19 +146,40 @@ extension LibraryStore {
 
 }
 
+/// Capture the passage at consent, before the bookmark worker can yield to another selection.
+package struct LocalRegistration {
+    let opening: UUID
+    let store: LibraryStore
+    let edit: ProgressEdit
+    let allowText: Bool
+}
+
 extension WindowSession {
-    @discardableResult
-    public func rememberLocal(in store: LibraryStore, using files: LocalFiles) async throws -> UUID {
+    package func prepareRegistration(in store: LibraryStore) throws -> LocalRegistration {
         let grant = try permit()
         try grant.require(store.scope)
         let opening = try localOpening()
         guard opening.library == nil else { throw StorageFailure.conflict }
-        let edit = try captureProgress(.focusedNavigation)
-        let allowed = try perform(.inspect).summary.allowsCopy
-        let bookmark = try await files.makeBookmark(for: opening.file, permit: grant)
+        return LocalRegistration(
+            opening: opening.id, store: store, edit: try captureProgress(.focusedNavigation),
+            allowText: try perform(.inspect).summary.allowsCopy)
+    }
+
+    @discardableResult
+    public func rememberLocal(in store: LibraryStore, using files: LocalFiles) async throws -> UUID {
+        try await rememberLocal(prepareRegistration(in: store), using: files)
+    }
+
+    @discardableResult
+    package func rememberLocal(_ request: LocalRegistration, using files: LocalFiles) async throws -> UUID {
+        try validate(request.edit.permit)
+        try requireOpening(request.opening)
+        let file = try localOpening().file
+        let bookmark = try await files.makeBookmark(for: file, permit: request.edit.permit)
         try await registerLocal(
-            store, opening: opening.id, edit: edit, bookmark: bookmark, allowText: allowed)
-        return edit.document
+            request.store, opening: request.opening, edit: request.edit,
+            bookmark: bookmark, allowText: request.allowText)
+        return request.edit.document
     }
 
     @discardableResult

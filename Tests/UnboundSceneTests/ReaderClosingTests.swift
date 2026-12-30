@@ -20,10 +20,10 @@ import UnboundRendering
     let store: LibraryStore
     let root: URL
     let other: URL
-    init(scope: Protection = .ordinary) async throws {
+    init(scope: Protection = .ordinary, now: @escaping @Sendable () -> Date = { Date() }) async throws {
         root = folder.appending(component: "store")
         other = folder.appending(component: "aside")
-        store = LibraryStore(root: root, scope: scope)
+        store = LibraryStore(root: root, scope: scope, now: now)
         reader = ReaderWindow(
             session: WindowSession(scope: scope, authenticator: credentials), store: store)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -642,6 +642,45 @@ func rememberingDuringOriginalMappingPreservesTheInputFocus(focused: Bool, selec
     let fresh = try await fixture.savedReading()
     #expect(fresh.anchor == (focused ? chosen : diagram.position))
     if focused { #expect(fresh.style == style) }
+}
+
+@Test(.hostedScene, arguments: [ReadingMode.reader, .original], [false, true]) @MainActor
+func rememberStartsAtConsentEvenWhenASelectionPrecedesItsWorker(mode: ReadingMode, returns: Bool)
+    async throws
+{
+    let pauses = FileResumePauses()
+    let fixture = try await ClosingFixture(now: pauses.now)
+    defer {
+        pauses.signal()
+        fixture.remove()
+    }
+    let reader = fixture.reader
+    try await reader.display.go(to: 2, mode: mode)
+    let initial = try #require(reader.display.reading?.anchor)
+    let text = try #require(try await reader.session.find("painted scale")).position
+    try #require(initial != text && initial.page == text.page)
+    func select(_ point: SourcePosition) throws {
+        let focus = try #require(reader.display.focus)
+        if mode == .reader {
+            _ = try reader.display.selectInReader(point, from: focus)
+        } else {
+            _ = try reader.display.selectInOriginal(point, from: focus)
+        }
+        try #require(reader.display.reading?.anchor == point)
+    }
+    pauses.hold(1)
+    let saving = try #require(reader.remember())
+    // Either return to the initial passage or leave a passive scroll in this window only.
+    reader.checkFocus { returns }
+    try select(text)
+    try await pauses.wait(for: 1)
+    try #require(reader.isRemembering && reader.rememberedDocument == nil)
+    if returns { try select(initial) }
+    pauses.signal()
+    await saving.value
+    try #require(await reader.finishWrites() && reader.filePositionStatus == .saved)
+    #expect(try await fixture.savedReading().anchor == initial)
+    #expect(try await fixture.savedReading(restoring: true).anchor == (returns ? initial : text))
 }
 
 @Test(arguments: [false, true]) @MainActor

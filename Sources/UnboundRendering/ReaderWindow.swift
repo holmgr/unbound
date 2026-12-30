@@ -306,6 +306,13 @@ public final class ReaderWindow: ReadingSurface {
         else { return nil }
         let before = (anchor: reading.anchor, mode: reading.mode, style: reading.style)
         if problem != .bookmark { dismissProblem() }
+        let request: LocalRegistration
+        do {
+            request = try session.prepareRegistration(in: store)
+        } catch {
+            if (try? session.validate(grant)) != nil, problem != .bookmark { problem = .retention }
+            return nil
+        }
         isRemembering = true
         let work = Task { [weak self] in
             guard let self, (try? self.session.validate(grant)) != nil else { return }
@@ -316,7 +323,7 @@ public final class ReaderWindow: ReadingSurface {
                 }
             }
             do {
-                try await self.session.rememberLocal(in: store, using: self.files)
+                try await self.session.rememberLocal(request, using: self.files)
                 try self.session.validate(grant)
                 try self.display.trackRememberedFile(in: store, since: before)
                 try await self.refreshFiles()

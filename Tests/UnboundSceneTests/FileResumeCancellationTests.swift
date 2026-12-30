@@ -8,7 +8,7 @@ import os
 
 // Alternate between resumeFile's uncommitted grant renewal and the subsequent
 // focused position save. The latter runs only after the former has rolled back.
-private final class FileResumePauses: Sendable {
+final class FileResumePauses: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: (count: 0, limit: 0, commits: 0))
     private let release = DispatchSemaphore(value: 0)
     func hold(_ count: Int) { state.withLock { $0.limit = count } }
