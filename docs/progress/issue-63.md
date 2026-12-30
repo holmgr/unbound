@@ -1720,3 +1720,24 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R4 matching older excerpts and changing only typography
+
+The independent recheck of `edf53a6` passed the 51 passage and 86 related tests, 11 supplemental controls and three driver journeys. It found two silent moves, also present on `94bc370`. I reproduced all 40 failures across the three new tests on `27914b0`. These included a reopened synthetic store, ordinary and private windows, a linked update, a saved position and an older bookmark.
+
+- `4c8c882` requires a matching paragraph alongside an older incomplete excerpt. A reused heading alone cannot identify the survivor after the original is removed. Four failures reproduced in the permanent regression before the fix. Both historical shapes and fresh records passed afterwards, including positive controls for a complete adjacent paragraph. All 85 focused tests, nine scenarios, the independent deletion probe twice and 11 supplemental controls twice passed.
+- `143ef82` retains both alternatives when only the style of the same subheading changes. The permanent test exposed nine failures across short and long labels, with and without enclosing titles. The first adjustment broke two positive controls where different paragraphs had the same ending. Comparing the complete paragraph before assessing the role change preserved those distinctions. All 86 focused and 343 broader tests passed. All 21 selected checks and the three independent probes passed on three consecutive runs, as did 11 supplemental controls on two runs and nine driver scenarios on both focused and broader runs.
+
+No new fields, additional stored text or fallback by page number. These checks cover extracted text and synthetic storage, including a round trip through a reopened store. The separate margin review and native presentation checks remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|BookmarkVisitTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|MarginRecoveryTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests|LibraryRevisionTests|LocalReviewTests|WithdrawalRecoveryTests|PolicyJournalTests|PublisherWithdrawalTests|ReaderWithdrawalTests|ReaderWithdrawnPublisherTests|RetentionTests|DetachedRevisionTests|DatabaseUpgradeTests|LinkRemovalTests|HistoricalLocateSceneTests|PassageNeighborTests|ReadingBlockTests|ReadingLayoutTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|anEarlierSectionIsNotALegacyParagraphPrefix|changingLabelStylesCannotMoveARepeatedObservation|withdrawalDropsLongParagraphEvidenceWithTheExcerpt|introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding|PassageNeighborTests|aSharedLabelChangingStyleCannotPickAnotherCopy'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
