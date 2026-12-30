@@ -30,16 +30,19 @@ final class PublisherActivity: Sendable {
 
     /// Keep a weak identity across the observing window's own deadline
     /// check. Neither the grant nor the registry stays locked during it.
-    struct Observation {
+    struct Observation: Sendable {
+        enum State { case checking, interrupted, finished }
         fileprivate let id: UUID
         fileprivate weak var permit: SessionPermit?
         fileprivate let deadline: WindowDeadline.Check?
 
-        func isCurrent(at instant: ContinuousClock.Instant) -> Bool {
-            guard let permit, deadline?.expired(at: instant) != true,
-                (try? permit.checkRevocation()) != nil
-            else { return false }
-            return PublisherActivity.active.withLock { $0[id]?.permit === permit }
+        func state(at instant: ContinuousClock.Instant) -> State {
+            let worker = permit
+            let authorized = deadline?.expired(at: instant) != true && (try? worker?.checkRevocation()) != nil
+            return PublisherActivity.active.withLock { owners in
+                guard let owner = owners[id], owner.permit === worker else { return .finished }
+                return authorized ? .checking : .interrupted
+            }
         }
     }
 

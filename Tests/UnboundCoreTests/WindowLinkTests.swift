@@ -331,6 +331,87 @@ func leavingASharedCheckDoesNotReportTheOtherReaderAsInterrupted(lateDelivery: B
     #expect(display.reading?.revision == p.first.revision)
 }
 
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func privatePublisherStatusRechecksTheWorkerAfterInspection(extend: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let dates = TestDates()
+    let store = LibraryStore(root: space.root, scope: .protected, now: { dates.now })
+    let owner = StorageOwner()
+    func window(_ clock: FixtureWindowClock) async throws -> WindowProtection {
+        let session = WindowSession(scope: .protected, authenticator: owner)
+        let protection = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+        let controller = try #require(protection)
+        await controller.unlock()?.value
+        return controller
+    }
+    let observer = try await window(FixtureWindowClock())
+    defer { observer.session.close() }
+    let clock = FixtureWindowClock()
+    let worker = try await window(clock)
+    defer { worker.session.close() }
+    let grant = try observer.session.permit()
+    let workerGrant = try worker.session.permit()
+    let saved = try await store.saveTestManual(
+        .original, response: dates.response("max-age=600"), permit: grant
+    ).item
+    _ = try await store.pin(saved.id, enabled: true, permit: grant)
+    try await observer.session.openSaved(saved.id, from: store)
+    let display = ReadingPresentation(session: observer.session)
+    try await display.presentCurrent()
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: store))
+
+    clock.advance(.seconds(299), deliver: false)
+    let attempt = try await store.prepareRefresh(saved.id, permit: workerGrant)
+    defer { attempt.activity.finish() }
+    let entry = try #require(try await store.linkedItems(permit: grant).first)
+    let held = try await store.inspectPreview(entry, permit: grant)
+    try await #require(monitor.attach()).value
+    try #require(entry.visibleStatus(held.item)?.isCheckingPublisher == true)
+    try #require(monitor.publisherCheckInProgress && !monitor.isChecking && !monitor.canCheck)
+
+    // Both surfaces have already inspected the live check. Only the worker's
+    // clock moves, without its alarm or the terminal publisher notification.
+    if extend { worker.recordActivity() }
+    clock.advance(.seconds(1), deliver: false)
+    try #require(worker.state == .unlocked)
+    try workerGrant.checkRevocation()
+    if extend {
+        try workerGrant.check()
+    } else {
+        #expect(throws: ReadingError.stale) { try workerGrant.check() }
+    }
+    try grant.check()
+    let row = try #require(entry.visibleStatus(held.item))
+    let reader = try #require(monitor.item)
+    let fresh = try await store.item(saved.id, permit: grant)
+    let expected: CheckFailure? = extend ? nil : .interrupted
+    try #require(fresh.isCheckingPublisher == extend && fresh.lastFailure == expected)
+    #expect(row.isCheckingPublisher == extend)
+    #expect(row.lastFailure == expected)
+    #expect(reader.isCheckingPublisher == extend)
+    #expect(reader.lastFailure == expected)
+    #expect(monitor.publisherCheckInProgress == extend)
+    #expect(monitor.canCheck == !extend)
+    #expect(monitor.failure == expected)
+    #expect(row.isPinned && reader.isPinned && held.preview?.pageCount == 4)
+    #expect(display.reading?.revision == saved.revision)
+
+    if extend {
+        dates.advance(1)
+        try #require(try await store.validateFixture(attempt, dates: dates) == .unchanged)
+        attempt.activity.finish()
+        // A successful worker can finish before the observer receives the change.
+        #expect(entry.visibleStatus(held.item)?.isCheckingPublisher != true)
+        #expect(monitor.item?.isCheckingPublisher != true)
+        #expect(entry.visibleStatus(held.item)?.lastFailure == nil)
+        #expect(monitor.item?.lastFailure == nil && monitor.failure == nil)
+    }
+    try await #require(monitor.inspect()).value
+    #expect(!monitor.publisherCheckInProgress && monitor.canCheck && monitor.failure == expected)
+    #expect(monitor.item?.verifiedAt == (extend ? dates.now : saved.verifiedAt))
+}
+
 @Test(.libraryFixture) @MainActor
 func windowLinkWithholdsPrivateStatusBeforeTheIdleAlarmIsDelivered() async throws {
     let p = try await HistoryLibrary(.protected)

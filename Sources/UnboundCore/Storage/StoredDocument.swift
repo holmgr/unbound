@@ -29,17 +29,31 @@ public struct LibraryItem: Identifiable, Sendable {
     public let hasOnlineUpdate: Bool
     public let byteCount: Int
     public let lastAttempt: Date
-    public let isCheckingPublisher: Bool
-    public let lastFailure: CheckFailure?
+    public fileprivate(set) var isCheckingPublisher: Bool
+    public fileprivate(set) var lastFailure: CheckFailure?
+    fileprivate let activity: PublisherActivity.Observation?
 
     /// A delayed timer cannot extend a publisher's grant. An ordinary
     /// offline copy may still be read, but must lose its freshness claim.
     func forDisplay(at date: Date) -> Self? {
-        guard let freshUntil, date < verifiedAt || date >= freshUntil else { return self }
-        if case .offlineUntil = reuse { return nil }
-        var stale = self
-        stale.freshUntil = nil
-        return stale
+        var visible = self
+        if let freshUntil, date < verifiedAt || date >= freshUntil {
+            if case .offlineUntil = reuse { return nil }
+            visible.freshUntil = nil
+        }
+        if let activity {
+            switch activity.state(at: .now) {
+            case .checking: break
+            case .interrupted:
+                // A different window's deadline may precede our own.
+                visible.isCheckingPublisher = false
+                visible.lastFailure = .interrupted
+            case .finished:
+                // Only a new inspection can distinguish success from failure.
+                return nil
+            }
+        }
+        return visible
     }
 }
 
@@ -117,7 +131,7 @@ struct StoredDocument: Codable, Sendable {
         let date = now()
         let instant = ContinuousClock.now
         guard observer?.expired(at: instant) != true else { throw ReadingError.stale }
-        let checking = activity?.isCurrent(at: instant) == true
+        let checking = activity?.state(at: instant) == .checking
         let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,
@@ -130,7 +144,8 @@ struct StoredDocument: Codable, Sendable {
             hasOnlineUpdate: onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0,
             lastAttempt: lastAttempt ?? policy.verifiedAt,
-            isCheckingPublisher: checking, lastFailure: checking ? nil : lastFailure
+            isCheckingPublisher: checking, lastFailure: checking ? nil : lastFailure,
+            activity: checking ? activity : nil
         )
         try permit.checkRevocation()
         try Task.checkCancellation()

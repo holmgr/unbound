@@ -133,7 +133,16 @@ public final class WindowLink: ReadingSurface {
         }
         return !item.hasOnlineUpdate && (try? session.permit()) != nil
     }
-    public private(set) var failure: CheckFailure?
+    private var reportedFailure: CheckFailure?
+    public private(set) var failure: CheckFailure? {
+        get {
+            if reportedFailure == nil, !isChecking, inspection?.item.isCheckingPublisher == true {
+                return item?.lastFailure
+            }
+            return reportedFailure
+        }
+        set { reportedFailure = newValue }
+    }
     /// Only a subscribing window owns a Cancel action.
     public var isChecking: Bool { checkID != nil }
     public var publisherCheckInProgress: Bool { isChecking || item?.isCheckingPublisher == true }
