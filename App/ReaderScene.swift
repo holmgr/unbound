@@ -39,7 +39,7 @@ struct ReaderScene: View {
         let rememberPrompt = reader.rememberPrompt
         VStack(spacing: 0) {
             if let cancel = reader.openingCancellation {
-                OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: cancel)
+                OpeningStatus(reader: reader, cancel: cancel)
                     // A retained accessibility button must not inherit the next request's Cancel action.
                     .id(reader.openingDecisionID)
                 Divider()

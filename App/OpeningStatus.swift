@@ -1,5 +1,6 @@
 import SwiftUI
 import UnboundCore
+import UnboundRendering
 
 struct TransferSummary {
     let title: String
@@ -62,7 +63,19 @@ struct OpeningStatus: View {
     let host: String?
     let transfer: TransferProgress?
     let cancel: () -> Void
+    private var reader: ReaderWindow?
     @Environment(\.colorSchemeContrast) private var contrast
+
+    init(host: String?, transfer: TransferProgress?, cancel: @escaping () -> Void) {
+        self.host = host
+        self.transfer = transfer
+        self.cancel = cancel
+    }
+
+    init(reader: ReaderWindow, cancel: @escaping () -> Void) {
+        self.init(host: reader.openingHost, transfer: reader.transfer, cancel: cancel)
+        self.reader = reader
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -92,9 +105,13 @@ struct OpeningStatus: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(Color.primary.opacity(contrast == .increased ? 1 : 0.8))
-                        .accessibilityLabel("Publisher")
-                        .accessibilityValue(Text(verbatim: host))
-                        .accessibilityIdentifier("open.host")
+                        .statusAccessibility("open.host", in: reader, publisher: host) {
+                            [decision = reader?.openingDecisionID] window in
+                            guard window.openingDecisionID == decision, window.transfer != nil else {
+                                return nil
+                            }
+                            return window.openingHost
+                        }
                 }
                 Spacer(minLength: 0)
             }

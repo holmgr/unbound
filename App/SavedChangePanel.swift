@@ -25,7 +25,13 @@ struct SavedChangePanel: View {
                     .truncationMode(.middle)
                     .padding(.top, 6)
                     .documentHelp(file.name)
-                    .accessibilityIdentifier("saved.file")
+                    .statusAccessibility("saved.file", in: reader) {
+                        [decision = actions.decisionID, document = file.id] window in
+                        guard window.recoveryActions.decisionID == decision, window.savedChange != nil,
+                            window.relinkTarget == document
+                        else { return nil }
+                        return window.localItems.first { $0.id == document }?.name
+                    }
             }
             Text(explanation)
                 .fixedSize(horizontal: false, vertical: true)

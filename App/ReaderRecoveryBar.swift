@@ -26,9 +26,13 @@ struct ReaderRecoveryBar: View {
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .accessibilityLabel("Publisher")
-                        .accessibilityValue(Text(verbatim: host))
-                        .accessibilityIdentifier("open.publisher")
+                        .statusAccessibility("open.publisher", in: reader, publisher: host) {
+                            [decision = actions.decisionID] window in
+                            guard window.recoveryActions.decisionID == decision, window.savedChange == nil,
+                                window.libraryID == nil, window.linkDraft == nil
+                            else { return nil }
+                            return window.reconnectHost
+                        }
                 }
                 if let name = missingFile {
                     ViewThatFits(in: .horizontal) {
