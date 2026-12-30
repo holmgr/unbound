@@ -162,13 +162,18 @@ func alignedPageNumbersCannotSupplyAQuantityInTheBodyTypeface(top: Bool, index: 
     let original = SourcePDF(data: SyntheticPDF.render([old]), permit: permit)
     let saved = try await original.readingPage(at: 0).passage(at: SourcePosition(page: 0, offset: 0))
     let y = top ? 750 : 48
-    func source(otherY: Int) -> SourcePDF {
+    func source(otherY: Int, afterCover: Bool = false) -> SourcePDF {
         var page = ProofPage()
         page.line(words, y: top ? y - 20 : y + 20)
         page.line(number, y: y)
         var other = ProofPage()
         other.line("Additional settings.", y: 600)
-        other.line(String(2 - index), y: otherY, x: 310)
+        other.line(String(afterCover ? 3 : 2 - index), y: otherY, x: 310)
+        if afterCover {
+            var cover = ProofPage()
+            cover.line("Pump installation", y: 680, size: 20, face: .heading)
+            return SourcePDF(data: SyntheticPDF.render([cover, page, other]), permit: permit)
+        }
         let pages = index == 0 ? [page, other] : [other, page]
         return SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
     }
@@ -182,6 +187,16 @@ func alignedPageNumbersCannotSupplyAQuantityInTheBodyTypeface(top: Bool, index: 
     #expect(page.blocks.map(\.text) == (top ? [number, words] : [words, number]))
     #expect(page.warning == .complexLayout && page.hasCompleteText)
     #expect(try await numbered.resolve(saved) == .missing(section: nil))
+    if index == 1 {
+        // A cover has no number. The next page is the only evidence for the row.
+        let manual = source(otherY: y, afterCover: true)
+        let second = try await manual.readingPage(at: index)
+        #expect(second.blocks.map(\.text) == (top ? [number, words] : [words, number]))
+        #expect(second.warning == .complexLayout && second.hasCompleteText)
+        #expect(try await manual.resolve(saved) == .missing(section: nil))
+        let unnumbered = source(otherY: y - 8, afterCover: true)
+        #expect(try await unnumbered.readingPage(at: index).blocks.map(\.text) == [quote])
+    }
 }
 
 @Test @MainActor

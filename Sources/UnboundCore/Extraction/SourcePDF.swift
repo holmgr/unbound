@@ -237,9 +237,25 @@ extension SourcePDF {
         let numbers = page.wrappingNumbers
         guard header != nil || !numbers.isEmpty else { return (false, []) }
         let pdf = try document()
+        guard pdf.allowsCopying, pdf.pageCount > 1 else { return (false, []) }
         let neighbor = page.index == 0 ? 1 : page.index - 1
-        guard pdf.allowsCopying, pdf.pageCount > 1, let adjacent = pdf.page(at: neighbor)
-        else { return (false, []) }
+        let found = try alignedMargins(on: page, in: pdf, at: neighbor, header: header, numbers: numbers)
+        // A cover or divider may have no page number. Only read the other
+        // neighbor for numbers still at risk of joining a body line.
+        guard page.index > 0, page.index + 1 < pdf.pageCount, found.numbers.count < numbers.count else {
+            return found
+        }
+        try checkAccess()
+        let unresolved = numbers.filter { !found.numbers.contains($0.range.location) }
+        let next = try alignedMargins(on: page, in: pdf, at: page.index + 1, header: nil, numbers: unresolved)
+        return (found.header, found.numbers.union(next.numbers))
+    }
+
+    private func alignedMargins(
+        on page: PositionedPage, in pdf: PDFDocument, at neighbor: Int, header: SourceLine?,
+        numbers: [SourceLine]
+    ) throws -> (header: Bool, numbers: Set<Int>) {
+        guard let adjacent = pdf.page(at: neighbor) else { return (false, []) }
         let count = adjacent.numberOfCharacters
         guard (1...80_000).contains(count), let value = adjacent.string, value.utf16.count == count
         else { return (false, []) }
