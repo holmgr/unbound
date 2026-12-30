@@ -117,3 +117,91 @@ private func windowCancelPreventsAFreshGrantAfterResumeRollsBack(_ action: Resum
         #expect(reader.rememberedDocument == source && restored == .local(source))
     }
 }
+
+extension LibraryStore {
+    fileprivate func setPositionStorageBlocked(_ blocked: Bool) throws {
+        let aside = root.deletingLastPathComponent().appending(component: "aside")
+        if blocked {
+            try FileManager.default.moveItem(at: root, to: aside)
+            try Data([0]).write(to: root)
+        } else {
+            try #require(try Data(contentsOf: root) == Data([0]))
+            try FileManager.default.removeItem(at: root)
+            try FileManager.default.moveItem(at: aside, to: root)
+        }
+    }
+}
+
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func cancelledLocateCannotReturnOnPositionRetry(peerRelinks: Bool, cancelTask: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    let missing = directory.appending(component: "Missing.pdf")
+    let cancelled = directory.appending(component: "Cancelled.pdf")
+    let newer = directory.appending(component: "Newer.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let bytes = ReferenceManual.pdf(.inserted)
+    for url in [missing, cancelled, newer] { try bytes.write(to: url) }
+    let root = directory.appending(component: "store")
+    let pauses = FileResumePauses()
+    let store = LibraryStore(root: root, scope: .ordinary, now: pauses.now, checkpoint: pauses.checkpoint)
+    let session = WindowSession(scope: .ordinary)
+    let reader = ReaderWindow(session: session, store: store)
+    let peer = WindowSession(scope: .ordinary)
+    defer {
+        pauses.signal()
+        reader.close()
+        peer.close()
+    }
+    await reader.openFile(missing).value
+    try await #require(reader.remember()).value
+    let target = try #require(reader.rememberedDocument)
+    await reader.openFile(file).value
+    try await reader.display.go(to: 2, mode: .original)
+    try await #require(reader.remember()).value
+    let current = try #require(reader.rememberedDocument)
+    let point = try #require(try await session.find("station log")).position
+    let initial = try #require(reader.display.focus)
+    try FileManager.default.removeItem(at: missing)
+    await reader.reopenLocal(target).value
+    reader.checkFocus { true }
+    pauses.hold(1)
+    let opening = try #require(reader.relink(target, to: cancelled))
+    try await pauses.wait(for: 1)
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        try reader.display.selectInOriginal(point, from: initial) { #expect($0.position == point) }
+        try #require(reader.display.hasPendingOriginalPosition)
+        pauses.signal()
+        let prior = try await store.localFile(target, permit: session.permit())
+        try #require(prior.name == missing.lastPathComponent && pauses.commits == 0)
+        if cancelTask { opening.cancel() } else { reader.cancelOpen() }
+        try await store.setPositionStorageBlocked(true)
+    }
+    await opening.value
+    try #require(!reader.isOpening && reader.filePositionStatus == .failed && pauses.commits == 0)
+    try await store.setPositionStorageBlocked(false)
+    if peerRelinks { try await peer.relinkLocal(target, to: newer, in: store, using: LocalFiles()) }
+    let expected = try await store.localFile(target, permit: peer.permit())
+    let commits = pauses.commits
+    if reader.problem == .progress {
+        try await #require(reader.retry()).value
+    } else {
+        reader.retryWrite()
+    }
+    try #require(await reader.finishWrites())
+    let cold = LibraryStore(root: root, scope: .ordinary)
+    let saved = try await cold.localFile(target, permit: session.permit())
+    let outgoing = try await cold.localFile(current, permit: session.permit())
+    #expect(outgoing.history.windows[session.id]?.passage.position == point)
+    #expect(outgoing.history.focused[outgoing.current]?.passage.position == point)
+    #expect(pauses.commits == commits && saved.access == expected.access)
+    #expect(
+        saved.name == expected.name && saved.pathKey == expected.pathKey
+            && saved.bookmark == expected.bookmark)
+    #expect(reader.rememberedDocument == current && reader.display.reading?.anchor == point)
+    #expect(try await session.destination(in: cold) == .local(current))
+}

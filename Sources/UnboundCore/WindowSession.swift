@@ -494,9 +494,13 @@ public final class WindowSession {
                 reading.style = current.style
             }
             if committed { return }
-            if fileResume?.retryCancelled == true { throw CancellationError() }
-            try Task.checkCancellation()
+            try requireFileResumeRetry()
         }
+    }
+
+    private func requireFileResumeRetry() throws {
+        if fileResume?.retryCancelled == true { throw CancellationError() }
+        try Task.checkCancellation()
     }
 
     // Even after SQLite commits, the old PDF can receive input before
@@ -509,6 +513,9 @@ public final class WindowSession {
                 await display.waitForOriginalPosition()
             } else if let queue = surfaces.unfinishedProgress {
                 if queue.status == .failed {
+                    // A rolled-back and cancelled Locate has no destination
+                    // to retry. Keep only the displayed PDF's failed save.
+                    if !committed { try requireFileResumeRetry() }
                     // Keep the failed edit for Retry. If we remain on the
                     // old PDF, Retry must also restore its destination.
                     fileResume = nil
