@@ -173,6 +173,10 @@ extension ReadingPresentation {
         let current = try session.perform(.read)
         if mode == .reader && !current.summary.allowsCopy { throw ReadingError.restricted }
         let input = captureNavigationInput()
+        // A cancelled jump must leave the page PDFKit already displayed
+        // available to the next mode switch, bookmark or close.
+        try await finishOriginalPosition()
+        try Task.checkCancellation()
         var target = try await session.showPage(page)
         if let mode { target = try session.perform(.mode(mode)) }
         try await present(target, keeping: retained(for: page), input: input)

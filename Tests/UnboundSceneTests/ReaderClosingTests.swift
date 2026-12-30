@@ -161,6 +161,92 @@ private func switchingDocumentsDrainsTheLastOriginalTurn(_ action: DuringSwitch)
     #expect(try await fixture.savedReading(restoring: true).anchor == last)
 }
 
+@Test @MainActor
+func interruptedNextKeepsThePendingOriginalTurn() async throws {
+    try await checkNextDuringOriginalTurn(switchToReader: true, expectedPage: 2)
+}
+
+@Test @MainActor
+func completedNextSupersedesThePendingOriginalTurn() async throws {
+    try await checkNextDuringOriginalTurn(switchToReader: false, expectedPage: 3)
+}
+
+@MainActor private func checkNextDuringOriginalTurn(switchToReader: Bool, expectedPage: Int) async throws {
+    let fixture = try await ClosingFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let display = reader.display
+    try await display.go(to: 1, mode: .original)
+    await reader.remember()?.value
+    try #require(reader.rememberedDocument != nil && display.progress.status == .saved)
+    let second = try #require(display.focus)
+    try #require(second.position.page == 1)
+
+    // Let each already-enqueued main-actor action reach its first suspension
+    // while no PDF extraction can finish.
+    func runPendingInput() async {
+        await withCheckedContinuation { ready in
+            DispatchQueue.main.async { ready.resume() }
+        }
+    }
+
+    let next: Task<Void, any Error>
+    let modeChange: Task<Void, any Error>?
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        display.observeOriginalPage(SourcePosition(page: 2, offset: 0), from: second) {
+            Issue.record("Page turn failed")
+        }
+        await runPendingInput()
+        try #require(display.hasPendingOriginalPosition && display.visiblePage == 2)
+        var request: Task<Void, any Error>?
+        var started = false
+        PageNavigation(display: display) { jump in
+            guard case .page(let target) = jump else { return }
+            #expect(target == 3)
+            request = Task {
+                started = true
+                try await display.go(to: target)
+            }
+        }.turn(.next)
+        next = try #require(request)
+        await runPendingInput()
+        try #require(started && display.hasPendingOriginalPosition)
+        try #require(try reader.session.perform(.read).anchor == second.position)
+
+        if switchToReader {
+            // ReaderScene.move cancels Next before starting the mode change.
+            next.cancel()
+            modeChange = Task { try await display.setMode(.reader) }
+            await runPendingInput()
+        } else {
+            modeChange = nil
+        }
+    }
+    if let modeChange {
+        await #expect(throws: CancellationError.self) { try await next.value }
+        do {
+            try await modeChange.value
+        } catch ReadingError.stale {
+            Issue.record("The cancelled jump prevented the switch to Reader")
+        }
+    } else {
+        try await next.value
+    }
+    try #require(await reader.finishWrites())
+    let expectedMode: ReadingMode = switchToReader ? .reader : .original
+    #expect(display.reading?.mode == expectedMode)
+    #expect(display.visiblePage == expectedPage)
+    #expect(try reader.session.perform(.read).anchor.page == expectedPage)
+    reader.close()
+    let fresh = try await fixture.savedReading()
+    let restored = try await fixture.savedReading(restoring: true)
+    #expect(fresh.anchor.page == expectedPage)
+    #expect(restored.anchor.page == expectedPage)
+    #expect(fresh.mode == expectedMode && restored.mode == expectedMode)
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func readerClosingSavesTheLastOriginalPositionBeforeCloseOrQuit(closing: Bool, selecting: Bool) async throws {
     let fixture = try await ClosingFixture()
