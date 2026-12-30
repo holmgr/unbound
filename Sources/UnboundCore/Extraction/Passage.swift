@@ -134,7 +134,24 @@ public struct Passage: Codable, Equatable, Sendable {
             }
         }
 
-        func compare(with other: Self?, previous: ReadingBlock?, next: ReadingBlock?) -> Agreement {
+        private func mayHaveChangedHeading(
+            from saved: Self, previous: ReadingBlock?, block: ReadingBlock
+        ) -> Bool {
+            guard section != saved.section, before == saved.before, after == saved.after,
+                saved.beforeParagraphDigest == nil || saved.beforeParagraphDigest == beforeParagraphDigest,
+                saved.afterDigest == nil || saved.afterDigest == afterDigest
+            else { return false }
+            // Either the selected line or its predecessor can replace the
+            // enclosing section simply by becoming a heading.
+            if block.isHeading || saved.section == block.sectionLabel { return true }
+            guard let previous else { return false }
+            if previous.isHeading { return saved.beforeIsHeading != true }
+            return saved.beforeIsHeading != false && previous.sectionLabel == saved.section
+        }
+
+        func compare(
+            with other: Self?, previous: ReadingBlock?, block: ReadingBlock, next: ReadingBlock?
+        ) -> Agreement {
             guard let other else { return .compatible }
             let longParagraph = beforeIsHeading == false && before?.count == neighborLimit
             // A style change can promote the original paragraph to a heading
@@ -145,15 +162,7 @@ public struct Passage: Codable, Equatable, Sendable {
                 }
                 return .unconfirmed
             }
-            // Styling the preceding line can make it replace the enclosing
-            // section, or reveal that section again. Keep the original copy
-            // in the running when only the heading role distinguishes it.
-            let restyled =
-                section != other.section && before != nil && before == other.before
-                && after == other.after && (afterDigest == nil || afterDigest == other.afterDigest)
-                && (previous?.isHeading == true
-                    ? beforeIsHeading != true && previous?.sectionLabel == other.section
-                    : beforeIsHeading != false && previous?.sectionLabel == section)
+            let restyled = other.mayHaveChangedHeading(from: self, previous: previous, block: block)
             if let section, let found = other.section, section != found {
                 return restyled ? .unconfirmed : .conflict
             }
@@ -341,7 +350,8 @@ extension SourcePDF {
                                 header, firstBlock: i == 0, hasSection: other?.section != nil, saved: context)
                         }
                         agreement = context.compare(
-                            with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first
+                            with: other, previous: page.blocks[..<i].last, block: block,
+                            next: page.blocks[(i + 1)...].first
                         )
                     } else {
                         agreement = .conflict

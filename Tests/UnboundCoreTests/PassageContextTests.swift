@@ -1175,3 +1175,42 @@ func introducingAPageCannotRedirectToAShorterHeading() async throws {
         }
     }
 }
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func changingTheStyleOfTheSavedLineCannotSelectAnotherChapter(titled: Bool, preceding: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let instruction = "Inspect the pump"
+    func page(_ chapter: String, heading: Bool) -> ProofPage {
+        var p = ProofPage()
+        if titled { p.line(chapter, y: 680, size: 12, face: .heading) }
+        if preceding { p.line("Open the gauge.", y: 620, size: 6) }
+        p.line(instruction, y: 560, size: heading ? 10 : 6, face: heading ? .heading : .serif)
+        p.line("Close the cover.", y: 500, size: 6)
+        p.line("Turn off the light.", y: 440, size: 6)
+        return p
+    }
+    func source(swapped: Bool) -> SourcePDF {
+        let pages = [page("North quay", heading: !swapped), page("South quay", heading: swapped)]
+        return SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let original = source(swapped: false)
+    let update = source(swapped: true)
+    let first = try await original.readingPage(at: 0)
+    let second = try await original.readingPage(at: 1)
+    let a = try #require(first.blocks.first { $0.text == instruction }?.id)
+    let b = try #require(second.blocks.first { $0.text == instruction }?.id)
+    let saved = try first.passage(at: a)
+    try #require(saved.section == instruction)
+    try #require(try await update.readingPage(at: 0).passage(at: a).section == (titled ? "North quay" : nil))
+    try #require(try await update.readingPage(at: 1).passage(at: b).section == instruction)
+    if titled && !preceding {
+        // The immediately preceding, different chapter title excludes the wrong copy.
+        #expect(try await update.resolve(saved) != .exact(b))
+    } else {
+        #expect(try await update.resolve(saved) == .ambiguous([a, b]))
+        let other = try second.passage(at: b)
+        #expect(try await update.resolve(other) != .exact(a))
+    }
+}
