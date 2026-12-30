@@ -1492,3 +1492,25 @@ done
 python3 -B Tests/Driver/contract.py .build/debug/unbound-driver -k local_restart
 python3 -B Tests/Driver/contract.py .build/debug/unbound-driver --complete
 ```
+
+## 30 December 2026 · R2 first redirect without a stored receipt
+
+The independent recheck of `bd755de` confirmed the earlier reservation, replay and Library fixes. It also exposed a false update when a publisher redirected to a new address with the same PDF under a more restrictive policy. The first and repeated requests could offer a duplicate and move a reader back to the beginning. On `ae21936` the integrated regression reported 30 issues and the original probes reported 34.
+
+At `602a3d9` a response without a matching withdrawal target uses its verified size and digest to recognize a permitted copy. The comparison affects only the offer. The permitted copy keeps its policy, pin, reading position and verification date. An actual change still offers Later and acceptance. 156 broader checks, three rounds of ten, eleven isolated scenarios and 132 independent review checks replayed locally passed. These sets overlap. Tests cover both protection scopes with injected credentials and loopback transport. The local review patch is `.build/M4/r2-bd755de-review.patch`. Filtered logs use `.build/M4/r2-{receiptless-redirect-red,replay-redirect-red,redirects-combined,final-redirect-review}*`.
+
+A fresh independent review cleared the redirect objection on `602a3d9`. Its 97 baseline and 179 expanded checks passed, with 22 focused checks repeated three times and nine repository checks after removal of temporary probes. This included journal recovery, preserving Check for Changes and reopening the controlled store. The additional replay and report are in `.build/M4/r2-602a3d9-review.{patch,md}`. Signed offline recovery and trusted TLS remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RedirectedWithdrawalTests|WithdrawalInterruptionTests|ConditionalDisplayTests|WithdrawalRecoveryTests|DisplayMatchTests|PolicyJournalTests|PublisherWithdrawalTests|DetachedRevisionTests|RepublishedWithdrawalTests|ReaderWithdrawalTests|PublisherRefreshTests|RevalidationTests|PolicyRevocationTests|LinkManagementSceneTests|OnlineOpeningTests|OnlineCheckTests|WindowLinkExpiryTests|LibraryPreviewTests|ApprovedOpeningTests|OfflineVersionTests|OnlineOfferTests|WindowLinkTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|ReaderRevisionTests|OfflineRollbackTests|LinkedListTests|OnlineOpeningTests|RepeatedWithdrawalTests|LibraryPreviewTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'RedirectedWithdrawalTests|RepublishedWithdrawalTests|WithdrawalRecoveryTests|ConditionalDisplayTests|WithdrawalInterruptionTests' || exit 1
+done
+```

@@ -54,4 +54,6 @@ Before contacting the publisher, compare each displayed withdrawn edition agains
 
 Two addresses or validators can permit identical bytes independently. Compare the length and digest of the affected copies with other permitted receipts before clearing them, including during journal replay. Use that evidence only to suppress a duplicate offer. Leave the independent copy's pin, policy, verification time and storage unchanged. A Library update badge describes the default revision. Absence of a badge does not remove a saved window's explicit online recovery.
 
+A redirect may deliver a verified PDF under a restrictive policy before any receipt exists at the target. When there is no withdrawal target, compare that response’s length and digest with the document’s permitted editions. Retain only the matching revision IDs for the offer. Do not copy permission between addresses or change the independently permitted edition.
+
 Journal additional confirmed revision IDs separately from the copies subject to withdrawal. Only the latter control the publisher, verification times, pinning and deletion. An earlier reader can apply the denial without the additional IDs. Discard invalid or oversized optional evidence without relaxing the withdrawal. A missing match leaves the explicit request available.
