@@ -222,6 +222,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     @ObservationIgnored private let files = LocalFiles()
+    @ObservationIgnored private var filePanel: UUID?
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var pendingLocalDocument: UUID?
     @ObservationIgnored private var priorOpening: UUID?
@@ -314,12 +315,28 @@ public final class ReaderWindow: ReadingSurface {
         open(.file(file))
     }
 
+    // The sheet can outlive a recovery question or a newer open that was
+    // itself cancelled. One selection belongs to this visit and location.
     public func filePanelSelection(relinking document: UUID?, authorizedBy permit: SessionPermit)
-        -> @MainActor (URL) -> Task<Void, Never>?
+        -> @MainActor (URL?) -> Task<Void, Never>?
     {
-        { [weak self] url in
-            guard let self, (try? self.session.validate(permit)) != nil else { return nil }
-            if let document { return self.relink(document, to: url) }
+        let panel = UUID()
+        filePanel = panel
+        let opening = session.installedOpening
+        let decision = reportedProblem?.id
+        let target = document == nil ? nil : locateRequest
+        return { [weak self] url in
+            guard let self, self.filePanel == panel else { return nil }
+            self.filePanel = nil
+            guard let url, self.session.installedOpening == opening, self.openingGrant == nil,
+                self.reportedProblem?.id == decision, (try? self.session.validate(permit)) != nil
+            else { return nil }
+            if let document {
+                guard let target, target.document == document, let active = self.locateRequest,
+                    target == active
+                else { return nil }
+                return self.relink(document, to: url)
+            }
             return self.openFile(url)
         }
     }
@@ -1466,6 +1483,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     private func interruptOpen() -> Bool {
+        filePanel = nil
         if request != nil {
             if let installed = session.installedOpening, installed != priorOpening { return false }
             guard session.cancelOpen() else { return false }

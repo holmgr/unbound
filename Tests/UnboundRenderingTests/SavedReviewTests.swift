@@ -453,3 +453,104 @@ func readerSavedControlsBelongToOneQuestion(scope: Protection, beginning: Bool) 
     #expect((latest.access != before.access) == locate)
     #expect(latest.pathKey == (locate ? StoredFile.key(for: selected) : before.pathKey))
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor func fileSelectionBelongsToThePresentingReview(scope: Protection, askForPassage: Bool)
+    async throws
+{
+    let fixture = try await SavedReviewFixture(scope)
+    defer { fixture.finish() }
+    let reader = fixture.reader
+    reader.checkFocus { true }
+    let copy = fixture.directory.appending(component: "Moved.pdf")
+    try FileManager.default.copyItem(at: fixture.file, to: copy)
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    try await #require(reader.restoreWindow(reader.session.id)).value
+    try #require(reader.savedChange == .available && reader.relinkTarget == fixture.document)
+    let grant = try reader.session.permit()
+    let previous = try await fixture.store.localFile(fixture.document, permit: grant)
+    let first = reader.filePanelSelection(relinking: fixture.document, authorizedBy: grant)
+    if askForPassage {
+        try await #require(reader.acceptSavedChange()).value
+        guard case .choose = reader.savedChange else { throw ReadingError.invalidPosition }
+    } else {
+        reader.dismissProblem()
+        try await #require(reader.restoreWindow(reader.session.id)).value
+        try #require(reader.savedChange == .available)
+    }
+    let current = reader.savedChange
+    try #require(reader.relinkTarget == fixture.document)
+    try #require(try reader.session.permit() === grant)
+    let obsolete = first(copy)
+    await obsolete?.value
+    #expect(obsolete == nil && reader.display.reading == nil)
+    #expect(reader.savedChange == current && reader.relinkTarget == fixture.document)
+    let untouched = try await fixture.store.localFile(fixture.document, permit: grant)
+    try #require(untouched.access == previous.access && untouched.pathKey == previous.pathKey)
+
+    let fresh = reader.filePanelSelection(relinking: fixture.document, authorizedBy: grant)
+    try await #require(fresh(copy)).value
+    #expect(reader.display.reading?.revision == fixture.revision && reader.display.reading?.anchor.page == 1)
+    #expect(reader.savedChange == nil && reader.problem == nil)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor func aNewOpeningWithdrawsTheOldFilePanel(scope: Protection, cancelled: Bool) async throws {
+    let fixture = try await SavedReviewFixture(scope)
+    defer { fixture.finish() }
+    let reader = fixture.reader
+    reader.checkFocus { true }
+    let other = fixture.directory.appending(component: "Other.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: other)
+    let grant = try reader.session.permit()
+    let first = reader.filePanelSelection(relinking: nil, authorizedBy: grant)
+    let next = reader.openFile(other)
+    if cancelled { reader.cancelOpen() }
+    await next.value
+    let visible = reader.display.reading?.revision
+    try #require((visible == nil) == cancelled)
+    let late = first(fixture.file)
+    await late?.value
+    #expect(late == nil && reader.display.reading?.revision == visible)
+    #expect(reader.problem == nil && !reader.isOpening)
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor func onlyTheCurrentFilePanelCanDeliverOneSelection(scope: Protection, cancel: Bool) async throws {
+    let fixture = try await SavedReviewFixture(scope)
+    defer { fixture.finish() }
+    let reader = fixture.reader
+    reader.checkFocus { true }
+    let grant = try reader.session.permit()
+    let earlier = reader.filePanelSelection(relinking: nil, authorizedBy: grant)
+    if cancel {
+        #expect(earlier(nil) == nil)
+        #expect(earlier(fixture.file) == nil)
+    }
+    let current = reader.filePanelSelection(relinking: nil, authorizedBy: grant)
+    #expect(earlier(fixture.file) == nil)
+    try #require(!reader.isOpening && reader.display.reading == nil)
+    // The sheet took key status. Selection still belongs to this window.
+    reader.checkFocus { false }
+    try await #require(current(fixture.file)).value
+    #expect(reader.display.reading?.revision == fixture.revision)
+    #expect(current(fixture.file) == nil)
+}
+
+@Test(.readerFixture) @MainActor
+func renewingThePrivateWindowDoesNotRenewItsFileSheet() async throws {
+    let fixture = try await SavedReviewFixture(.protected)
+    defer { fixture.finish() }
+    let reader = fixture.reader
+    reader.checkFocus { true }
+    let old = try reader.session.permit()
+    let selection = reader.filePanelSelection(relinking: nil, authorizedBy: old)
+    reader.session.lock()
+    try await reader.session.unlock()
+    let grant = try reader.session.permit()
+    try #require(grant !== old)
+    #expect(selection(fixture.file) == nil && reader.display.reading == nil)
+    let fresh = reader.filePanelSelection(relinking: nil, authorizedBy: grant)
+    try await #require(fresh(fixture.file)).value
+    #expect(reader.display.reading?.revision == fixture.revision)
+}

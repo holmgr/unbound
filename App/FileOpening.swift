@@ -143,7 +143,8 @@ extension ReaderWindow {
     func choosePDF() { choosePDF(relinking: nil) }
 
     func choosePDF(relinking document: UUID?) {
-        guard let permit = try? session.permit(), canPresentFilePanel, let parent = NSApp.keyWindow,
+        guard let permit = try? session.permit(), canPresentFilePanel,
+            document == nil || document == relinkTarget, let parent = NSApp.keyWindow,
             parent.attachedSheet == nil
         else { return }
         let panel = NSOpenPanel()
@@ -166,8 +167,7 @@ extension ReaderWindow {
         guard (try? session.validate(permit)) != nil else { return }
         let select = filePanelSelection(relinking: document, authorizedBy: permit)
         panel.beginSheetModal(for: parent) { result in
-            guard result == .OK, let url = panel.url else { return }
-            _ = select(url)
+            _ = select(result == .OK ? panel.url : nil)
         }
     }
 }
