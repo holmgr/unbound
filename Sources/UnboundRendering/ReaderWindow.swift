@@ -1462,7 +1462,16 @@ extension ReaderWindow: LibraryObserver {
     // A move or a settings change can leave the same publisher error on
     // screen. Preserve its explanation, but retire callbacks from before it.
     private func renewRecoveryActions(for document: UUID) {
-        guard retrySource?.savedTarget?.document == document, reconnectHost != nil else { return }
+        // An update to the displayed PDF has no restoration target. It can
+        // still contact the publisher, including to revalidate a saved copy.
+        switch retrySource {
+        case .revision(let choice, _, _, _):
+            guard choice.document == document else { return }
+        case .online(let offer, _):
+            guard offer.document == document else { return }
+        default:
+            guard retrySource?.savedTarget?.document == document, reconnectHost != nil else { return }
+        }
         reportedProblem?.id = UUID()
     }
 

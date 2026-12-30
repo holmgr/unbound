@@ -10,6 +10,7 @@ struct RevisionContext: Sendable {
 public struct RevisionChoice: Identifiable, Sendable {
     public enum Action: Sendable { case viewUpdate, rollback }
     package let inspection = UUID()
+    package var document: UUID { context.document }
     public let id: UUID
     public let action: Action
     public let isDeferred: Bool
