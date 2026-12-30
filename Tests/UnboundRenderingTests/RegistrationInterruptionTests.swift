@@ -102,8 +102,8 @@ extension LibraryStore {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func open() async throws -> ReadingSnapshot {
-        try ReferenceManual.pdf(.original).write(to: file)
+    func open(_ edition: ReferenceManual = .original) async throws -> ReadingSnapshot {
+        try ReferenceManual.pdf(edition).write(to: file)
         if session.isLocked { try await session.unlock() }
         await reader.openFile(file).value
         try #require(reader.canRemember)
@@ -392,6 +392,46 @@ func expiryDuringSelectionOrModeChangeLeavesNoFocusAfterUnlock(mode: ReadingMode
     await reader.reopenLocal(initial.document).value
     #expect(reader.problem == nil && display.reading?.mode == mode)
     #expect(display.reading?.anchor == initial.anchor && display.focus?.position == initial.anchor)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func scrollingToTheSliceEdgeOnlyRequestsMorePagesWhileAuthorized(expire: Bool) async throws {
+    let fixture = try RegistrationFixture(.protected)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let display = reader.display
+    let clock = FixtureWindowClock()
+    let binding = WindowProtection(session: fixture.session, clock: clock, visible: { true }, cover: {})
+    let controller = try #require(binding)
+    await controller.unlock()?.value
+    let initial = try await fixture.open(.inserted)
+    fixture.gate.release()
+    try await #require(reader.remember()).value
+    try #require(reader.filePositionStatus == .saved)
+    let focus = try #require(display.focus)
+    let edge = SourcePosition(page: 3, offset: 0)
+    try #require(display.slice?.pages == 0..<4 && initial.summary.pageCount == 5)
+    clock.advance(.seconds(300) - .nanoseconds(1), deliver: false)
+    reader.checkFocus {
+        if expire { clock.advance(.nanoseconds(1), deliver: false) }
+        return false
+    }
+    let request = try display.observeReaderViewport(edge, from: focus)
+    if expire {
+        try #require(fixture.session.isLocked)
+        #expect(request == nil)
+        await controller.unlock()?.value
+        try #require(controller.state == .unlocked)
+        #expect(!display.isExpanding)
+        #expect(display.reading == nil && display.focus == nil && display.slice == nil)
+    } else {
+        try await display.prepareReaderViewport(#require(request), from: focus)
+        #expect(display.slice?.pages == 0..<5 && !display.isExpanding)
+        #expect(display.reading?.anchor == edge && display.focus?.id == focus.id)
+        try #require(await reader.finishWrites())
+        #expect(try await fixture.savedAnchor(initial.document) == initial.anchor)
+        #expect(try await fixture.savedAnchor(initial.document, restoring: true) == edge)
+    }
 }
 
 private enum RegistrationExpiry: CaseIterable { case beforeCommit, afterCommit, afterCommitWithoutEdits }

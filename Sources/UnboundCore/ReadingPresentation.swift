@@ -496,6 +496,7 @@ extension ReadingPresentation {
         guard current.anchor != position else { return nil }
         defer { realignDuringRemoval(from: origin) }
         reading = try session.observeReaderViewport(position, within: slice)
+        guard reading != nil else { return nil }
         warningSource = nil
         guard current.anchor.page != position.page else { return nil }
         guard needsNeighbors(of: position.page, in: slice.pages, count: current.summary.pageCount) else {
