@@ -436,6 +436,29 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(journey["state"], "ready")
         self.assertEqual(journey["trace"][-1]["command"], "linkManual")
 
+    def test_online_withdrawal_only_offers_later_for_a_changed_edition(self):
+        for scope in ("ordinary", "protected"):
+            start = [{"command": "unlock"}] if scope == "protected" else []
+            start += [{"command": "linkManual", "expect": {"edition": "original"}}]
+            with self.subTest(scope=scope, edition="changed"):
+                custom(start + [
+                    {"command": "checkOnline", "expect": {"update": "online", "offlineReady": True}},
+                    {"command": "later", "expect": {"update": "onlineDeferred"}},
+                ], scope=scope)
+            for rollback in (False, True):
+                with self.subTest(scope=scope, rollback=rollback):
+                    # checkOnline sends precisely the bytes just accepted, this time with no-store.
+                    steps = start + [
+                        {"command": "checkUpdate", "expect": {"update": "available"}},
+                        {"command": "viewUpdate", "expect": {"edition": "inserted"}},
+                        {"command": "checkOnline", "expect": {"update": "none", "offlineReady": False}},
+                    ]
+                    if rollback:
+                        steps.append({"command": "rollback", "expect": {
+                            "edition": "original", "offlineReady": True, "update": "none",
+                        }})
+                    custom(steps + [{"command": "later", "expect": {"error": "empty"}}], scope=scope)
+
     def test_online_update_replay_is_temporary_and_requires_live_access(self):
         listing = invoke("list")
         self.assertIn("linked-online", listing["scenarios"])

@@ -60,7 +60,9 @@ final class LinkedScenario {
         let grant = try session.permit()
         let item = try await store.item(document, permit: grant)
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
-        let online = try await session.reviewOnlineUpdate(document, in: store)
+        let online =
+            item.hasOnlineUpdate
+            ? try await session.reviewOnlineUpdate(document, in: store) : nil
         let usage = try await store.downloadUsage(permit: grant)
         guard let total = usage.bytes, let limit = usage.limit, let count = usage.count else {
             throw ReadingError.stale
@@ -166,7 +168,9 @@ final class LinkedScenario {
         case .openOnline:
             try await openOnline(document)
         case .later, .viewUpdate, .rollback:
-            if operation == .later, let offer = try await session.reviewOnlineUpdate(document, in: store) {
+            if operation == .later, try await store.item(document, permit: permit).hasOnlineUpdate,
+                let offer = try await session.reviewOnlineUpdate(document, in: store)
+            {
                 try await session.later(offer)
                 return
             }
