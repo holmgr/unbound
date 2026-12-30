@@ -18,8 +18,12 @@ private enum ReviewAccess: CaseIterable, Sendable {
     init(_ access: ReviewAccess, update: ReferenceManual, sampling: ReviewReadClock? = nil) async throws {
         let reply = LocalPublisher.Reply(
             200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(update))
-        fixture = try await SavedReader(
+        let fixture = try await SavedReader(
             [reply], scope: access == .ordinary ? .ordinary : .protected, policy: "public")
+        self.fixture = fixture
+        // A failed initial transfer can throw before this window has a deinitializer.
+        var prepared = false
+        defer { if !prepared { fixture.close() } }
         _ = try await fixture.save(check: true)
         reader = try await fixture.cold()
         if access == .ordinary {
@@ -33,6 +37,7 @@ private enum ReviewAccess: CaseIterable, Sendable {
             protection = policy
             await policy.unlock()?.value
         }
+        prepared = true
         await restore()
     }
 
