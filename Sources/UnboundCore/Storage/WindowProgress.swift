@@ -102,7 +102,12 @@ public final class WindowProgress: ReadingSurface {
 
     func note(_ intent: ProgressIntent, order: InputOrder?) {
         guard let document = trackingDocument, !session.isForgettingLocal else { return }
-        guard let edit = try? session.captureProgress(intent, order: order), edit.document == document else {
+        // Checking the grant during capture can synchronously lock the
+        // window and clear this queue. Never fail or revive its successor.
+        let reading = generation
+        let edit = try? session.captureProgress(intent, order: order)
+        guard reading == generation else { return }
+        guard let edit, edit.document == document else {
             status = .failed
             return
         }

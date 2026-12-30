@@ -281,6 +281,62 @@ func lockingDuringRememberKeepsOnlyCommittedProgress(afterCommit: Bool) async th
     #expect(try await fixture.savedAnchor(document, restoring: true) == initial.anchor)
 }
 
+private enum CapturePoint: CaseIterable { case beforeCommit, afterCommit, attached }
+
+@Test(.readerFixture, arguments: CapturePoint.allCases, [false, true]) @MainActor
+private func losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable(
+    point: CapturePoint, expiry: Bool
+) async throws {
+    let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)
+    defer { fixture.close() }
+    let clock = FixtureWindowClock()
+    let binding = WindowProtection(session: fixture.session, clock: clock, visible: { true }, cover: {})
+    let controller = try #require(binding)
+    await controller.unlock()?.value
+    let initial = try await fixture.open()
+    let reader = fixture.reader
+    let viewport = try #require(try await fixture.session.find("upward arrow")).position
+    let focus = try #require(reader.display.focus)
+    try #require(initial.anchor != viewport)
+    let task = try #require(reader.remember())
+    try await fixture.gate.wait()
+    if point != .beforeCommit {
+        fixture.gate.release()
+        try await fixture.gate.wait(afterCommit: true)
+    }
+    if point == .attached {
+        fixture.gate.release()
+        await task.value
+        try #require(reader.filePositionStatus == .saved)
+    }
+    try #require(clock.count == 1)
+    // The viewport has passed authorization. Cross the deadline at the
+    // synchronous focus sample immediately before progress capture.
+    clock.advance(.seconds(300) - .nanoseconds(1), deliver: false)
+    reader.checkFocus {
+        if expiry {
+            clock.advance(.nanoseconds(1), deliver: false)
+        } else {
+            controller.lock()
+        }
+        return false
+    }
+    _ = try reader.display.observeReaderViewport(viewport, from: focus)
+    reader.checkFocus { true }
+    try #require(fixture.session.isLocked && reader.display.reading == nil)
+    if point != .attached { fixture.gate.release() }
+    await task.value
+    #expect(!reader.hasPendingWrites)
+    #expect(reader.filePositionStatus == .inactive)
+    await controller.unlock()?.value
+    try #require(controller.state == .unlocked)
+    reader.retryWrite()
+    #expect(await reader.finishWrites())
+    await reader.openFile(fixture.file).value
+    #expect(reader.display.reading?.anchor == initial.anchor)
+    #expect(reader.problem != .progress)
+}
+
 @Test(.readerFixture) @MainActor
 func lockingAfterRegistrationCommitsButBeforeAttachmentWarnsAboutStagedEdits() async throws {
     let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)
