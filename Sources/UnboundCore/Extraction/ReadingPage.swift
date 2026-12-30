@@ -97,7 +97,6 @@ extension PositionedPage {
     // A running line can sit outside the number. PDFKit can return either one
     // after a whole column of body text. Rank the margin without reordering text.
     static let numberRowsPerEdge = 2
-    static let numberSampleSize = numberRowsPerEdge + 1
 
     static func numberRows<Row>(
         _ sample: some Collection<Row>, top: Bool, midY: (Row) -> CGFloat

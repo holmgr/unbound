@@ -261,52 +261,67 @@ extension SourcePDF {
         else { return (false, []) }
         try checkAccess()
         let crop = adjacent.bounds(for: .cropBox)
-        // A header and several numbers can share a sample. Measure each range at most once.
+        let text = value as NSString
+        // A header and several numbers can share a sample. Keep the existing limit
+        // of six full-line measurements across both margins of this neighbor.
         var boxes: [NSRange: CGRect] = [:]
+        func measure(_ range: NSRange) throws -> CGRect? {
+            if boxes[range] == nil {
+                guard boxes.count < 6 else { return nil }
+                try checkAccess()
+                boxes[range] = adjacent.selection(for: range)?.bounds(for: adjacent) ?? .null
+            }
+            guard let box = boxes[range], !box.isEmpty, !box.isInfinite else { return nil }
+            return box
+        }
+
         func aligned(_ line: SourceLine, expectedNumber: String? = nil) throws -> Bool {
             let top = line.bounds.midY > page.bounds.midY
-            let text = value as NSString
             let inset = top ? page.bounds.maxY - line.bounds.midY : line.bounds.midY - page.bounds.minY
-            // Running headers must still match the first line.
-            let rows = expectedNumber == nil ? 1 : PositionedPage.numberSampleSize
-            var ranges: [NSRange] = []
-            var offset = top ? 0 : count - 1
-            for _ in 0..<rows {
-                guard (0..<count).contains(offset) else { break }
-                var start = 0
-                var end = 0
+            let candidates: [NSRange]
+            var outer: [NSRange] = []
+            if let expectedNumber {
+                guard value.contains(expectedNumber) else { return false }
+                guard
+                    let sample = try numberRows(
+                        on: adjacent, text: text, crop: crop, top: top, inset: inset,
+                        height: line.bounds.height)
+                else {
+                    // Even the number's own row was too crowded to measure. Keep
+                    // an uncertain break only for a complete decimal line.
+                    return value.range(of: "(?m)^\(expectedNumber)$", options: .regularExpression) != nil
+                }
+                candidates = sample.candidates
+                outer = sample.outer
+            } else {
+                // Running headers must still match the first line in source order.
                 var contentsEnd = 0
                 text.getLineStart(
-                    &start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 1))
-                offset = top ? end : start - 1
-                if contentsEnd > start {
-                    ranges.append(NSRange(location: start, length: contentsEnd - start))
-                }
+                    nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: 0, length: 1))
+                candidates = [NSRange(location: 0, length: contentsEnd)]
             }
-            let matches = ranges.filter { range in
-                if let expectedNumber, range.length != expectedNumber.utf16.count { return false }
-                return text.substring(with: range) == (expectedNumber ?? line.text)
-            }
-            guard !matches.isEmpty else { return false }
-            let sample = ranges.count > PositionedPage.numberRowsPerEdge ? ranges : matches
-            let measured = try sample.compactMap { range -> (range: NSRange, box: CGRect)? in
-                if boxes[range] == nil {
-                    try checkAccess()
-                    boxes[range] = adjacent.selection(for: range)?.bounds(for: adjacent) ?? .null
-                }
-                guard let box = boxes[range], !box.isEmpty, !box.isInfinite, box.intersects(crop) else {
-                    return nil
-                }
-                return (range, box)
-            }
-            let outer = PositionedPage.numberRows(measured, top: top) { $0.box.midY }
-            return outer.contains { range, box in
-                guard matches.contains(range) else { return false }
-                // Allow mirrored margins and a point of rounding, but require the same row and size.
+            for range in candidates {
+                if let expectedNumber, range.length != expectedNumber.utf16.count { continue }
+                guard text.substring(with: range) == (expectedNumber ?? line.text) else { continue }
+                // Missing geometry cannot safely turn a possible page number into prose.
+                guard let box = try measure(range) else { return expectedNumber != nil }
                 let other = top ? crop.maxY - box.midY : box.midY - crop.minY
-                return other < crop.height * 0.09 && abs(other - inset) <= 1
-                    && abs(box.height - line.bounds.height) <= 1
+                guard box.intersects(crop), other < crop.height * 0.09, abs(other - inset) <= 1,
+                    abs(box.height - line.bounds.height) <= 1
+                else { continue }
+                if outer.count <= PositionedPage.numberRowsPerEdge && outer.contains(range) { return true }
+                var ahead = 0
+                for row in outer where row != range {
+                    guard let prior = try measure(row), prior.intersects(crop) else { continue }
+                    let closer = top ? prior.midY > box.midY : prior.midY < box.midY
+                    if closer || (prior.midY == box.midY && row.location < range.location) {
+                        ahead += 1
+                        if ahead == PositionedPage.numberRowsPerEdge { break }
+                    }
+                }
+                if ahead < PositionedPage.numberRowsPerEdge { return true }
             }
+            return false
         }
         var repeated = false
         if let header { repeated = try aligned(header) }
@@ -318,5 +333,53 @@ extension SourcePDF {
             }
         }
         return (repeated, offsets)
+    }
+
+    private func numberRows(
+        on page: PDFPage, text: NSString, crop: CGRect, top: Bool, inset: CGFloat, height: CGFloat
+    ) throws -> (candidates: [NSRange], outer: [NSRange])? {
+        // Include all columns from the edge through the expected number. One point of
+        // tolerance on both center and height adds 1.5 points to its half-height.
+        // Extend beyond the crop for partially visible glyphs. Check full boxes later.
+        let radius = height / 2 + 1.5
+        let y = top ? crop.maxY - inset : crop.minY + inset
+        let band = CGRect(
+            x: crop.minX - radius, y: (top ? y : crop.minY) - radius,
+            width: crop.width + 2 * radius, height: inset + 2 * radius)
+        let sample = try marginRows(on: page, in: band, text: text)
+        if sample.complete { return (sample.rows, sample.rows) }
+        // A crowded margin may hide the number. Look at its expected position
+        // separately and keep the outer lines as evidence against a match.
+        let row = CGRect(x: band.minX, y: y - radius, width: band.width, height: 2 * radius)
+        let close = try marginRows(on: page, in: row, text: text)
+        return close.complete ? (close.rows, sample.rows) : nil
+    }
+
+    // A rectangular selection can contain partial lines and trailing line breaks.
+    // Recover whole source lines before comparing decimal text or measuring a row.
+    private func marginRows(
+        on page: PDFPage, in band: CGRect, text: NSString
+    ) throws -> (rows: [NSRange], complete: Bool) {
+        try checkAccess()
+        guard let selection = page.selection(for: band) else { return ([], true) }
+        let count = selection.numberOfTextRanges(on: page)
+        let limit = 16
+        var rows: [NSRange] = []
+        for i in 0..<min(limit, count) {
+            let span = selection.range(at: i, on: page)
+            guard span.location >= 0, span.location < text.length,
+                span.length > 0, span.length <= text.length - span.location
+            else { return (rows, false) }
+            var start = 0
+            var end = 0
+            var contentsEnd = 0
+            text.getLineStart(
+                &start, end: &end, contentsEnd: &contentsEnd,
+                for: NSRange(location: span.location, length: 1))
+            guard NSMaxRange(span) <= end else { return (rows, false) }
+            let range = NSRange(location: start, length: contentsEnd - start)
+            if range.length > 0 && !rows.contains(range) { rows.append(range) }
+        }
+        return (rows, count <= limit)
     }
 }
