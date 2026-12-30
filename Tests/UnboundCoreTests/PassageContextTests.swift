@@ -23,13 +23,14 @@ private func beforeNextHeading(_ instruction: String, section: String? = nil) ->
 }
 
 private func labeledObservation(
-    _ label: String, heading: Bool, section: String? = nil, closing: String = "Close the cover."
+    _ label: String, heading: Bool, section: String? = nil, closing: String = "Close the cover.",
+    closingHeading: Bool = false
 ) -> ProofPage {
     var page = ProofPage()
     if let section { page.line(section, y: 680, size: 10, face: .heading) }
     page.line(label, y: 620, size: heading ? 10 : 6, face: heading ? .heading : .serif)
     page.line("Record the water level at noon.", y: 560, size: 6)
-    page.line(closing, y: 500, size: 6)
+    page.line(closing, y: 500, size: closingHeading ? 10 : 6, face: closingHeading ? .heading : .serif)
     return page
 }
 
@@ -864,14 +865,50 @@ func aSurvivingSectionCannotHideAChangedPrecedingLabel() async throws {
     let edited = source(labeledObservation("Ocean " + suffix, heading: false, section: north))
     #expect(try await edited.resolve(changed) == .exact(moved))
 
-    // Even without roles, the short section cannot be this long predecessor.
+    // The short section cannot be this long predecessor. Only the modern
+    // record can also verify the role of the following paragraph.
     let separated = source(labeledObservation(south, heading: false, section: "Quays"))
     let earlier = try await separated.readingPage(at: 0)
     let position = try #require(earlier.blocks.first { $0.text == quote }?.id)
-    let older = try withoutNeighborRoles(earlier.passage(at: position))
+    let intact = try earlier.passage(at: position)
+    let older = try withoutNeighborRoles(intact)
     try #require(older.section == "Quays")
     let unheaded = source(labeledObservation(south, heading: false))
-    #expect(try await unheaded.resolve(older) == .exact(anchor))
+    #expect(try await unheaded.resolve(intact) == .exact(anchor))
+    #expect(try await unheaded.resolve(older) == .missing(section: nil))
+}
+
+@Test(arguments: [false, true]) @MainActor
+func aDemotedHeadingAndAnIndependentParagraphCanHaveIdenticalLegacyRecords(titled: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let suffix = String(repeating: "i", count: 96)
+    let section = titled ? "Quays" : nil
+    let retained = labeledObservation("South " + suffix, heading: false, section: section)
+    let deleted = labeledObservation(
+        "North " + suffix, heading: false, section: section, closingHeading: true)
+    func source(_ pages: [ProofPage]) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let body = try await source([retained]).readingPage(at: 0)
+    let heading = try await source([deleted, retained]).readingPage(at: 0)
+    try #require(body.blocks.last?.kind == .body && heading.blocks.last?.kind == .title)
+    let point = SourcePosition(page: 0, offset: titled ? 109 : 103)
+    let positive = try body.passage(at: point)
+    let negative = try heading.passage(at: point)
+    try #require(positive.section == section && positive.quote == "Record the water level at noon.")
+    try #require(positive != negative)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let older = try withoutNeighborRoles(negative)
+    try #require(try encoder.encode(older) == encoder.encode(withoutNeighborRoles(positive)))
+
+    let survivor = labeledObservation("South " + suffix, heading: false)
+    let update = source([ProofPage(), survivor])
+    #expect(try await update.resolve(positive) == .exact(SourcePosition(page: 1, offset: 103)))
+    #expect(try await update.resolve(negative) == .missing(section: nil))
+    #expect(try await update.resolve(older) == .missing(section: nil))
 }
 
 @Test(arguments: [false, true]) @MainActor
@@ -899,7 +936,10 @@ func anEarlierSectionIsNotALegacyParagraphPrefix(reverse: Bool) async throws {
     let a = try #require(first.blocks.first { $0.text == saved.quote }?.id)
     let b = try #require(second.blocks.first { $0.text == saved.quote }?.id)
     #expect(try await update.resolve(saved) == .exact(reverse ? b : a))
-    #expect(try await update.resolve(withoutNeighborRoles(saved)) == .ambiguous([a, b]))
+    let older = try withoutNeighborRoles(saved)
+    #expect(try await update.resolve(older) == .ambiguous([a, b]))
+    let survivor = SourcePDF(data: SyntheticPDF.render([intro, general]), permit: permit)
+    #expect(try await survivor.resolve(older) == .missing(section: SourcePosition(page: 1, offset: 0)))
 }
 
 @Test(arguments: [false, true], ["Calibration", "Calibration " + String(repeating: "i", count: 96)])

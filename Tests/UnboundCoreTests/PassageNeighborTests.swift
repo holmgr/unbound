@@ -95,7 +95,10 @@ func aHeadingCannotCorroborateAnIncompleteLegacyNeighbor(preceding: Bool, keepRo
         let destination = other.blocks[1].id
         let section = !preceding && heading ? other.blocks[0].id : nil
         let expected: PassageMatch = heading ? .missing(section: section) : .exact(destination)
-        #expect(try await changed.resolve(older) == expected)
+        // Without roles, only a predecessor on an unheaded page is known
+        // to be independent. The next line could have been a heading.
+        let legacy: PassageMatch = preceding && !keepRoles ? .missing(section: nil) : expected
+        #expect(try await changed.resolve(older) == legacy)
         #expect(try await changed.resolve(saved) == expected)
     }
 }

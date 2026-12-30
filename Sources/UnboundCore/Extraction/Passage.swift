@@ -166,7 +166,7 @@ public struct Passage: Codable, Equatable, Sendable {
 
         func compare(
             with other: Self?, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock,
-            next: ReadingBlock?
+            next: ReadingBlock?, savedBlock: SourcePosition?
         ) -> Agreement {
             guard let other else { return .compatible }
             let previous = priorBlocks.last
@@ -212,14 +212,24 @@ public struct Passage: Codable, Equatable, Sendable {
 
             // A repeated section can disappear, leaving its heading unique. Even if restyled
             // as ordinary text, the same label is not an independent neighboring paragraph.
-            func independent(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
+            func supportsMove(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
                 guard let block, !block.isHeading else { return false }
                 let wasHeading = side == .before ? beforeIsHeading : afterIsHeading
                 guard wasHeading != true else { return false }
-                // A complete paragraph can corroborate an incomplete excerpt.
-                // To override an actual contradiction, its old role must also
-                // be known. A preceding heading would have set the section.
-                if contradiction, wasHeading == nil, side != .before || section != nil { return false }
+                if wasHeading == nil {
+                    if side == .before {
+                        // A preceding heading would have set the saved section.
+                        guard section == nil else { return false }
+                    } else {
+                        // The next line's new style cannot confirm a clipped paragraph.
+                        // A complete first heading plus its line break can account for
+                        // every unit before the saved block, leaving no intervening text.
+                        guard preceding == .incomplete, beforeIsHeading == nil,
+                            let section, section.count < sectionLimit, previous?.text == section,
+                            savedBlock?.offset == section.utf16.count + 1
+                        else { return false }
+                    }
+                }
                 guard let heading = section ?? other.section else { return true }
                 // A saved section at the limit may be only a prefix. A full preceding
                 // excerpt could be the same heading's suffix, even with no overlap.
@@ -230,10 +240,10 @@ public struct Passage: Codable, Equatable, Sendable {
                 // outside it cannot distinguish a restyled section label.
                 return block.sectionLabel != heading && side.excerpt(heading) != snippet
             }
-            if let before, preceding == .same, independent(previous, matching: before, on: .before) {
+            if let before, preceding == .same, supportsMove(previous, matching: before, on: .before) {
                 return .compatible
             }
-            if let after, following == .same, independent(next, matching: after, on: .after) {
+            if let after, following == .same, supportsMove(next, matching: after, on: .after) {
                 return .compatible
             }
             return contradiction ? .conflict : .unconfirmed
@@ -368,7 +378,7 @@ extension SourcePDF {
                         }
                         agreement = context.compare(
                             with: other, priorBlocks: page.blocks[..<i], block: block,
-                            next: page.blocks[(i + 1)...].first
+                            next: page.blocks[(i + 1)...].first, savedBlock: passage.block
                         )
                     } else {
                         agreement = .conflict
@@ -385,7 +395,8 @@ extension SourcePDF {
         let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
         let matches = candidates.filter { $0.agreement != .conflict }
-        guard matches.contains(where: { $0.agreement != .unconfirmed }) else {
+        // Several plausible copies remain selectable even when none can stand alone.
+        if matches.isEmpty || (matches.count == 1 && matches[0].agreement == .unconfirmed) {
             return .missing(section: section)
         }
         if complete, candidates.count == 1, !hiddenLabel.mayContradict, let first = matches.first,
