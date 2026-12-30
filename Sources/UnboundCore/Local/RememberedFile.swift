@@ -32,6 +32,9 @@ struct LocalAccess: Sendable {
     let store: LibraryStore
     let generation: UUID
     var renewedBookmark: Data?
+    // A selected older copy restores just this window. It cannot replace
+    // the bookmark for the edition the Library now opens.
+    var historicalWindow: (id: UUID, order: InputOrder)?
 }
 
 /// Local revisions own reading state and a digest, never a body. A replacement at
@@ -73,6 +76,12 @@ struct StoredFile: Codable, Sendable {
         request.local = snapshot.source
         request.style = saved?.style
         request.remembered = LocalAccess(store: store, generation: access)
+        if revision != current {
+            guard let window, let saved = history.windows[window], saved.revision == revision else {
+                throw ReadingError.stale
+            }
+            request.remembered?.historicalWindow = (window, saved.order)
+        }
         return request
     }
 }

@@ -57,9 +57,10 @@ extension WindowSession {
         let request = try await duringOpen(ticket) {
             let snapshot = try await files.read(file, permit: grant)
             var request = try record.opening(snapshot, in: store, restoring: window)
-            guard request.revision == record.current else { throw LocalFailure.changed }
-            request.remembered?.renewedBookmark = try await files.makeBookmark(
-                for: snapshot.source, permit: grant)
+            if request.revision == record.current {
+                request.remembered?.renewedBookmark = try await files.makeBookmark(
+                    for: snapshot.source, permit: grant)
+            }
             return request
         }
         try validate(grant)
@@ -85,17 +86,26 @@ extension LibraryStore {
         ) { db in
             var latest = try file.document(for: edit, in: db)
             guard latest.access == access.generation else { throw ReadingError.stale }
-            if let bookmark = access.renewedBookmark {
+            if let previous = access.historicalWindow {
+                guard access.renewedBookmark == nil, latest.current != request.revision,
+                    previous.id == edit.window, let saved = latest.history.windows[edit.window],
+                    saved.revision == request.revision, saved.order == previous.order
+                else { throw ReadingError.stale }
+            } else {
                 guard latest.current == request.revision else { throw ReadingError.stale }
+            }
+            if access.renewedBookmark != nil || access.historicalWindow != nil {
                 let key = StoredFile.key(for: source.url)
                 for other in try db.ids(.local) where other != latest.id {
                     guard try db.local(other).pathKey != key else { throw StorageFailure.conflict }
                 }
-                latest.pathKey = key
-                latest.name = source.url.lastPathComponent
-                latest.bookmark = bookmark
-                latest.access = UUID()
-                latest.lastRead = now()
+                if let bookmark = access.renewedBookmark {
+                    latest.pathKey = key
+                    latest.name = source.url.lastPathComponent
+                    latest.bookmark = bookmark
+                    latest.access = UUID()
+                    latest.lastRead = now()
+                }
             }
             latest.history.record(edit, allowText: file.allowsCopy)
             try db.save(latest)
