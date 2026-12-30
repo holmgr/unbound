@@ -300,18 +300,29 @@ func aSuppressedLabelOnlyRulesOutTheMatchingSection() async throws {
     #expect(try await unrelated.resolve(retained) == .exact(SourcePosition(page: 1, offset: 20)))
 }
 
-@Test(arguments: [false, true]) @MainActor
-func aMarginLineCannotHidePartOfAWrappedInstruction(pageNumber: Bool) async throws {
+private enum MarginLine: CaseIterable, Sendable { case header, indentedHeader, pageNumber }
+
+@Test(arguments: MarginLine.allCases) @MainActor
+private func aMarginLineCannotHidePartOfAWrappedInstruction(margin: MarginLine) async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
     let permit = try owner.permit()
+    let pageNumber = margin == .pageNumber
     let start = "Move the dial to"
     let end = pageNumber ? "1" : "the next stop."
     func instruction(_ y: Int, intended: Bool, aligned: Bool = true) -> ProofPage {
         var page = ProofPage()
         page.line(start, y: y, size: 10)
-        page.line(end, y: y - 14, x: aligned ? 72 : 310, size: 10)
-        if intended { page.line("Wait for the light.", y: y - 50, size: 10) }
+        let indent = intended && margin == .indentedHeader ? 14 : 0
+        page.line(end, y: y - 14, x: aligned ? 72 + indent : 310, size: 10)
+        if intended {
+            page.line("Wait for the light.", y: y - 50)
+            if margin == .indentedHeader {
+                // A 14-point indent fits the body measure but exceeds the small print's own size.
+                page.line("Write down the result.", y: y - 100)
+                page.line("Close the cover.", y: y - 150)
+            }
+        }
         return page
     }
 

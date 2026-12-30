@@ -93,6 +93,9 @@ extension PositionedPage {
     }
 
     func assemble(hasRunningHeader: Bool = false) -> ReadingPage {
+        // The body median is unknown until filtering. Bound it from above so small print
+        // cannot lose an indented continuation that paragraph assembly would have joined.
+        lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
         var suppressedLines: [String] = []
         let body = lines.enumerated().compactMap { i, line -> SourceLine? in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
@@ -100,8 +103,8 @@ extension PositionedPage {
             let pageNumber = (top || bottom) && line.text == String(index + 1)
             guard (hasRunningHeader && i == 0) || pageNumber else { return line }
             // A suppressed fragment alone cannot reveal a quote that spans the line break.
-            if i > 0, lines[i - 1].canWrap(to: line) { return line }
-            if i + 1 < lines.count, line.canWrap(to: lines[i + 1]) { return line }
+            if i > 0, lines[i - 1].canWrap(to: line, normal: largestSize) { return line }
+            if i + 1 < lines.count, line.canWrap(to: lines[i + 1], normal: largestSize) { return line }
             suppressedLines.append(line.text)
             return nil
         }
@@ -144,12 +147,10 @@ extension SourceLine {
         max(1, styles.first?.size ?? bounds.height)
     }
 
-    fileprivate func canWrap(to next: SourceLine, normal: Double? = nil) -> Bool {
+    fileprivate func canWrap(to next: SourceLine, normal: Double) -> Bool {
         let descent = bounds.midY - next.bounds.midY
         guard descent > 0, descent < 1.8 * size else { return false }
-        // The body median is only available after removing isolated margin lines.
-        let measure = normal ?? max(size, next.size)
-        return styles.first?.isCode == true || abs(bounds.minX - next.bounds.minX) <= measure * 1.2
+        return styles.first?.isCode == true || abs(bounds.minX - next.bounds.minX) <= normal * 1.2
     }
 
     fileprivate func kind(normal: Double) -> ReadingBlock.Kind {
