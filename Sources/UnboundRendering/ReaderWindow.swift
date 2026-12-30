@@ -38,6 +38,7 @@ public final class ReaderWindow: ReadingSurface {
         var id = UUID()
         let problem: ReaderProblem
         var download: ListingLifetime?
+        var restoreGrant: SessionPermit?
     }
 
     private var reportedProblem: ReportedProblem?
@@ -50,8 +51,13 @@ public final class ReaderWindow: ReadingSurface {
     private var blockedOnSave: Bool {
         problem == .progress || problem == .bookmark || problem == .linkSettings
     }
+    private var canRetryLookup: Bool {
+        guard let grant = reportedProblem?.restoreGrant else { return false }
+        return session.installedOpening == nil && session.presentationPermit === grant
+    }
     public var canRetry: Bool {
-        !withholdingReview && !recoveryCovered && savedOnline == nil && (retrySource != nil || blockedOnSave)
+        !withholdingReview && !recoveryCovered && savedOnline == nil
+            && (retrySource != nil || blockedOnSave || canRetryLookup)
     }
     private var recoveryCovered: Bool { libraryID != nil || linkDraft != nil }
     public var bookmarkDestinationForgotten: Bool { problem == .bookmark && retrySource == nil }
@@ -1249,6 +1255,9 @@ public final class ReaderWindow: ReadingSurface {
         }
         problem = issue
         retrySource = retry
+        // A failed destination lookup has no document request yet. Retry
+        // the same window, never a guess based on the latest Library row.
+        if source == nil, issue == .unavailable { reportedProblem?.restoreGrant = grant }
     }
 
     /// Capture the decision when the control is built. Even the same failure
@@ -1277,6 +1286,7 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func retry() -> Task<Void, Never>? {
         guard canRetry else { return nil }
+        if canRetryLookup { return restoreWindow(session.id) }
         if problem == .bookmark, let token = bookmarks.id {
             guard let saving = retryBookmark(token) else { return nil }
             return Task { [weak self] in

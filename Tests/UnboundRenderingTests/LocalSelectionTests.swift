@@ -16,6 +16,7 @@ import os
 private enum FileRow: Sendable { case library, continueReading, recent }
 
 @MainActor private struct SelectionFixture {
+    let owner = SelectionOwner()
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     let file: URL
     let files = LocalFiles()
@@ -28,7 +29,6 @@ private enum FileRow: Sendable { case library, continueReading, recent }
     init(_ scope: Protection, checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in })
         async throws
     {
-        let owner = SelectionOwner()
         store = LibraryStore(
             root: directory.appending(component: "Library"), scope: scope, now: { Date() },
             checkpoint: checkpoint)
@@ -182,4 +182,60 @@ extension LibraryStore {
             try FileManager.default.moveItem(at: aside, to: root)
         }
     }
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [true, false])
+@MainActor private func retryingTheInitialLookupRestoresOnlyTheFailedWindow(
+    scope: Protection, superseded: Bool
+) async throws {
+    let fixture = try await SelectionFixture(scope)
+    defer { fixture.close() }
+    let prior = fixture.reader
+    try await fixture.select(.library).value
+    let window = prior.session.id
+    prior.checkFocus { false }
+    try await prior.display.go(to: 2, mode: .original)
+    try #require(await prior.finishWrites())
+    let reading = try #require(prior.display.reading)
+    prior.close()
+
+    let store = fixture.cold
+    try await store.suspendSelectionWrites(true)
+    let session = WindowSession(scope: scope, id: window, authenticator: fixture.owner)
+    if scope == .protected { try await session.unlock() }
+    let next = ReaderWindow(session: session, store: store)
+    defer { next.close() }
+    try await #require(next.restoreWindow(window)).value
+    try #require(next.problem == .unavailable && next.display.reading == nil)
+    await next.checkLibrary()
+    try #require(next.recovery.state == .unavailable)
+    let first = next.recoveryActions
+    if !superseded {
+        try await #require(first.retry()).value
+        try #require(next.problem == .unavailable && first.retry() == nil)
+    }
+    try await store.suspendSelectionWrites(false)
+    await next.checkLibrary()
+    try #require(next.recovery.state == .clear)
+    let row = try #require(next.localItems.first { $0.id == reading.document })
+    try #require(row.position?.page == 1 && reading.anchor.page == 2)
+    if superseded {
+        if scope == .protected {
+            session.lock()
+            try await session.unlock()
+            #expect(next.problem == nil && next.display.reading == nil)
+        } else {
+            await next.openFile(fixture.file).value
+            #expect(next.display.reading?.anchor.page == 0)
+        }
+        #expect(!next.canRetry && first.retry() == nil)
+        return
+    }
+    let recovery = next.recoveryActions
+    try #require(next.canRetry)
+    try await #require(recovery.retry()).value
+    let restored = try #require(next.display.reading)
+    #expect(restored.anchor == reading.anchor && restored.mode == .original)
+    #expect(restored.revision == reading.revision && next.problem == nil)
+    #expect(!next.canRetry && recovery.retry() == nil)
 }
