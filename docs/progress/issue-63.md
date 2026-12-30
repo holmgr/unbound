@@ -2492,3 +2492,17 @@ Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Run Standard on th
 ## 30 December 2026 · M4 verification scope
 
 The owner deferred live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56) while stabilizing the reader. Keeping them in the M4 checklist would postpone the release decision for the deferred usability work. Keep Full Keyboard Access, accessible controls, capture-free protected accessibility-state checks and all four automated accessibility audits. [#22](https://github.com/holmgr/unbound/issues/22) still blocks the decision for the remaining hardware, signing and participant evidence. The decision remains on hold.
+
+## 30 December 2026 · Initial verification on main
+
+**HOLD.** Started verification on clean main at `a20fda5e4f3edde3d0eb61ef5483df07f6d24f15` on Mac14,9, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). The application, tests and verification scripts match the pre-merge checkpoint at `7644fcb`. Use the latest candidate revision for the final matrix.
+
+| Check | Result |
+| --- | --- |
+| `scripts/verify core` | Passed all 1,218 Swift tests, 26 driver contracts and harness checks. |
+| `scripts/verify app` | Passed Debug, DevRelease, UITest and raster builds, the isolated 15-second UITest launch, and local archive signature, capability and exclusion inspection. No Release launch. |
+| Headless rehearsal | All 13 named scenarios passed. Discovery and schema returned version 1. The expected timeout exited 1 at step 2, seed 38, and the emitted replay matched. All four fixture generator controls passed. |
+| `scripts/verify ui all` | Pending, exit 75. The session lacked an awake, unlocked console with an active display. No native case or audit ran. |
+| `scripts/verify tls` | Pending, exit 2. The isolated fixture certificate and key were unavailable. |
+
+Local logs are under `.build/M4/rc-a20fda5-*.log`. The rehearsal used synthetic profiles and injected authentication. Optimized and sanitizer lanes, hosted Full verification, attended release journeys, reference performance, provisioned signing and upgrade, and independent release review remain pending. The ad hoc archive check provides local packaging evidence.
