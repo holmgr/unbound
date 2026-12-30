@@ -290,3 +290,7 @@ Local checks passed on arm64 macOS 27.3 (26C62), Xcode 27.3 (27C47), with `DEVEL
 - Cumulative self-review and independent read-only review found no actionable issues. Desktop and hardware checks were out of scope for workflow and documentation edits. No release gate or milestone changed.
 
 No publication or protection change. Hosted results remain pending. With authorization, verify Standard on the transition merge SHA and confirm missing App blocks merge before proceeding with the [cutover and rollback procedure](../../TESTING.md#hosted-cutover).
+
+### 30 December 2026 · M4 · Owner decision
+
+After reviewing `4229100`, the owner accepted that startup, profile isolation, icon and archive failures can reach main and authorized the transition PR. The [local checks](../../TESTING.md#requested-native-coverage) supersede the issue 4 label-review condition. Track 20 ordinary runs after cutover. Both required checks stay in place for this PR pending separate authorization to change protection and merge. Verify Standard on the current merge SHA and confirm that missing App blocks merge.
