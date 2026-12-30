@@ -2278,3 +2278,24 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## File sheet completion and the saved location · 2026-12-30
+
+- `4b26384` characterizes ordinary and protected Open versus Locate on a copy of the same PDF. Open starts the unrecognized copy at page 1 and leaves the reference alone. Locate reconnects the reference and resumes page 2. `3209315` routes panel completion through a testable reader callback. The same 50 tests and four drivers (local restart, Reader, private lock and bookmarks) passed before and after the extraction.
+- With a delayed selection, the earlier callback could answer a repeated recovery question for the same document, replace a later reading or survive an intervening open followed by cancellation. After correcting a test compile error, three regression tests produced 16 redacted issues. `1df5668` consumes each Open or Locate result once and compares the original authorization, installed opening, recovery decision and Locate target. A key-window requirement on completion would reject legitimate sheets while they have focus. Cancelling or superseding a sheet retires it. Fresh selections still work.
+- 177 strict tests passed (32 scene, 129 rendering and 16 core), then five focused checks passed three more times. All eight drivers below passed. Five ordinary offscreen checks generated 16 inspected images in light and dark appearances. The Continue Reading, missing-file and recovery controls and the passage choices remained visible. A native file sheet, physical input and VoiceOver remain pending. The separate sheet investigation returned no final verdict. These results are integration evidence.
+- **Standard suite failed** at clean `1df5668021068069234352b676089739069e02ec`. Markdown, 11 and 8 script checks, 8 scene and 625 core tests passed. The 336-test rendering run reported a single issue at `LinkedListTests.swift:364` in the rollback and lock assertion. No network or checkpoint timeout diagnostic accompanied it. Keep this failure open for isolation. The separate independent revision review at `983469d` accepted the prior local reproductions and raised two linked decisions and one retained Cancel issue. On this newer head the supplementary replay still had 34 issues in the linked cases and none from the Cancel tests. M4 remains on hold.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedReviewTests|SavedChangeSceneTests|FileEventTests|readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice|LocalSelectionTests|HistoricalLocateSceneTests|PrivateOpeningTests|FileResumePublicationTests|FileResumeCancellationTests|LocalAcceptanceTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SavedReviewTests|SavedChangeSceneTests|FileEventTests|readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice|LocalSelectionTests|HistoricalLocateSceneTests|PrivateOpeningTests|FileResumePublicationTests|FileResumeCancellationTests|LocalAcceptanceTests|ReaderRetentionTests|LocalReviewTests|OpeningControlsTests|ReaderRestorationTests|ContinueReadingTests|LocalReviewDeadlineTests|LibraryChangesTests|WindowAuthorizationTests|RememberedReplacementTests|RelinkTests|ReaderReconnectTests|OpeningNavigationTests|HistoricalLocateTests|OpeningStatusTests|RetainedOpeningCancelTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'fileSelectionBelongsToThePresentingReview|aNewOpeningWithdrawsTheOldFilePanel|readerFileSelectionDistinguishesOpenFromLocate|renewingThePrivateWindowDoesNotRenewItsFileSheet|onlyTheCurrentFilePanelCanDeliverOneSelection'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneContinueReadingShowsRelink|ordinarySceneSavedChangeSupportsCancel|ordinarySceneUpdateExplainsADeletedFile|ordinarySceneRecoveryMovesFocus|ordinarySceneContinueReadingWindowToolbar'
+scripts/test
+```
