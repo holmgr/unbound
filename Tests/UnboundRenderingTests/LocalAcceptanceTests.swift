@@ -382,3 +382,45 @@ private enum DirectNavigation: CaseIterable {
     let saved = try await fixture.fresh.localFile(old.document, permit: session.permit())
     #expect(saved.current == old.revision && saved.access == fixture.initial.access)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor private func scrollingBackCannotReviveAFileAnswer(scope: Protection, retry: Bool) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let answer = try await fixture.activeQuestion()
+    let old = fixture.original
+    let focus = try #require(reader.display.focus)
+    let root = fixture.store.root
+    let aside = fixture.directory.appending(component: "Unavailable")
+    if retry {
+        try FileManager.default.moveItem(at: root, to: aside)
+        try Data([1]).write(to: root)
+    }
+    let pending = try #require(reader.acceptChange(.match(answer)))
+    if retry {
+        await pending.value
+        try #require(reader.problem == .unavailable && reader.canRetry)
+        try #require(try Data(contentsOf: root) == Data([1]))
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: aside, to: root)
+    }
+    // Both observations reach the window before a queued answer can run.
+    let other = SourcePosition(page: old.anchor.page, offset: 334)
+    _ = try reader.display.observeReaderViewport(other, from: focus)
+    try #require(reader.display.reading?.anchor == other && reader.changes.notice == .available)
+    _ = try reader.display.observeReaderViewport(old.anchor, from: focus)
+    try #require(reader.display.focus?.id == focus.id && reader.display.reading?.anchor == old.anchor)
+    if retry {
+        try #require(await reader.finishWrites())
+        await reader.recoveryActions.retry()?.value
+    } else {
+        await pending.value
+    }
+    try #require(await reader.finishWrites())
+    #expect(reader.changes.notice == .available && reader.problem == nil)
+    #expect(reader.display.reading?.revision == old.revision)
+    let saved = try await fixture.fresh.localFile(old.document, permit: reader.session.permit())
+    #expect(saved.current == old.revision && saved.access == fixture.initial.access)
+    #expect(saved.history.windows[fixture.window]?.revision == old.revision)
+}

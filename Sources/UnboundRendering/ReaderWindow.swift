@@ -885,7 +885,7 @@ public final class ReaderWindow: ReadingSurface {
             openingHost = host
         }
         if case .replacement(let offer, _) = source, !changes.isCurrent(offer) {
-            throw ReadingError.stale
+            throw CancellationError()
         }
         if case .revision(let choice, _, let position, let focus) = source {
             // Navigation can cancel a queued answer without changing the publisher's offer.
@@ -1028,10 +1028,11 @@ public final class ReaderWindow: ReadingSurface {
             do {
                 if let turn = pendingUpdate {
                     await self.display.waitForOriginalPosition()
-                    guard self.request == id, !Task.isCancelled, self.display.focus?.id == turn.focus,
+                    guard self.request == id, !Task.isCancelled, let latest = self.display.reviewFocus,
+                        latest.id == turn.focus,
                         let anchor = self.display.reading?.anchor, anchor.page == turn.page
                     else { return }
-                    destination = .revision(turn.choice, .automatic, anchor, turn.focus)
+                    destination = .revision(turn.choice, .automatic, anchor, latest)
                 }
                 if destination == nil { destination = try await self.previousSource() }
                 guard let source = destination, self.request == id else { return }

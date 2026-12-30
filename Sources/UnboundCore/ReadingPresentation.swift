@@ -9,10 +9,22 @@ public struct ReadingFocus: Identifiable, Sendable {
     public var originalSelectionLength: Int { match?.originalCount ?? 0 }
 }
 
+// Scrolling away and back can leave both the focus ID and the anchor
+// unchanged. A queued answer or retry still belongs to the earlier visit.
+package struct ReviewFocus: Equatable, Sendable {
+    package let id: UUID
+    fileprivate let version: UInt64
+}
+
 /// Only a successful open can bind these observable values to a window.
 @MainActor @Observable
 public final class ReadingPresentation: ReadingSurface {
     public let session: WindowSession
+    package var reviewFocus: ReviewFocus? {
+        guard let id = focus?.id, let version = session.reviewVersion else { return nil }
+        return ReviewFocus(id: id, version: version)
+    }
+
     // Read the observable backing value even while hidden. A new opening
     // after unlock must still invalidate a view of the empty presentation.
     private func presented<Value>(_ value: Value?) -> Value? {

@@ -44,6 +44,7 @@ public final class WindowSession {
     private(set) var navigation: UUID?
     // Accepted viewport changes also count, without superseding a pending Go.
     var positionVersion: UInt64? { canPresentMetadata ? content?.positionVersion : nil }
+    var reviewVersion: UInt64? { canPresentMetadata ? content?.reviewVersion : nil }
     private var committingRevision = false
     private(set) var fileResume: FileResumeAttempt?
     private var installingLocal: (document: UUID, store: LibraryStore)?

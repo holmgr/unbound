@@ -925,3 +925,48 @@ private enum PendingQuestion: CaseIterable {
     let saved = try await pair.store.item(prior.document, permit: session.permit())
     #expect(saved.defaultRevision == prior.revision && pair.server.requests.count == 2)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true])
+@MainActor private func scrollingBackCannotReviveALinkedAnswer(scope: Protection, retry: Bool) async throws {
+    let pair = try await ReadingPair(
+        [
+            .init(
+                200, headers: ["ETag": "\"b\"", "Cache-Control": "no-cache"],
+                body: ReferenceManual.pdf(.duplicated)),
+            .init(304), .init(retry ? 404 : 304), .init(304),
+        ], scope: scope)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let old = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let target = SourcePosition(page: 2, offset: old.anchor.offset)
+    let offer = try #require(reader.versions.update)
+    try await #require(reader.acceptUpdate(offer)).value
+    try await pair.settle { reader.link.status == .ready }
+    try #require(reader.versions.match == .ambiguous([old.anchor, target]))
+    let current = try #require(reader.versions.update)
+    let pending = try #require(reader.acceptUpdate(current, resolution: .match(target)))
+    if retry {
+        await pending.value
+        try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    }
+    let top = SourcePosition(page: old.anchor.page, offset: 0)
+    _ = try reader.display.observeReaderViewport(top, from: focus)
+    try #require(reader.display.reading?.anchor == top && reader.versions.match == nil)
+    _ = try reader.display.observeReaderViewport(old.anchor, from: focus)
+    try #require(reader.display.focus?.id == focus.id && reader.display.reading?.anchor == old.anchor)
+    if retry {
+        try #require(await reader.finishWrites())
+        await reader.recoveryActions.retry()?.value
+    } else {
+        await pending.value
+    }
+    try #require(await reader.finishWrites())
+    #expect(reader.versions.match == nil && reader.versions.update?.id == offer.id)
+    #expect(reader.display.reading?.revision == old.revision && reader.problem == nil)
+    #expect(pair.server.requests.count == (retry ? 4 : 3))
+    let saved = try await pair.store.item(
+        old.document, permit: reader.session.permit(), restoring: reader.session.id)
+    #expect(saved.defaultRevision == old.revision && saved.revision == old.revision)
+}

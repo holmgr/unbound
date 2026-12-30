@@ -13,20 +13,19 @@ public final class LocalReview: ReadingSurface {
         didSet { if oldValue != status { quiet = false } }
     }
 
-    // Scrolling can change only the anchor. Returning to the same passage
-    // after a jump can change only the focus. Both belong to the question.
+    // A pending turn has a visible page but no confirmed passage yet.
     private enum ReviewPosition: Equatable {
         case settled(SourcePosition)
         case turningTo(Int)
     }
     private var review:
-        (display: ReadingPresentation, position: ReviewPosition, focus: UUID, match: PassageMatch?)?
+        (display: ReadingPresentation, position: ReviewPosition, focus: ReviewFocus, match: PassageMatch?)?
     private var atReviewedPassage: Bool {
         // Original may already show a different page before the anchor changes.
         guard let review, case .settled(let anchor) = review.position,
             !review.display.hasPendingOriginalPosition
         else { return false }
-        return review.display.reading?.anchor == anchor && review.display.focus?.id == review.focus
+        return review.display.reading?.anchor == anchor && review.display.reviewFocus == review.focus
     }
 
     public var notice: Notice {
@@ -182,7 +181,7 @@ public final class LocalReview: ReadingSurface {
     }
 
     func request(_ resolution: RevisionResolution, in display: ReadingPresentation) -> ReaderRequest? {
-        guard let offer, let anchor = display.reading?.anchor, let focus = display.focus?.id else {
+        guard let offer, let anchor = display.reading?.anchor, let focus = display.reviewFocus else {
             return nil
         }
         switch (resolution, notice) {
@@ -209,10 +208,12 @@ public final class LocalReview: ReadingSurface {
         await review.display.waitForOriginalPosition()
         try Task.checkCancellation()
         guard offer?.matches(change) == true, self.review?.position == review.position,
-            review.display.focus?.id == review.focus, let anchor = review.display.reading?.anchor,
+            let latest = review.display.reviewFocus, latest.id == review.focus.id,
+            let anchor = review.display.reading?.anchor,
             anchor.page == page
         else { throw ReadingError.stale }
         self.review?.position = .settled(anchor)
+        self.review?.focus = latest
     }
 
     func isCurrent(_ change: LocalReplacement) -> Bool {

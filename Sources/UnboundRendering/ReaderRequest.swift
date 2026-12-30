@@ -65,7 +65,7 @@ enum ReaderRequest {
     case publisher(ApprovedLink)
     indirect case accepting(LocalReplacement, from: ReaderRequest, resolution: RevisionResolution)
     case replacement(LocalReplacement, RevisionResolution)
-    case revision(RevisionChoice, RevisionResolution, SourcePosition, UUID)
+    case revision(RevisionChoice, RevisionResolution, SourcePosition, ReviewFocus)
     case linked(SavedTarget, access: LinkAccess = .restore)
     case savedRevision(SavedUpdate, RevisionResolution)
     case online(OnlineUpdate, restoring: Bool?)

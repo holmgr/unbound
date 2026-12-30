@@ -22,12 +22,12 @@ public final class LinkReview: ReadingSurface {
     @ObservationIgnored private var saving: Task<Void, Never>?
     public var update: RevisionChoice? { link.choices.first { $0.action == .viewUpdate } }
 
-    private var review: (id: UUID, focus: UUID, anchor: SourcePosition, target: UUID?)?
+    private var review: (id: UUID, focus: ReviewFocus, anchor: SourcePosition, target: UUID?)?
 
     // PDFKit can show another page before extraction publishes its anchor.
     // A cancelled turn leaves the old question valid at the same focus.
-    func isAt(_ position: SourcePosition, focus: UUID) -> Bool {
-        !display.hasPendingOriginalPosition && display.focus?.id == focus
+    func isAt(_ position: SourcePosition, focus: ReviewFocus) -> Bool {
+        !display.hasPendingOriginalPosition && display.reviewFocus == focus
             && display.reading?.anchor == position
     }
 
@@ -58,7 +58,7 @@ public final class LinkReview: ReadingSurface {
     }
 
     func beginPrevious() -> UUID? {
-        guard canBeginPrevious, let focus = display.focus?.id, let page = display.reading,
+        guard canBeginPrevious, let focus = display.reviewFocus, let page = display.reading,
             (try? session.bind(self, to: page.revision)) != nil
         else { return nil }
         decision = nil
@@ -99,7 +99,7 @@ public final class LinkReview: ReadingSurface {
         return .revision(choice, resolution, review.anchor, review.focus)
     }
 
-    private var decision: (target: UUID, focus: UUID, position: SourcePosition, match: PassageMatch)?
+    private var decision: (target: UUID, focus: ReviewFocus, position: SourcePosition, match: PassageMatch)?
 
     /// Validation may renew the inspection of the same revision. Navigation
     /// invalidates the question, even if the user later returns to that page.
@@ -111,7 +111,7 @@ public final class LinkReview: ReadingSurface {
 
     func request(_ choice: RevisionChoice, resolution: RevisionResolution) -> ReaderRequest? {
         guard previousID == nil, choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
-            let position = display.reading?.anchor, let focus = display.focus?.id,
+            let position = display.reading?.anchor, let focus = display.reviewFocus,
             let revision = display.reading?.revision, (try? session.bind(self, to: revision)) != nil
         else { return nil }
         switch (resolution, match) {
@@ -130,10 +130,12 @@ public final class LinkReview: ReadingSurface {
         guard case .revision(let choice, .automatic, _, let focus) = request, choice.action == .viewUpdate,
             display.hasPendingOriginalPosition, let page = display.visiblePage
         else { return nil }
-        return (choice, page, focus)
+        return (choice, page, focus.id)
     }
 
-    func choose(_ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: UUID) {
+    func choose(
+        _ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: ReviewFocus
+    ) {
         decision = (choice.id, focus, position, match)
         if choice.action == .rollback { review = (UUID(), focus, position, choice.id) }
     }
