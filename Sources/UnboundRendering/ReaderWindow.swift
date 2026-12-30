@@ -720,10 +720,15 @@ public final class ReaderWindow: ReadingSurface {
     @discardableResult
     public func relink(_ document: UUID, to file: URL) -> Task<Void, Never>? {
         guard document == relinkTarget else { return nil }
-        if case .remembered(_, let restoring, _) = retrySource {
-            return open(.remembered(document, restoring: restoring, access: .locate(file)))
-        }
-        return open(.remembered(document, restoring: true, access: .locate(file)))
+        // A direct selection reviews the Library edition even in a window
+        // that previously read an older copy. Keep that choice on correction.
+        let restoring =
+            switch retrySource {
+            case .remembered(_, let restoring, _): restoring
+            case .file: false
+            default: true
+            }
+        return open(.remembered(document, restoring: restoring, access: .locate(file)))
     }
 
     @discardableResult
