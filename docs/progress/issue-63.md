@@ -1741,3 +1741,23 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R4 sections hidden by running headers
+
+The independent integration review of `852f72d` passed 43 controls and exposed four remaining issues across ten new tests, with 28 diagnostic hits on each of three runs. I reproduced all 28 on `143ef82`. They concern the body-size estimate near margins, suppression of labels, printed page numbers and checklist markers. Only the label finding is addressed here.
+
+- `86d5179` treats a suppressed leading line as possible section evidence up to the next visible heading. This also covers saving while the header was already hidden. Eight new assertions failed before the change. All 87 focused tests and nine scenarios passed. The two permanent regressions, four independent header probes and all prior controls passed together three times, 49 tests per run. These include the deferred linked update where a choice must precede changing the default, and a visible-heading control that should reopen automatically.
+- I also tested changing the selected line itself between heading and body styles. Five assertions failed with all words and offsets unchanged. `06760f5` checks that line alongside the preceding label. All 89 focused tests and nine scenarios passed. The combined older, restyled and hidden label checks, including independent recovery and withdrawal probes, passed three times with 65 functions per run.
+
+All verification used synthetic fixtures and isolated profiles. No stored evidence or catalog shape changed. The other three margin findings and the final candidate review are pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'aHeaderHiddenAtCaptureOrBeyondTheFirstLineCannotPickACopy|aVisibleHeadingEndsTheInfluenceOfAHiddenLabel|changingTheStyleOfTheSavedLineCannotSelectAnotherChapter'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|BookmarkVisitTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
