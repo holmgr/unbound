@@ -1761,3 +1761,26 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R5 recovery controls and saved publisher decisions
+
+The original independent Try Again and committed Forget Link tests reproduced 29 failures together on `06760f5`. The control displayed for a local retry could start a later publisher request, including after reauthentication. A separate recovery bar outlived removal while the store was still finishing cleanup.
+
+- `eb96ed9` binds each button to the displayed problem and grant. Even an identical subsequent error is a different decision. All 67 focused tests and five scenarios passed.
+- `ce06f96` renews the actions on changes in a peer window. Keep the error explanation and allow a fresh request while rejecting an old callback. All 68 focused tests and the same scenarios passed.
+- `602f47f` observes the download lifetime before the last removal check. Committed Forget Link and Remove Download in a shared store retire standalone notices and actions together. Different stores continue to use generation checks. All 69 focused tests and the five scenarios passed.
+
+The three isolated commits were `5d300d2`, `14bca14` and `edf4f14`. All additions and deletions matched integration, including the first patch with different context. The worker reported 744 Swift tests, 24 driver contracts and 19 script checks in its standard run. On integration, I replayed both independent probes with the two button captures changed to the new view action, alongside the five permanent controls. All seven passed three times. All 160 broader tests passed. I inspected the eight ordinary previews in Light and Dark. Narrow and regular recovery messages left Open PDF, Try Again and Dismiss available without covering the text. No private captures. Passive deadline reads, native delivery and human review still require verification.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedLocalRetryCannotAuthorizeReconnect|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|committedRemovalWithdrawsStandaloneRecoveryBeforeCleanup|standaloneReconnectFollowsRestoredAccessWithoutChoosingForTheReader|ReaderReconnectTests|ReaderRecoveryRetentionTests|ReaderMonitoringTests|WindowRecoveryTests|LinkRemovalTests|ReaderRemovalTests|ReaderLinkTests|RecentDocumentTests|FileResumePublicationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedLocalRetryCannotAuthorizeReconnect|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|committedRemovalWithdrawsStandaloneRecoveryBeforeCleanup|standaloneReconnectFollowsRestoredAccessWithoutChoosingForTheReader'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderReconnectTests|ReaderRecoveryRetentionTests|ReaderLinkTests|SavedLinkSceneTests|ReaderWindowTests|ReaderRecoveryTests|ReaderRemovalTests|WindowRecoveryTests|WindowProtectionTests|ReaderRevisionTests|ReaderRecheckTests|LinkRemovalTests|LibraryPreviewTests|WindowLinkTests|WindowLinkSettingTests|SavedActivationTests|ReaderMonitoringTests|LibraryRemovalTests|LinkRecoveryTests|ReaderWithdrawnPublisherTests|FileResumePublicationTests|retainedLocalRetryCannotAuthorizeReconnect|readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure|standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure|committedRemovalWithdrawsStandaloneRecoveryBeforeCleanup|standaloneReconnectFollowsRestoredAccessWithoutChoosingForTheReader'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-refresh linked-storage linked-online offline-version private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+```
