@@ -72,6 +72,7 @@ struct ReadingHistory: Codable, Sendable {
         if order.follows(prior?.order, by: \.windowOrder) {
             windows[edit.window] = record
         }
+        let preferenceOrder = edit.preferenceOrder ?? record.order
         if edit.intent == .focusedNavigation,
             record.order.follows(focused[record.revision]?.order, by: \.focusedOrder)
         {
@@ -79,13 +80,13 @@ struct ReadingHistory: Codable, Sendable {
         } else if edit.intent == .focusedPreferences,
             var current = focused[record.revision],
             current.passage.position == record.passage.position,
-            record.order.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
+            preferenceOrder.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
         {
             // Preferences can follow a matching passage without advancing
             // navigation or copying a different window's position.
             current.style = record.style
             current.mode = record.mode
-            current.preferenceOrder = record.order
+            current.preferenceOrder = preferenceOrder
             focused[record.revision] = current
         }
     }
@@ -99,6 +100,9 @@ public struct ProgressEdit: Sendable {
     let intent: ProgressIntent
     let record: ReadingRecord
     var file: FileRevision?
+    // A delayed mode switch belongs to the window at completion, but its
+    // shared preference must yield to edits submitted after the switch.
+    var preferenceOrder: InputOrder?
     // Transient. Preserve input order for this passage while ordering the
     // outgoing window destination before the file that is being installed.
     var outgoingOrder: InputOrder?
@@ -131,6 +135,7 @@ extension WindowSession {
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
             file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
+            preferenceOrder: intent == .focusedPreferences ? order : nil,
             outgoingOrder: fileResume?.outgoing)
     }
 }

@@ -121,9 +121,13 @@ private func delayedNavigationKeepsSubmissionFocusAndYieldsToLaterPeerInput(
     }
 }
 
-@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
-func inspectingAGraphicAtTheSameAnchorUsesSubmissionFocusWithoutAdvancingNavigation(
-    focused: Bool, returning: Bool
+private enum GraphicFocus: CaseIterable {
+    case lost, gained, peerSaved, peerSaving
+}
+
+@Test(.libraryFixture, arguments: GraphicFocus.allCases, [false, true]) @MainActor
+private func inspectingAGraphicAtTheSameAnchorUsesSubmissionFocusWithoutAdvancingNavigation(
+    _ change: GraphicFocus, returning: Bool
 ) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
@@ -144,25 +148,44 @@ func inspectingAGraphicAtTheSameAnchorUsesSubmissionFocusWithoutAdvancingNavigat
     let before = try await store.localFile(document, permit: owner.permit())
     let preferred = try #require(before.history.focused[initial.revision])
     let start = try #require(display.focus)
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    let edited = change == .peerSaved || change == .peerSaving
+    var style = initial.style
+    style.pointSize = 25
+    if edited {
+        try await peer.reopenLocal(document, from: store, using: files)
+        try peer.perform(.mode(.reader))
+    }
+    let focused = change != .gained
     display.isFocused = { focused }
     SourcePDF.workQueue.suspend()
-    let change = Task {
+    let transfer = Task { () throws -> ProgressEdit? in
         defer { SourcePDF.workQueue.resume() }
         display.isFocused = { !focused }
+        guard edited else { return nil }
+        try peer.perform(.style(style))
+        let preference = try peer.captureProgress(.focusedPreferences)
+        if change == .peerSaving { return preference }
+        try await store.save(preference)
+        return nil
     }
     if returning {
         try await display.setMode(.reader)
     } else {
         try await display.inspectOriginal(on: 2, from: start)
     }
-    await change.value
+    let pending = try await transfer.value
     let mode: ReadingMode = returning ? .reader : .original
     try #require(display.reading?.anchor == initial.anchor && display.reading?.mode == mode)
     try #require(await display.progress.flush() == .saved)
+    if let pending { try await store.save(pending) }
     let saved = try await store.localFile(document, permit: owner.permit())
     let latest = try #require(saved.history.focused[initial.revision])
     #expect(saved.history.windows[owner.id]?.mode == mode)
-    #expect(latest.mode == (focused ? mode : initial.mode))
+    #expect(saved.history.windows[owner.id]?.style == initial.style)
+    #expect(latest.style == (edited ? style : initial.style))
+    #expect(latest.mode == (edited ? .reader : (focused ? mode : initial.mode)))
     #expect(latest.order.focusedOrder == preferred.order.focusedOrder)
 }
 
