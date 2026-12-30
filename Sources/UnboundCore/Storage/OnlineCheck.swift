@@ -3,7 +3,7 @@ import Foundation
 
 extension LibraryStore {
     /// Automatic checks never retain a restricted response for a later View Update command.
-    /// If it describes different bytes, the only new state is the time to offer a fresh request.
+    /// Keep a fresh request available to readers of a different edition.
     func finishOnlineCheck(_ attempt: RefreshAttempt, response: Representation, bytes: Data) async throws
         -> RefreshResult
     {
@@ -118,6 +118,7 @@ extension StoredDocument {
         }
         if let matched = ids.first { publisher = matched }
         onlineChange = ids.first == defaultRevision ? nil : verified
+        onlineMatches = onlineChange != nil && !ids.isEmpty ? ids : nil
         onlineGeneration = generation
         deferred = nil
         refreshID = nil

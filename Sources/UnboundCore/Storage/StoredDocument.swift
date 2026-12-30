@@ -103,6 +103,9 @@ struct StoredDocument: Codable, Sendable {
     var failureStreak: Int?
     var onlineChange: Date?
     var onlineGeneration: UUID?
+    // Only already-known revision IDs positively matched by this response.
+    // A publisher pointer can outlive the bytes that once identified it.
+    var onlineMatches: [UUID]?
     var deferred: [UUID: UUID]?
     var previousDefaults: [UUID]?
 
@@ -111,10 +114,15 @@ struct StoredDocument: Codable, Sendable {
         return revision
     }
 
+    func hasOnlineUpdate(for displayed: UUID) -> Bool {
+        onlineChange != nil && onlineMatches?.contains(displayed) != true
+    }
+
     func status(
-        in files: ManagedFiles, permit: SessionPermit, now: () -> Date, intact: Bool, displayed: UUID? = nil
+        in files: ManagedFiles, permit: SessionPermit, now: () -> Date, intact: Bool,
+        target: UUID? = nil, isDisplayed: Bool = false
     ) throws -> LibraryItem {
-        let current = try revision(displayed ?? defaultRevision)
+        let current = try revision(target ?? defaultRevision)
         let requested = current.id == defaultRevision && pinned
         let policy = current.response.policy
         // Keep the reservation and retry delay intact in every catalog write.
@@ -141,7 +149,9 @@ struct StoredDocument: Codable, Sendable {
             pinRequested: requested,
             isPinned: requested && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
-            hasOnlineUpdate: onlineChange != nil,
+            // A saved window still needs a fresh online fetch to recover a
+            // withdrawn edition. Only a live reader already has those bytes.
+            hasOnlineUpdate: isDisplayed ? hasOnlineUpdate(for: current.id) : onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0,
             lastAttempt: lastAttempt ?? policy.verifiedAt,
             isCheckingPublisher: checking, lastFailure: checking ? nil : lastFailure,
@@ -260,7 +270,9 @@ extension LibraryStore {
         let current = try record.revision(displayed ?? restored?.revision ?? record.defaultRevision)
         let intact = try hasBody(current, permit: permit)
         try permit.check()
-        return try record.status(in: files, permit: permit, now: now, intact: intact, displayed: current.id)
+        return try record.status(
+            in: files, permit: permit, now: now, intact: intact,
+            target: current.id, isDisplayed: displayed != nil)
     }
 
     func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {

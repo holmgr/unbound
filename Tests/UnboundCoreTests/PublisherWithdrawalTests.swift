@@ -262,3 +262,109 @@ func revalidationRevokesCachedRowsBeforePublisherNotification(scope: Protection,
         && latest.title == nil && latest.position == nil
     #expect(restricted)
 }
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func withdrawnOnlineEditionIsAnUpdateOnlyForTheOtherReader(scope: Protection, rollback: Bool)
+    async throws
+{
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    try await p.manager.openSaved(id, from: p.store)
+    let b = try await p.publish(.inserted)
+    if rollback {
+        let peer = WindowSession(scope: scope, authenticator: p.owner)
+        defer { peer.close() }
+        if scope == .protected { try await peer.unlock() }
+        try await peer.openSaved(id, from: p.store)
+        let choices = try await peer.revisionChoices(in: p.store)
+        let previous = try #require(choices.first { $0.action == .rollback })
+        let accepted = try await peer.activate(previous, in: p.store, resolution: .beginning)
+        try #require(accepted == .displayed(p.first.revision))
+    }
+
+    // One window still displays the edition the publisher is about to withdraw.
+    let same = rollback ? p.reader : p.manager
+    let other = rollback ? p.manager : p.reader
+    try await same.showPage(1)
+    try await p.store.save(same.captureProgress(.focusedNavigation))
+    let visible = try same.perform(.read)
+    try #require(visible.revision == (rollback ? b : p.first.revision))
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let client = LinkedLibrary(store: p.store, route: server.route)
+    let (display, link, _) = try await displayedLink(in: same, using: client)
+    let (_, alternate, _) = try await displayedLink(in: other, using: client)
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { attempt.activity.finish() }
+    let response = try p.dates.response("no-store")
+    if rollback {
+        _ = try await p.store.validateFixture(attempt, dates: p.dates, headers: ["Cache-Control": "no-store"])
+    } else {
+        _ = try await p.store.finishOnlineCheck(
+            attempt, response: response, bytes: ReferenceManual.pdf(.original))
+    }
+    await link.inspect()?.value
+    await alternate.inspect()?.value
+    try #require(link.item?.reuse == .onlineOnly && alternate.item?.reuse == .offline)
+    #expect(display.reading?.revision == visible.revision && display.reading?.anchor == visible.anchor)
+    #expect(link.item?.hasOnlineUpdate == false && link.onlineUpdate == nil)
+    #expect(alternate.item?.hasOnlineUpdate == true && alternate.onlineUpdate != nil)
+
+    // The permission for a fresh online fetch does not authorize Later.
+    let request = try #require(try await same.reviewOnlineUpdate(id, in: p.store))
+    await #expect(throws: ReadingError.stale) { try await same.later(request) }
+    try await other.later(#require(alternate.onlineUpdate))
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    #expect(try await !same.linkedItem(in: cold).hasOnlineUpdate)
+    let saved = try await cold.item(id, permit: p.permit, restoring: same.id)
+    #expect(saved.revision == visible.revision && saved.hasOnlineUpdate)
+    #expect(try await same.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
+    #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == true)
+
+    // A different response at exactly the same instant still belongs to both readers.
+    let next = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { next.activity.finish() }
+    let marker = UUID()
+    _ = try await p.store.finishOnlineCheck(
+        next, response: response, bytes: ReferenceManual.pdf(.deleted, sentinel: marker))
+    #expect(try await same.linkedItem(in: cold).hasOnlineUpdate)
+    #expect(try await other.linkedItem(in: cold).hasOnlineUpdate)
+    #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
+    #expect(try !MarkerCheck(marker).detectsFiles(in: p.space.root))
+    #expect(server.requests.isEmpty)
+}
+
+@Test(.libraryFixture) @MainActor
+func onlineChangeRemembersOnlyPositiveMatchesAcrossDuplicateAndLegacyRecords() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let b = try await p.publish(.inserted)
+    var record = try await p.store.storedLink(p.first.id, permit: p.permit)
+    let a = try record.revision(p.first.revision)
+    let alias = UUID()
+    record.revisions[alias] = StoredRevision(
+        id: alias, title: nil, response: a.response, body: a.body, detached: nil)
+    let receipt = try #require(a.body)
+    let matches = try record.matchingBodies(
+        at: a.response.effective, digest: receipt.digest, byteCount: receipt.byteCount)
+    try #require(Set(matches.map(\.id)) == [a.id, alias])
+    _ = try record.withdraw(matches.map(\.id), verified: p.dates.now, generation: UUID(), scope: .ordinary)
+
+    let bytes = try JSONEncoder().encode(record)
+    let restored = try JSONDecoder().decode(StoredDocument.self, from: bytes)
+    for id in [a.id, alias] {
+        let copy = try restored.revision(id)
+        #expect(copy.body == nil && copy.detached == nil && copy.title == nil)
+        #expect(!restored.hasOnlineUpdate(for: id))
+    }
+    #expect(restored.hasOnlineUpdate(for: b))
+
+    // Older catalogs have no match evidence. Never infer identity from the
+    // last publisher pointer and hide a possible new online edition.
+    var legacy = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+    legacy.removeValue(forKey: "onlineMatches")
+    let prior = try JSONDecoder().decode(
+        StoredDocument.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(prior.hasOnlineUpdate(for: prior.publisher) && prior.hasOnlineUpdate(for: b))
+}

@@ -48,10 +48,12 @@ extension LibraryStore {
         }
     }
 
-    fileprivate func postponeOnline(_ offer: OnlineUpdate, for window: UUID) throws {
+    fileprivate func postponeOnline(_ offer: OnlineUpdate, for window: UUID, displaying revision: UUID) throws
+    {
         try CatalogDatabase.transaction(files, .write, permit: offer.permit) { db in
             var record = try db.document(offer.document)
-            guard record.onlineChange != nil, record.downloadGeneration == offer.downloadGeneration,
+            guard record.hasOnlineUpdate(for: revision),
+                record.downloadGeneration == offer.downloadGeneration,
                 try record.pendingOnlineVersion() == offer.generation
             else {
                 throw ReadingError.stale
@@ -126,10 +128,10 @@ extension WindowSession {
 
     public func later(_ offer: OnlineUpdate) async throws {
         try validate(offer.permit)
-        guard !offer.isDeferred, offer.opening == installedOpening,
-            try perform(.inspect).document == offer.document
-        else { throw ReadingError.stale }
-        try await offer.store.postponeOnline(offer, for: id)
+        guard !offer.isDeferred, offer.opening == installedOpening else { throw ReadingError.stale }
+        let reading = try perform(.inspect)
+        guard reading.document == offer.document else { throw ReadingError.stale }
+        try await offer.store.postponeOnline(offer, for: id, displaying: reading.revision)
         try validate(offer.permit)
         guard offer.opening == installedOpening else { throw ReadingError.stale }
     }

@@ -177,6 +177,7 @@ extension LibraryStore {
             record.lastFailure = nil
             record.onlineChange = nil
             record.onlineGeneration = nil
+            record.onlineMatches = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
             try db.saveRevalidation(
                 record, matching: matches, for: attempt, changes: changes, checkpoint: checkpoint)

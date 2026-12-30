@@ -58,7 +58,7 @@ final class LinkedScenario {
         }
         guard reading.document == document else { return nil }
         let grant = try session.permit()
-        let item = try await store.item(document, permit: grant)
+        let item = try await session.linkedItem(in: store)
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
         let online =
             item.hasOnlineUpdate
@@ -168,7 +168,7 @@ final class LinkedScenario {
         case .openOnline:
             try await openOnline(document)
         case .later, .viewUpdate, .rollback:
-            if operation == .later, try await store.item(document, permit: permit).hasOnlineUpdate,
+            if operation == .later, try await session.linkedItem(in: store).hasOnlineUpdate,
                 let offer = try await session.reviewOnlineUpdate(document, in: store)
             {
                 try await session.later(offer)
