@@ -1117,3 +1117,53 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1 retention fixture
+
+At `a1918d3` and with the `9ce31c9` recovery patch, a diagnostic observer delayed one catalog read triggered by the focused save. In the bookmark variant the queued read recreated the catalog during the gap between moving the temporary root and blocking storage. This caused an unexpected throw from the fixture. The earlier redacted failure did not identify its precise branch.
+
+I reproduced this failure at `93598d6` for both ordinary and protected libraries. A temporary barrier on the store actor released the queued work during the first swap. The old checks reported directory recreation and the failed first block in both cases. Both controls passed with the swap serialized on that actor. I removed the probe before the ordinary suite.
+
+`ee5c55f` · Only the disposable retention fixture changed. All ten combinations passed five repeated runs. The wider set passed 81 Swift checks plus four scenarios. Existing failed-write, retry, original position and bookmark assertions remain. Strict lint and staged whitespace passed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderRetentionTests|ReaderClosingTests|WindowProgressTests|FileResumePublicationTests|ReaderWindowTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryChangesTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3 4 5
+do
+    scripts/test-swift --skip-build --filter 'readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditRetry' || exit 1
+done
+```
+
+## 30 December 2026 · R1/R3 deferred navigation
+
+Three remaining findings from the review of `77096ca` reproduced 18 failed assertions in the isolated implementation checkout. Tests cover choices that occur during page mapping and compare the restored window with the preferred position for a fresh open.
+
+| Integrated change | Regression before repair | Local Swift checks after integration |
+| --- | --- | --- |
+| `baea07b` · Let the later Original selection supersede a waiting Go. | 3 failed assertions | 98 passed |
+| `05a385f` · Find follows the selection it was submitted after. Cancel or a newer selection retires the request. | 12 | 132 passed |
+| `54c7c21` · Capture focus and input order at submission for Find, Contents, bookmarks and graphic detours. | 21 | 201 passed |
+| `3047a22` · At the same passage, switching to inspect a graphic updates the mode preference without promoting the passage. | 4 | 96 passed |
+| `90e0c88` · Register distinct pending inputs in submission order when Remember starts saving progress. | 2 | 154 passed |
+
+Each step also passed the four scenarios below, strict lint and staged whitespace. The original 15 independent checks for these and the resume findings passed three consecutive runs on `90e0c88`. The combined run passed all 239 Swift tests. The 22 timing checks passed five consecutive runs. An independent recheck is underway. Physical input, assistive technology and cold desktop restoration are pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OriginalNavigationTests|ReaderClosingTests|RelativePageTests|ReaderScrollTests|ReadingPresentationTests|ReadingWarningTests|OriginalReaderTests|WindowFindTests|WindowProtectionTests|ReaderWarningTests|WindowProgressTests|DocumentSearchTests|FindSceneTests|FieldEditorTests|ReaderCanvasTests|WindowAuthorizationTests|SourceSelectionTests|CoveredReaderTests|NavigationOrderTests|WindowContentsTests|DocumentContentsTests|WindowBookmarksTests|BookmarkVisitTests|PersonalBookmarkTests|ReaderBookmarkTests|BookmarkSceneTests|ReaderControlsTests|ReadingHistoryTests|WindowReadingTests|OpeningNavigationTests|WindowDestinationTests|ReaderRestorationTests|RememberedSwitchTests|RememberedInstallation|LibraryChangesTests|RelinkTests|RememberedReplacementTests|WindowRecoveryTests|DocumentLifetimeTests|ReaderWindowTests|readerRetentionRelinksOnlyThePendingRequestAndCanRecoverFromAWrongChoice|readerRetentionForgettingAFileCancelsAPeerReadDuringCoordination|readerRetentionKeepsTheFailedEditMadeWhileAnotherPDFWaitsForCoordination|readerRetentionNeverDiscardsAFailedPositionWriteOnAnotherOpen|readerRetentionForgettingTheRequestedFileKeepsOnlyTheDisplayedEditRetry|readerRetentionForgettingAPrivateRestoreSparesANewerSelection|readerRetentionForgettingAQueuedReopenPreservesANewerFileSelection'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3 4 5
+do
+    scripts/test-swift --skip-build --filter 'OriginalNavigationTests|NavigationOrderTests|WindowFindTests|delayedGoKeepsTheOriginalFocusAndYieldsToALaterPeerSelection|interruptedNextKeepsThePendingOriginalTurn|completedNextSupersedesThePendingOriginalTurn|readerClosingPreservesTheOrderOfTheAcceptedOriginalInput|rememberingDuringOriginalMapping' || exit 1
+done
+```
