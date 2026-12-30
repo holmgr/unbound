@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 import UnboundCore
 
+extension ReadingPresentation {
+    /// The app and its native surfaces must be able to decline a frame without
+    /// revoking an expired session from inside a SwiftUI view update.
+    public var canPresentContent: Bool { session.canPresentMetadata }
+}
+
 public struct ReaderCanvas: View {
     private let display: ReadingPresentation
     private let dimOriginal: Bool
@@ -26,7 +32,7 @@ public struct ReaderCanvas: View {
     public var body: some View {
         let scheme: Scheme = colorScheme == .dark ? .dark : .light
         let stronger = contrast == .increased
-        if let current = display.reading, let focus = display.focus {
+        if let current = display.reading, display.canPresentContent, let focus = display.focus {
             let paper = current.style.palette.colors(system: scheme, increasedContrast: stronger).canvas
             let surround = scheme == .dark ? 0x151619 : 0xE9E9EB
             ZStack {

@@ -71,6 +71,41 @@ extension ShieldedHost {
 }
 
 @Test(.hostedScene) @MainActor
+func privateReaderDoesNotRebuildAnExpiredSceneWhenAConfirmationCloses() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    let panel = profile.windows.removal
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    profile.clock.advance(.seconds(299), deliver: false)
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    panel.dismiss(book.protection)
+    try await host.settle { host.element("welcome.open") != nil }
+
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    profile.clock.advance(.seconds(1), deliver: false)
+    panel.dismiss(book.protection)
+    try await host.settle { host.element("private.remove.cancel") == nil }
+    // A view update must withhold the scene without invoking a command
+    // that changes the observed lock state during SwiftUI evaluation.
+    #expect(host.element("welcome.open") == nil)
+    #expect(book.protection.state == .unlocked)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(profile.owner.prompts == 2)
+}
+
+@Test(.hostedScene) @MainActor
 func privateReaderAppUpdateClearsNativeContentAndRestoresOnlyAfterUnlock() async throws {
     let profile = try PrivateProfile()
     defer { try? FileManager.default.removeItem(at: profile.directory) }
