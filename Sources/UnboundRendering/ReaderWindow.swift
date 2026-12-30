@@ -1243,11 +1243,19 @@ public final class ReaderWindow: ReadingSurface {
             if versions.update != nil { versions.superseded() }
             return
         }
-        if case .revision(let choice, _, _, _) = source, isOpening {
+        if case .revision(let choice, _, let position, let focus) = source, isOpening {
             await link.inspect()?.value
             guard request == id, (try? session.validate(grant)) != nil else { return }
             if choice.action == .rollback {
                 problem = .previousVersion
+                return
+            }
+            // Moving while the passage is being mapped withdraws the answer.
+            // Report a changed offer only if the publisher or its reuse policy changed.
+            if case ReadingError.stale = failure, let current = versions.update,
+                current.id == choice.id, current.reuse == choice.reuse,
+                !versions.isAt(position, focus: focus)
+            {
                 return
             }
             switch failure {

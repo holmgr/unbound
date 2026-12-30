@@ -839,8 +839,10 @@ func readerRevisionWaitsForABookmarkBeforeUpdatingOrRollingBack(rollback: Bool) 
     #expect(rows.first?.isCurrentVersion == false && pair.server.requests.count == 2)
 }
 
-@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
-func selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer(scope: Protection) async throws {
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func selectingAPassageDuringValidationWithdrawsTheLinkedAnswer(scope: Protection, move: Bool)
+    async throws
+{
     let pair = try await ReadingPair(
         [
             .init(
@@ -859,7 +861,8 @@ func selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer(scope: Prot
     let opening = try #require(reader.acceptUpdate(choice, resolution: .match(target)))
     try await pair.settle { pair.server.requests.count == 4 }
     try #require(reader.isOpening)
-    let selection = try reader.display.selectInOriginal(prior.anchor, from: focus)
+    let selected = SourcePosition(page: prior.anchor.page, offset: prior.anchor.offset + (move ? 1 : 0))
+    let selection = try reader.display.selectInOriginal(selected, from: focus)
     try #require(reader.versions.match == nil && selection.id != focus.id)
     gate.release()
     await opening.value
@@ -871,7 +874,7 @@ func selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer(scope: Prot
     #expect(saved.defaultRevision == prior.revision && pair.server.requests.count == 4)
     let cold = try await pair.restore(reader.session.id)
     defer { cold.close() }
-    #expect(cold.display.reading?.revision == prior.revision && cold.display.reading?.anchor == prior.anchor)
+    #expect(cold.display.reading?.revision == prior.revision && cold.display.reading?.anchor == selected)
 }
 
 private enum PendingQuestion: CaseIterable {
