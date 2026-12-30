@@ -83,3 +83,59 @@ func findPanelWithholdsSearchAndMatchesBeforeTheIdleAlarm(scope: Protection, sea
     #expect(finder.focus == nil && finder.query.isEmpty && finder.state == .ready)
     #expect(throws: ReadingError.stale) { try finder.edit(query) }
 }
+
+private enum ContentsPhase: CaseIterable, Sendable {
+    case loading, loaded, failed
+}
+
+@Test(arguments: [Protection.protected, .ordinary], ContentsPhase.allCases) @MainActor
+private func contentsPanelWithholdsHeadingsAndPageInputBeforeTheIdleAlarm(
+    scope: Protection, phase: ContentsPhase
+) async throws {
+    let window = try await PanelWindow(scope)
+    defer { window.session.close() }
+    try await window.openManual()
+    let pages = WindowContents(display: window.display)
+    let job = try pages.show()
+    if phase == .failed { job.cancel() }
+    if phase != .loading { await job.value }
+    try pages.edit("5")
+    try #require(try pages.submit() == nil)
+    let chapter = pages.contents?.chapters.first
+    let protection = try window.reachDeadline {
+        guard pages.isPresented, pages.count == 4, pages.input == "5", pages.invalidPage,
+            pages.isLoading == (phase == .loading), pages.failed == (phase == .failed)
+        else { return false }
+        if phase != .loaded { return pages.contents == nil }
+        return pages.checked == 4 && pages.contents?.chapters.count == 6
+            && pages.contents?.chapters.first?.title.isEmpty == false
+    }
+    guard let protection else {
+        await job.value
+        return
+    }
+    let presented = pages.isPresented
+    let hasInput = !pages.input.isEmpty
+    let showsError = pages.invalidPage
+    let hasContents = pages.contents != nil
+    let loading = pages.isLoading
+    let failed = pages.failed
+    #expect(!presented)
+    #expect(!hasInput)
+    #expect(!showsError)
+    #expect(!hasContents)
+    #expect(!loading)
+    #expect(!failed)
+    #expect(pages.count == 0)
+    #expect(pages.checked == 0)
+    #expect(protection.state == .unlocked && !window.session.isLocked)
+    #expect(throws: ReadingError.locked) { _ = try pages.submit() }
+    await protection.unlock()?.value
+    await job.value
+    #expect(!pages.isPresented && pages.contents == nil && pages.input.isEmpty)
+    #expect(throws: ReadingError.stale) { _ = try pages.submit() }
+    if let chapter {
+        try await window.openManual()
+        await #expect(throws: ReadingError.stale) { try await window.session.visit(chapter) }
+    }
+}
