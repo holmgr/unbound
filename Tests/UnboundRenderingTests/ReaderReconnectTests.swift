@@ -1531,6 +1531,60 @@ func readerReconnectDoesNotReplayTryAgainAfterAnIdenticalFailure(scope: Protecti
     #expect(fixture.server.requests.count == 4)
 }
 
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func standaloneRecoveryRenewsConsentWithoutLosingAPublisherFailure(scope: Protection, online: Bool)
+    async throws
+{
+    let response: LocalPublisher.Reply =
+        online
+        ? .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.original))
+        : .init(304)
+    let fixture = try await SavedReader(
+        [.init(304, headers: ["Cache-Control": online ? "no-store" : "no-cache"]), .init(404), response],
+        scope: scope)
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    try #require(reader.problem == .publisher(.restricted) && reader.canRetry)
+    let original = reader.recoveryActions
+    _ = try await client.check(saved.document, permit: peer.permit())
+    try await finishReinspection(reader)
+    try #require(reader.problem == .publisher(.restricted) && (reader.savedOnline != nil) == online)
+    #expect(original.retry() == nil && !reader.isOpening && fixture.server.requests.count == 2)
+    let beforeMove = reader.recoveryActions
+    try #require(beforeMove.current === reader)
+    reader.readingOrderChanged(saved.document)
+    #expect(beforeMove.current == nil && reader.publisherRecoveryDocument == saved.document)
+    if online {
+        let offer = try #require(reader.savedOnline)
+        try await #require(reader.recoveryActions.current?.acceptOnline(offer)).value
+    } else {
+        try await #require(reader.recoveryActions.retry()).value
+    }
+    try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+    let routes = fixture.server.activity.routed
+    for preference in [UpdatePreference.automatic, .manualOnly] {
+        let retained = reader.recoveryActions
+        try await store.setUpdates(preference, for: saved.document, permit: peer.permit())
+        try await finishReinspection(reader)
+        try #require(reader.problem == .publisher(.missing) && reader.canRetry)
+        #expect(reader.publisherRecoveryDocument == saved.document && reader.savedOnline == nil)
+        let stale = retained.retry()
+        #expect(stale == nil && !reader.isOpening)
+        await stale?.value
+        #expect(fixture.server.activity.routed == routes && fixture.server.requests.count == 3)
+    }
+    try await #require(reader.recoveryActions.retry()).value
+    #expect(reader.display.reading?.origin == (online ? .onlineOnly : .linked) && reader.problem == nil)
+    #expect(fixture.server.requests.count == 4)
+}
+
 private enum RetryOpening: CaseIterable { case repeatedAddress, selected, library, restoration }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected], RetryOpening.allCases)

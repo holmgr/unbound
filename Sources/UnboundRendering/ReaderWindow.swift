@@ -1433,7 +1433,17 @@ public final class ReaderWindow: ReadingSurface {
 extension ReaderWindow: LibraryObserver {
     package func bookmarksChanged(_ document: UUID) { bookmarks.changed(document) }
 
-    package func readingOrderChanged(_ document: UUID) { library.readingOrderChanged(document) }
+    package func readingOrderChanged(_ document: UUID) {
+        renewRecoveryActions(for: document)
+        library.readingOrderChanged(document)
+    }
+
+    // A move or a settings change can leave the same publisher error on
+    // screen. Preserve its explanation, but retire callbacks from before it.
+    private func renewRecoveryActions(for document: UUID) {
+        guard retrySource?.savedTarget?.document == document, reconnectHost != nil else { return }
+        reportedProblem?.id = UUID()
+    }
 
     package func downloadLimitChanged() {
         if management.id != nil || storage.id != nil { storage.changed() }
@@ -1447,6 +1457,8 @@ extension ReaderWindow: LibraryObserver {
             withdrawDecision(for: document, forgotten: removed == .link)
         } else if savedReviewTarget?.target.document == document {
             reinspectSavedAvailability()
+        } else {
+            renewRecoveryActions(for: document)
         }
         library.reloadLinks()
         if display.reading?.document == document {
