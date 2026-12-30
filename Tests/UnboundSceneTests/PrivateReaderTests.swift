@@ -727,3 +727,40 @@ func privateReaderTracksRememberWhileTheRemovalQuestionIsVisible() async throws 
     try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
     #expect(profile.saved == reader.session.id.uuidString)
 }
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateRemovalRequestedJustBeforeLockYieldsToUnlock(mounted: Bool) async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let panel = profile.windows.removal
+    let window = book.protection
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    profile.clock.advance(.seconds(299), deliver: false)
+    panel.ask(window)
+    try #require(panel.step(for: window) == .confirm)
+    if mounted { try await host.settle { host.element("private.remove.cancel") != nil } }
+
+    profile.clock.advance(.seconds(1), deliver: false)
+    #expect(panel.step(for: window) == nil)
+    #expect(window.state == .unlocked)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(window.state == .locked())
+    #expect(panel.canAsk(window))
+    try await host.settle { !host.view.isHidden && host.element("private.unlock") != nil }
+    #expect(host.element("private.remove.confirm") == nil)
+    #expect(profile.owner.prompts == 1)
+
+    // Losing the old key must not prevent a new request started at the locked gate.
+    panel.ask(window)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(profile.owner.prompts == 1)
+}

@@ -13,7 +13,13 @@ final class PrivateRemovalPanel {
 
     func step(for window: WindowProtection) -> Step? {
         if owner == nil, case .locked = window.state { return step }
+        if step == .confirm, let grant, (try? grant.check()) == nil { return nil }
         return owner === window ? step : nil
+    }
+
+    func dismissUnlockedQuestion(_ window: WindowProtection) {
+        guard step == .confirm, grant != nil else { return }
+        dismiss(window)
     }
 
     func canAsk(_ window: WindowProtection) -> Bool {

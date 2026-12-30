@@ -6,6 +6,7 @@ import UnboundCore
 @MainActor final class PrivateWindowSurface {
     private(set) weak var window: NSWindow?
     private(set) weak var protection: WindowProtection?
+    private weak var removal: PrivateRemovalPanel?
     private weak var toolbar: NSToolbar?
     private var titleVisibility: NSWindow.TitleVisibility = .visible
     private var visibleButtons: [NSWindow.ButtonType] = []
@@ -21,6 +22,7 @@ import UnboundCore
         self.protection?.lock()
         self.window = window
         self.protection = protection
+        removal = windows.removal
         window.tabbingMode = .disallowed
         window.isExcludedFromWindowsMenu = true
         window.title = String(localized: "Private Window")
@@ -33,6 +35,9 @@ import UnboundCore
         guard !covered, let window else { return }
         covered = true
         window.contentView?.isHidden = true
+        // Lock can precede the confirmation's first SwiftUI update. Retire
+        // this window's question before presenting the locked gate.
+        if let protection { removal?.dismissUnlockedQuestion(protection) }
         // Leave the native accessibility hierarchy dynamic. Assigning an empty
         // children array prevents AppKit from publishing the next Unlock button.
         titleVisibility = window.titleVisibility
