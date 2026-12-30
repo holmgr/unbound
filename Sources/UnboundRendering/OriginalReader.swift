@@ -6,7 +6,7 @@ import UnboundCore
 @MainActor
 public final class OriginalReader: NSView, ReadingSurface {
     private weak var owner: WindowSession?
-    let pdf = SnapshotPDFView()
+    let pdf: SnapshotPDFView
     private let shade = PageShade()
     private var aligning = false
     private var lastSelection: (page: Int, range: NSRange)?
@@ -44,8 +44,8 @@ public final class OriginalReader: NSView, ReadingSurface {
 
     public init(frame: NSRect, owner: WindowSession) {
         self.owner = owner
+        pdf = SnapshotPDFView(owner: owner)
         super.init(frame: frame)
-        pdf.owner = owner
         pdf.delegate = self
         // PDFKit exposes descendants in place of its own PDFView. Name their
         // container so the document remains navigable as a group.
@@ -105,6 +105,12 @@ public final class OriginalReader: NSView, ReadingSurface {
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
         let initial = pdf.document !== doc
         if initial {
+            if owner.scope == .protected {
+                guard let opening = owner.installedOpening, let grant = owner.presentationPermit else {
+                    throw ReadingError.stale
+                }
+                pdf.protectedPages = OriginalAccessibility(reader: self, opening: opening, grant: grant)
+            }
             pdf.revision = revision
             pdf.document = doc
             pdf.autoScales = true
@@ -205,6 +211,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         onSelection = nil
         lastSelection = nil
         lastCenter = nil
+        pdf.protectedPages = nil
         setAccessibilityElement(false)
         pdf.isHidden = true
         pdf.revision = nil
@@ -224,8 +231,56 @@ private final class PageShade: NSView {
 }
 
 final class SnapshotPDFView: PDFView {
-    weak var owner: WindowSession?
+    private(set) weak var owner: WindowSession?
     var revision: UUID?
+    private let isProtected: Bool
+    var protectedPages: OriginalAccessibility?
+
+    init(owner: WindowSession) {
+        self.owner = owner
+        isProtected = owner.scope == .protected
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard isProtected else { return super.accessibilityChildren() }
+        guard let protectedPages, protectedPages.allows() else { return [] }
+        return protectedPages.elements(super.accessibilityChildren())
+    }
+
+    // These NSObject entry points also run before installation and during teardown.
+    // Never fall back to unguarded PDFKit objects in a private window.
+    nonisolated private var accessibleRoot: OriginalAccessibilityElement? {
+        guard Thread.isMainThread else { return nil }
+        return NSAccessibility.unignoredDescendant(of: self) as? OriginalAccessibilityElement
+    }
+
+    override var accessibilityFocusedUIElement: Any? {
+        guard isProtected else { return super.accessibilityFocusedUIElement }
+        return accessibleRoot?.represent(super.accessibilityFocusedUIElement)
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        guard isProtected else { return super.accessibilityHitTest(point) }
+        return accessibleRoot?.accessibilityHitTest(point)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard isProtected, let hit, hit !== self else { return hit }
+        // NSWindow can start an accessibility hit on the innermost mouse target,
+        // skipping PDFView entirely. Preserve PDFKit's gesture handling while
+        // routing the ignored page surface back through its guarded parent.
+        if !hit.isAccessibilityElement() || hit is NSScroller {
+            let parent = hit is NSScroller ? hit.enclosingScrollView : documentView
+            hit.setAccessibilityParent(protectedPages?.element(parent) ?? self)
+            return hit
+        }
+        return self
+    }
 
     // The Original surface is read-only. PDF actions never control the app or open external content.
     override func perform(_ action: PDFAction) {}
