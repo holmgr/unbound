@@ -90,7 +90,8 @@ public final class ReadingPresentation: ReadingSurface {
     private var originalPageTurn: OriginalPageTurn?
     @ObservationIgnored private var originalSelectionPage: Int?
     typealias OriginalPosition = (focus: UUID, anchor: SourcePosition)
-    private var pendingOriginalPosition: Task<OriginalPosition?, Never>? {
+    private typealias OriginalMapping = (position: OriginalPosition, turn: NavigationInput?)
+    private var pendingOriginalPosition: Task<OriginalMapping?, Never>? {
         didSet {
             if pendingOriginalPosition != nil, progress.document != nil { session.fileResume?.invalidate() }
         }
@@ -325,10 +326,12 @@ extension ReadingPresentation {
                 let next = try await session.showPage(position.page, at: position, originalSelection: ticket)
                 let selected = acceptSelection(next)
                 accepted(selected)
-                return (selected.id, next.anchor)
+                return ((selected.id, next.anchor), nil)
             } catch ReadingError.invalidPosition {
                 // Selecting an omitted line alone preserves the warning or Find origin.
-                guard let turn = originalPageTurn else { return reading.map { (origin.id, $0.anchor) } }
+                guard let turn = originalPageTurn else {
+                    return reading.map { ((origin.id, $0.anchor), nil) }
+                }
                 // A later turn can supersede this fallback while it extracts.
                 originalSelectionPage = nil
                 return await applyOriginalPage(turn, from: origin)
@@ -361,12 +364,12 @@ extension ReadingPresentation {
     }
 
     private func applyOriginalPage(_ turn: OriginalPageTurn, from origin: ReadingFocus) async
-        -> OriginalPosition?
+        -> OriginalMapping?
     {
         navigationInput = turn.input
         do {
             try await applyViewport(turn.position, from: origin)
-            return (origin.id, turn.position)
+            return ((origin.id, turn.position), turn.input)
         } catch is CancellationError {
         } catch ReadingError.stale {
         } catch {
@@ -397,6 +400,7 @@ extension ReadingPresentation {
     /// first so cancellation or replacement can stop Find during extraction.
     func pendingOriginalMapping() -> (@MainActor () async throws -> OriginalPosition)? {
         guard let pending = pendingOriginalPosition else { return nil }
+        let priorTurn = originalPageTurn?.input
         let completion = AsyncStream<Void> { continuation in
             withObservationTracking {
                 _ = hasPendingOriginalPosition
@@ -409,7 +413,10 @@ extension ReadingPresentation {
             _ = await iterator.next()
             try Task.checkCancellation()
             guard !pending.isCancelled, let mapped = await pending.value else { throw ReadingError.stale }
-            return mapped
+            // A center reported after Find may confirm a selection. If the
+            // selection failed and that turn moved us instead, it wins.
+            guard mapped.turn == nil || mapped.turn === priorTurn else { throw ReadingError.stale }
+            return mapped.position
         }
     }
 
@@ -420,7 +427,7 @@ extension ReadingPresentation {
             try Task.checkCancellation()
             // A newer page observation replaces the work but keeps the focus.
             if pending.isCancelled, focus?.id == origin { continue }
-            guard let resolved, focus?.id == resolved.focus else { throw ReadingError.stale }
+            guard let resolved, focus?.id == resolved.position.focus else { throw ReadingError.stale }
         }
     }
 
