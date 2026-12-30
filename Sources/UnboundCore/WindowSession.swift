@@ -220,7 +220,10 @@ public final class WindowSession {
         // suspension would keep the PDF alive after a private lock.
         registering = (opening, store)
         defer { if registering?.opening == opening { registering = nil } }
-        try await store.remember(file, bookmark: bookmark, edit: edit, allowText: request.allowText)
+        // The post-commit grant check may fail after an overlapping lock.
+        defer { request.receipt.deliverIfCommitted(in: store) }
+        try await store.remember(
+            file, bookmark: bookmark, edit: edit, allowText: request.allowText, receipt: request.receipt)
         try validate(edit.permit)
         try attachLibrary(store, to: opening)
         progress?.registered(edit)

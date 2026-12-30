@@ -21,7 +21,7 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var warning: CatalogDatabase.SealedWarning?
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var registration: (id: UUID, document: UUID)?
+    @ObservationIgnored private var registration: (id: UUID, document: UUID, receipt: RegistrationReceipt)?
     @ObservationIgnored private var focused: ProgressEdit?
     @ObservationIgnored private var preferredPosition: SourcePosition?
     @ObservationIgnored private var preferredOrder: InputOrder?
@@ -45,7 +45,7 @@ public final class WindowProgress: ReadingSurface {
         try session.requireOpening(request.opening)
         let reading = try bind(to: request.store)
         preferredOrder = request.edit.record.order
-        registration = (request.edit.id, reading.document)
+        registration = (request.edit.id, reading.document, request.receipt)
     }
 
     func registered(_ edit: ProgressEdit) {
@@ -209,9 +209,12 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func clearReading() {
-        let staged = registration != nil && hasQueuedEdits
-        if let warning, let store, session.isLocked, status == .saving || status == .failed || staged {
-            store.changes.warnings.enqueue(warning, in: store)
+        if let warning, let store, session.isLocked {
+            if let registration, hasQueuedEdits {
+                registration.receipt.interrupt(warning, in: store)
+            } else if status == .saving || status == .failed {
+                store.changes.warnings.enqueue(warning, in: store)
+            }
         }
         registration = nil
         warning = nil

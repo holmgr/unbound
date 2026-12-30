@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// A catalog entry grants no direct access to either a source URL or bookmark bytes.
 public struct RememberedFile: Identifiable, Sendable {
@@ -111,8 +112,15 @@ extension LibraryStore {
         return RememberedFile(current, permit: entry.permit, lifetime: entry.lifetime)
     }
 
-    func remember(_ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool) throws {
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+    func remember(
+        _ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool,
+        receipt: RegistrationReceipt
+    ) throws {
+        let committed = {
+            receipt.confirm()
+            self.checkpoint(.committedFileRegistration)
+        }
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
             let key = StoredFile.key(for: source.url)
             for id in try db.ids(.local) {
                 guard id != edit.document, try db.local(id).pathKey != key else {
@@ -152,6 +160,29 @@ package struct LocalRegistration {
     let store: LibraryStore
     let edit: ProgressEdit
     let allowText: Bool
+    let receipt = RegistrationReceipt()
+}
+
+/// A lock can race SQLite's final commit. A rolled-back registration has
+/// no progress to recover. Only an already sealed notice may cross the lock.
+@MainActor final class RegistrationReceipt {
+    private nonisolated let committed = OSAllocatedUnfairLock(initialState: false)
+    private var interrupted: CatalogDatabase.SealedWarning?
+
+    nonisolated init() {}
+
+    nonisolated func confirm() { committed.withLock { $0 = true } }
+
+    func interrupt(_ warning: CatalogDatabase.SealedWarning, in store: LibraryStore) {
+        interrupted = warning
+        deliverIfCommitted(in: store)
+    }
+
+    func deliverIfCommitted(in store: LibraryStore) {
+        guard let interrupted, committed.withLock({ $0 }) else { return }
+        self.interrupted = nil
+        store.changes.warnings.enqueue(interrupted, in: store)
+    }
 }
 
 extension WindowSession {

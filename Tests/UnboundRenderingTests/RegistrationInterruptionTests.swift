@@ -1,0 +1,303 @@
+import CryptoKit
+import Foundation
+import SQLite3
+import Testing
+import UnboundFixtures
+import UnboundRendering
+import os
+
+@testable import UnboundCore
+
+@MainActor private final class RegistrationOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+private final class RegistrationGate: Sendable {
+    private let entered = OSAllocatedUnfairLock(initialState: false)
+    private let committed = OSAllocatedUnfairLock(initialState: false)
+    private let resume = DispatchSemaphore(value: 0)
+
+    // The local file's first timestamp is assigned inside the registration transaction.
+    func now() -> Date {
+        let first = entered.withLock { started in
+            defer { started = true }
+            return !started
+        }
+        if first { pause() }
+        return Date(timeIntervalSinceReferenceDate: 100)
+    }
+
+    func pause() { #expect(resume.wait(timeout: .now() + 8) == .success) }
+    func release() { resume.signal() }
+
+    func checkpoint(_ step: StorageCheckpoint) {
+        guard step == .committedFileRegistration else { return }
+        committed.withLock { $0 = true }
+        pause()
+    }
+
+    @MainActor func wait(afterCommit: Bool = false) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !(afterCommit ? committed : entered).withLock({ $0 }) {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+    }
+}
+
+private enum RejectedWrite: String {
+    case registration = "INSERT"
+    case progress = "UPDATE"
+}
+
+extension LibraryStore {
+    fileprivate func holdProgress(_ gate: RegistrationGate) { gate.pause() }
+
+    // Reject either the first registration or a later progress update. Leave
+    // reads and the separate interrupted-save marker transaction available.
+    fileprivate func rejectLocalWrite(_ write: RejectedWrite?) throws {
+        let parent = try #require(realpath(files.directory.path, nil))
+        defer { free(parent) }
+        let path = String(cString: parent) + "/catalog.sqlite"
+        var db: OpaquePointer?
+        let result = sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil)
+        defer { if let db { sqlite3_close(db) } }
+        try #require(result == SQLITE_OK)
+        var sql = "DROP TRIGGER reject_local"
+        if let write {
+            sql = """
+                CREATE TRIGGER reject_local BEFORE \(write.rawValue) ON objects
+                WHEN NEW.kind = \(CatalogKind.local.rawValue)
+                BEGIN SELECT RAISE(ABORT, 'rejected'); END;
+                """
+        }
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+    }
+}
+
+@MainActor private final class RegistrationFixture {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let owner = RegistrationOwner()
+    let gate = RegistrationGate()
+    let store: LibraryStore
+    let reader: ReaderWindow
+    var session: WindowSession { reader.session }
+    var file: URL { directory.appending(component: "Gauge.pdf") }
+
+    init(_ scope: Protection, pauseAfterCommit: Bool = false) throws {
+        store = LibraryStore(
+            root: directory.appending(component: "store"), scope: scope, now: gate.now,
+            checkpoint: { [gate] step in
+                if pauseAfterCommit { gate.checkpoint(step) }
+            })
+        reader = ReaderWindow(session: WindowSession(scope: scope, authenticator: owner), store: store)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    }
+
+    func close() {
+        gate.release()
+        reader.close()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func open() async throws -> ReadingSnapshot {
+        try ReferenceManual.pdf(.original).write(to: file)
+        if session.isLocked { try await session.unlock() }
+        await reader.openFile(file).value
+        try #require(reader.canRemember)
+        try #require(try await store.localItems(permit: session.permit()).isEmpty)
+        return try session.perform(.read)
+    }
+
+    typealias Staged = (task: Task<Void, Never>, chosen: SourcePosition, visible: SourcePosition)
+
+    func stage(scroll: Bool = true) async throws -> Staged {
+        let selection = try #require(try await session.find("the two readings")).position
+        let viewport = try #require(try await session.find("upward arrow")).position
+        let start = try #require(reader.display.reading?.anchor)
+        try #require(start != selection && start != viewport && selection != viewport)
+        reader.checkFocus { true }
+        let task = try #require(reader.remember())
+        try await gate.wait()
+        try #require(reader.isRemembering && reader.rememberedDocument == nil && reader.hasPendingWrites)
+        let focus = try reader.display.selectInReader(selection, from: #require(reader.display.focus))
+        try #require(reader.display.reading?.anchor == selection)
+        if scroll {
+            reader.checkFocus { false }
+            try #require(try reader.display.observeReaderViewport(viewport, from: focus) == nil)
+            try #require(reader.display.reading?.anchor == viewport)
+        }
+        return (task, selection, scroll ? viewport : selection)
+    }
+
+    func savedAnchor(_ document: UUID, restoring: Bool = false) async throws -> SourcePosition {
+        let cold = LibraryStore(root: store.root, scope: store.scope)
+        let window = WindowSession(
+            scope: store.scope, id: restoring ? session.id : UUID(), authenticator: owner)
+        defer { window.close() }
+        if window.isLocked { try await window.unlock() }
+        if restoring { #expect(try await window.destination(in: cold) == .local(document)) }
+        return try await window.reopenLocal(
+            document, from: cold, using: LocalFiles(), restoring: restoring
+        ).anchor
+    }
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func interruptedRegistrationRetriesOnlyTheVisiblePassage(cancel: Bool) async throws {
+    let fixture = try RegistrationFixture(.ordinary)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let initial = try await fixture.open()
+    if !cancel { try await fixture.store.rejectLocalWrite(.registration) }
+    let pending = try await fixture.stage()
+    if cancel { pending.task.cancel() }
+    fixture.gate.release()
+    await pending.task.value
+    try #require(!reader.isRemembering && !reader.hasPendingWrites && reader.canRemember)
+    #expect(reader.rememberedDocument == nil && reader.filePositionStatus == .inactive)
+    #expect(reader.display.reading?.anchor == pending.visible && reader.localItems.isEmpty)
+    let cold = LibraryStore(root: fixture.store.root, scope: .ordinary)
+    #expect(try await cold.localItems(permit: reader.session.permit()).isEmpty)
+    #expect(try await reader.session.destination(in: cold) == nil)
+    #expect(try await reader.session.interruptions(in: cold) == nil)
+    reader.checkFocus { true }
+    if cancel {
+        try await #require(reader.remember()).value
+    } else {
+        try #require(reader.problem == .retention)
+        try await fixture.store.rejectLocalWrite(nil)
+        reader.retryWrite()
+    }
+    try #require(await reader.finishWrites())
+    #expect(reader.problem == nil && reader.rememberedDocument == initial.document)
+    #expect(try await fixture.savedAnchor(initial.document) == pending.visible)
+    #expect(try await fixture.savedAnchor(initial.document, restoring: true) == pending.visible)
+}
+
+@Test(.readerFixture) @MainActor
+func failedProgressAfterRememberRetriesTheSelection() async throws {
+    try await checkRememberProgressRetry(scroll: false)
+}
+
+@Test(.readerFixture) @MainActor
+func failedProgressAfterRememberSeparatesSelectionFromPassiveScroll() async throws {
+    try await checkRememberProgressRetry(scroll: true)
+}
+
+@MainActor private func checkRememberProgressRetry(scroll: Bool) async throws {
+    let fixture = try RegistrationFixture(.ordinary)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let initial = try await fixture.open()
+    try await fixture.store.rejectLocalWrite(.progress)
+    let pending = try await fixture.stage(scroll: scroll)
+    fixture.gate.release()
+    await pending.task.value
+    try #require(await !reader.finishWrites())
+    #expect(reader.filePositionStatus == .failed && reader.hasPendingWrites)
+    #expect(reader.rememberedDocument == initial.document && !reader.canRemember)
+    #expect(reader.problem != .retention && reader.display.reading?.anchor == pending.visible)
+    let cold = LibraryStore(root: fixture.store.root, scope: .ordinary)
+    let saved = try await cold.localFile(initial.document, permit: reader.session.permit())
+    #expect(saved.history.focused[initial.revision]?.passage.position == initial.anchor)
+    #expect(saved.history.windows[reader.session.id]?.passage.position == initial.anchor)
+    #expect(try await reader.session.interruptions(in: cold) != nil)
+    try await fixture.store.rejectLocalWrite(nil)
+    reader.retryWrite()
+    try #require(await reader.finishWrites())
+    #expect(reader.filePositionStatus == .saved && !reader.hasPendingWrites)
+    #expect(try await reader.session.interruptions(in: cold) == nil)
+    #expect(try await fixture.savedAnchor(initial.document) == pending.chosen)
+    #expect(try await fixture.savedAnchor(initial.document, restoring: true) == pending.visible)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func lockingDuringRememberKeepsOnlyCommittedProgress(afterCommit: Bool) async throws {
+    let fixture = try RegistrationFixture(.protected)
+    defer { fixture.close() }
+    let reader = fixture.reader
+    let session = reader.session
+    let initial = try await fixture.open()
+    let grant = try session.permit()
+    let pending = try await fixture.stage()
+    let gate = fixture.gate
+    let interrupt = Task {
+        defer { gate.release() }
+        if afterCommit {
+            gate.release()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while reader.rememberedDocument == nil && reader.isRemembering {
+                try #require(ContinuousClock.now < deadline)
+                await Task.yield()
+            }
+            try #require(reader.rememberedDocument == initial.document)
+            try #require(reader.filePositionStatus == .saving)
+        }
+        session.lock()
+        #expect(session.isLocked && reader.display.reading == nil && reader.localItems.isEmpty)
+        #expect(reader.rememberedDocument == nil && !reader.hasPendingWrites && !reader.isRemembering)
+        #expect(reader.filePositionStatus == .inactive && reader.display.focus == nil)
+        #expect(reader.recovery.state == .clear && reader.restoreWindow(session.id) == nil)
+        #expect(fixture.store.hasPendingWarnings == afterCommit)
+        try await session.unlock()
+        #expect(throws: ReadingError.stale) { try session.validate(grant) }
+    }
+    // Enqueue a second pause behind registration before the main actor can
+    // release it. The progress worker cannot even write its own marker yet.
+    if afterCommit { await fixture.store.holdProgress(gate) }
+    try await interrupt.value
+    await pending.task.value
+    try #require(await fixture.store.finishWarnings())
+    #expect(reader.display.reading == nil && reader.problem == nil && !reader.hasPendingWrites)
+    #expect(reader.rememberedDocument == nil && reader.localItems.isEmpty)
+    let cold = LibraryStore(root: fixture.store.root, scope: .protected)
+    let documents = try await cold.localItems(permit: session.permit()).map(\.id)
+    let destination = try await session.destination(in: cold)
+    await reader.recovery.check()
+    if afterCommit {
+        try #require(documents == [initial.document] && destination == .local(initial.document))
+        guard case .interrupted(let id) = reader.recovery.state else {
+            Issue.record("Missing interrupted-save warning after unlock")
+            return
+        }
+        #expect(try await cold.recover(permit: session.permit()).interrupted == 1)
+        await reader.recovery.acknowledge(id)
+        try await #require(reader.restoreWindow(session.id)).value
+    } else {
+        try #require(documents.isEmpty && destination == nil && reader.recovery.state == .clear)
+        reader.checkFocus { true }
+        await reader.openFile(fixture.file).value
+        try await #require(reader.remember()).value
+    }
+    reader.retryWrite()
+    try #require(await reader.finishWrites())
+    #expect(reader.recovery.state == .clear && reader.display.reading?.anchor == initial.anchor)
+    #expect(try await session.interruptions(in: cold) == nil)
+    let document = try #require(reader.rememberedDocument)
+    #expect(try await fixture.savedAnchor(document) == initial.anchor)
+    #expect(try await fixture.savedAnchor(document, restoring: true) == initial.anchor)
+}
+
+@Test(.readerFixture) @MainActor
+func lockingAfterRegistrationCommitsButBeforeAttachmentWarnsAboutStagedEdits() async throws {
+    let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)
+    defer { fixture.close() }
+    let initial = try await fixture.open()
+    let pending = try await fixture.stage()
+    fixture.gate.release()
+    try await fixture.gate.wait(afterCommit: true)
+    try #require(fixture.reader.isRemembering && fixture.reader.rememberedDocument == nil)
+    fixture.session.lock()
+    #expect(fixture.store.hasPendingWarnings)
+    fixture.gate.release()
+    await pending.task.value
+    try #require(await fixture.store.finishWarnings())
+    try await fixture.session.unlock()
+    let cold = LibraryStore(root: fixture.store.root, scope: .protected)
+    #expect(try await cold.recover(permit: fixture.session.permit()).interrupted == 1)
+    #expect(try await fixture.savedAnchor(initial.document) == initial.anchor)
+    #expect(try await fixture.savedAnchor(initial.document, restoring: true) == initial.anchor)
+}
