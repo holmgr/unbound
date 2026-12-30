@@ -321,10 +321,11 @@ public final class WindowSession {
 
     @discardableResult
     public func cancelOpen() -> Bool {
-        // Ask a pending file resume to roll back at its final check. The
-        // window must still wait for an already committed view to publish.
+        // The writer's final check decides whether cancellation won. Keep
+        // the installing ticket so an already committed view can publish.
         guard !committingRevision || isClosed || isLocked else {
             fileResume?.cancel()
+            stopPending?()
             return false
         }
         pendingOpen = nil
@@ -492,6 +493,8 @@ public final class WindowSession {
             var committed = true
             var renewedAccess: UUID?
             if let change = request.localChange {
+                stopPending = change.cancellation.cancel
+                defer { stopPending = nil }
                 renewedAccess = try await access.store.acceptFile(change, request: request, edit: edit)
             } else {
                 guard let fileResume else { throw ReadingError.stale }

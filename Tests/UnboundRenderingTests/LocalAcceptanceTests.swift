@@ -1,0 +1,135 @@
+import CryptoKit
+import Foundation
+import Testing
+import UnboundFixtures
+import os
+
+@testable import UnboundCore
+@testable import UnboundRendering
+
+@MainActor private final class AcceptanceOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+@MainActor private final class AcceptanceFixture {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let file: URL
+    let owner = AcceptanceOwner()
+    let store: LibraryStore
+    let reader: ReaderWindow
+    let original: ReadingSnapshot
+    let window: UUID
+    let initial: StoredFile
+    var fresh: LibraryStore { LibraryStore(root: store.root, scope: store.scope) }
+
+    init(_ scope: Protection, checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in })
+        async throws
+    {
+        file = directory.appending(component: "Gauge.pdf")
+        store = LibraryStore(
+            root: directory.appending(component: "Library"), scope: scope, now: { Date() },
+            checkpoint: checkpoint)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try ReferenceManual.pdf(.original).write(to: file)
+        let session = WindowSession(scope: scope, authenticator: owner)
+        if scope == .protected { try await session.unlock() }
+        window = session.id
+        reader = ReaderWindow(session: session, store: store)
+        reader.checkFocus { true }
+        await reader.openFile(file).value
+        try await reader.display.go(to: 1)
+        try await #require(reader.remember()).value
+        try #require(await reader.finishWrites())
+        original = try #require(reader.display.reading)
+        initial = try await store.localFile(original.document, permit: session.permit())
+    }
+
+    func close() {
+        if !reader.session.isClosed { reader.close() }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func restore(in library: LibraryStore) async throws -> ReaderWindow {
+        let session = WindowSession(scope: store.scope, id: window, authenticator: owner)
+        if store.scope == .protected { try await session.unlock() }
+        let next = ReaderWindow(session: session, store: library)
+        next.checkFocus { true }
+        try await #require(next.restoreWindow(window)).value
+        return next
+    }
+
+    func activeQuestion() async throws -> SourcePosition {
+        try ReferenceManual.pdf(.duplicated).write(to: file)
+        try await #require(reader.changes.check()).value
+        try await #require(reader.acceptChange()).value
+        guard case .choose(.ambiguous(let points)) = reader.changes.notice else {
+            throw ReadingError.invalidPosition
+        }
+        return try #require(points.last)
+    }
+}
+
+@Test(
+    .readerFixture, arguments: [Protection.ordinary, .protected],
+    [(cold: false, committed: false), (true, false), (false, true), (true, true)])
+@MainActor private func cancellingAFileChoiceRespectsTheCommit(
+    scope: Protection, timing: (cold: Bool, committed: Bool)
+) async throws {
+    let paused = OSAllocatedUnfairLock(initialState: false)
+    let release = DispatchSemaphore(value: 0)
+    let stop: StorageCheckpoint = timing.committed ? .committedActivation : .willCommitActivation
+    let fixture = try await AcceptanceFixture(scope) { step in
+        guard step == stop else { return }
+        paused.withLock { $0 = true }
+        #expect(release.wait(timeout: .now() + 6) == .success)
+    }
+    defer { fixture.close() }
+    let reader: ReaderWindow
+    let point: SourcePosition
+    if timing.cold {
+        fixture.reader.close()
+        try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+        reader = try await fixture.restore(in: fixture.store)
+        try await #require(reader.acceptSavedChange()).value
+        guard case .choose(.ambiguous(let points)) = reader.savedChange else {
+            throw ReadingError.invalidPosition
+        }
+        point = try #require(points.last)
+    } else {
+        reader = fixture.reader
+        point = try await fixture.activeQuestion()
+    }
+    defer { if !reader.session.isClosed { reader.close() } }
+    let work = try #require(
+        timing.cold ? reader.acceptSavedChange(.match(point)) : reader.acceptChange(.match(point)))
+    defer { release.signal() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !paused.withLock({ $0 }) {
+        try #require(ContinuousClock.now < deadline)
+        await Task.yield()
+    }
+    try #require(reader.isOpening)
+    reader.cancelOpen()
+    release.signal()
+    await work.value
+    #expect(!reader.isOpening && reader.problem == nil)
+
+    let old = fixture.original
+    let stored = try await fixture.fresh.localFile(old.document, permit: reader.session.permit())
+    #expect((stored.access != fixture.initial.access) == timing.committed)
+    #expect((stored.current != old.revision) == timing.committed)
+    let expected = timing.committed ? point : old.anchor
+    #expect(stored.history.windows[fixture.window]?.passage.position == expected)
+    #expect(stored.history.focused[stored.current]?.passage.position == expected)
+    #expect(reader.display.reading?.anchor == (timing.cold && !timing.committed ? nil : expected))
+    reader.close()
+    let restored = try await fixture.restore(in: fixture.fresh)
+    defer { restored.close() }
+    if timing.committed {
+        #expect(restored.display.reading?.anchor == point && restored.savedChange == nil)
+    } else {
+        #expect(restored.display.reading == nil && restored.savedChange == .available)
+    }
+}

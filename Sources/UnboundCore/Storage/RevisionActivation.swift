@@ -1,4 +1,17 @@
 import Foundation
+import os
+
+/// One writer and its window share a cancellation signal. It has no effect
+/// after the final check, when the window must wait for the commit result.
+struct ActivationCancellation: Sendable {
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    func cancel() { cancelled.withLock { $0 = true } }
+
+    func check() throws {
+        if cancelled.withLock({ $0 }) { throw CancellationError() }
+    }
+}
 
 public enum RevisionResolution: Sendable {
     case automatic, beginning, previousPosition, samePage

@@ -30,6 +30,7 @@ public struct LocalReplacement: Identifiable, Sendable {
 struct LocalChange: Sendable {
     let offer: LocalReplacement
     let previous: ReadingRecord
+    let cancellation = ActivationCancellation()
 }
 
 extension WindowSession {
