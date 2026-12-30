@@ -45,8 +45,9 @@ public final class ReaderWindow: ReadingSurface {
         problem == .progress || problem == .bookmark || problem == .linkSettings
     }
     public var canRetry: Bool {
-        !withholdingReview && libraryID == nil && savedOnline == nil && (retrySource != nil || blockedOnSave)
+        !withholdingReview && !recoveryCovered && savedOnline == nil && (retrySource != nil || blockedOnSave)
     }
+    private var recoveryCovered: Bool { libraryID != nil || linkDraft != nil }
     public var bookmarkDestinationForgotten: Bool { problem == .bookmark && retrySource == nil }
 
     private let preferences: ReaderPreferences
@@ -97,6 +98,7 @@ public final class ReaderWindow: ReadingSurface {
             (try? session.permit()) != nil
         else { return }
         finder.dismiss()
+        reportedProblem?.id = UUID()
         libraryID = UUID()
     }
 
@@ -284,6 +286,8 @@ public final class ReaderWindow: ReadingSurface {
     public func enterLink(_ text: String = "") -> LinkDraft? {
         guard canEnterLink, let draft = try? LinkDraft(in: session, text: text) else { return nil }
         finder.dismiss()
+        // Keep the explanation for Cancel, but retire the buttons underneath the editor.
+        reportedProblem?.id = UUID()
         linkDraft = draft
         return draft
     }
@@ -1240,7 +1244,7 @@ public final class ReaderWindow: ReadingSurface {
     /// Capture the decision when the control is built. Even the same failure
     /// on the same document can be a new request for publisher access.
     public var recoveryActions: RecoveryActions {
-        let grant = problem == nil ? nil : session.presentationPermit
+        let grant = recoveryCovered || problem == nil ? nil : session.presentationPermit
         return RecoveryActions(owner: self, id: reportedProblem?.id, grant: grant)
     }
 
@@ -1251,7 +1255,7 @@ public final class ReaderWindow: ReadingSurface {
 
         public var current: ReaderWindow? {
             guard let owner, let grant, owner.reportedProblem?.id == id,
-                owner.problem != nil, owner.savedChange == nil, owner.libraryID == nil,
+                owner.problem != nil, owner.savedChange == nil, !owner.recoveryCovered,
                 (try? owner.session.validate(grant)) != nil
             else { return nil }
             return owner
