@@ -93,14 +93,17 @@ extension LibraryStore {
             let matches = try match.revisions(in: record, current: current)
             let ids = matches.map(\.id)
             let views: [DisplayMatch]
+            let incoming: DetachedIdentity?
             switch match {
             case .validator:
+                incoming = nil
                 if let prior = attempt.conditionalDisplay, current.body?.id == prior.body {
                     views = prior.matches
                 } else {
                     views = []
                 }
-            case .bytes:
+            case .bytes(_, let digest, let count):
+                incoming = DetachedIdentity(digest: digest, byteCount: count)
                 if !ids.isEmpty {
                     views = attempt.matchingViews(of: ids)
                 } else if let displayed {
@@ -113,7 +116,7 @@ extension LibraryStore {
             }
             let withdrawal = try record.withdraw(
                 ids, verified: verified, generation: attempt.id, scope: scope,
-                displayed: Set(views.compactMap(\.currentRevision)))
+                displayed: Set(views.compactMap(\.currentRevision)), incoming: incoming)
             orphans = withdrawal.bodies
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }
@@ -133,13 +136,18 @@ extension LibraryStore {
 
 extension StoredDocument {
     mutating func withdraw(
-        _ ids: [UUID], verified: Date, generation: UUID, scope: Protection, displayed: Set<UUID> = []
+        _ ids: [UUID], verified: Date, generation: UUID, scope: Protection, displayed: Set<UUID> = [],
+        incoming: DetachedIdentity? = nil
     ) throws -> (bodies: Set<UUID>, displayed: [UUID]?) {
         // Content equality can suppress a duplicate offer across addresses or
         // validators. It cannot extend the authority of the withdrawal. Derive
         // these matches from the same receipts during journal replay.
         let denied = Set(ids)
-        let identities = Set(try ids.compactMap { try revision($0).storedIdentity })
+        var identities = Set(try ids.compactMap { try revision($0).storedIdentity })
+        // A redirect may have no receipt at all. The incoming bytes still
+        // establish equality with an independently permitted edition. Keep
+        // only its ID, never the incoming fingerprint.
+        if ids.isEmpty, let incoming { identities.insert(incoming) }
         let independent = revisions.compactMap { id, revision -> UUID? in
             guard !denied.contains(id), let identity = revision.storedIdentity,
                 identities.contains(identity)
@@ -168,7 +176,8 @@ extension StoredDocument {
         }
         if let matched = ids.first { publisher = matched }
         onlineChange = ids.first == defaultRevision ? nil : verified
-        onlineMatches = ids.isEmpty && live.isEmpty ? nil : ids + independent + live
+        let matches = ids + independent + live
+        onlineMatches = matches.isEmpty ? nil : matches
         onlineGeneration = generation
         deferred = nil
         refreshID = nil
