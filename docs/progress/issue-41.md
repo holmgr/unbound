@@ -294,3 +294,21 @@ No publication or protection change. Hosted results remain pending. With authori
 ### 30 December 2026 · M4 · Owner decision
 
 After reviewing `4229100`, the owner accepted that startup, profile isolation, icon and archive failures can reach main and authorized the transition PR. The [local checks](../../TESTING.md#requested-native-coverage) supersede the issue 4 label-review condition. Track 20 ordinary runs after cutover. Both required checks stay in place for this PR pending separate authorization to change protection and merge. Verify Standard on the current merge SHA and confirm that missing App blocks merge.
+
+## 30 December 2026 · M4 post-cutover readback
+
+At 10:02 UTC the repository showed [PR #112](https://github.com/holmgr/unbound/pull/112) merged with one passed check. Main was `c888fc7`. The pull request inventory had no open PR and no ordinary PR after the change. The 20-run monitoring sample therefore has no observations yet. Do not count the transition, previous PRs or local runs. The first ordinary run still needs confirmation that pending Standard blocks merge.
+
+The protection readback required only Standard suite from GitHub Actions (app 15368), with strict updates, enforcement for administrators and zero required approvals. Both workflow files matched main. The PR workflow runs Standard and the six-lane workflow is manual. I updated the pending wording in the tracker and testing guide. No check, workflow, branch rule or GitHub setting changed. Neither this readback nor the transition PR establishes a hosted pass for the release candidate.
+
+The 24 local controls for selection, full lane accounting, native inventory and launch passed on the integration tree with `9adf1fd` as its code revision. Markdown references and four link-checker tests passed alongside the documentation.
+
+```sh
+gh api repos/holmgr/unbound/branches/main/protection --jq '{checks:.required_status_checks.checks, strict:.required_status_checks.strict, enforceAdmins:.enforce_admins.enabled, requiredReviews:.required_pull_request_reviews.required_approving_review_count}'
+git diff c888fc7 -- .github/workflows
+python3 scripts/check-markdown.py
+for check in standard nightly window_tests launch markdown
+do
+    python3 "Tests/Checks/$check.py" || exit 1
+done
+```
