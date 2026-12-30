@@ -33,7 +33,11 @@ public final class ReaderWindow: ReadingSurface {
         set { openingPublisher = newValue }
     }
     public private(set) var isOpening = false
-    public var showsDropTarget = false
+    private var dropTargeted = false
+    public var showsDropTarget: Bool {
+        get { dropTargeted && session.canPresentMetadata }
+        set { dropTargeted = newValue && session.canPresentMetadata }
+    }
     private struct ReportedProblem {
         var id = UUID()
         let problem: ReaderProblem
@@ -76,7 +80,7 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var removedDestination = false
 
     public var canPresentFilePanel: Bool {
-        guard bookmarks.id == nil, versions.previousID == nil, (try? session.permit()) != nil else {
+        guard session.canPresentMetadata, bookmarks.id == nil, versions.previousID == nil else {
             return false
         }
         return session.scope == .ordinary || display.isFocused()
@@ -208,15 +212,15 @@ public final class ReaderWindow: ReadingSurface {
     @ObservationIgnored private var provider: Progress?
 
     public var canReceiveDrop: Bool {
-        bookmarks.id == nil && versions.previousID == nil && linkDraft == nil && libraryID == nil
-            && savedChange == nil
-            && removal.prompt == nil
-            && !confirmRemember && !pages.isPresented && !session.isLocked && !session.isClosed
+        session.canPresentMetadata && bookmarks.id == nil && versions.previousID == nil
+            && linkDraft == nil && libraryID == nil && savedChange == nil && removal.prompt == nil
+            && !confirmRemember && !pages.isPresented
     }
 
     public func acceptFileDrop(_ providers: [NSItemProvider]) -> Bool {
         showsDropTarget = false
-        guard canReceiveDrop, let grant = try? session.permit() else { return false }
+        // A drop can arrive after the deadline, before the idle alarm or a redraw.
+        guard let grant = try? session.permit(), canReceiveDrop else { return false }
         guard providers.count == 1, let item = providers.first,
             item.hasItemConformingToTypeIdentifier(UTType.url.identifier)
         else {
@@ -236,7 +240,7 @@ public final class ReaderWindow: ReadingSurface {
     /// on the clipboard never becomes permission to open a local document.
     @discardableResult
     public func pasteLink(_ providers: [NSItemProvider]) -> Bool {
-        guard display.reading == nil, canEnterLink, let grant = try? session.permit() else { return false }
+        guard display.reading == nil, allowsLinkEntry, let grant = try? session.permit() else { return false }
         guard providers.count == 1, let item = providers.first,
             !item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
             item.hasItemConformingToTypeIdentifier(UTType.url.identifier)
@@ -292,17 +296,19 @@ public final class ReaderWindow: ReadingSurface {
         open(.file(file))
     }
 
-    public var canEnterLink: Bool {
+    public var canEnterLink: Bool { session.canPresentMetadata && allowsLinkEntry }
+
+    private var allowsLinkEntry: Bool {
         client != nil && linkDraft == nil && versions.previousID == nil && bookmarks.id == nil
             && !bookmarks.hasPendingWrites && !isOpening && !isRemembering
             && !confirmRemember
             && libraryID == nil && savedChange == nil && removal.prompt == nil && !pages.isPresented
-            && (try? session.permit()) != nil
     }
 
     @discardableResult
     public func enterLink(_ text: String = "") -> LinkDraft? {
-        guard canEnterLink, let draft = try? LinkDraft(in: session, text: text) else { return nil }
+        // LinkDraft acquires the command's permit even if the idle alarm is late.
+        guard allowsLinkEntry, let draft = try? LinkDraft(in: session, text: text) else { return nil }
         finder.dismiss()
         // Keep the explanation for Cancel, but retire the buttons underneath the editor.
         reportedProblem?.id = UUID()
