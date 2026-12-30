@@ -130,7 +130,7 @@ extension LibraryStore {
                     checkDate: record.onlineChange ?? publisher.response.policy.verifiedAt,
                     pinned: record.pinned, schedule: record.updates,
                     savedUpdate: try record.canOfferUpdate(from: current.id),
-                    onlineUpdate: record.onlineChange != nil,
+                    onlineUpdate: record.hasOnlineUpdate(for: current.id),
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
                     downloadLifetime: changes.downloadLifetime(for: id),

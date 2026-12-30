@@ -16,12 +16,23 @@ func withdrawingADifferentRepublishedPDFPreservesTheUpdateChoice(scope: Protecti
     try await compareRepublished(scope, status: status, same: false)
 }
 
-@MainActor private func compareRepublished(_ scope: Protection, status: Int, same: Bool) async throws {
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], [200, 304]) @MainActor
+func aLibraryBadgeDescribesTheDefaultWithoutPreventingOnlineRecovery(scope: Protection, status: Int)
+    async throws
+{
+    try await compareRepublished(scope, status: status, same: true, mustValidate: true)
+    try await compareRepublished(scope, status: status, same: false, mustValidate: true)
+}
+
+@MainActor private func compareRepublished(
+    _ scope: Protection, status: Int, same: Bool, mustValidate: Bool = false
+) async throws {
     let aBytes = ReferenceManual.pdf(.original)
     let freshBytes = same ? aBytes : ReferenceManual.pdf(.inserted)
     let restricted: LocalPublisher.Reply = .init(304, headers: ["Cache-Control": "no-store"])
     let renewed: LocalPublisher.Reply = .init(
-        200, headers: ["Cache-Control": "public", "ETag": "\"renewed\""], body: freshBytes)
+        200, headers: ["Cache-Control": mustValidate ? "no-cache" : "public", "ETag": "\"renewed\""],
+        body: freshBytes)
     let body: LocalPublisher.Reply = .init(200, headers: ["Cache-Control": "no-store"], body: freshBytes)
     let fixture = try await SavedReader(
         [restricted, renewed, status == 304 ? restricted : body, body], scope: scope, policy: "public")
@@ -55,6 +66,31 @@ func withdrawingADifferentRepublishedPDFPreservesTheUpdateChoice(scope: Protecti
     let choice = try #require(peer.savedUpdate)
     try #require(peer.display.reading == nil && choice.id != a.revision)
     try await #require(peer.acceptSavedUpdate(choice)).value
+    if mustValidate {
+        // The peer has no PDF. It must still be able to request an online
+        // opening even if the currently displayed PDF has no new edition.
+        try #require(peer.display.reading == nil && peer.savedUpdate == nil)
+        let recovery = try #require(peer.savedOnline)
+        try await #require(first.link.inspect()).value
+        let live = try #require(first.link.item)
+        try #require(live.reuse == .onlineOnly && live.defaultRevision == a.revision)
+        try #require(live.publisher == choice.id && live.hasOnlineUpdate == !same)
+        try #require(first.display.reading?.anchor == a.anchor && first.versions.update == nil)
+        let cold = LibraryStore(root: fixture.root, scope: scope)
+        for catalog in [store, cold] {
+            let row = try #require(try await catalog.linkedItems(permit: first.session.permit()).first)
+            try #require(row.revision == a.revision && !row.hasDownloads && !row.hasUpdate)
+            #expect(row.hasOnlineUpdate == !same)
+        }
+        try #require(
+            fixture.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", nil, "\"renewed\""])
+        try await #require(peer.acceptOnline(recovery)).value
+        let opened = try #require(peer.display.reading)
+        #expect(opened.origin == .onlineOnly && opened.document != a.document)
+        #expect(try peer.session.originalBytes(for: opened.revision) == freshBytes)
+        #expect(first.display.reading?.anchor == a.anchor && fixture.server.requests.count == 5)
+        return
+    }
     if peer.display.reading == nil {
         let start = try #require(peer.savedUpdate)
         try await #require(peer.acceptSavedUpdate(start, resolution: .beginning)).value
