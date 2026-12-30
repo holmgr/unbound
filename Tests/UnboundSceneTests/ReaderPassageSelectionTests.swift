@@ -6,7 +6,7 @@ import UnboundFixtures
 @testable import UnboundRendering
 @testable import UnboundViews
 
-private enum PassageInput: CaseIterable { case range, ranges, native, revealExisting }
+private enum PassageInput: CaseIterable { case range, ranges, native, revealExisting, reflow }
 
 @Test(.hostedScene, arguments: [Protection.ordinary, .protected], PassageInput.allCases) @MainActor
 private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, input: PassageInput)
@@ -43,11 +43,11 @@ private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, in
         let text = surface.text
         let range = (text.string as NSString).range(of: phrase)
         try #require(range.location != NSNotFound)
-        func inView() -> Bool {
+        func inView(_ range: NSRange) -> Bool {
             let frame = text.accessibilityFrame(for: range)
             return host.window.convertToScreen(text.convert(text.visibleRect, to: nil)).intersects(frame)
         }
-        try #require(inView() == visible)
+        try #require(inView(range) == visible)
         switch input {
         case .range: text.setAccessibilitySelectedTextRange(range)
         case .ranges: text.setAccessibilitySelectedTextRanges([NSValue(range: range)])
@@ -63,14 +63,38 @@ private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, in
             // Scrolling away and asking to reveal the range again are ordered
             // viewport changes. Neither creates a second selection.
             text.scrollToBeginningOfDocument(nil)
-            try #require(!inView() && display.reading?.anchor == surface.visiblePosition)
+            try #require(!inView(range) && display.reading?.anchor == surface.visiblePosition)
             #expect(display.reading?.anchor.page == 0 && display.focus?.id == focus.id)
             text.setAccessibilitySelectedTextRange(range)
             #expect(display.focus?.id == focus.id)
+        case .reflow:
+            text.setAccessibilitySelectedTextRange(range)
+            try #require(inView(range) && display.reading?.anchor == target)
+            // This also catches a temporary move followed by a silent return.
+            let focus = try #require(display.reviewFocus)
+            let line = try #require(surface.visiblePosition)
+            let flow = try session.read(#require(display.slice))
+            let first = NSRange(location: try #require(flow.offset(for: line)), length: 1)
+            try #require(inView(first))
+
+            // Submit both changes before SwiftUI can redraw at the old width.
+            var style = try #require(display.reading?.style)
+            style.pointSize += 3
+            try reader.setStyle(style)
+            let size = NSSize(width: 600, height: 480)
+            host.window.setContentSize(size)
+            try await host.settle {
+                guard let storage = text.textStorage, storage.length > range.location,
+                    let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+                else { return false }
+                return surface.frame.size == size && font.pointSize == CGFloat(style.pointSize)
+            }
+            #expect(inView(first) && inView(range))
+            #expect(host.window.firstResponder === text && display.reviewFocus == focus)
         }
         let selected = text.accessibilitySelectedText() == phrase && text.selectedRange() == range
         try #require(selected && surface.selectionStart == target && display.focus?.position == target)
-        if input == .range || input == .revealExisting { #expect(inView()) }
+        if input == .range || input == .revealExisting { #expect(inView(range)) }
         // An immediate mode switch must see the selection before another redraw.
         #expect(display.reading?.anchor == target)
         #expect(try session.perform(.read).anchor == target)
@@ -78,6 +102,7 @@ private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, in
         try await host.settle { host.child(OriginalReader.self)?.pageIndex != nil }
         #expect(host.child(OriginalReader.self)?.pageIndex == target.page)
         #expect(display.reading?.anchor == target && reader.problem == nil)
+        #expect(try session.perform(.read).anchor == target)
         let withheld = text.accessibilitySelectedText() == nil && text.accessibilityString(for: range) == nil
         #expect(withheld)
     }

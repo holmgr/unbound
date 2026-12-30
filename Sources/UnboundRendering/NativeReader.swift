@@ -174,6 +174,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         }
         if let viewport, flow.offset(for: viewport.position) != nil {
             try reveal(viewport.position, distanceFromTop: viewport.y)
+            // A resize can sample this line before TextKit lays out the new clip.
+            // Until then, the insertion point lookup can return the document end.
+            text.layoutSubtreeIfNeeded()
         }
     }
 
