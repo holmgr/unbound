@@ -27,8 +27,13 @@ public final class ReadingPresentation: ReadingSurface {
                 return
             }
             session.fileResume?.invalidate()
-            if reading.anchor != prior.anchor, let navigationInput {
-                progress.note(navigationInput.intent, order: navigationInput.order ?? registrationOrder)
+            if let navigationInput, reading.anchor != prior.anchor || reading.mode != prior.mode {
+                // Inspecting a graphic at the same passage changes only the
+                // preferred mode. It must not promote the passage again.
+                let intent =
+                    reading.anchor == prior.anchor && navigationInput.intent == .focusedNavigation
+                    ? ProgressIntent.focusedPreferences : navigationInput.intent
+                progress.note(intent, order: navigationInput.order ?? registrationOrder)
             } else {
                 let intent: ProgressIntent =
                     reading.anchor == prior.anchor ? .focusedPreferences : .focusedNavigation

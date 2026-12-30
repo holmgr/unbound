@@ -120,3 +120,48 @@ private func delayedNavigationKeepsSubmissionFocusAndYieldsToLaterPeerInput(
     case .laterPeer, .laterPeerThenReturn: #expect(preferred.anchor == later)
     }
 }
+
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+func inspectingAGraphicAtTheSameAnchorUsesSubmissionFocusWithoutAdvancingNavigation(
+    focused: Bool, returning: Bool
+) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: space.root.appending(component: "library"), scope: .ordinary)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.openFile(file, using: files)
+    try await display.presentCurrent()
+    try await display.go(to: 2)
+    if returning { try await display.inspectOriginal(on: 2, from: #require(display.focus)) }
+    let initial = try owner.perform(.read)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try display.progress.begin(in: store)
+    let before = try await store.localFile(document, permit: owner.permit())
+    let preferred = try #require(before.history.focused[initial.revision])
+    let start = try #require(display.focus)
+    display.isFocused = { focused }
+    SourcePDF.workQueue.suspend()
+    let change = Task {
+        defer { SourcePDF.workQueue.resume() }
+        display.isFocused = { !focused }
+    }
+    if returning {
+        try await display.setMode(.reader)
+    } else {
+        try await display.inspectOriginal(on: 2, from: start)
+    }
+    await change.value
+    let mode: ReadingMode = returning ? .reader : .original
+    try #require(display.reading?.anchor == initial.anchor && display.reading?.mode == mode)
+    try #require(await display.progress.flush() == .saved)
+    let saved = try await store.localFile(document, permit: owner.permit())
+    let latest = try #require(saved.history.focused[initial.revision])
+    #expect(saved.history.windows[owner.id]?.mode == mode)
+    #expect(latest.mode == (focused ? mode : initial.mode))
+    #expect(latest.order.focusedOrder == preferred.order.focusedOrder)
+}
