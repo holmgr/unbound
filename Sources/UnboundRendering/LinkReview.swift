@@ -109,6 +109,19 @@ public final class LinkReview: ReadingSurface {
         return decision.match
     }
 
+    // A cached inspection can present several questions, even on one visit.
+    // A pending Original turn can hide a question without retiring the visit.
+    fileprivate struct Presentation: Hashable {
+        let inspection: UUID
+        let id: UUID
+        let answering: Bool
+    }
+
+    private var presentationID = UUID()
+    fileprivate func presentation(for choice: RevisionChoice) -> Presentation {
+        Presentation(inspection: choice.inspection, id: presentationID, answering: match != nil)
+    }
+
     func request(_ choice: RevisionChoice, resolution: RevisionResolution) -> ReaderRequest? {
         guard previousID == nil, choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
             let position = display.reading?.anchor, let focus = display.reviewFocus,
@@ -120,6 +133,8 @@ public final class LinkReview: ReadingSurface {
         case (.match(let point), .missing(let section)) where section == point: break
         default: return nil
         }
+        // Cancellation can bring the same choices back before the next redraw.
+        presentationID = UUID()
         problem = nil
         return .revision(choice, resolution, position, focus)
     }
@@ -136,6 +151,7 @@ public final class LinkReview: ReadingSurface {
     func choose(
         _ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: ReviewFocus
     ) {
+        presentationID = UUID()
         decision = (choice.id, focus, position, match)
         if choice.action == .rollback { review = (UUID(), focus, position, choice.id) }
     }
@@ -226,5 +242,47 @@ public final class LinkReview: ReadingSurface {
         saving?.cancel()
         saving = nil
         problem = nil
+    }
+}
+
+extension ReaderWindow {
+    public func linkUpdateActions(for choice: RevisionChoice) -> LinkUpdateActions {
+        let grant = isOpening || problem != nil ? nil : session.presentationPermit
+        return LinkUpdateActions(
+            owner: self, choice: choice, grant: grant, presentation: versions.presentation(for: choice))
+    }
+
+    @MainActor public struct LinkUpdateActions {
+        fileprivate weak var owner: ReaderWindow?
+        fileprivate let choice: RevisionChoice
+        fileprivate let grant: SessionPermit?
+        fileprivate let presentation: LinkReview.Presentation
+
+        public var decisionID: some Hashable { grant == nil ? nil : presentation }
+
+        private var current: ReaderWindow? {
+            guard let owner, let grant, owner.libraryID == nil, owner.linkDraft == nil,
+                owner.bookmarks.id == nil, owner.versions.previousID == nil, owner.savedChange == nil,
+                !owner.isRemembering, !owner.needsLinkRetry, let update = owner.versions.update
+            else { return nil }
+            let actions = owner.linkUpdateActions(for: update)
+            guard actions.grant === grant, actions.presentation == presentation else { return nil }
+            return owner
+        }
+
+        public func later() { current?.versions.later(choice) }
+        public func keepReading() { current?.versions.keepReading(choice) }
+
+        // View Update is a direct command to review the current passage again.
+        // A displayed button may submit only the answer it offered.
+        @discardableResult
+        public func accept(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+            guard let current else { return nil }
+            switch (current.versions.match, resolution) {
+            case (nil, .automatic), (.exact, .automatic), (.some, .beginning), (.some, .match):
+                return current.acceptUpdate(choice, resolution: resolution)
+            default: return nil
+            }
+        }
     }
 }
