@@ -1167,3 +1167,22 @@ do
     scripts/test-swift --skip-build --filter 'OriginalNavigationTests|NavigationOrderTests|WindowFindTests|delayedGoKeepsTheOriginalFocusAndYieldsToALaterPeerSelection|interruptedNextKeepsThePendingOriginalTurn|completedNextSupersedesThePendingOriginalTurn|readerClosingPreservesTheOrderOfTheAcceptedOriginalInput|rememberingDuringOriginalMapping' || exit 1
 done
 ```
+
+## 30 December 2026 · R4 incomplete and older passage records
+
+- The second finding at `94434d5` concerned omitted text. The isolated regressions failed seven assertions with a page over the character or line limit or with unmappable lines. `907839a` withholds automatic passage and section suggestions if the search is incomplete. Mapped candidates remain explicit choices. All 91 selected tests passed here.
+- The initial check used display warnings. Four controls then showed that a warning can describe a fully mapped page and a page with no usable positions can look empty. `31b0c2f` carries a transient indication of complete extraction, independent of the warning. No stored schema, limits, scoring or display messages changed. All 112 tests passed, including the automated corpus checks. A positive character count with no string takes the conservative path. PDFKit did not produce that combination in the fixtures. Manual scoring stays open.
+- `91eff67` reopens authenticated catalogs with older saved passages and bookmarks in both protection scopes. Ten combinations include safe relocation, unknown heading roles, ambiguous clipping and withdrawal of quotations while retaining coordinates. Keeping the newer fields in the implementation agent’s comparison fixtures exposed six automatic moves and twelve bookmark assertion failures. The intended older payloads passed all 100 selected tests.
+- Six scenarios, strict formatting and staged whitespace passed at each commit. Cross-window review and actual PDF comparisons remain separate checks.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SourcePDFTests|ReadingPageTests|Corpus|DocumentProofTests|WordScoreTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LegacyPassageTests|PassageContextTests|PassageTests|RevisionMappingTests|SavedActivationTests|SavedUpdateTests|RevisionActivationTests|RevisionChoiceTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|ReadingHistoryTests|CatalogMigrationTests|CatalogDatabaseTests|StoredRecordTests|RevalidationTests|PolicyRevocationTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|PassageCoverageTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in bookmarks local-restart linked-storage offline-version policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
