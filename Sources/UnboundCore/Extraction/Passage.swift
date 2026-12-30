@@ -257,6 +257,32 @@ extension ReadingPage {
     }
 }
 
+private struct HiddenLabel {
+    var mayContradict = false
+    var mayMatch = false
+
+    mutating func consider(
+        _ header: String, firstBlock: Bool, hasSection: Bool, saved: Passage.TextContext
+    ) {
+        // A suppressed first line might have been the immediate predecessor.
+        // Only a complete match rules out a lost contradiction.
+        if firstBlock, let before = saved.before {
+            if before != header || before.count == neighborLimit { mayContradict = true }
+            if Neighbor.before.excerpt(header) == before { mayMatch = true }
+        }
+        // It might also have supplied the section for subsequent paragraphs,
+        // up to the next visible heading. A label already hidden at capture
+        // cannot give another hidden copy priority over a visible one.
+        guard !hasSection else { return }
+        if let section = saved.section {
+            if section != header || section.count == sectionLimit { mayContradict = true }
+            if header.prefix(sectionLimit) == section { mayMatch = true }
+        } else if !firstBlock || saved.before == nil {
+            mayMatch = true
+        }
+    }
+}
+
 extension SourcePDF {
     /// Search only for literal text. Similar spelling or a nearby page number is never proof.
     public nonisolated func resolve(_ passage: Passage) async throws -> PassageMatch {
@@ -269,8 +295,7 @@ extension SourcePDF {
         var heading: SourcePosition?
         var matchingLabels = 0
         var textMayBeMissing = false
-        var hiddenPredecessorMayDiffer = false
-        var hiddenPredecessorMayMatch = false
+        var hiddenLabel = HiddenLabel()
         pages: for index in 0..<summary.pageCount {
             let page = try await readingPage(at: index)
             // Extraction can skip a whole page or individual lines with unusable bounds.
@@ -311,17 +336,9 @@ extension SourcePDF {
                     let agreement: Passage.TextContext.Agreement
                     if context.accepts(range, length: text.length) {
                         let other = try page.passage(at: position).context
-                        // A suppressed first line might have been the saved predecessor.
-                        // Only an untruncated match can rule out a lost contradiction.
-                        if i == 0, block.id.offset > 0, let header = page.runningHeader,
-                            let before = context.before
-                        {
-                            if before != header || before.count == neighborLimit {
-                                hiddenPredecessorMayDiffer = true
-                            }
-                            // A label hidden on this page and visible on another
-                            // must not give the visible copy a stronger match.
-                            if Neighbor.before.excerpt(header) == before { hiddenPredecessorMayMatch = true }
+                        if let header = page.runningHeader, page.blocks.first?.id.offset != 0 {
+                            hiddenLabel.consider(
+                                header, firstBlock: i == 0, hasSection: other?.section != nil, saved: context)
                         }
                         agreement = context.compare(
                             with: other, previous: page.blocks[..<i].last, next: page.blocks[(i + 1)...].first
@@ -344,13 +361,13 @@ extension SourcePDF {
         guard matches.contains(where: { $0.agreement != .unconfirmed }) else {
             return .missing(section: section)
         }
-        if complete, candidates.count == 1, !hiddenPredecessorMayDiffer, let first = matches.first,
+        if complete, candidates.count == 1, !hiddenLabel.mayContradict, let first = matches.first,
             context.quote.count >= 12
         {
             return .exact(first.position)
         }
         let contextual = matches.filter { $0.agreement == .contextual }
-        if complete, !hiddenPredecessorMayMatch, contextual.count == 1, let first = contextual.first,
+        if complete, !hiddenLabel.mayMatch, contextual.count == 1, let first = contextual.first,
             !matches.contains(where: { $0.agreement == .unconfirmed || $0.agreement == .restyled })
         {
             return .exact(first.position)

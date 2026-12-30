@@ -357,3 +357,69 @@ func hidingOneOfTwoMatchingLabelsCannotBreakATie(heading: Bool, reverse: Bool) a
     let last = SourcePosition(page: 2, offset: 12)
     #expect(try await update.resolve(saved) == .ambiguous([start, last]))
 }
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func aHeaderHiddenAtCaptureOrBeyondTheFirstLineCannotPickACopy(prelude: Bool, reverse: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let quote = "Record the pressure."
+    func page(_ text: String, top: Int, label: String = "North inlet") -> ProofPage {
+        var p = ProofPage()
+        p.line(label, y: top, size: 10, face: .heading)
+        if prelude { p.line("Open the gauge.", y: 700, size: 6) }
+        p.line(text, y: 660, size: 6)
+        p.line("Close the valve.", y: 610, size: 6)
+        return p
+    }
+    func source(_ pages: [ProofPage]) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let hidden = page(quote, top: 750)
+    let filler = page("Wait for the light.", top: 750)
+    let visible = page(quote, top: 740)
+    let first = SourcePosition(page: 0, offset: prelude ? 35 : 19)
+    let last = SourcePosition(page: 2, offset: first.offset)
+    let pages = reverse ? [visible, filler, hidden] : [hidden, filler, visible]
+    let update = source(pages)
+    for (original, section) in [(source([hidden, filler]), nil), (source([visible]), "North inlet")] {
+        let saved = try await original.readingPage(at: 0).passage(at: first)
+        try #require(saved.section == section && saved.quote == quote)
+        #expect(try await original.resolve(saved) == .exact(first))
+        #expect(try await update.resolve(saved) == .ambiguous([first, last]))
+    }
+    let north = try await source([visible]).readingPage(at: 0).passage(at: first)
+    let south = source([
+        page(quote, top: 750, label: "South inlet"),
+        page("Wait for the light.", top: 750, label: "South inlet"),
+    ])
+    #expect(try await south.resolve(north) == .ambiguous([first]))
+}
+
+@Test @MainActor
+func aVisibleHeadingEndsTheInfluenceOfAHiddenLabel() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    func page(_ label: String, _ text: String) -> ProofPage {
+        var p = ProofPage()
+        p.line(label, y: 750, size: 10, face: .heading)
+        p.line("Pump controls", y: 700, size: 10, face: .heading)
+        p.line("Open the gauge.", y: 650, size: 6)
+        p.line(text, y: 600, size: 6)
+        p.line("Close the valve.", y: 550, size: 6)
+        return p
+    }
+    let quote = "Record the pressure."
+    let original = SourcePDF(data: SyntheticPDF.render([page("North inlet", quote)]), permit: permit)
+    let selected = try await original.readingPage(at: 0)
+    let point = try #require(selected.blocks.first { $0.text == quote }?.id)
+    let saved = try selected.passage(at: point)
+    try #require(saved.section == "Pump controls")
+    let update = SourcePDF(
+        data: SyntheticPDF.render([page("South inlet", quote), page("South inlet", "Wait for the light.")]),
+        permit: permit)
+    let first = try await update.readingPage(at: 0)
+    try #require(first.suppressedLines == ["South inlet"] && first.blocks.first?.text == saved.section)
+    #expect(try await update.resolve(saved) == .exact(point))
+}
