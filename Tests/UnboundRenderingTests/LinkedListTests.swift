@@ -1209,8 +1209,10 @@ private func privateLibraryWithholdsManagementBeforeTheIdleAlarm(_ stage: Manage
 
     if stage == .removing {
         // The queued command still has to run its authorization check.
-        await manage.finish()
+        #expect(reader.hasPendingWrites)
+        try #require(await reader.finishWrites())
         try #require(protection.state == .locked())
+        #expect(!reader.hasPendingWrites)
     } else {
         #expect(!manage.back(token))
         if let question { #expect(!manage.cancel(question)) }

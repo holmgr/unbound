@@ -30,6 +30,7 @@ public final class LibraryManagement {
     public var problem: Problem? { id == nil ? nil : failure }
     public var isReviewing: Bool { reviewing && id != nil }
     public var isRemoving: Bool { removing && id != nil }
+    var hasPendingWrites: Bool { removing }
     public var entry: RememberedLink? {
         guard id != nil, let document = panel?.document else { return nil }
         return library.linkedItems.first { $0.id == document }
