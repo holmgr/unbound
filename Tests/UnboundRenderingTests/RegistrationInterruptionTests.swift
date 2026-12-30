@@ -434,6 +434,48 @@ func scrollingToTheSliceEdgeOnlyRequestsMorePagesWhileAuthorized(expire: Bool) a
     }
 }
 
+@Test(.readerFixture, arguments: [false, true], [false, true]) @MainActor
+func originalMappingIsNotQueuedAfterAccessEndsAtTheFocusSample(selecting: Bool, expiry: Bool)
+    async throws
+{
+    let fixture = try RegistrationFixture(.protected)
+    defer { fixture.close() }
+    let display = fixture.reader.display
+    let clock = FixtureWindowClock()
+    let binding = WindowProtection(session: fixture.session, clock: clock, visible: { true }, cover: {})
+    let controller = try #require(binding)
+    await controller.unlock()?.value
+    let initial = try await fixture.open()
+    try await display.setMode(.original)
+    let focus = try #require(display.focus)
+    let adjacent = try #require(try await fixture.session.find("upward arrow")).position
+    try #require(adjacent.page != initial.anchor.page)
+    fixture.reader.checkFocus {
+        if expiry {
+            clock.advance(.seconds(300), deliver: false)
+        } else {
+            controller.lock()
+        }
+        return true
+    }
+    if selecting {
+        do {
+            try display.selectInOriginal(adjacent, from: focus) { _ in Issue.record("Retired selection") }
+        } catch ReadingError.locked {
+        } catch ReadingError.stale {}
+    } else {
+        display.observeOriginalPage(adjacent, from: focus) { Issue.record("Retired page turn") }
+    }
+    // Sample before yielding to the mapping worker or delivering the idle alarm.
+    let queued = display.hasPendingOriginalPosition
+    #expect(!queued)
+    #expect(display.reading == nil && display.focus == nil && display.visiblePage == nil)
+    #expect(throws: ReadingError.locked) { try fixture.session.perform(.read) }
+    await controller.unlock()?.value
+    try #require(controller.state == .unlocked)
+    #expect(display.focus == nil && display.visiblePage == nil && !display.hasPendingOriginalPosition)
+}
+
 private enum RegistrationExpiry: CaseIterable { case beforeCommit, afterCommit, afterCommitWithoutEdits }
 
 @Test(.readerFixture, arguments: RegistrationExpiry.allCases) @MainActor

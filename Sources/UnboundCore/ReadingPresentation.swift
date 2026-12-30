@@ -326,6 +326,13 @@ extension ReadingPresentation {
         return try acceptSelection(next)
     }
 
+    // The window can lock while sampling focus. Recheck the submitting
+    // surface before installing a pending selection or page turn.
+    private func captureOriginalInput(from origin: ReadingFocus) -> NavigationInput? {
+        let input = captureNavigationInput()
+        return focus?.id == origin.id ? input : nil
+    }
+
     /// Accept a selection on the current page immediately. Otherwise keep
     /// PDFKit in place until the selected page has an exact Reader mapping.
     package func selectInOriginal(
@@ -338,11 +345,12 @@ extension ReadingPresentation {
         try validate(session.perform(.copy), from: origin)
         defer { realignDuringRemoval(from: origin) }
         let ticket = try session.beginOriginalSelection()
+        guard let input = captureOriginalInput(from: origin) else { throw ReadingError.stale }
         // Replace the mapping work but keep the last reported page as a
         // fallback in case the selected text is absent from Reader.
         pendingOriginalPosition?.cancel()
         originalSelectionPage = position.page
-        navigationInput = captureNavigationInput()
+        navigationInput = input
         pendingOriginalPosition = Task { [weak self] in
             guard let self, !Task.isCancelled else { return nil }
             defer {
@@ -377,8 +385,10 @@ extension ReadingPresentation {
     package func observeOriginalPage(
         _ position: SourcePosition, from origin: ReadingFocus, failure: @escaping () -> Void
     ) {
-        guard reading?.mode == .original, focus?.id == origin.id else { return }
-        let turn = OriginalPageTurn(position: position, input: captureNavigationInput(), failure: failure)
+        guard reading?.mode == .original, focus?.id == origin.id,
+            let input = captureOriginalInput(from: origin)
+        else { return }
+        let turn = OriginalPageTurn(position: position, input: input, failure: failure)
         if originalSelectionPage == position.page {
             // Centering the selected page confirms it without losing the exact offset.
             originalPageTurn = turn
