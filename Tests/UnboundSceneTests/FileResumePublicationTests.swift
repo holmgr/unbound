@@ -137,3 +137,105 @@ private func committedFileChangeOutlivesItsWriter(_ action: FileWriterState, new
     #expect(retired)
     #expect(refused && stayed)
 }
+
+private enum SameFileInput: CaseIterable {
+    case unchanged, moved, returned, many
+}
+
+@Test(.hostedScene, arguments: SameFileInput.allCases, [false, true]) @MainActor
+private func sameFileReopenFollowsTheLastVisibleChoice(_ action: SameFileInput, beforeCommit: Bool)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let root = directory.appending(component: "store")
+    let gate = CommittedFileGate()
+    let store = LibraryStore(root: root, scope: .ordinary, now: { Date() }, checkpoint: gate.checkpoint)
+    let reader = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    let peer = ReaderWindow(session: WindowSession(scope: .ordinary), store: store)
+    defer {
+        reader.close()
+        peer.close()
+    }
+    await reader.openFile(file).value
+    try await #require(reader.remember()).value
+    let document = try #require(reader.rememberedDocument)
+    reader.checkFocus { true }
+    let start = try #require(try await reader.session.find("upward arrow")).position
+    let middle = try #require(try await reader.session.find("station log")).position
+    _ = try reader.display.selectInReader(start, from: #require(reader.display.focus))
+    try #require(await reader.finishWrites())
+    reader.checkFocus { false }
+    await peer.reopenLocal(document).value
+    peer.checkFocus { true }
+    try await peer.display.go(to: 3)
+    let other = try #require(peer.display.reading?.anchor)
+    try #require(other != start && other != middle && middle != start)
+    try #require(await peer.finishWrites())
+    peer.checkFocus { false }
+    reader.checkFocus { true }
+    let read = PendingReopen(file)
+    var presenting = beforeCommit
+    if beforeCommit {
+        NSFileCoordinator.addFilePresenter(read)
+    } else {
+        gate.arm()
+    }
+    let opening = reader.reopenLocal(document)
+    defer {
+        gate.signal()
+        read.resume.signal()
+        if presenting { NSFileCoordinator.removeFilePresenter(read) }
+        opening.cancel()
+    }
+    if beforeCommit {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !read.reading.withLock({ $0 }) {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+    } else {
+        try await gate.wait()
+    }
+    try #require(reader.display.reading?.anchor == start && reader.isOpening)
+    var focus = try #require(reader.display.focus)
+    let expected: SourcePosition
+    switch action {
+    case .unchanged: expected = other
+    case .moved:
+        focus = try reader.display.selectInReader(middle, from: focus)
+        expected = middle
+    case .returned, .many:
+        for _ in 0..<(action == .many ? 40 : 1) {
+            focus = try reader.display.selectInReader(middle, from: focus)
+            focus = try reader.display.selectInReader(start, from: focus)
+        }
+        expected = start
+    }
+    if action != .unchanged { try #require(reader.display.reading?.anchor == expected) }
+    gate.signal()
+    read.resume.signal()
+    await opening.value
+    if presenting {
+        NSFileCoordinator.removeFilePresenter(read)
+        presenting = false
+    }
+    try #require(await reader.finishWrites())
+    try #require(reader.problem == nil && reader.filePositionStatus == .saved)
+    let cold = LibraryStore(root: root, scope: .ordinary)
+    let window = WindowSession(scope: .ordinary, id: reader.session.id)
+    let fresh = WindowSession(scope: .ordinary)
+    defer {
+        window.close()
+        fresh.close()
+    }
+    let restored = try await window.reopenLocal(document, from: cold, using: LocalFiles(), restoring: true)
+    let preferred = try await fresh.reopenLocal(document, from: cold, using: LocalFiles())
+    #expect(restored.anchor == expected)
+    #expect(preferred.anchor == expected)
+    #expect(reader.display.reading?.anchor == expected)
+    #expect(try reader.session.perform(.read).anchor == restored.anchor)
+}

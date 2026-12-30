@@ -61,7 +61,14 @@ final class WindowContent {
     let local: LocalSource?
     var localLibrary: LibraryStore?
     var linkedLibrary: LibraryStore?
-    var reading: ReadingSnapshot
+    // A round trip to the same anchor is still navigation. Count only
+    // accepted changes, never an attempted jump or a redraw.
+    private(set) var positionVersion: UInt64 = 0
+    var reading: ReadingSnapshot {
+        didSet {
+            if reading.anchor != oldValue.anchor { positionVersion &+= 1 }
+        }
+    }
 
     init(source: SourcePDF, bytes: Data, local: LocalSource?, reading: ReadingSnapshot) {
         self.source = source

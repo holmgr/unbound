@@ -32,7 +32,7 @@ public final class WindowSession {
     private var pendingOpen: UUID?
     private var stopPending: (@Sendable () -> Void)?
     private var installing: UUID?
-    private var openedFrom: (document: UUID, revision: UUID, anchor: SourcePosition)?
+    private var openedFrom: (opening: UUID, positionVersion: UInt64)?
     // Explicit jumps and selections reserve navigation before the anchor changes.
     private(set) var navigation: UUID?
     private var committingRevision = false
@@ -277,7 +277,7 @@ public final class WindowSession {
         stopPending = nil
         pendingOpen = ticket.id
         installing = nil
-        openedFrom = content.map { ($0.reading.document, $0.reading.revision, $0.reading.anchor) }
+        openedFrom = content.map { ($0.id, $0.positionVersion) }
         return ticket
     }
 
@@ -457,7 +457,7 @@ public final class WindowSession {
         // Only explicit acceptance also advances the preferred position.
         let intent: ProgressIntent = request.localChange == nil ? .restoreWindow : .focusedNavigation
         while true {
-            let before = content?.reading.anchor
+            let before = content?.positionVersion
             fileResume = request.localChange == nil ? FileResumeAttempt() : nil
             let record = ReadingRecord(
                 order: InputOrder(intent), revision: reading.revision,
@@ -482,7 +482,7 @@ public final class WindowSession {
             guard fileResume != nil else { return }
             try await finishOutgoingPositions(grant: grant, ticket: ticket, committed: committed)
             if let current = content?.reading, current.document == reading.document,
-                current.revision == reading.revision, current.anchor != before
+                current.revision == reading.revision, content?.positionVersion != before
             {
                 reading.page = current.page
                 reading.anchor = current.anchor
@@ -526,8 +526,7 @@ public final class WindowSession {
         guard request.localChange == nil, request.activation == nil,
             let current = content?.reading, let openedFrom,
             current.document == request.document, current.revision == request.revision,
-            openedFrom.document == current.document, openedFrom.revision == current.revision,
-            openedFrom.anchor != current.anchor
+            openedFrom.opening == content?.id, openedFrom.positionVersion != content?.positionVersion
         else { return nil }
         return current
     }

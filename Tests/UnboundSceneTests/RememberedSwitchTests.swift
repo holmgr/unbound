@@ -8,7 +8,7 @@ import os
 @testable import UnboundCore
 
 /// Pause the coordinated read after the window has looked up the destination's grant.
-private final class PendingReopen: NSObject, NSFilePresenter, Sendable {
+final class PendingReopen: NSObject, NSFilePresenter, Sendable {
     let presentedItemURL: URL?
     let presentedItemOperationQueue = OperationQueue()
     let reading = OSAllocatedUnfairLock(initialState: false)
