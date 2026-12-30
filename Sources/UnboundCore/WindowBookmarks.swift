@@ -118,11 +118,13 @@ package struct UnsavedBookmark: Error {
         case (.choose, _) where target?.id == entry.id: break
         default: return nil
         }
+        let input = display.captureNavigationInput()
         target = entry
         state = .locating
         return run { panel, ticket in
             do {
-                let result = try await panel.display.visit(entry, in: store, resolution: resolution)
+                let result = try await panel.display.visit(
+                    entry, in: store, resolution: resolution, input: input)
                 guard panel.request == ticket else { return }
                 switch result {
                 case .displayed: panel.clearReading()

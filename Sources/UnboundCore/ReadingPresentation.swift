@@ -62,7 +62,11 @@ public final class ReadingPresentation: ReadingSurface {
     private var preparation: UUID?
     private var queuedReaderExpansion: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
-    private typealias NavigationInput = (intent: ProgressIntent, order: InputOrder?)
+    struct NavigationInput {
+        fileprivate let intent: ProgressIntent
+        fileprivate let order: InputOrder?
+    }
+
     private struct OriginalPageTurn {
         let position: SourcePosition
         let input: NavigationInput
@@ -86,9 +90,9 @@ public final class ReadingPresentation: ReadingSurface {
 
     // A window can disappear or a peer can navigate before extraction finishes.
     // Only the input whose position we accept should order that edit.
-    private func captureNavigationInput() -> NavigationInput {
+    func captureNavigationInput() -> NavigationInput {
         let intent = navigationIntent
-        return (intent, progress.document == nil ? nil : InputOrder(intent))
+        return NavigationInput(intent: intent, order: progress.document == nil ? nil : InputOrder(intent))
     }
 
     package func trackRememberedFile(
@@ -201,11 +205,13 @@ extension ReadingPresentation {
         else { throw ReadingError.stale }
         let source =
             origin.position == current.anchor ? origin : ReadingFocus(position: current.anchor, match: nil)
+        let input = captureNavigationInput()
         try await session.showPage(page)
-        try await present(session.perform(.mode(.original)), keeping: nil, returningTo: source)
+        try await present(session.perform(.mode(.original)), keeping: nil, input: input, returningTo: source)
     }
 
     public func setMode(_ mode: ReadingMode) async throws {
+        let input = mode == .reader && warningSource != nil ? captureNavigationInput() : nil
         if mode == .reader {
             try await finishOriginalPosition()
             if let source = warningSource {
@@ -221,7 +227,7 @@ extension ReadingPresentation {
         guard current.mode != reading?.mode else { return }
         let origin = warningSource ?? focus
         let selection = origin?.position == current.anchor ? origin?.match : nil
-        try await present(current, keeping: nil, match: selection)
+        try await present(current, keeping: nil, input: input, match: selection)
     }
 
     public func setStyle(_ style: ReaderStyle) throws {
@@ -487,26 +493,34 @@ extension ReadingPresentation {
     public func visit(
         _ bookmark: PersonalBookmark, in store: LibraryStore, resolution: RevisionResolution = .automatic
     ) async throws -> BookmarkVisit {
+        try await visit(bookmark, in: store, resolution: resolution, input: captureNavigationInput())
+    }
+
+    func visit(
+        _ bookmark: PersonalBookmark, in store: LibraryStore, resolution: RevisionResolution,
+        input: NavigationInput
+    ) async throws -> BookmarkVisit {
         let result = try await session.visit(bookmark, in: store, resolution: resolution)
         if result == .displayed {
             let next = try session.perform(.read)
-            try await present(next, keeping: retained(for: next.anchor.page))
+            try await present(next, keeping: retained(for: next.anchor.page), input: input)
         }
         return result
     }
 
     public func visit(_ match: SearchHit) async throws {
-        try await visit(match, ifCurrent: { true })
+        try await visit(match, input: captureNavigationInput(), ifCurrent: { true })
     }
 
-    func visit(_ match: SearchHit, ifCurrent: () -> Bool) async throws {
+    func visit(_ match: SearchHit, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         let next = try await session.visit(match, ifCurrent: ifCurrent)
-        try await present(next, keeping: retained(for: next.anchor.page), match: match)
+        try await present(next, keeping: retained(for: next.anchor.page), input: input, match: match)
     }
 
     public func visit(_ chapter: DocumentChapter) async throws {
+        let input = captureNavigationInput()
         let next = try await session.visit(chapter)
-        try await present(next, keeping: retained(for: next.anchor.page))
+        try await present(next, keeping: retained(for: next.anchor.page), input: input)
     }
 
     /// A chapter divider or scanned page can take up just one line in Reader.
