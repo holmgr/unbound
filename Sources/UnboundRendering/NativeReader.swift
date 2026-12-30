@@ -214,9 +214,15 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         guard abs(lastOrigin.y - origin.y) >= pixel else { return }
         lastOrigin = origin
         guard !aligningViewport, let onPosition, let position = visiblePosition else { return }
-        // AppKit reveals a new accessibility selection after publishing it.
-        // Keep filling the viewport without promoting the line above the selection.
-        if !text.isRevealingAccessibilitySelection { onPosition(position) }
+        // AppKit reports a new selection before scrolling it into view. Revealing
+        // the same range after scrolling away moves only the viewport, without
+        // issuing a new selection or promoting the line above the requested text.
+        switch text.accessibilityReveal {
+        case nil: onPosition(position)
+        case .newSelection: break
+        case .existingSelection:
+            if let selected = selectionStart { onPosition(selected) }
+        }
         onViewportChange?()
     }
 
@@ -245,9 +251,11 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 }
 
 final class PassageView: NSTextView {
+    enum AccessibilityReveal { case newSelection, existingSelection }
+
     weak var owner: WindowSession?
     fileprivate var presentation: (opening: UUID, grant: SessionPermit, allowsCopy: Bool)?
-    var isRevealingAccessibilitySelection = false
+    var accessibilityReveal: AccessibilityReveal?
 
     // A covered surface can reflow. Preserve its selection internally without
     // interpreting an unavailable text-input response as the first character.

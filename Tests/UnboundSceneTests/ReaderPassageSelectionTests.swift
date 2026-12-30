@@ -6,7 +6,7 @@ import UnboundFixtures
 @testable import UnboundRendering
 @testable import UnboundViews
 
-private enum PassageInput: CaseIterable { case range, ranges, native }
+private enum PassageInput: CaseIterable { case range, ranges, native, revealExisting }
 
 @Test(.hostedScene, arguments: [Protection.ordinary, .protected], PassageInput.allCases) @MainActor
 private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, input: PassageInput)
@@ -52,10 +52,25 @@ private func readerSelectionKeepsTheExactPassageInOriginal(scope: Protection, in
         case .range: text.setAccessibilitySelectedTextRange(range)
         case .ranges: text.setAccessibilitySelectedTextRanges([NSValue(range: range)])
         case .native: text.setSelectedRange(range)
+        case .revealExisting:
+            // A client can select without scrolling and then reveal the same range.
+            text.setAccessibilitySelectedTextRanges([NSValue(range: range)])
+            let focus = try #require(display.focus)
+            try #require(display.reading?.anchor == target)
+            text.setAccessibilitySelectedTextRange(range)
+            #expect(display.reading?.anchor == target && display.focus?.id == focus.id)
+
+            // Scrolling away and asking to reveal the range again are ordered
+            // viewport changes. Neither creates a second selection.
+            text.scrollToBeginningOfDocument(nil)
+            try #require(!inView() && display.reading?.anchor == surface.visiblePosition)
+            #expect(display.reading?.anchor.page == 0 && display.focus?.id == focus.id)
+            text.setAccessibilitySelectedTextRange(range)
+            #expect(display.focus?.id == focus.id)
         }
         let selected = text.accessibilitySelectedText() == phrase && text.selectedRange() == range
         try #require(selected && surface.selectionStart == target && display.focus?.position == target)
-        if input == .range { #expect(inView()) }
+        if input == .range || input == .revealExisting { #expect(inView()) }
         // An immediate mode switch must see the selection before another redraw.
         #expect(display.reading?.anchor == target)
         #expect(try session.perform(.read).anchor == target)

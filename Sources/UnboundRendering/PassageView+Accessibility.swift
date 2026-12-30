@@ -84,9 +84,13 @@ extension PassageView {
 
     override func setAccessibilitySelectedTextRange(_ range: NSRange) {
         guard canPerform(.read) else { return }
-        let previous = isRevealingAccessibilitySelection
-        isRevealingAccessibilitySelection = range.length > 0 && range != super.selectedRange()
-        defer { isRevealingAccessibilitySelection = previous }
+        let previous = accessibilityReveal
+        if range.length > 0 {
+            accessibilityReveal = range == super.selectedRange() ? .existingSelection : .newSelection
+        } else {
+            accessibilityReveal = nil
+        }
+        defer { accessibilityReveal = previous }
         super.setAccessibilitySelectedTextRange(range)
     }
 
