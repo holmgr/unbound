@@ -1827,3 +1827,24 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1/R5 interrupted selection, scroll and page turns
+
+The earlier independent registration review stopped without a verdict. Its accepted-input probe exposed stale focus on an empty window after reauthentication. The separate implementation reproduced six failures across mode changes and selection, two when scrolling to the edge of a prepared range and four more during Original position capture. The changes do not discard previously committed positions or treat passive redraw as new input.
+
+- `cc6568b` checks the presentation after progress capture. A synchronous lock cannot republish focus or deliver an expired selection.
+- `ed645f7` leaves expansion clear if the scroll lost access. Authorized scrolling still prepares the next page.
+- `c62e8ff` confirms the submitting focus still exists after sampling input, before queuing a page turn or selection in Original.
+
+The patches matched `d42ee2f`, `14de45a` and `981c2e1`. All 63, 64 and 68 focused tests passed on the respective integration steps, with three driver scenarios on each step. The four permanent functions plus all four independent probes passed together on three runs. These include bookmark warning and private Find controls. All used temporary synthetic profiles. This resolves the reproducible stale-focus finding. It does not substitute for an independent persistence verdict, real authentication or live input.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'originalMappingIsNotQueuedAfterAccessEndsAtTheFocusSample|scrollingToTheSliceEdgeOnlyRequestsMorePagesWhileAuthorized|expiryDuringSelectionOrModeChangeLeavesNoFocusAfterUnlock|losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'originalMappingIsNotQueuedAfterAccessEndsAtTheFocusSample|scrollingToTheSliceEdgeOnlyRequestsMorePagesWhileAuthorized|expiryDuringSelectionOrModeChangeLeavesNoFocusAfterUnlock|losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable|interruptedRegistrationRetries|failedProgressAfterRemember|lockingDuringRemember|idleExpiryOnlyWarns|coalescedStylesPreserve|lockingAfterRegistration|readerRestore|displayedLocalFileStays|visiblePrivateStateClears|intentionalNavigationAndLiveScrolling|aPresentationRetains|cancelledAndOutdatedViewport|cancellingPreparationAfter|readingPresentationWithholds|ReadingWarningTests|windowProgress|focusedPreferencesPreserve|lateAppearanceSaves|privateLifecycle|returningToReaderKeeps|aDelayedReaderSwitch|goWaitingForAnOriginal|goSubmittedAfterAnAdjacent|findStartsAtTheAdjacent|findWaitingForOriginal|findOnlyFollowsAnOmitted|cancellingFindDuringAnAdjacent|delayedNavigationKeeps|inspectingAGraphicAtTheSame|findSubmittedBeforeProgress|delayedJumpToThePreferred|returningToTheStartingPassageDuringFind|findChecksForARoundTrip|findUsesTheViewport|findUsesTheCurrentAnchor|anEarlierFindCannot|turningAPageDuringFind|findSubmittedDuringAnOriginal|findUsesThePendingOriginal|findWaitingForAnOriginal|newFindInputAndLock|firstProgressiveFrame|progressionStopsOnReplacement|trailingEdgeFillsAreBounded'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock reader-smoke local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
