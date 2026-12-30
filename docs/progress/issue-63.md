@@ -1937,3 +1937,25 @@ do
 done
 scripts/test-swift --skip-build --no-parallel --filter 'ReaderRetryConsentTests|ReaderReconnectTests|ReaderRecheckTests|CommittedRemovalRecoveryTests|ReaderRevisionTests|ReaderLinkTests|SupersededLinkTests|ReaderReviewBoundaryTests|ReaderWithdrawnPublisherTests|RevisionChoiceTests|RevisionActivationTests|ValidatedActivationTests|LinkRemovalTests|WindowLinkExpiryTests|LibraryChangesTests|WindowAuthorizationTests|DocumentPermissionTests|WindowRecoveryTests|OnlineOpeningTests|OfflineVersionTests'
 ```
+
+### 2026-12-30 · R5 · Library rows and the address editor
+
+- `734168d` hides the error and update choice in an expired Open URL draft. The isolated test failed twice before repair. Submission still uses the explicit preference. Integration passed 47 checks.
+- `541995e` and `acca967` bind inspection identity and failure to the original grant. Six assertions exposed stale feedback before the alarm. Four more exposed delayed work replacing fresh results after unlock. The two integration selections passed four and 150 checks.
+- `b637865` rejects a row from another window before cancelling a valid thumbnail request. The ordinary and protected check failed four assertions before repair. Identity alone also missed expiry. The isolated run found displaced status or artwork, without returning the other window's artwork. The 235 integration checks passed. These four patches matched `2fa789c`, `1f5dd9e`, `04d2bbe` and `39645e0` respectively. Each passed private-lock, linked-storage, linked-refresh and local-restart.
+- `dcb98fd` moves the row check to Library membership. A shared file lifetime and matching name and revision still authorized the wrong window for Continue Reading, Library and Open Recent. Eleven checks failed before correction. The current row still works and private Open Recent stays unavailable. Link inspection identifiers already require a matching grant to survive a reload. All 117 checks, seven checks three more times and six scenarios passed.
+- `c7bc3b9` masks the private Library token and draft instance while retaining the backing state for cleanup. Both overlays failed at 300 seconds with a delayed alarm. The new check passed with 112 others, 13 checks repeated three times and six scenarios. Both original independent overlay probes passed twice. Retained dismissal and submission did not affect new overlays after unlock.
+
+These were isolated and capture-free for private profiles. Live panel interaction, VoiceOver and hardware authentication remain open. Selections overlap.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkDraftTests|privateAddressEntry|linkDraft|PublisherURLTests|ApprovedLinkTests|FirstLinkViewTests|ReaderLinkTests|LinkedOpenTests|PublisherIdentityTests|WindowProtectionTests|WindowAuthorizationTests|linkEntry|addressUsesOneEditableAccessibilityElementAndRestoresTheSharedEditor|emptyLinkPanel|LibraryDownloadDeadlineTests|libraryDownload|LinkedListTests|linkedList|LibraryChangesTests|RememberedLinkTests|RememberedFileTests|LibraryPreviewTests|LibraryBrowsingTests|LibraryKeyboardTests|LibraryAvailabilityTests|LibraryWindowTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryStorageSceneTests|LinkRemovalTests|RecentDocumentTests|ReaderRetentionTests|WindowRecoveryTests|PrivatePresentationExpiryTests|privateSavedRowWithholdsItsAccessibilityDetailsAtExpiry|LocalFileTests|LocalBookmarkTests|RememberedReplacementTests|RelinkTests|ForgetLocalTests|LocalReviewTests|RecentMenuTests|ReaderRestorationTests|LocalProgressTests|RememberedSwitchTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LibraryDownloadDeadlineTests|ReaderRestorationTests|RecentMenuTests|WindowRecoveryTests|LibraryChangesTests|RememberedSwitchTests|ReaderOpeningTests|RecentDocumentTests|PrivatePresentationExpiryTests|LibraryDownloadTests|LibraryAvailabilityTests|LocalFileTests|ReaderLocalTests|ReaderRetentionTests|LocalBookmarkTests|RememberedReplacementTests|RelinkTests|ForgetLocalTests|ReaderReconnectTests|LibraryManagementTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PrivateOperationDeadlineTests|ReaderRetryConsentTests|PrivatePresentationExpiryTests|ReaderReviewBoundaryTests|ReaderRecheckTests|ReaderBookmarkTests|WindowAuthorizationTests|WindowProtectionTests|ReaderOpeningTests|LinkDraftTests|LinkEntrySceneTests|PrivateReaderTests|PrivateGateTests|ReaderLinkTests|LibraryDownloadDeadlineTests|ReaderRestorationTests|WindowLibraryTests|LibraryChangesTests|ReaderRetentionTests|ReaderLinkRecoveryTests|WindowRecoveryTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock linked-storage linked-refresh local-restart reader-smoke bookmarks
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
