@@ -286,3 +286,28 @@ scripts/test-swift --skip-build --filter queuedViewRechecksTheReadersDecisionBef
 scripts/test-swift --skip-build --no-parallel --filter "UnboundCoreTests.*($selection)"
 scripts/test-swift --skip-build --filter "UnboundCoreTests.*($selection)"
 ```
+
+## 30 December 2026 · First missing request during a queued open
+
+The earlier spontaneous failures lack a phase. A foreground GET could arrive between the failed background check and its assertion, so a final count could blame the wrong operation. `cb13551` takes the listener's redacted counters once, when the queued reader first reports Connecting. The existing transport observation and one additional source location identify the first missing GET. In `PublisherRequests.swift`, lines 71–74 respectively indicate opening, update preparation, background check and queued validation. An address-in-use wait still appears at line 42. A failed HTTP status after a received GET is a different outcome.
+
+In disposable exports the earlier diagnostic missed 18 phase distinctions. The implementation worktree and integration replay independently matched all 29 controls and eight repeated-observation cases, including real loopback collisions in each phase, a later arrival masking a background miss, cancellation, stale choices and completed 404 requests. The two test files matched `0750415` before calibration and all 575 tracked export files matched the manifest afterward. No request count, application behavior, timeout, retry, concurrency or assertion was relaxed.
+
+On integration, eight filter tests, oldest-first, queued validation in parallel and serial, and 95 publisher tests in parallel and serial passed. Seven driver scenarios, strict formatting and staged whitespace checks passed. These comparisons do not resolve the initial failure. Keep the full local and hosted evidence requirements.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+python3 Tests/Checks/test_output.py
+q=queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher
+selection='PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests|DirectTransferChoiceTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$q"
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter "$q"
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --no-parallel --filter "$selection"
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-online linked-schedule offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
