@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import PDFKit
 import Testing
 import UnboundCore
 import UnboundFixtures
@@ -41,6 +42,18 @@ import UnboundFixtures
         window.contentView = reader
         try reader.display(slice, scheme: .dark, increasedContrast: false)
         try reader.select(hit.position, length: hit.utf16Count)
+        reader.layoutSubtreeIfNeeded()
+        return reader
+    }
+
+    func openOriginal() async throws -> OriginalReader {
+        await protection?.unlock()?.value
+        try await session.open(request)
+        try session.perform(.mode(.original))
+        let hit = try #require(try await session.find("the two readings"))
+        let reader = OriginalReader(frame: window.frame, owner: session)
+        window.contentView = reader
+        try reader.display(request.revision, at: hit.position, scheme: .dark, selecting: hit.utf16Count)
         reader.layoutSubtreeIfNeeded()
         return reader
     }
@@ -234,4 +247,31 @@ func reflowUnderACoverPreservesSelectionWithoutPublishingIt(scope: Protection) a
     #expect(hidden)
     reader.isHidden = false
     #expect(reader.text.selectedRange() == selected)
+}
+
+private enum OriginalObservation: CaseIterable { case position, pageNotification, selectionNotification }
+
+@Test(.readerFixture, arguments: OriginalObservation.allCases) @MainActor
+private func observingMountedOriginalCannotLockDuringLayout(_ observation: OriginalObservation) async throws {
+    let book = MountedPassage()
+    defer { book.close() }
+    let reader = try await book.openOriginal()
+    book.clock.advance(.seconds(299), deliver: false)
+    try #require(reader.pageIndex != nil)
+    var callbacks = 0
+    reader.onPosition = { _ in callbacks += 1 }
+    reader.onSelection = { _ in callbacks += 1 }
+    book.clock.advance(.seconds(1), deliver: false)
+    switch observation {
+    case .position: #expect(reader.pageIndex == nil)
+    case .pageNotification:
+        NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
+    case .selectionNotification:
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    }
+    #expect(callbacks == 0)
+    #expect(book.protection?.state == .unlocked)
+    #expect(throws: ReadingError.locked) { _ = try book.session.permit() }
+    #expect(book.protection?.state == .locked())
+    #expect(reader.pdf.document == nil && reader.pageIndex == nil)
 }

@@ -29,12 +29,11 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     public var pageIndex: Int? {
-        guard let owner, let current = try? owner.perform(.read), current.revision == pdf.revision,
-            let doc = pdf.document,
+        guard pdf.presentedReading != nil, let doc = pdf.document,
             let page = pdf.page(for: CGPoint(x: pdf.bounds.midX, y: pdf.bounds.midY), nearest: true)
         else { return nil }
         let index = doc.index(for: page)
-        return index < doc.pageCount ? index : nil
+        return index < doc.pageCount && pdf.presentedReading != nil ? index : nil
     }
 
     public var isDimmed: Bool {
@@ -105,12 +104,12 @@ public final class OriginalReader: NSView, ReadingSurface {
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
         let initial = pdf.document !== doc
         if initial {
+            guard let opening = owner.installedOpening else { throw ReadingError.stale }
             if owner.scope == .protected {
-                guard let opening = owner.installedOpening, let grant = owner.presentationPermit else {
-                    throw ReadingError.stale
-                }
+                guard let grant = owner.presentationPermit else { throw ReadingError.stale }
                 pdf.protectedPages = OriginalAccessibility(reader: self, opening: opening, grant: grant)
             }
+            pdf.opening = opening
             pdf.revision = revision
             pdf.document = doc
             if owner.scope == .protected { pdf.guardScrollerHits() }
@@ -160,7 +159,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     @objc private func observePage() {
-        guard !aligning, let onPosition, let owner, let current = try? owner.perform(.read),
+        guard !aligning, !isHiddenOrHasHiddenAncestor, let onPosition, let current = pdf.presentedReading,
             current.mode == .original, let index = pageIndex
         else { return }
         // A redraw can repeat the center while a page or selection is mapping.
@@ -173,8 +172,8 @@ public final class OriginalReader: NSView, ReadingSurface {
 
     @objc private func observeSelection() {
         guard !aligning, !isHiddenOrHasHiddenAncestor, let onSelection,
-            let current = try? owner?.perform(.copy), current.mode == .original,
-            current.revision == pdf.revision, let document = pdf.document, document.allowsCopying
+            let current = pdf.presentedReading, current.mode == .original,
+            current.summary.allowsCopy, let document = pdf.document, document.allowsCopying
         else { return }
         guard let selection = pdf.currentSelection, selection.pages.count == 1,
             let page = selection.pages.first, page.document === document,
@@ -203,6 +202,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         // PDFKit can move the center before delivering its page notification.
         // Report that turn even if the selection later proves unmappable.
         observePage()
+        guard pdf.presentedReading != nil else { return }
         onSelection(SourcePosition(page: index, offset: range.location))
     }
 
@@ -215,6 +215,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         pdf.protectedPages = nil
         setAccessibilityElement(false)
         pdf.isHidden = true
+        pdf.opening = nil
         pdf.revision = nil
         pdf.clearSelection()
         pdf.highlightedSelections = nil
@@ -234,6 +235,13 @@ private final class PageShade: NSView {
 final class SnapshotPDFView: PDFView {
     private(set) weak var owner: WindowSession?
     var revision: UUID?
+    fileprivate var opening: UUID?
+    fileprivate var presentedReading: ReadingSnapshot? {
+        guard let opening, let reading = owner?.presentedReading(for: opening),
+            reading.revision == revision
+        else { return nil }
+        return reading
+    }
     private let isProtected: Bool
     var protectedPages: OriginalAccessibility?
 

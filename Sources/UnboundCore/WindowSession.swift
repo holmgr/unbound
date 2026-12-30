@@ -312,6 +312,13 @@ public final class WindowSession {
     /// content, including a reopen of exactly the same document and revision.
     package var installedOpening: UUID? { content?.id }
 
+    /// PDFKit reports page and selection changes from layout. Observe only the
+    /// opening it was given, without synchronously tearing down its document.
+    package func presentedReading(for opening: UUID) -> ReadingSnapshot? {
+        guard let content, content.id == opening, presentationPermit != nil else { return nil }
+        return content.reading
+    }
+
     @discardableResult
     public func cancelOpen() -> Bool {
         // Ask a pending file resume to roll back at its final check. The
