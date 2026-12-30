@@ -16,7 +16,7 @@ struct DocumentCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Open…") { reader?.choosePDF() }
                 .keyboardShortcut("o")
-                .disabled(reader == nil || reader?.isOpening == true)
+                .disabled(reader?.canPresentFilePanel != true)
             Button("Open URL…") { reader?.enterLink() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(reader?.canEnterLink != true)
@@ -28,7 +28,7 @@ struct DocumentCommands: Commands {
             }
             Button("View Library") { reader?.showLibrary() }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-                .disabled(reader == nil || reader?.isOpening == true || reader?.isRemembering == true)
+                .disabled(reader?.canShowLibrary != true)
             Menu("Open Recent") {
                 if let reader {
                     RecentMenuItems(reader: reader)
@@ -143,7 +143,9 @@ extension ReaderWindow {
     func choosePDF() { choosePDF(relinking: nil) }
 
     func choosePDF(relinking document: UUID?) {
-        guard let parent = NSApp.keyWindow, parent.attachedSheet == nil, canPresentFilePanel else { return }
+        guard let permit = try? session.permit(), canPresentFilePanel, let parent = NSApp.keyWindow,
+            parent.attachedSheet == nil
+        else { return }
         let panel = NSOpenPanel()
         if document != nil {
             panel.message = "Choose the same PDF in its new location to restore your saved position."
@@ -161,7 +163,7 @@ extension ReaderWindow {
                 panel.directoryURL = Bundle.main.resourceURL
             }
         #endif
-        guard let permit = try? session.permit() else { return }
+        guard (try? session.validate(permit)) != nil else { return }
         panel.beginSheetModal(for: parent) { [weak self] result in
             guard let self, result == .OK, let url = panel.url,
                 (try? self.session.validate(permit)) != nil

@@ -94,7 +94,8 @@ public final class ReaderWindow: ReadingSurface {
     public private(set) var removedDestination = false
 
     public var canPresentFilePanel: Bool {
-        guard session.canPresentMetadata, bookmarks.id == nil, versions.previousID == nil else {
+        guard session.canPresentMetadata, openingGrant == nil, bookmarks.id == nil, versions.previousID == nil
+        else {
             return false
         }
         return session.scope == .ordinary || display.isFocused()
@@ -126,13 +127,15 @@ public final class ReaderWindow: ReadingSurface {
         return storage.open()
     }
 
+    public var canShowLibrary: Bool {
+        session.canPresentMetadata && store != nil && libraryID == nil && linkDraft == nil
+            && versions.previousID == nil && bookmarks.id == nil && !bookmarks.hasPendingWrites
+            && openingGrant == nil && registration == nil && savedChange == nil
+            && removal.prompt == nil && !pages.isPresented
+    }
+
     public func showLibrary() {
-        guard store != nil, libraryID == nil, linkDraft == nil, versions.previousID == nil,
-            bookmarks.id == nil, !bookmarks.hasPendingWrites, !isOpening,
-            !isRemembering,
-            savedChange == nil, removal.prompt == nil, !pages.isPresented,
-            (try? session.permit()) != nil
-        else { return }
+        guard (try? session.permit()) != nil, canShowLibrary else { return }
         finder.dismiss()
         reportedProblem?.id = UUID()
         libraryPanel = UUID()

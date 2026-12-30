@@ -15,17 +15,21 @@ enum PrivateAction: Sendable { case choosePDF, enterAddress }
         return id
     }
 
-    func consume(for protection: WindowProtection, authorizedBy grant: SessionPermit) -> PrivateAction? {
+    func consume(
+        for protection: WindowProtection, authorizedBy grant: SessionPermit, ready: Bool = true
+    ) -> PrivateAction? {
         guard protection.state == .unlocked,
-            (try? protection.session.validate(grant)) != nil
+            (try? protection.session.validate(grant)) != nil, ready
         else { return nil }
         return pending.removeValue(forKey: protection.session.id)
     }
 
     func deliver(to reading: PrivateReading, authorizedBy grant: SessionPermit) {
         let reader = reading.reader
-        guard reader.canPresentFilePanel,
-            let action = consume(for: reading.protection, authorizedBy: grant)
+        // A late delivery must check the original grant, even if the menu is already disabled.
+        guard
+            let action = consume(
+                for: reading.protection, authorizedBy: grant, ready: reader.canPresentFilePanel)
         else { return }
         switch action {
         case .choosePDF: reader.choosePDF()
