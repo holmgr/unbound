@@ -23,6 +23,8 @@ Stream bounded URLSession data into protected storage from the first byte. Avoid
 
 Acknowledge edits as saved only after a durable protected transaction. Serialize edits with revocation. An already sealed write may finish without restoring access. Cancel unsealed changes at lock, retain the last committed version and disclose interrupted saves after reauthentication using a protected recovery marker. Never report pending work as saved. Test before enabling editable comments. Avoid making a data-loss guarantee for unacknowledged edits.
 
+If a private window locks while Remember is in flight, the catalog commit decides whether there is a registered file to recover. Hold only the sealed interruption notice for staged progress until the result is known. Discard it on rollback. Report it once on commit, even if the original grant expires before the window attaches. A pending personal bookmark retains its own interruption handling.
+
 ## Removing the private library
 
 The [removal command](https://github.com/holmgr/unbound/issues/9) covers **all** protected app data for the current profile, including its Keychain item. Require explicit confirmation and fresh device-owner authentication. Allow a locked window to start removal even if the old library key is unavailable. Requiring that key would make recovery from key loss impossible. Leave the ordinary library and original PDFs untouched. Removal makes no promise about physical erasure, backups or copies outside this library.

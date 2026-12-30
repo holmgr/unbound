@@ -1306,3 +1306,29 @@ do
 done
 scripts/ui preview library
 ```
+
+## 30 December 2026 · R1/R3 registration and delayed input
+
+The independent recheck at `e376cea` and `90e0c88` cleared 23 earlier probes and found seven additional cases. The new window and mode probes reproduced 25 and five assertions respectively at `c8b70d3`. This entry covers five findings. A cancelled Locate during a failed write and a position-only retry after a committed Locate remain separate. The independent design assessment recommended using the existing progress queue and recording consent before scheduling bookmark work.
+
+- `f80e32c` preserves later preferences at the destination of a delayed jump. The new test failed in both save orders. 126 tests, three repeats and four scenarios passed.
+- `c16a9c9` checks the viewport version both at submission and after destination extraction. The isolated Find work reproduced 12 reviewer assertions and 20 new ones. Integration passed 30 tests and four scenarios.
+- `623d9e6` preserves the input ordering of a Reader switch while Original finishes a selection. The isolated change reproduced three reviewer assertions and ten new ones. Reissuing the mode at completion could replace a peer’s newer choice. Ordering it at submission also requires the navigation change above. 135 integrated tests and four scenarios passed. Nine original Find, mode, graphic and round-trip checks passed three times together.
+- `d621231` captures the initial passage at consent. Six assertions failed across Reader and Original before the change. 116 tests, three repeats and four scenarios passed.
+- `c73c36a` stages later inputs while the PDF remains temporary. The four selection, focus and style overlaps failed before staging. 140 tests, three repeats of seven and four scenarios passed, including a selection followed by Find before attachment.
+- `9ea40cf` keeps the preferred passage, matching style and final viewport independently. Reproduced three failures in one burst and another after the preferred jump had saved. 181 tests, three repeats of four and six scenarios passed.
+- `14d47d4` ties the protected interruption warning to the registration commit. The independent rejection probe at `f80e32c` lost the deliberate selection on retry. With staging, retry passed but two lock assertions detected a false warning for rolled-back registration. Held before commit, after commit before attachment and after attachment before progress. Confirmed no false registration or marker on rollback, one sealed notice after commit, explicit acknowledgment, no stale replay and separate fresh and restored passages. 155 tests, five repeats of five and four scenarios passed. Two combined runs of 17 including the four original registration checks passed after formatting.
+
+All runs used temporary profiles, local PDFs and scripted authorization. No private captures. Counts overlap. The replay below combines the durable selections. Actual keyboard, native selection, hardware authentication and independent persistence review remain gates.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ModeSubmissionTests|NavigationOrderTests|ReaderClosingTests|WindowProgressTests|ReadingHistoryTests|WindowRestorationTests|WindowDestinationTests|SavedUpdateTests|SavedReplacementTests|WindowReadingTests|DelayedNavigationTests|WindowFindTests|OriginalNavigationTests|ReaderRestorationTests|WindowBookmarksTests|WindowContentsTests|ProgressiveReadingTests|ReaderRetentionTests|LocalReplacementTests|ReaderScrollTests|ReaderCanvasTests|FindViewportTests|ReaderModeTests|WindowAuthorizationTests|ReaderModeSwitchTests|ReaderInteractionTests|DocumentSearchTests|findPanelWithholdsSearchAndMatchesBeforeTheIdleAlarm|windowProgressTracksNavigationAndSearchButNeverPromotesBackgroundViewportChanges|aPendingGoSurvivesAnotherReaderScrollDuringExpansion|scrollingWhileFindHasFocusPreservesItsEditorAndHighlightDuringExpansion|choosingTheSamePageOrAnotherFindHitReplacesTheWarningReturn|intentionalNavigationAndLiveScrollingUseDifferentFocusBehavior'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RegistrationProgressTests|ReaderClosingTests|FileResumeCancellationTests|ReaderRetentionTests|LocalFilesTests|LocalRestartTests|RememberedFileTests|WindowProtectionTests|WindowBookmarksTests|WindowProgressTests|NavigationOrderTests|PrivateReaderTests|WindowAuthorizationTests|ReaderWindowTests|ForgetLocalTests|ForgetWindowTests|ReaderRemovalTests|WindowDestinationTests|BookmarkRestartTests|RememberedSwitchTests|LibraryChangesTests|WindowRestorationTests|WindowReadingTests|ModeSubmissionTests|FindViewportTests|ReaderBookmarksTests|WindowSessionTests|WindowInterruptionTests|LocalRecoveryTests|FileResumePublicationTests|CatalogRecoveryTests|PrivateOpeningTests|BookmarkStorageTests|ReaderScrollTests|LinkedProgressTests|DocumentHistoryTests|WindowLinkTests|SavedRevisionTests|ReadingHistoryTests|WindowFindTests|ProgressiveReadingTests|StorageUpgradeTests|ReaderRestorationTests|RegistrationInterruptionTests|WindowRecoveryTests|InterruptedSavesTests|PrivateRemovalTests|SealedWarningTests|CatalogTests|CatalogDatabaseTests|InterruptedSaveTests|StorageRecoveryTests|LibraryRecoveryTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'rememberKeepsFocusedEditsSeparateFromTheFinalWindowPosition|rememberStartsAtConsentEvenWhenASelectionPrecedesItsWorker|findSubmittedBeforeProgressTracking|rememberingDuringOriginalMapping|rememberingKeepsTheFocus|windowProgressPreservesTheLastFocusedChoiceWhileCoalescingWindowChanges|RegistrationInterruptionTests|delayedJumpToThePreferredPassageHonorsNewerPeerPreferences'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock private-removal linked-refresh reader-smoke
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
