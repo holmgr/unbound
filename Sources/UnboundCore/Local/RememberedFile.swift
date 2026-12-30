@@ -18,6 +18,11 @@ public struct RememberedFile: Identifiable, Sendable {
     fileprivate let filename: String
     fileprivate let saved: SavedPosition?
 
+    /// Two windows can share a listing lifetime without sharing authorization.
+    package func isAuthorized(by grant: SessionPermit) -> Bool {
+        permit === grant && (try? permit.check()) != nil
+    }
+
     fileprivate init(_ stored: StoredFile, permit: SessionPermit, lifetime: ListingLifetime) {
         id = stored.id
         revision = stored.current

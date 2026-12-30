@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 import UnboundFixtures
@@ -18,6 +19,7 @@ func libraryDownloadWithholdsFailedAndVisibleInspectionsBeforeTheIdleAlarm() asy
     let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
     let protection = try #require(controller)
     await protection.unlock()?.value
+    let grant = try session.permit()
     let library = reader.library
     let store = try #require(library.store)
     let file = fixture.root.appending(component: "Chart.pdf")
@@ -45,6 +47,7 @@ func libraryDownloadWithholdsFailedAndVisibleInspectionsBeforeTheIdleAlarm() asy
     try #require(status.failed && status.inspection == entry.inspection)
     try #require(visible.failed && visible.inspection == entry.inspection)
     try #require(verified.inspection == entry.inspection && verified.item != nil && verified.preview != nil)
+    try #require(local.isAuthorized(by: grant))
     try #require(cover.inspection == RecentDocument.file(local).inspection && cover.preview != nil)
 
     clock.advance(.seconds(1), deliver: false)
@@ -56,11 +59,14 @@ func libraryDownloadWithholdsFailedAndVisibleInspectionsBeforeTheIdleAlarm() asy
     #expect(verified.item == nil && verified.preview == nil)
     #expect(cover.inspection == nil)
     #expect(cover.preview == nil)
+    #expect(!local.isAuthorized(by: grant))
     #expect(protection.state == .unlocked && !session.isLocked)
 
     #expect(throws: ReadingError.locked) { _ = try session.permit() }
     await protection.unlock()?.value
     await library.loadRecentFiles()
+    #expect(!local.isAuthorized(by: grant))
+    #expect(try !local.isAuthorized(by: session.permit()))
     let fresh = try #require(library.linkedItems.first)
     try #require(fresh.inspection != entry.inspection)
     for row in [status, visible, verified, cover] {
@@ -81,4 +87,49 @@ func libraryDownloadWithholdsFailedAndVisibleInspectionsBeforeTheIdleAlarm() asy
     #expect(status.inspection == fresh.inspection && status.item?.canPin == true)
     #expect(verified.inspection == fresh.inspection && verified.preview != nil)
     #expect(fixture.server.requests.count == 1)
+}
+
+@MainActor private final class DownloadOwner: SessionAuthenticating {
+    let key = SymmetricKey(size: .bits256)
+    func authenticate() async throws -> SymmetricKey { key }
+    func cancel() {}
+}
+
+@Test(.readerFixture, arguments: [Protection.protected, .ordinary]) @MainActor
+func libraryDownloadRejectsAnotherWindowsLocalRowBeforeReplacingThePreview(scope: Protection) async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: scope)
+    let owner = DownloadOwner()
+    let session = WindowSession(scope: scope, authenticator: owner)
+    let peer = WindowSession(scope: scope, authenticator: owner)
+    defer {
+        session.close()
+        peer.close()
+    }
+    if scope == .protected {
+        try await session.unlock()
+        try await peer.unlock()
+    }
+    let file = root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let files = LocalFiles()
+    try await session.openFile(file, using: files)
+    try await session.rememberLocal(in: store, using: files)
+    let recovery = WindowRecovery(session: session, store: store)
+    let library = WindowLibrary(session: session, store: store, recovery: recovery)
+    await library.loadRecentFiles()
+    let local = try #require(library.localItems.first)
+    let other = try #require(try await store.localItems(permit: peer.permit()).first)
+    try #require(local.id == other.id && local.lifetime === other.lifetime)
+    let row = LibraryDownload()
+    await row.inspectVisible(.file(local), in: library)
+    try #require(row.preview != nil)
+    let empty = LibraryDownload()
+    await empty.inspectVisible(.file(other), in: library)
+    #expect(empty.preview == nil)
+    #expect(empty.inspection == nil)
+    await row.inspectVisible(.file(other), in: library)
+    #expect(row.preview != nil)
 }
