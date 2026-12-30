@@ -115,7 +115,11 @@ struct StoredDocument: Codable, Sendable {
     }
 
     func hasOnlineUpdate(for displayed: UUID) -> Bool {
-        onlineChange != nil && onlineMatches?.contains(displayed) != true
+        // If the default was withdrawn unchanged, reusable copies keep
+        // Check for Changes. A second withdrawn edition has no such action.
+        let needsRequest =
+            onlineGeneration != nil && revisions[displayed]?.response.policy.allowsStorage == false
+        return (onlineChange != nil || needsRequest) && onlineMatches?.contains(displayed) != true
     }
 
     func status(

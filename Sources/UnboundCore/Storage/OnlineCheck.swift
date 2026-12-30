@@ -88,7 +88,7 @@ extension LibraryStore {
             orphans = try record.withdraw(ids, verified: verified, generation: attempt.id, scope: scope)
             // A live match can suppress a duplicate offer. It cannot confer
             // reuse, advance verification or change the publisher pointer.
-            if record.onlineChange != nil, !displayed.isEmpty {
+            if !displayed.isEmpty {
                 let live = displayed.filter { record.revisions[$0]?.response.policy.allowsStorage == false }
                 if !live.isEmpty {
                     record.onlineMatches = ids + live.sorted { $0.uuidString < $1.uuidString }
@@ -131,7 +131,7 @@ extension StoredDocument {
         }
         if let matched = ids.first { publisher = matched }
         onlineChange = ids.first == defaultRevision ? nil : verified
-        onlineMatches = onlineChange != nil && !ids.isEmpty ? ids : nil
+        onlineMatches = ids.isEmpty ? nil : ids
         onlineGeneration = generation
         deferred = nil
         refreshID = nil

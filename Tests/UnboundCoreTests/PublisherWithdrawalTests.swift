@@ -347,6 +347,28 @@ func withdrawnOnlineEditionIsAnUpdateOnlyForTheOtherReader(scope: Protection, ro
     #expect(try await other.linkedItem(in: cold).hasOnlineUpdate)
     #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
     #expect(try !MarkerCheck(marker).detectsFiles(in: p.space.root))
+
+    // The next online request returns the peer's default. Its withdrawal
+    // changes the offer for the reader still on the opposite edition.
+    let active = try other.perform(.read)
+    let previous = try #require(try await other.reviewOnlineUpdate(id, in: p.store))
+    let fresh = try await p.store.prepareRefresh(id, permit: other.permit())
+    defer { fresh.activity.finish() }
+    let current = try other.originalBytes(for: active.revision)
+    _ = try await p.store.finishOnlineCheck(fresh, response: response, bytes: current)
+    await link.inspect()?.value
+    await alternate.inspect()?.value
+    #expect(try await !cold.item(id, permit: p.permit).hasOnlineUpdate)
+    #expect(alternate.item?.hasOnlineUpdate == false && alternate.onlineUpdate == nil)
+    #expect(link.item?.hasOnlineUpdate == true && link.onlineUpdate != nil)
+    #expect(try same.perform(.read).anchor == visible.anchor)
+    #expect(try other.perform(.read).anchor == active.anchor)
+    await #expect(throws: ReadingError.stale) { try await other.later(previous) }
+    let otherOffer = try #require(try await other.reviewOnlineUpdate(id, in: p.store))
+    await #expect(throws: ReadingError.stale) { try await other.later(otherOffer) }
+    try await same.later(#require(link.onlineUpdate))
+    #expect(try await same.reviewOnlineUpdate(id, in: cold)?.isDeferred == true)
+    #expect(try await other.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
     #expect(server.requests.isEmpty)
 }
 
@@ -399,12 +421,18 @@ func anInterruptedDisplayComparisonCannotIdentifyWithdrawnBytes(scope: Protectio
     #expect(try p.manager.permit() === p.permit)
 }
 
-@Test(.libraryFixture) @MainActor
-func onlineChangeRemembersOnlyPositiveMatchesAcrossDuplicateAndLegacyRecords() async throws {
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func onlineChangeRemembersOnlyPositiveMatchesAcrossDuplicateAndLegacyRecords(matchesDefault: Bool)
+    async throws
+{
     let p = try await HistoryLibrary()
     defer { p.close() }
-    let b = try await p.publish(.inserted)
+    let b = try await p.publish(.inserted, accept: !matchesDefault)
     var record = try await p.store.storedLink(p.first.id, permit: p.permit)
+    if matchesDefault {
+        // A window on already withdrawn B has no Check for Changes action.
+        _ = try record.withdraw([b], verified: p.dates.now, generation: UUID(), scope: .ordinary)
+    }
     let a = try record.revision(p.first.revision)
     let alias = UUID()
     record.revisions[alias] = StoredRevision(
@@ -417,6 +445,7 @@ func onlineChangeRemembersOnlyPositiveMatchesAcrossDuplicateAndLegacyRecords() a
 
     let bytes = try JSONEncoder().encode(record)
     let restored = try JSONDecoder().decode(StoredDocument.self, from: bytes)
+    #expect((restored.onlineChange == nil) == matchesDefault)
     for id in [a.id, alias] {
         let copy = try restored.revision(id)
         #expect(copy.body == nil && copy.detached == nil && copy.title == nil)
