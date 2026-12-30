@@ -68,10 +68,12 @@ public final class LocalReview: ReadingSurface {
 
     func attach() async {
         clearReading()
-        guard let reading = try? session.perform(.read), reading.origin == .local else { return }
+        // A failed binding has no lock callback to clear a warning on the next unlock.
+        guard let reading = try? session.perform(.read), reading.origin == .local,
+            (try? session.bind(self, to: reading.revision)) != nil
+        else { return }
         let id = current
         do {
-            try session.bind(self, to: reading.revision)
             let token = try await session.monitorLocal(using: files) { [weak self] in self?.receive($0) }
             guard current == id else {
                 token.clearReading()

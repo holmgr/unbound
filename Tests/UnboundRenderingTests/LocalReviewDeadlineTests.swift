@@ -12,6 +12,35 @@ import UnboundFixtures
     func cancel() {}
 }
 
+@Test(.readerFixture) @MainActor
+func localReviewCannotReviveAnUnboundMonitorWarningAfterUnlock() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let session = WindowSession(scope: .protected, authenticator: LocalReviewOwner())
+    defer { session.close() }
+    let clock = ReviewReadClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let files = LocalFiles()
+    try await session.openFile(file, using: files)
+    let changes = LocalReview(session: session, files: files)
+
+    // Let attach read the local revision, then expire before the surface can bind to it.
+    let start = clock.count
+    _ = try session.perform(.read)
+    clock.expire(on: clock.count - start + 1)
+    await changes.attach()
+    try #require(session.isLocked && !changes.isMonitoring)
+    await protection.unlock()?.value
+    try session.permit().check()
+    #expect(changes.notice == .none && !changes.showsNotice)
+    try await session.openFile(file, using: files)
+    await changes.attach()
+    #expect(changes.isMonitoring && changes.notice == .none)
+}
+
 @Test(.readerFixture, arguments: [false, true]) @MainActor
 func localReviewWithholdsPassageAndRecheckBeforeTheIdleAlarm(active: Bool) async throws {
     let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
