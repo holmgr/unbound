@@ -7,11 +7,12 @@ struct FileUpdateBar: View {
 
     var body: some View {
         let changes = reader.changes
+        let actions = reader.localUpdateActions
         if changes.notice == .later && !reader.isOpening && reader.problem == nil {
             Divider()
             HStack {
                 Spacer()
-                Button("View Update", action: reader.viewUpdate)
+                Button("View Update") { if reader.canViewUpdate { actions.accept() } }
                     .disabled(!reader.canViewUpdate)
                     .help("View the updated PDF (⇧⌘R)")
                     .accessibilityIdentifier("change.deferred")
@@ -29,8 +30,8 @@ struct FileUpdateBar: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("change.notice")
                         Spacer(minLength: 0)
-                        later
-                        Button("View Update") { reader.acceptChange() }
+                        later(actions)
+                        Button("View Update") { actions.accept() }
                             .disabled(reader.isRemembering)
                             .help("Switch this window to the updated PDF")
                             .accessibilityIdentifier("change.view")
@@ -42,9 +43,9 @@ struct FileUpdateBar: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("change.explanation")
                             Spacer(minLength: 0)
-                            later
+                            later(actions)
                         }
-                        PassageButtons(match: match) { reader.acceptChange($0) }
+                        PassageButtons(match: match) { actions.accept($0) }
                             .disabled(reader.isRemembering)
                     }
                 case .moved, .removed, .unavailable:
@@ -83,8 +84,8 @@ struct FileUpdateBar: View {
         }
     }
 
-    private var later: some View {
-        Button("Later") { reader.changes.later() }
+    private func later(_ actions: ReaderWindow.LocalUpdateActions) -> some View {
+        Button("Later", action: actions.later)
             .help("Keep this version open. Choose View Update in the File menu to switch later.")
             .accessibilityIdentifier("change.later")
     }

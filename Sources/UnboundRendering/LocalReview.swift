@@ -42,6 +42,24 @@ public final class LocalReview: ReadingSurface {
     public func dismissNotice() { quiet = true }
     public func showNotice() { quiet = false }
 
+    // A turn can temporarily hide the question without replacing the offer.
+    // Keep the action identity independent of file and passage data.
+    fileprivate enum Decision: Hashable {
+        case available(UUID)
+        case deferred(UUID)
+        case question(UUID)
+    }
+    private var presentation = UUID()
+    fileprivate var decision: Decision? {
+        guard hasOffer else { return nil }
+        switch notice {
+        case .available where !quiet: return .available(presentation)
+        case .later: return .deferred(presentation)
+        case .choose where !quiet: return .question(presentation)
+        default: return nil
+        }
+    }
+
     public var isChecking: Bool { checking && session.canPresentMetadata }
     public var isMonitoring: Bool { monitor?.isActive == true && session.canPresentMetadata }
     var offer: LocalReplacement? {
@@ -53,7 +71,10 @@ public final class LocalReview: ReadingSurface {
     private var checking = false
     private var monitor: LocalMonitor?
     private var replacement: LocalReplacement? {
-        didSet { review = nil }
+        didSet {
+            presentation = UUID()
+            review = nil
+        }
     }
     private let files: LocalFiles
     private let session: WindowSession
@@ -155,6 +176,7 @@ public final class LocalReview: ReadingSurface {
 
     public func later() {
         guard offer != nil else { return }
+        presentation = UUID()
         review = nil
         status = .later
     }
@@ -176,6 +198,7 @@ public final class LocalReview: ReadingSurface {
         } else if !atReviewedPassage {
             review = (display, .settled(anchor), focus, nil)
         }
+        presentation = UUID()
         return .replacement(offer, resolution)
     }
 
@@ -198,6 +221,7 @@ public final class LocalReview: ReadingSurface {
 
     func choose(_ match: PassageMatch, for change: LocalReplacement) {
         guard isCurrent(change) else { return }
+        presentation = UUID()
         review?.match = match
         quiet = false
     }
@@ -217,5 +241,46 @@ public final class LocalReview: ReadingSurface {
         monitor = nil
         replacement = nil
         status = .none
+    }
+}
+
+extension ReaderWindow {
+    public var localUpdateActions: LocalUpdateActions {
+        let decision = isOpening || problem != nil ? nil : changes.decision
+        let grant = decision == nil ? nil : session.presentationPermit
+        return LocalUpdateActions(owner: self, decision: decision, grant: grant)
+    }
+
+    @MainActor public struct LocalUpdateActions {
+        fileprivate weak var owner: ReaderWindow?
+        fileprivate let decision: LocalReview.Decision?
+        fileprivate let grant: SessionPermit?
+
+        private var current: ReaderWindow? {
+            guard let owner, let decision, let grant, owner.libraryID == nil, owner.linkDraft == nil,
+                owner.bookmarks.id == nil, owner.versions.previousID == nil, owner.savedChange == nil
+            else { return nil }
+            let actions = owner.localUpdateActions
+            guard actions.decision == decision, actions.grant === grant else { return nil }
+            return owner
+        }
+
+        public func later() {
+            guard let current, current.changes.showsNotice else { return }
+            current.changes.later()
+        }
+
+        // Direct commands can start at the beginning without a question.
+        // A displayed button can submit only what this presentation offered.
+        @discardableResult
+        public func accept(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+            guard let current else { return nil }
+            switch (current.changes.notice, resolution) {
+            case (.available, .automatic), (.later, .automatic), (.choose(.exact), .automatic),
+                (.choose, .beginning), (.choose, .match):
+                return current.acceptChange(resolution)
+            default: return nil
+            }
+        }
     }
 }
