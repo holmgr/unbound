@@ -19,6 +19,7 @@ private func storeLegacyExcerpts(_ id: UUID, in files: ManagedFiles, permit: Ses
                 }
                 context["beforeHeadingLength"] = nil
                 context["beforeParagraphDigest"] = nil
+                context["afterDigest"] = nil
                 context["beforeIsHeading"] = nil
                 context["afterIsHeading"] = nil
                 context["clipping"] = nil
@@ -218,6 +219,8 @@ func withdrawalDropsLongParagraphEvidenceWithTheExcerpt(scope: Protection, polic
                     try #require((context["before"] as? String)?.count == 96)
                     try #require(context["beforeIsHeading"] as? Bool == false)
                     #expect(context["beforeParagraphDigest"] != nil)
+                    try #require((context["after"] as? String)?.count == 96)
+                    #expect(context["afterDigest"] != nil)
                 }
             }
         }

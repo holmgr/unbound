@@ -41,6 +41,7 @@ private func withoutNeighborRoles(_ passage: Passage) throws -> Passage {
     context["afterIsHeading"] = nil
     context["beforeHeadingLength"] = nil
     context["beforeParagraphDigest"] = nil
+    context["afterDigest"] = nil
     saved["context"] = context
     return try JSONDecoder().decode(Passage.self, from: JSONSerialization.data(withJSONObject: saved))
 }
