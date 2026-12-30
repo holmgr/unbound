@@ -23,6 +23,9 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var registration: (id: UUID, document: UUID)?
     @ObservationIgnored private var focused: ProgressEdit?
+    @ObservationIgnored private var preferredPosition: SourcePosition?
+    @ObservationIgnored private var preferredOrder: InputOrder?
+    @ObservationIgnored private var preferredStyle: ProgressEdit?
     @ObservationIgnored private var preferences: ProgressEdit?
     @ObservationIgnored private var passive: ProgressEdit?
     @ObservationIgnored private var rejected: ProgressEdit?
@@ -33,12 +36,15 @@ public final class WindowProgress: ReadingSurface {
     // Collect edits from consent onward without acknowledging a document
     // or starting a save before the registration transaction commits.
     var trackingDocument: UUID? { document ?? registration?.document }
-    private var hasQueuedEdits: Bool { focused != nil || preferences != nil || passive != nil }
+    private var hasQueuedEdits: Bool {
+        focused != nil || preferredStyle != nil || preferences != nil || passive != nil
+    }
 
     func stage(_ request: LocalRegistration) throws {
         try session.validate(request.edit.permit)
         try session.requireOpening(request.opening)
         let reading = try bind(to: request.store)
+        preferredOrder = request.edit.record.order
         registration = (request.edit.id, reading.document)
     }
 
@@ -71,6 +77,7 @@ public final class WindowProgress: ReadingSurface {
         try session.bind(self, to: reading.revision)
         self.warning = warning
         self.store = store
+        preferredPosition = reading.anchor
         return reading
     }
 
@@ -98,18 +105,46 @@ public final class WindowProgress: ReadingSurface {
             status = .failed
             return
         }
-        switch intent {
+        enqueue(edit)
+        if registration == nil, status != .failed { start() }
+    }
+
+    // Keep a bounded set of edits for one opening. Completion order controls
+    // this window, but a delayed mapping cannot evict a newer user choice.
+    private func enqueue(_ edit: ProgressEdit) {
+        let position = edit.record.passage.position
+        switch edit.intent {
         case .focusedNavigation:
+            if !edit.record.order.follows(preferredOrder, by: \.focusedOrder) {
+                passive = edit
+                return
+            }
+            let matching = position == preferredPosition ? preferredStyle : preferences
+            preferredPosition = position
+            preferredOrder = edit.record.order
+            preferredStyle =
+                matching?.record.passage.position == position && !edit.hasNewerPreferences(than: matching)
+                ? matching : nil
             focused = edit
             preferences = nil
-            passive = nil
         case .focusedPreferences:
-            preferences = edit
-            passive = nil
+            // A style chosen after a passive scroll may apply only to this
+            // window. Save the choice at the focused passage separately.
+            let preferred = position == preferredPosition
+            if !edit.hasNewerPreferences(than: preferred ? preferredStyle : preferences) {
+                passive = edit
+                return
+            }
+            if preferred {
+                preferredStyle = edit
+            } else {
+                preferences = edit
+            }
         case .restoreWindow:
             passive = edit
+            return
         }
-        if registration == nil, status != .failed { start() }
+        passive = nil
     }
 
     public func retry() {
@@ -161,6 +196,10 @@ public final class WindowProgress: ReadingSurface {
             focused = nil
             return edit
         }
+        if let edit = preferredStyle {
+            preferredStyle = nil
+            return edit
+        }
         if let edit = preferences {
             preferences = nil
             return edit
@@ -181,11 +220,22 @@ public final class WindowProgress: ReadingSurface {
         worker = nil
         rejected = nil
         focused = nil
+        preferredPosition = nil
+        preferredOrder = nil
+        preferredStyle = nil
         preferences = nil
         passive = nil
         store = nil
         document = nil
         status = .inactive
+    }
+}
+
+extension ProgressEdit {
+    fileprivate func hasNewerPreferences(than previous: ProgressEdit?) -> Bool {
+        guard let previous else { return true }
+        return (preferenceOrder ?? record.order).follows(
+            previous.preferenceOrder ?? previous.record.order, by: \.windowOrder)
     }
 }
 
