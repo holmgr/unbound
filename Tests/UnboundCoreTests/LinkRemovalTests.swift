@@ -274,10 +274,11 @@ func committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads(
             else { return }
             let before = point == .willCommitRemoval
             #expect(row.lifetime.isCurrent == before)
+            #expect((row.host != nil) == before)
             #expect(row.hasDownloads == before)
             #expect(row.hasUpdate == before)
             #expect(review.isCurrent == before)
-            #expect(other.lifetime.isCurrent && other.hasDownloads)
+            #expect(other.lifetime.isCurrent && other.hasDownloads && other.host != nil)
             observed.withLock { $0.append(point) }
         })
     let grant = try manager.permit()
@@ -285,7 +286,9 @@ func committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads(
         .original, response: dates.response("public"), permit: grant, sentinel: UUID()
     ).item
     _ = try await store.saveTestManual(.original, response: dates.response("public"), permit: grant)
+    let earlier = try #require(try await store.linkedItems(permit: peer.permit()).first { $0.id == item.id })
     _ = try await store.pin(item.id, enabled: true, permit: grant)
+    try #require(!earlier.lifetime.isCurrent && earlier.host != nil)
     _ = try await store.refreshManual(item.id, .inserted, response: dates.response("public"), permit: grant)
     let rows = try await store.linkedItems(permit: peer.permit())
     let row = try #require(rows.first { $0.id == item.id })
@@ -300,4 +303,11 @@ func committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads(
     #expect(observed.withLock { $0 } == [.willCommitRemoval, .committedRemoval])
     #expect(!review.isCurrent && !row.hasDownloads && !row.hasUpdate)
     #expect(other.lifetime.isCurrent && other.hasDownloads)
+    let remaining = try await store.linkedItems(permit: peer.permit()).first { $0.id == item.id }
+    if action == .download {
+        #expect(remaining?.host != nil && remaining?.downloadGeneration != row.downloadGeneration)
+    } else {
+        #expect(remaining == nil)
+    }
+    #expect(earlier.host == nil && row.host == nil)
 }

@@ -18,7 +18,7 @@ public struct RememberedLink: Identifiable, Sendable {
     fileprivate let onlineUpdate: Bool
     fileprivate let downloaded: Bool
     public var title: String? { isCurrent ? name : nil }
-    public var host: String? { (try? permit.check()) == nil ? nil : publisher }
+    public var host: String? { (try? permit.check()) != nil && downloadLifetime.isCurrent ? publisher : nil }
     public var position: SavedPosition? {
         guard (try? permit.permitsReuse({ policy.mayPin(at: now()) })) == true, lifetime.isCurrent else {
             return nil
@@ -51,6 +51,7 @@ public struct RememberedLink: Identifiable, Sendable {
 
     let permit: SessionPermit
     package let lifetime: ListingLifetime
+    package let downloadLifetime: ListingLifetime
     package let downloadGeneration: UUID
     fileprivate let name: String?
     fileprivate let publisher: String
@@ -128,6 +129,7 @@ extension LibraryStore {
                     onlineUpdate: record.onlineChange != nil,
                     downloaded: record.revisions.values.contains { $0.body != nil },
                     permit: permit, lifetime: changes.lifetime(for: id),
+                    downloadLifetime: changes.downloadLifetime(for: id),
                     downloadGeneration: record.downloadGeneration,
                     name: current.response.policy.allowsQuotedAnchors ? current.title : nil,
                     publisher: record.source.host, policy: current.response.policy, body: current.body?.id,

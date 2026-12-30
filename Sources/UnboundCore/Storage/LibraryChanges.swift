@@ -39,7 +39,9 @@ extension ListingLifetime: ReadingSurface {
 @MainActor @Observable package final class LibraryChanges {
     nonisolated init() {}
     let warnings = WarningWrites()
-    private nonisolated let listings = OSAllocatedUnfairLock(initialState: [UUID: ListingLifetime]())
+    private typealias Lifetimes = OSAllocatedUnfairLock<[UUID: ListingLifetime]>
+    private nonisolated let listings = Lifetimes(initialState: [:])
+    private nonisolated let downloads = Lifetimes(initialState: [:])
     enum Use: Sendable { case reuse, bookmarkStorage }
     private struct Reading: Sendable {
         let document: UUID
@@ -53,8 +55,18 @@ extension ListingLifetime: ReadingSurface {
 
     @ObservationIgnored private lazy var observers = NSHashTable<AnyObject>.weakObjects()
 
-    package nonisolated func lifetime(for document: UUID) -> ListingLifetime {
-        listings.withLock { current in
+    nonisolated func lifetime(for document: UUID) -> ListingLifetime {
+        lifetime(for: document, in: listings)
+    }
+
+    // Revalidation or a pin change can retire a listing while the same
+    // publisher is still a valid choice. Only removal ends this lifetime.
+    package nonisolated func downloadLifetime(for document: UUID) -> ListingLifetime {
+        lifetime(for: document, in: downloads)
+    }
+
+    private nonisolated func lifetime(for document: UUID, in registry: Lifetimes) -> ListingLifetime {
+        registry.withLock { current in
             if let lifetime = current[document] { return lifetime }
             let lifetime = ListingLifetime()
             current[document] = lifetime
@@ -104,7 +116,7 @@ extension ListingLifetime: ReadingSurface {
     /// Both removal actions retire every saved copy, even when some
     /// revisions no longer have a body in the catalog.
     nonisolated func removedDownloads(for document: UUID) {
-        withdraw(document, includingListing: true) { _, _ in true }
+        withdraw(document, includingListing: true, removing: true) { _, _ in true }
     }
 
     /// Retention can only select previous versions. Keep the current
@@ -114,7 +126,8 @@ extension ListingLifetime: ReadingSurface {
     }
 
     private nonisolated func withdraw(
-        _ document: UUID, includingListing: Bool, matching: @Sendable (UUID, Use) -> Bool
+        _ document: UUID, includingListing: Bool, removing: Bool = false,
+        matching: @Sendable (UUID, Use) -> Bool
     ) {
         var prior = readings.withLock { entries in
             var affected: [ListingLifetime] = []
@@ -128,6 +141,9 @@ extension ListingLifetime: ReadingSurface {
         }
         if includingListing, let listing = listings.withLock({ $0.removeValue(forKey: document) }) {
             prior.append(listing)
+        }
+        if removing, let download = downloads.withLock({ $0.removeValue(forKey: document) }) {
+            prior.append(download)
         }
         guard !prior.isEmpty else { return }
         for lifetime in prior { lifetime.withdraw() }
