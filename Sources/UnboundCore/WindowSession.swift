@@ -579,6 +579,18 @@ public final class WindowSession {
         }
     }
 
+    // Mapping can finish without ever entering the accepting transaction.
+    // Publish a question only while its request and passage are still current.
+    func reviewQuestion(_ result: PassageMatch, during ticket: OpenTicket, for context: RevisionContext)
+        throws -> RevisionResult
+    {
+        try requirePending(ticket)
+        try require(context)
+        try Task.checkCancellation()
+        try requireReviewPosition()
+        return .needsChoice(result)
+    }
+
     // A second selection can start at the very same character. A round trip by
     // scrolling can keep the same focus. Either one retires the original answer.
     private func requireReviewPosition() throws {

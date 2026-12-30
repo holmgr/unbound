@@ -89,12 +89,13 @@ extension WindowSession {
             }
             return result
         }
-        try requirePending(ticket)
-        try require(offer.context)
-        try Task.checkCancellation()
         switch mapped {
-        case .needsChoice(let result): return .needsChoice(result)
+        case .needsChoice(let result):
+            return try reviewQuestion(result, during: ticket, for: offer.context)
         case .position(let position):
+            try requirePending(ticket)
+            try require(offer.context)
+            try Task.checkCancellation()
             var request = OpenPDF(
                 data: snapshot.bytes, document: offer.context.document, revision: offer.id,
                 position: position, mode: previous.mode)

@@ -125,7 +125,8 @@ extension WindowSession {
         let target: SourcePosition?
         switch mapped {
         case .position(let position): target = position
-        case .needsChoice(let result): return .needsChoice(result)
+        case .needsChoice(let result):
+            return try reviewQuestion(result, during: ticket, for: choice.context)
         }
         var request = OpenPDF(
             data: bytes, document: choice.context.document, revision: choice.id, position: target,

@@ -354,3 +354,31 @@ private enum DirectNavigation: CaseIterable {
     #expect(after.revision == expected && after.anchor == (shouldSwitch ? answer : old.anchor))
     #expect(saved.current == expected && saved.history.windows[fixture.window]?.revision == expected)
 }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected])
+@MainActor private func aFileQuestionExpiresWhenTheReaderScrollsAwayAndBack(scope: Protection) async throws {
+    let fixture = try await AcceptanceFixture(scope)
+    defer { fixture.close() }
+    let session = fixture.reader.session
+    let old = fixture.original
+    try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
+    let change = try #require(try await session.replacement(using: LocalFiles()))
+    let hold = BlockedDocument(fixture.file)
+    NSFileCoordinator.addFilePresenter(hold)
+    defer {
+        hold.releaseRead()
+        NSFileCoordinator.removeFilePresenter(hold)
+    }
+    let work = Task { try await session.acceptReplacement(change, using: LocalFiles()) }
+    try await hold.waitForRead()
+    let later = SourcePosition(page: old.anchor.page, offset: 334)
+    try #require(old.anchor != later)
+    try session.perform(.move(revision: old.revision, to: later))
+    try session.perform(.move(revision: old.revision, to: old.anchor))
+    hold.releaseRead()
+    await #expect(throws: CancellationError.self) { try await work.value }
+    let after = try session.perform(.inspect)
+    #expect(after.revision == old.revision && after.anchor == old.anchor)
+    let saved = try await fixture.fresh.localFile(old.document, permit: session.permit())
+    #expect(saved.current == old.revision && saved.access == fixture.initial.access)
+}

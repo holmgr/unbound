@@ -873,3 +873,55 @@ func selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer(scope: Prot
     defer { cold.close() }
     #expect(cold.display.reading?.revision == prior.revision && cold.display.reading?.anchor == prior.anchor)
 }
+
+private enum PendingQuestion: CaseIterable {
+    case cancel, scrollAndReturn, unchanged
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], PendingQuestion.allCases)
+@MainActor private func cachedMappingReturnsOnlyTheCurrentQuestion(
+    scope: Protection, action: PendingQuestion
+) async throws {
+    let pair = try await ReadingPair(
+        [.init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.duplicated))],
+        scope: scope)
+    defer { pair.close() }
+    try await pair.openBoth()
+    let reader = pair.first
+    let session = reader.session
+    let prior = try session.perform(.inspect)
+    let choice = try #require(reader.versions.update)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    // activate reserves its open ticket on this actor before visiting the store.
+    var started = false
+    let work = Task {
+        started = true
+        return try await session.activate(choice, in: pair.store)
+    }
+    try await pair.settle { started }
+    switch action {
+    case .cancel: try #require(session.cancelOpen())
+    case .scrollAndReturn:
+        let top = SourcePosition(page: prior.anchor.page, offset: 0)
+        try #require(prior.anchor != top)
+        try session.perform(.move(revision: prior.revision, to: top))
+        try session.perform(.move(revision: prior.revision, to: prior.anchor))
+    case .unchanged: break
+    }
+    gate.release()
+    do {
+        let result = try await work.value
+        guard case .needsChoice(.ambiguous(let points)) = result else { throw ReadingError.invalidPosition }
+        #expect(action == .unchanged && points.count == 2)
+    } catch is CancellationError {
+        #expect(action != .unchanged)
+    } catch ReadingError.stale {
+        #expect(action != .unchanged)
+    }
+    let current = try session.perform(.inspect)
+    #expect(current.revision == prior.revision && current.anchor == prior.anchor)
+    let saved = try await pair.store.item(prior.document, permit: session.permit())
+    #expect(saved.defaultRevision == prior.revision && pair.server.requests.count == 2)
+}
