@@ -3,13 +3,17 @@ import Foundation
 /// A queued reader may have waited behind a publisher change. Check the
 /// decision in the reservation transaction, before recording a new attempt.
 enum ViewIntent: Sendable {
-    case transfer
+    case transfer(revision: UUID, restoring: UUID?)
     case reconnect(revision: UUID, restoring: UUID?)
     case update(RevisionDecision)
 
     func require(_ record: StoredDocument, in store: LibraryStore, permit: SessionPermit) throws {
         switch self {
-        case .transfer: return
+        case .transfer(let revision, let window):
+            // A transfer can ask a publisher to return to the saved edition.
+            // It cannot adopt a peer's different choice while queued.
+            let restored = window.flatMap { record.history?.windows[$0]?.revision }
+            guard (restored ?? record.defaultRevision) == revision else { throw ReadingError.stale }
         case .reconnect(let revision, let window):
             let restored = window.flatMap { record.history?.windows[$0]?.revision }
             // A policy withdrawal for identical bytes keeps the revision ID
@@ -94,8 +98,11 @@ extension LinkedLibrary {
         case .unchanged:
             let target = try await store.validatedRevision(for: attempt)
             // A 200 matching a peer's new default also counts as unchanged.
-            // Reconnect only authorizes the revision chosen before the check.
-            if case .reconnect(let revision, _) = intent, target != revision { throw ReadingError.stale }
+            switch intent {
+            case .transfer(let revision, _), .reconnect(let revision, _):
+                guard target == revision else { throw ReadingError.stale }
+            case .update: break
+            }
             return ViewValidation(attempt: attempt, ticket: ticket, validatedRevision: target)
         case .candidate: throw ReadingError.stale
         case .onlineOnly: throw ReadingError.restricted
@@ -116,10 +123,14 @@ extension WindowSession {
         defer { slot.finish() }
         let window = restoring ? id : nil
         let request = try await duringOpen(ticket) {
+            let target = try await client.store.publisherTarget(document, permit: grant, restoring: window)
             let validation = try await client.validateView(
-                document, permit: grant, ticket: ticket, intent: .transfer, slot: slot, progress: progress)
+                document, permit: grant, ticket: ticket,
+                intent: .transfer(revision: target.revision, restoring: window), slot: slot,
+                generation: target.generation, progress: progress)
             return try await client.store.reopen(
-                document, permit: grant, restoring: window, validation: validation)
+                document, permit: grant, restoring: window, validation: validation,
+                generation: target.generation, expecting: target.revision)
         }
         try validate(grant)
         return try await open(request, ticket: ticket)

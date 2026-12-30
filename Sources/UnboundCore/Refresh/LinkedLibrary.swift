@@ -56,11 +56,13 @@ extension LinkedLibrary {
                 )
             }
             // The direct transfer command explicitly requests a publisher
-            // response, even for an offline-ready link. Keep its saved ID.
+            // response, even for an offline-ready link. Keep its saved edition.
             let validation = try await validateView(
-                id, permit: permit, ticket: ticket, intent: .transfer, generation: generation,
-                progress: progress)
-            let opening = try await store.reopen(id, permit: permit, validation: validation)
+                id, permit: permit, ticket: ticket,
+                intent: .transfer(revision: saved.revision, restoring: nil),
+                generation: generation, progress: progress)
+            let opening = try await store.reopen(
+                id, permit: permit, validation: validation, generation: generation, expecting: saved.revision)
             return (opening, try await store.item(id, permit: permit))
         case .new(let registration): first = registration
         }

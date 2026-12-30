@@ -101,8 +101,10 @@ func acknowledgmentIsBoundToOneOpenTicketWindowAndExactCheckEvenAtTheSameTime() 
     let id = try await reader.openLink(link, using: client).reading.document
     func prepared() async throws -> (OpenPDF, OpenTicket) {
         let ticket = try reader.beginOpen()
+        let target = try await store.publisherTarget(id, permit: grant)
         let validated = try await client.validateView(
-            id, permit: grant, ticket: ticket, intent: .transfer, progress: { _ in })
+            id, permit: grant, ticket: ticket, intent: .transfer(revision: target.revision, restoring: nil),
+            generation: target.generation, progress: { _ in })
         return (try await store.reopen(id, permit: grant, validation: validated), ticket)
     }
     let (opening, ticket) = try await prepared()
