@@ -47,7 +47,7 @@ For other states use the focused filters below. Keep protected scenes out of cap
 
 ### CI lanes
 
-Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.yml) uses this exact command on the merge revision for opened, reopened and updated PRs. A separate parallel **App verification** job runs `scripts/verify app` on that same merge revision. It launches only the isolated UITest product for 15 seconds to catch [startup crashes](docs/progress/issue-4.md). It cannot prove input delivery, first paint or responsiveness. Local standard runs need neither GitHub access nor the desktop lease. Keep the Mac awake. The standard command uses only checkout-local build products, synthetic inputs and temporary profiles. It never orders a window on screen, launches the app or waits for another checkout.
+Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.yml) runs this exact command as its only job, **Standard suite**, on the merge revision for opened, reopened and synchronized PRs. Superseded runs are cancelled. Local standard runs need neither GitHub access nor the desktop lease. Keep the Mac awake. The standard command uses only checkout-local build products, synthetic inputs and temporary profiles. It never orders a window on screen, launches the app or waits for another checkout.
 
 Only preparation runs in parallel. The harness checks and lint overlap the build sequence, which runs Debug, the SwiftPM driver build and test discovery in order. All three tasks must pass before the single filtered Swift test invocation starts. Driver replay follows a successful Swift run. A failure or interruption stops the remaining work. Run `python3 Tests/Checks/standard.py` to exercise ordering, cancellation, output filtering and result accounting with synthetic commands.
 
@@ -78,7 +78,11 @@ Record macOS and Xcode builds, `xcodebuild -checkFirstLaunchStatus`, screen lock
 
 ### Requested native coverage
 
-Use the matching groups locally for native behavior. Combine groups with `scripts/verify ui library,links`. Use `scripts/verify ui all` for startup, app identity or build profiles. It also checks a fresh launch with fatal exceptions using the same UITest product before the native cases. The complete manual run gets this check from the app lane.
+Choose affected driver scenarios and filtered Swift tests. Inspect [focused previews](#focused-scenes) in Light and Dark for view changes. Keep private checks capture-free. For input, menus, focus, window behavior, pixels and accessibility, run the relevant native cases or groups locally. Combine groups with `scripts/verify ui library,links`.
+
+- Run `scripts/verify ui all` for startup, app identity or build-profile changes. It monitors the isolated UITest product for 15 seconds with fatal exceptions enabled before running native cases. A surviving process alone cannot establish first paint or responsiveness.
+- Run `scripts/verify app` for packaging, entitlements, build profiles, icons or archive changes. This lane includes the launch monitor during Full verification. Never launch Release on a personal login.
+- Run both commands when applicable, including for build profiles. Record the revision, selection, outcomes and remaining gaps. Explain material omissions. Exit 75 means pending.
 
 | Local group | Expected coverage |
 | --- | --- |
@@ -88,13 +92,17 @@ Use the matching groups locally for native behavior. Combine groups with `script
 | `accessibility` | All four registered audits, including both Welcome cases |
 | `all` | Full discovered plan including fixture and pixel controls. Supersedes other groups |
 
-The [shared selection](scripts/ui_groups.py) validates discovered classes and audit membership. Record the revision and the result of affected local checks. A busy desktop leaves native verification pending. Hosted interactive checks run only during manual full verification, so a regression can first surface after merge.
+The [shared selection](scripts/ui_groups.py) validates discovered classes and audit membership. Hosted interactive checks run only during manual Full verification.
 
 ### Hosted cutover
 
-Require **Standard suite** and **App verification** from GitHub Actions on up-to-date PRs including for administrators. Both jobs run on the merge revision and cancel superseded work. Aim for four minutes from PR update to both results, including queueing. Record first-attempt failures and measure the first 20 ordinary runs before changing timeouts or parallelism.
+Keep both required checks until the owner explicitly accepts that startup, profile isolation, icon and archive failures can reach main. A [startup crash](docs/progress/issue-4.md) previously passed build checks. The change saves one Mac allocation per revision, though Standard can still queue. With owner acceptance, [local checks](#requested-native-coverage) replace the issue 4 label-review condition and the 20-run prerequisite becomes post-cutover monitoring.
 
-For the migration, review the final manual rehearsal and resolve test failures. Confirm both PR jobs pass on the same current merge revision and that outstanding required checks block merging. Preserve the PR requirement with zero additional approvals. See [migration evidence](docs/progress/issue-41.md).
+1. With publication approval, open the transition PR under both requirements. Verify that **Standard suite** ran and passed on the current merge SHA and missing **App verification** blocks merge. Never substitute a synthetic result.
+2. Immediately before merge, recheck all open PRs, active rules and main protection. Save the strict flag and provider-bound checks. With explicit owner authorization and admin access, update only required status checks to remove App verification. Preserve strict updates, Standard’s GitHub Actions binding, admin enforcement, the PR requirement with zero approvals and all other rules.
+3. Read back protection and reconfirm the merge SHA and Standard result. Merge only with authorization. Restore the saved requirements immediately if the transition stalls.
+4. On the next ordinary PR confirm only Standard runs automatically and pending Standard blocks merge. Over 20 ordinary runs record first-attempt allocation failures, queue delay, execution time, retries, time to green and escaped regressions in the [issue 41 log](docs/progress/issue-41.md). Count superseded revisions separately. Reassess after the sample or sooner for a serious regression.
+5. To roll back after merge, restore the app job and matching policy via PR. Verify both jobs pass on its current merge SHA before requiring App again. Confirm protection and record final evidence.
 
 Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound/issues/21).
 
@@ -199,8 +207,8 @@ Maintain one local entry point per CI lane. Keep display-dependent tests on a lo
 | Persistence | Relaunch with networking unavailable. Test pinned retention, cleanup, no-store, revalidation requirements, corrupt or missing bodies, full disk, migration, interrupted promotion, local file replacement and removal during refresh. Verify original files remain untouched and permitted user state survives. |
 | Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, View Update, rollback, ambiguous bookmarks and note recovery. Verify background work cannot move the viewport. |
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
-| UI or interaction | XCUITest critical paths, accessibility audits and visual comparisons on a pinned runner. Inspect the changed states in the running app. Only ordinary fixtures may be captured. Private rules below take precedence. |
-| Before review | Run `scripts/test`, including integration and end-to-end checks on a small corpus. Require current standard and app results. Record focused native checks. Check the cumulative diff and commit history. |
+| UI or interaction | Follow [requested native coverage](#requested-native-coverage) locally. Inspect changed states in the running app. Capture only ordinary fixtures. Require all native cases and audits during manual Full verification. |
+| Before review | Run `scripts/test` locally. Verify Standard suite on the current PR merge SHA. Record applicable local native and app results and explain gaps. Check the cumulative diff and commit history. |
 | Before release | Run the complete suite with `scripts/verify nightly`, including full corpus, restarts, interruption recovery and independent sanitizer builds. Separately run seeded stress trials, large manuals, repeated refresh and release performance measurements on reference hardware. Keep trusted TLS, hardware authentication, signing, manual accessibility and release journeys separate. See [issue 22](https://github.com/holmgr/unbound/issues/22) and [issue 38](https://github.com/holmgr/unbound/issues/38). |
 | Release candidate | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping export, read sample EPUBs in Apple Books and a second reader. |
 

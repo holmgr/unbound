@@ -97,7 +97,7 @@ Follow the [Apple Human Interface Guidelines](https://developer.apple.com/design
 
 ## Verification during M4
 
-Use the [standard suite](TESTING.md#ci-lanes) for daily work across branches, including on an awake locked Mac. Each PR runs that command and a parallel app job with isolated launch and archive inspection. Replay affected interactions locally. Manually run the full suite on the exact release candidate, including native, accessibility, optimized and sanitizer checks. A native regression can first surface after merge. Follow the [hosted cutover](TESTING.md#hosted-cutover) for both required checks. Hardware, signing and manual release evidence remain separate.
+Run the [standard suite](TESTING.md#ci-lanes) locally and as the sole automatic PR check, including local work on an awake locked Mac. Select [local native and app checks](TESTING.md#requested-native-coverage) for affected changes. The [hosted cutover](TESTING.md#hosted-cutover) requires owner acceptance that startup, profile isolation, icon and archive failures can reach main. Before release, manually dispatch Full verification on main and match the logged SHA to the exact candidate. Require all six lanes, including every native case, all four audits, optimized tests and sanitizers. Keep hardware, signing, privacy and manual release evidence separate.
 
 ## Definition of done
 
