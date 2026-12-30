@@ -1555,3 +1555,25 @@ do
     scripts/test-swift --skip-build --filter 'introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding' || exit 1
 done
 ```
+
+## 30 December 2026 · R1/R4 concurrent Locate
+
+An independent probe on `24e0a8b` and its integration replay on `c6a8720` found 48 failures. In both protection scopes a first or corrected Locate could adopt a peer's grant and replace its path, bookmark and access generation. This affected a missing file, a removed open PDF and a change found through either Library or File → Open. Opening a fresh recovery after the peer acted succeeded. Requiring the stale action to explain that access changed raised the negative total to 64.
+
+At `40dc9f4` each recovery retains the grant it actually observed. Registration, replacement and Locate return the committed identity to the window. A separate lookup after the write could adopt a later grant. No additional bookmark, path or catalog field is saved. The stale route preserves the peer’s data and requires a fresh open. A new control remembers a file, moves it, accepts an update, moves it twice more and checks private lock. 72 initial checks, four focused checks, 201 broader checks, three rounds of 25 and eight driver scenarios passed. Filtered results use `.build/M4/r4-{concurrent-*,current-installed-grant,grant-integrated*}.log`. The real sheet, retained app callbacks, signed profiles and independent persistence recheck remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|HistoricalRelinkTests|RelinkTests|SavedReviewTests|ReaderRetentionTests|LocalRevisionTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReplacementTests|RememberedReplacementTests|WindowAuthorizationTests|RegistrationInterruptionTests|RememberedFileTests|LocalReplacementTests|LocalReviewTests|LocalProgressTests|LocalBookmarkTests|WindowDestinationTests|ReaderRestorationTests|LocalFileTests|LocalRemovalTests|PrivateRemovalTests|LocalWindowTests|ReadingHistoryTests|WindowBookmarksTests|WindowSessionTests|WindowProgressTests|LocalMonitorTests|LocalActivationTests|ReaderMonitoringTests|LibraryPreviewTests|ReaderOpeningTests|WindowRecoveryTests|FileAccessTests|RememberedReadingTests|ReaderFileTests|ReaderWindowTests|ReaderReconnectTests|LibraryFileTests|LibraryLifecycleTests|PrivateWindowsTests|ReaderProtectionTests|ReaderAuthorizationTests|RelinkPublicationTests|ReaderLibraryTests|LocalRetentionTests|DocumentLifecycleTests|WindowNavigationTests|WindowProtectionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal linked-refresh cold-restart offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|FileResumePublicationTests|FileResumeCancellationTests|RelinkTests' || exit 1
+done
+```
