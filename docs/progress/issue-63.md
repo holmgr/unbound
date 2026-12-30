@@ -2299,3 +2299,57 @@ done
 UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneContinueReadingShowsRelink|ordinarySceneSavedChangeSupportsCancel|ordinarySceneUpdateExplainsADeletedFile|ordinarySceneRecoveryMovesFocus|ordinarySceneContinueReadingWindowToolbar'
 scripts/test
 ```
+
+## 30 December 2026 · A reviewed passage and the publisher queue
+
+The independent review of `983469d` accepted the previous local selection, position, grant, commit and lookup controls. It reproduced three additional behaviors in ordinary and protected readers. The first integration replay at `1df5668` produced 34 failures for linked answers and requests. The retained local Cancel case already passed with `437cacf`, including a second answer submitted before the next redraw. A separate native review at `437cacf` also reproduced a linked answer changing the saved default after a new question. The native review's label, Remember and reflow findings are tracked separately.
+
+- **Contact after navigation.** After a reader selected a passage again or scrolled away and back while a peer held the publisher slot, the original answer or retry sent another conditional request. The original PDF stayed active. The new direct-session check failed four request counts across the queue and pre-transfer stages. Two further checks distinguished a reserved attempt from an answer still waiting.
+- **Rejected experiment.** Cancelling the entire validation task when the reader moved stopped the extra request. It also let the caller return before the update was available again when the request was already on the wire. `ReaderRevisionTests.swift:868` failed in both scopes. Temporary assertions found the link inspecting, with no error. The same choice returned after inspection. Restoring the previous code restored the original wire test and reproduced the six earlier issues.
+- **Adopted in `05433f1`.** Capture the opening ticket and original reading visit. Recheck after the peer finishes and before resolving, connecting and sending, including each redirect and retry. A response already requested still follows its normal response and cache policy checks. Deliberate activation retains its own final check. Removing just the pre-contact checks produced 16 failures across the four dispatch stages. Restoring them passed the 12 combinations including a queued jump and unchanged redraw. Peers still finished, the correct PDF survived, and only an already reserved attempt recorded interruption.
+- **Verified locally.** 103 rendering and 66 core tests passed, then six timing-sensitive functions passed three times. The independent four queue and two Cancel functions passed three times. All eight drivers passed. These checks use a synthetic loopback publisher.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|ReaderRevisionTests|OpeningNavigationTests|WindowAuthorizationTests|ValidatedActivationTests|RevisionActivationTests|ActivationBoundaryTests|ReaderReconnectTests|DirectTransferChoiceTests|LocalAcceptanceTests|ReaderRestorationTests|WindowSessionTests|ReadingPresentationTests|PublisherReservationTests|SavedUpdateTests|FirstLinkViewTests|OnlineOpeningTests|ValidatedViewTests|PublisherRefreshTests|ReaderRetentionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'navigatingRetiresOnlyTheDisplayedUpdateBeforeItsPublisherRequest|queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher|selectingTheSamePassageDuringValidationWithdrawsTheLinkedAnswer|readerRevisionViewUpdateCanBeCancelledAndCannotOutliveAuthorization|scrollingBackCannotReviveALinkedAnswer|queuedForegroundValidationNeedsItsOwnResponseAndCanBeRevoked'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+## 30 December 2026 · Lock at the revision writer
+
+- The independent rollback investigation reproduced the standard failure at `1df5668` seven times. The original assertion requires a stale grant on lock. The new window cancellation signal in `36a2cf5` could report a voluntary cancellation first. Local replacement had the same classification problem. The original and new integration tests failed once each before the fix. Eight independent controls produced three issues for rollback, Cancel followed by lock and local replacement before commit. Durable revision, grant and peer state followed the commit boundary.
+- `491bb20` checks the transaction's captured permit after observing cancellation and releasing the signal lock. A valid grant still reports voluntary cancellation. Normal activation has no extra clock read, and the final transaction check and postcommit publication are unchanged. The two tracked tests and the independent eight passed three times. A broader run passed 10 scene, 130 rendering and 29 core tests. Seven targeted checks then passed three times and all eight drivers passed. Real authentication, physical locking and an integrated standard rerun are separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkedListTests|LocalAcceptanceTests|RememberedReplacementTests|RevisionActivationTests|ValidatedActivationTests|SavedReplacementTests|ActivationBoundaryTests|FileResumeCancellationTests|FileResumePublicationTests|ReaderRevisionTests|WindowAuthorizationTests|DownloadRetentionTests|LocalRevisionTests|LocalReviewTests|SavedReviewTests|WindowSessionTests|PrivateLibraryTests|LibraryChangesTests|RegistrationInterruptionTests|SupersededLinkTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'linkedListFollowsARollbackWhenTheWriterLocksAtCommit|lockingDuringLocalReplacementReportsAWithdrawnGrant|linkedListFollowsOnlyCommittedSettingsAfterTheWriterLocks|cancellingAnOfflineRollbackRespectsTheCommit|cancellationOnEitherSideOfTheCommitKeepsAll|cancellingAFileChoiceRespectsTheCommit|rememberedReplacementHonorsCancellationAtTheTransactionBoundary'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+## 30 December 2026 · Repeated linked passage questions
+
+- Two reviewers independently reproduced a cached answer changing the saved default after a new review. The callback captured the edition but looked up the current question on delivery. The same inspection can serve several questions, even on the same passage. Six retained callback cases returned a task before the change. Two native cases still failed with callback checks alone when cancellation and resubmission shared a redraw.
+- `579d13e` captures the presenting question, visit, grant and inspection. `752b563` replaces the SwiftUI controls when the decision changes, including Later, Keep Reading and the deferred View Update button. The File menu can still request a fresh review. Current buttons switch only the consenting window and future default. Repeated questions, navigation, cancellation, renewal and a changed inspection reject retained controls.
+- The two integration steps passed 44 and 45 focused tests respectively, with eight driver scenarios on each. A combined independent replay preserved the native tests from both reviewers. The controller replay captures the new displayed action at presentation, in place of its former direct command. No store, request-count or displayed-state expectation changed. The 13 functions cover answer delivery, the publisher queue, grant changes and retained Cancel. They passed on three consecutive runs.
+- Three ordinary scenes produced 12 inspected Light and Dark previews of available, deferred, ambiguous, verification-required and failed-check states. Physical keyboard, pointer, delivery by VoiceOver, hardware authentication and final release checks remain pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkUpdateActionsTests|ReaderRevisionTests|LinkReviewDeadlineTests|ReaderReviewBoundaryTests|RevisionActivationTests|ValidatedActivationTests|RetainedLinkUpdateTests|LinkUpdateTests|RetainedPublisherDecisionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock linked-storage linked-refresh linked-online offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneLinkUpdate'
+```

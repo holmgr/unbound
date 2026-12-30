@@ -17,6 +17,8 @@ Use one protected library per macOS account with independent authenticated windo
 
 Bind work to window ID and authorization generation. Recheck before publication or rendering. Late authentication after lock or closure is invalid. No shared private transfer may confer authority on a locked window. A remaining authorized window may continue its own work. Keep in-use records protected without exposing titles to a locked session.
 
+If locking stops a pending activation, report a stale grant to the caller. A still-authorized window can cancel voluntarily. The transaction boundary determines the stored revision in either case. A revoked window cannot display a committed change.
+
 Bind a recovery button to the decision and grant that presented it. A later failure, peer update or fresh unlock can require a different network decision even if the same text is still visible. Retire the earlier action. When a shared store commits Forget Link or Remove Download, withdraw its standalone recovery prompt before cleanup notifications arrive.
 
 A protected window can reach the idle deadline before its alarm runs. Check the existing grant when presenting content, choices or activity. Return a neutral state on expiry without locking or starting work from a getter. Keep write coordination independent so a hidden operation still drains or records an interruption. Neither the alarm nor the next unlock can authorize an old action.
