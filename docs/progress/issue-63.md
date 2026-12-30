@@ -1469,3 +1469,26 @@ do
     scripts/test-swift --skip-build --filter 'HistoricalRelinkTests|RelinkTests' || exit 1
 done
 ```
+
+## 30 December 2026 · R4 choosing the file and recovering it after restart
+
+The independent window probes found eight failures in twelve cases on `6c6c64e`. Four Library controls passed. Restoring an existing window recovered its exact older copy after `ae21936`, but File → Open still used the older window's edition instead of the current Library edition. At `cc6a3ee` both explicit opening paths keep the current edition as the target even when correcting a wrong choice. The three paths passed in ordinary and private windows, including Reader and Original restoration. 141 broader checks, three repeats of 17 and five isolated scenarios passed. Wrong bytes and a path owned by another document left the outgoing focus and progress intact.
+
+An independent extension to `local-restart` failed at step one on `918b718` three times with a changed-file refusal. The original four steps passed. At `92e20a7` the extended run passed three times. After the writer exited by SIGKILL, two more processes verified the older window's separate bookmark, progress, mode, appearance and exact bytes alongside the unchanged Library location, newer revision and position. Reader, bookmark and lock controls, the targeted restart contract and all 25 driver contracts passed. Logs use `.build/M4/r4-{reader-locate-red,window-locate-editions,local-restart}*`. This covers synthetic files and controlled authorization. Native sheet delivery, concurrent grant changes, signed relaunch and hardware authentication need separate evidence.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'HistoricalRelinkTests|RelinkTests|SavedReplacementTests|RememberedFileTests|LocalReplacementTests|LocalReviewTests|SavedReviewTests|LocalProgressTests|LocalBookmarkTests|WindowDestinationTests|FileResumePublicationTests|FileResumeCancellationTests|ReaderRestorationTests|SavedReviewTests|WindowAuthorizationTests|LocalFileTests|LocalRemovalTests|LocalRevisionTests|PrivateRemovalTests|ReaderRetentionTests|LocalWindowTests|ReadingHistoryTests|WindowBookmarksTests|WindowSessionTests|WindowProgressTests|LocalMonitorTests|RegistrationInterruptionTests|LocalActivationTests|ReaderMonitoringTests|LibraryPreviewTests|HistoricalLocateSceneTests|ReaderOpeningTests|ReaderMonitoringTests|WindowRecoveryTests|FileAccessTests|RememberedReadingTests|ReaderFileTests|ReaderWindowTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'historicalLocate|HistoricalRelinkTests|SavedReviewTests' || exit 1
+    .build/debug/unbound-driver run local-restart --json || exit 1
+done
+python3 -B Tests/Driver/contract.py .build/debug/unbound-driver -k local_restart
+python3 -B Tests/Driver/contract.py .build/debug/unbound-driver --complete
+```
