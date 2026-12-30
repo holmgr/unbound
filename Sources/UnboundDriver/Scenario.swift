@@ -10,9 +10,8 @@ enum Operation: String, CaseIterable, Codable {
     case advance, activity, deactivate, activate
     case recoverCommit, recoverStage, recoverRename, recoverCheck, recoverJournal, recoverWithdrawal,
         recoverPurge,
-        recoverLocal, recoverBookmarks, recoverOfflineVersion,
+        recoverLocal, recoverPassage, recoverOfflineVersion,
         recoverLease, recoverPrivateRename, recoverPrivateKeyDeletion, recoverPrivateCleanup
-    case addBookmark, visitBookmark, removeBookmark
     case limitToUsage, standardLimit, checkOverLimit
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink, checkOnline, openOnline, manualUpdates, automaticUpdates, runSchedule
@@ -42,7 +41,6 @@ struct Scenario: Codable {
         let appearance: Appearance?
         let pointSize: Int?
         let atPassage: Bool?
-        let hasBookmark: Bool?
         let offlineReady: Bool?
         let pinned: Bool?
         let automaticUpdates: Bool?
@@ -54,7 +52,6 @@ struct Scenario: Codable {
         let update: LinkState.Update?
 
         func matches(_ reading: ReadingSnapshot?, offline: Bool, link: LinkState?) -> Bool {
-            if let hasBookmark, hasBookmark != link?.hasBookmark { return false }
             if let pinned, pinned != link?.pinned { return false }
             if let automaticUpdates, automaticUpdates != link?.automaticUpdates { return false }
             if let downloads, downloads != link?.downloads { return false }
@@ -101,8 +98,7 @@ struct Scenario: Codable {
                 }
                 if let value = row["expect"] {
                     let keys = [
-                        "error", "mode", "appearance", "pointSize", "atPassage", "hasBookmark",
-                        "offlineReady", "edition",
+                        "error", "mode", "appearance", "pointSize", "atPassage", "offlineReady", "edition",
                         "pinned", "check", "update", "automaticUpdates", "checkDue", "downloads", "atLimit",
                     ]
                     guard let fields = value as? [String: Any], !fields.isEmpty,
@@ -140,7 +136,6 @@ struct Scenario: Codable {
                         "appearance": ["enum": Appearance.allCases.map(\.rawValue)],
                         "pointSize": ["type": "integer", "minimum": 13, "maximum": 38],
                         "atPassage": ["type": "boolean"],
-                        "hasBookmark": ["type": "boolean"],
                         "offlineReady": ["type": "boolean"],
                         "pinned": ["type": "boolean"],
                         "automaticUpdates": ["type": "boolean"],

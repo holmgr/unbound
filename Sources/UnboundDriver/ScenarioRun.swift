@@ -69,7 +69,6 @@ struct ScenarioRun {
                     return "observationFailed"
                 }
                 if let link {
-                    entry["hasBookmark"] = link.hasBookmark
                     entry["edition"] = link.edition.rawValue
                     entry["update"] = link.update.rawValue
                     entry["check"] = link.check.rawValue
@@ -116,14 +115,13 @@ struct ScenarioRun {
             prompt.visible = true
         case .linkManual, .check304, .checkUpdate, .checkOutage, .cancelCheck, .saveProgress, .pin, .later,
             .viewUpdate, .rollback, .reopenLink, .checkOnline, .openOnline, .manualUpdates, .automaticUpdates,
-            .runSchedule, .limitToUsage, .standardLimit, .checkOverLimit, .addBookmark, .visitBookmark,
-            .removeBookmark:
+            .runSchedule, .limitToUsage, .standardLimit, .checkOverLimit:
             try await links.apply(operation)
         case .recoverCheck, .recoverJournal, .recoverWithdrawal, .recoverPurge, .recoverLease,
             .recoverPrivateRename,
             .recoverPrivateKeyDeletion, .recoverPrivateCleanup:
             try await ColdRestart.run(operation, profile: profile, session: session)
-        case .recoverLocal, .recoverBookmarks:
+        case .recoverLocal, .recoverPassage:
             try await ColdRestart.run(operation, profile: profile, session: session)
             offline = false
         case .recoverCommit, .recoverStage, .recoverRename, .recoverOfflineVersion:

@@ -354,42 +354,68 @@ class DriverContract(unittest.TestCase):
         failed = custom([{"command": "linkManual", "expect": {"atLimit": True}}], status=1)
         self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
 
-    def test_bookmark_commands_recover_after_process_death_and_never_emit_a_passage(self):
+    def test_passage_resume_after_process_death_and_publisher_changes(self):
         listing = invoke("list")
-        self.assertIn("bookmarks", listing["scenarios"])
-        for name in ("recoverBookmarks", "addBookmark", "visitBookmark", "removeBookmark"):
-            self.assertIn(name, listing["commands"])
-            custom([{"command": name, "expect": {"error": "locked"}}], scope="protected")
-            custom([{"command": name, "path": "DO-NOT-LOG"}], status=2)
-        journey = invoke("run", "bookmarks")
-        self.assertEqual(journey, invoke("run", "bookmarks"))
-        self.assertEqual(journey["trace"][0], {"command": "recoverBookmarks", "state": "ready"})
-        self.assertEqual(journey["trace"][-2]["error"], "empty")
-        self.assertFalse(journey["trace"][-2]["hasBookmark"])
+        self.assertIn("passage-resume", listing["scenarios"])
+        self.assertIn("recoverPassage", listing["commands"])
+        self.assertIn("recoverPassage", json.dumps(invoke("schema")["schema"]))
+        journey = invoke("run", "passage-resume")
+        self.assertEqual(journey, invoke("run", "passage-resume"))
+        self.assertEqual(journey["trace"][0], {"command": "recoverPassage", "state": "ready"})
+        reopens = [row for row in journey["trace"] if row.get("command") == "reopenLink"]
+        self.assertEqual([(row["edition"], row["update"]) for row in reopens],
+                         [("original", "deferred"), ("inserted", "none"), ("original", "available")])
+        self.assertTrue(all(row["offlineReady"] for row in reopens))
         for unsafe in (".pdf", "tides", "compare the", "page", "offset", "example.com"):
             self.assertNotIn(unsafe, json.dumps(journey).lower())
-        failed = custom([{"command": "linkManual", "expect": {"hasBookmark": True}}], status=1)
-        self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
-        custom([{"command": "read", "expect": {"hasBookmark": "DO-NOT-LOG"}}], status=2)
+        custom([{"command": "recoverPassage", "expect": {"error": "locked"}}], scope="protected")
         custom([{"command": "unlock"},
-                {"command": "recoverBookmarks", "expect": {"error": "restricted"}}],
+                {"command": "recoverPassage", "expect": {"error": "restricted"}}],
                scope="protected")
+        custom([{"command": "recoverPassage", "path": "DO-NOT-LOG"}], status=2)
+        failed = custom([{"command": "recoverPassage", "expect": {"atPassage": False}}], status=1)
+        self.assertEqual((failed["error"], failed["step"]), ("assertion", 1))
+        self.assertEqual(failed["trace"], [journey["trace"][0]])
+        tokens = shlex.split(failed["replay"])
+        self.assertEqual(invoke(*tokens[7:-1], raw=tokens[2].encode(), status=1), failed)
 
-    def test_private_bookmark_survives_lock_without_granting_action_to_a_locked_session(self):
+    def test_rejects_removed_bookmark_commands_and_field(self):
+        listing = invoke("list")
+        schema = json.dumps(invoke("schema")["schema"])
+        self.assertNotIn("bookmarks", listing["scenarios"])
+        self.assertEqual(invoke("run", "bookmarks", status=2)["error"], "unknownScenario")
+        for name in ("recoverBookmarks", "addBookmark", "visitBookmark", "removeBookmark"):
+            self.assertNotIn(name, listing["commands"])
+            self.assertNotIn(name, schema)
+            self.assertEqual(custom([{"command": name}], status=2)["error"], "unknownCommand")
+        self.assertNotIn("hasBookmark", schema)
+        invalid = custom([{"command": "linkManual", "expect": {"hasBookmark": False}}], status=2)
+        self.assertEqual(invalid["error"], "invalidInput")
+        self.assertNotIn("hasBookmark", custom([{"command": "linkManual"}])["trace"][0])
+
+    def test_private_progress_survives_lock_and_rejects_online_only_saves(self):
         report = custom([
             {"command": "unlock"}, {"command": "linkManual"}, {"command": "selectPassage"},
-            {"command": "addBookmark", "expect": {"hasBookmark": True}},
-            {"command": "lock"}, {"command": "visitBookmark", "expect": {"error": "locked"}},
-            {"command": "removeBookmark", "expect": {"error": "locked"}},
-            {"command": "unlock"}, {"command": "reopenLink", "expect": {"hasBookmark": True}},
-            {"command": "visitBookmark", "expect": {"atPassage": True}},
-            {"command": "removeBookmark", "expect": {"hasBookmark": False}},
-            {"command": "checkOnline"}, {"command": "openOnline"},
-            {"command": "addBookmark", "expect": {"error": "restricted"}},
+            {"command": "saveProgress"}, {"command": "lock"},
+            {"command": "saveProgress", "expect": {"error": "locked"}},
+            {"command": "reopenLink", "expect": {"error": "locked"}},
+            {"command": "cancelUnlock", "expect": {"error": "cancelled"}},
+            {"command": "unlock"},
+            {"command": "reopenLink", "expect": {"edition": "original", "atPassage": True}},
+            {"command": "checkOnline", "expect": {"update": "online"}},
+            {"command": "openOnline", "expect": {"edition": "temporary", "offlineReady": False}},
+            {"command": "saveProgress", "expect": {"error": "restricted"}},
+            {"command": "reopenLink", "expect": {"edition": "original", "atPassage": True,
+                                                "offlineReady": True, "update": "online"}},
         ], scope="protected")
-        for step in report["trace"][4:8]:
-            self.assertNotIn("hasBookmark", step)
-        self.assertNotIn("hasBookmark", report["trace"][-1])
+        self.assertEqual(report["trace"][4:9], [
+            {"command": "lock", "state": "locked"},
+            {"command": "saveProgress", "state": "locked", "error": "locked"},
+            {"command": "reopenLink", "state": "locked", "error": "locked"},
+            {"command": "cancelUnlock", "state": "locked", "error": "cancelled"},
+            {"command": "unlock", "state": "empty"},
+        ])
+        self.assertTrue(all("hasBookmark" not in row for row in report["trace"]))
 
     def test_local_restart_restores_the_original_revision_and_rejects_paths(self):
         report = invoke("run", "local-restart")
@@ -490,6 +516,7 @@ class DriverContract(unittest.TestCase):
                         {"command": "checkUpdate", "expect": {"update": "available"}},
                         {"command": "viewUpdate", "expect": {"edition": "inserted"}},
                         {"command": "checkOnline", "expect": {"update": "none", "offlineReady": False}},
+                        {"command": "saveProgress", "expect": {"error": "restricted"}},
                     ]
                     if rollback:
                         steps.append({"command": "rollback", "expect": {
@@ -572,7 +599,9 @@ REQUIRED = {
     "test_cold_restart_isolated_per_scenario_and_stable_across_replay",
     "test_local_restart_restores_the_original_revision_and_rejects_paths",
     "test_private_removal_resumes_after_each_committed_interruption",
-    "test_private_bookmark_survives_lock_without_granting_action_to_a_locked_session",
+    "test_passage_resume_after_process_death_and_publisher_changes",
+    "test_rejects_removed_bookmark_commands_and_field",
+    "test_private_progress_survives_lock_and_rejects_online_only_saves",
     "test_linked_storage_retains_the_pinned_revision_and_redacts_usage_after_lock",
     "test_policy_recovery_before_commit_after_commit_and_after_unlink",
     "test_isolated_parallel_runs",

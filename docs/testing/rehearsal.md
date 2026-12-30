@@ -35,7 +35,7 @@ set -e
 swift run unbound-driver list --json
 swift run unbound-driver schema --json
 for scenario in reader-smoke local-restart cold-restart linked-refresh offline-version \
-  linked-storage linked-online linked-schedule bookmarks policy-restart lease-restart \
+  linked-storage linked-online linked-schedule passage-resume policy-restart lease-restart \
   private-lock private-removal
 do
   swift run --skip-build unbound-driver run "$scenario" --json

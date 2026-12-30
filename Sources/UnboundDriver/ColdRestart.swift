@@ -10,7 +10,7 @@ enum ColdRestart {
         [
             .recoverCommit, .recoverStage, .recoverRename, .recoverCheck, .recoverJournal, .recoverWithdrawal,
             .recoverPurge,
-            .recoverLocal, .recoverBookmarks, .recoverOfflineVersion,
+            .recoverLocal, .recoverPassage, .recoverOfflineVersion,
             .recoverLease,
         ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
@@ -34,11 +34,11 @@ enum ColdRestart {
             try FileManager.default.removeItem(at: root)
             return
         }
-        if operation == .recoverLocal || operation == .recoverBookmarks {
+        if operation == .recoverLocal || operation == .recoverPassage {
             if operation == .recoverLocal {
                 try await LocalRestart.inspect(profile, session: session)
             } else {
-                try await BookmarkRestart.inspect(profile, session: session)
+                try await PassageRestart.inspect(profile, session: session)
             }
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
@@ -117,8 +117,8 @@ enum ColdRestart {
         if operation == .recoverOfflineVersion {
             return try await OfflineVersionRestart.worker(phase, profile: profile)
         }
-        if operation == .recoverBookmarks {
-            return try await BookmarkRestart.worker(phase, profile: profile)
+        if operation == .recoverPassage {
+            return try await PassageRestart.worker(phase, profile: profile)
         }
         if operation == .recoverLocal {
             return try await LocalRestart.worker(phase, profile: profile)

@@ -13,7 +13,7 @@ swift run unbound-driver list --json
 swift run unbound-driver schema --json
 swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
-swift run unbound-driver run bookmarks --json
+swift run unbound-driver run passage-resume --json
 swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json
 swift run unbound-driver run private-removal --json
@@ -36,15 +36,15 @@ The [private-lock scenario](../../Sources/UnboundDriver/Scenarios/private-lock.j
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLifecycle|DeviceAuthenticatorTests|LibraryCredentialsTests|MacOwnerChallengeTests'` for independent idle deadlines, interrupted setup, cancellation, stale replies, grant checks while the timer is delayed, cover before surface cleanup and disposal. All prompts here are injected. Verify the signed app separately without any screenshot or recording.
 
-## Reading and bookmarks
+## Reading and automatic resume
 
 `visitChapter` resolves the second observation in the reference manual through the same window-bound table of contents used by the app. It requires the exact source line and omits titles from the trace. Exercise it in reader-smoke and verify locked denial in private-lock. Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter documentContents` for direct and nested PDF destinations, rejection of external actions, a bounded 2,049-entry fixture, cancellation, stale destinations and heading detection when there is no usable outline.
 
 `prepareReader` in reader-smoke and private-lock checks the visible page, monotonically expanding adjacent ranges, a maximum of seven pages and the unchanged source anchor. A locked replay must return `locked` without the text or a page range in the trace.
 
-The [bookmarks scenario](../../Sources/UnboundDriver/Scenarios/bookmarks.json) starts with `recoverBookmarks`. Force-terminate an ordinary child immediately after committing a bookmark in a remembered synthetic manual. Reopen in a separate process, replace the fixture with inserted, duplicated and missing passages, then restore its original bytes. Verify the untouched bookmark in the parent. There is no transport adapter in the restart worker. On the controlled link, `addBookmark`, `visitBookmark` and `removeBookmark` operate at the current position or on the most recently added entry. Check `hasBookmark` before and after acceptance, offline reopen, rollback and removal. Locked or online-only sessions must not report it. No quote, position, URL or record key belongs in a trace.
+The [passage-resume scenario](../../Sources/UnboundDriver/Scenarios/passage-resume.json) starts with `recoverPassage`. A child selects a passage within a page, flushes automatic progress and stops by SIGKILL. A second process checks the remembered permission, exact location and original bytes. Test inserted, duplicated and missing passages, require a choice for ambiguous text and recover the original edition in the parent. The linked steps defer an update, accept it and roll back. After each decision, check offline restoration, revision bytes, passage, mode and type size.
 
-Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PersonalBookmarkTests|BookmarkVisitTests|LinkRemovalTests|PolicyRevocationTests|CatalogMigrationTests'`. Test both privacy scopes, both reading modes, two independent windows, stale actions, interruption on either side of the commit, duplicate positions, corrupt identities and publisher restrictions. Download removal preserves personal state. Forgetting the source must remove it. Only a verified target can move the viewport. An explicit fallback never overwrites the original anchor.
+The driver no longer accepts `recoverBookmarks`, `addBookmark`, `visitBookmark`, `removeBookmark` or `hasBookmark`. Keep old catalog rows readable. Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowProgressTests|LinkRemovalTests|PolicyRevocationTests|CatalogMigrationTests|PersonalBookmarkTests'` to check progress and compatibility. Exercise private lock, publisher restrictions, download removal and forgetting separately.
 
 ## Restart and interruption recovery
 

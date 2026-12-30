@@ -12,7 +12,6 @@ struct LinkState {
     let edition: Edition
     let update: Update
     let check: Check
-    let hasBookmark: Bool?
     let pinned: Bool
     let automaticUpdates: Bool
     let checkDue: Bool
@@ -35,7 +34,7 @@ final class LinkedScenario {
     private let root: URL
     private let session: WindowSession
     private let date = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_700_000_000))
-    private var document: UUID?
+    private var firstOpen: (document: UUID, revision: UUID)?
     private var store: LibraryStore
 
     init(profile: URL, session: WindowSession) {
@@ -49,25 +48,29 @@ final class LinkedScenario {
     }
 
     func observe() async throws -> LinkState? {
-        guard let document, let reading = try? session.perform(.inspect) else { return nil }
+        guard let firstOpen, let reading = try? session.perform(.inspect) else { return nil }
         if reading.origin == .onlineOnly {
             return LinkState(
-                edition: .temporary, update: .none, check: .verified, hasBookmark: nil, pinned: false,
-                automaticUpdates: false,
+                edition: .temporary, update: .none, check: .verified, pinned: false, automaticUpdates: false,
                 checkDue: false, offline: false, downloads: nil, atLimit: nil)
         }
-        guard reading.document == document else { return nil }
+        guard reading.document == firstOpen.document else { return nil }
         let grant = try session.permit()
         let item = try await session.linkedItem(in: store)
+        let isOriginal = reading.revision == firstOpen.revision
+        guard reading.revision == item.defaultRevision,
+            try session.originalBytes(for: reading.revision)
+                == ReferenceManual.pdf(isOriginal ? .original : .inserted)
+        else { throw InputError.profileFailure }
         let offer = try await session.revisionChoices(in: store).first { $0.action == .viewUpdate }
         let online =
             item.hasOnlineUpdate
-            ? try await session.reviewOnlineUpdate(document, in: store) : nil
+            ? try await session.reviewOnlineUpdate(firstOpen.document, in: store) : nil
         let usage = try await store.downloadUsage(permit: grant)
         guard let total = usage.bytes, let limit = usage.limit, let count = usage.count else {
             throw ReadingError.stale
         }
-        let due = try await store.dueDocuments(permit: grant).contains(document)
+        let due = try await store.dueDocuments(permit: grant).contains(firstOpen.document)
         try session.validate(grant)
         let check: LinkState.Check
         switch item.lastFailure {
@@ -82,8 +85,7 @@ final class LinkedScenario {
                 offer.map { $0.isDeferred ? .deferred : .available } ?? .none
             }
         return LinkState(
-            edition: reading.summary.pageCount == 4 ? .original : .inserted,
-            update: update, check: check, hasBookmark: try await !session.bookmarks(in: store).isEmpty,
+            edition: isOriginal ? .original : .inserted, update: update, check: check,
             pinned: item.isPinned, automaticUpdates: item.updates == .automatic,
             checkDue: due, offline: item.reuse == .offline, downloads: count, atLimit: total >= limit.bytes)
     }
@@ -98,13 +100,13 @@ final class LinkedScenario {
             let client = LinkedLibrary(store: store, route: server.route)
             let draft = try LinkDraft(in: session, text: "https://manuals.example.com/current")
             let opened = try await session.openApproved(draft.submit(), using: client)
-            guard opened.origin == .linked, server.requests.count == (document == nil ? 1 : 0),
-                document == nil || document == opened.document
+            guard opened.origin == .linked, server.requests.count == (firstOpen == nil ? 1 : 0),
+                firstOpen == nil || firstOpen?.document == opened.document
             else { throw InputError.profileFailure }
-            document = opened.document
+            if firstOpen == nil { firstOpen = (opened.document, opened.revision) }
             return
         }
-        guard let document else { throw ReadingError.empty }
+        guard let document = firstOpen?.document else { throw ReadingError.empty }
         if operation == .reopenLink {
             store = LibraryStore(root: root, scope: session.scope, now: { [date] in date.withLock { $0 } })
             try await session.openSaved(document, from: store, restoring: true)
@@ -123,17 +125,6 @@ final class LinkedScenario {
         }
         guard reading.document == document else { throw ReadingError.restricted }
         switch operation {
-        case .addBookmark:
-            try await session.addBookmark(in: store)
-        case .visitBookmark, .removeBookmark:
-            guard let mark = try await session.bookmarks(in: store).first else { throw ReadingError.empty }
-            if operation == .removeBookmark {
-                try await session.removeBookmark(mark, in: store)
-            } else {
-                guard try await session.visit(mark, in: store) == .displayed else {
-                    throw ReadingError.invalidPosition
-                }
-            }
         case .limitToUsage, .standardLimit:
             let usage = try await store.downloadUsage(permit: permit)
             guard let total = usage.bytes, let exact = DownloadLimit(bytes: total) else {
