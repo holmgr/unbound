@@ -278,3 +278,15 @@ The owner paused scheduled verification until a future evaluation of Xcode Cloud
 - `ce887d4` removes the duplicate Core job and label workflow, reusing the reviewed cleanup. The local two-job check first detected the extra Core job. The updated Standard fixture failed while the runner still depended on the retired label checks. After cleanup the YAML checks and Actionlint passed. The two remaining PR jobs are unconditional and check the merge revision. All nine window harness and three preview controls passed. `scripts/test` passed 597 Swift tests and 24 contracts including all eleven Standard runner controls and eight output controls. `bash -n scripts/verify`, Markdown checks and cumulative diff checks passed. Local logs and workflow checks under `.build/issue41-delivery/manual.uLpILz`. No app or test scenario changes since the rehearsal started.
 
 Pending the manual rehearsal result, current hosted PR results, strict required check enforcement and merge. No changes to signing, publishing or Apple services.
+
+## 30 December 2026 · M4 · Single PR job proposal
+
+Local candidate `eacdc3d` on fresh main `817cdb6`. Issue 41 was open and unassigned with no open PRs. Removing the parallel App job saves one Mac allocation per revision. Keeping both jobs would retain automatic launch, profile, icon and archive coverage. A [real startup crash](issue-4.md) passed builds. Owner acceptance of these risks is pending. Until then retain both requirements. On acceptance the [local policy](../../TESTING.md#requested-native-coverage) supersedes issue 4’s label review and the [20-run follow-up](../../TESTING.md#hosted-cutover) replaces the precondition. Manual Full verification remains required on the exact release candidate.
+
+Local checks passed on arm64 macOS 27.3 (26C62), Xcode 27.3 (27C47), with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+- Ruby YAML comparison against `git show 817cdb6:.github/workflows/mac.yml` matched after deleting only `jobs.app`. Full verification matched the base byte for byte with only `workflow_dispatch`. Reused the earlier issue 41 Actionlint 1.7.12 binary and configuration (`"$lint" -config-file "$lint.yaml" .github/workflows/*.yml`, adding only the existing xcode-27 label).
+- `python3 scripts/check-markdown.py` and `for check in markdown standard nightly window_tests launch; do python3 "Tests/Checks/$check.py"; done` passed under `set -e`. `scripts/test` passed the Debug build, harness, lint, 597 discovered and selected Swift tests including eight offscreen cases, and 24 driver contracts. `git diff --check` and `git diff --cached --check` passed.
+- Cumulative self-review and independent read-only review found no actionable issues. Desktop and hardware checks were out of scope for workflow and documentation edits. No release gate or milestone changed.
+
+No publication or protection change. Hosted results remain pending. With authorization, verify Standard on the transition merge SHA and confirm missing App blocks merge before proceeding with the [cutover and rollback procedure](../../TESTING.md#hosted-cutover).
