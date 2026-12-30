@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftUI
 import Testing
 import UnboundCore
@@ -9,6 +10,7 @@ import UnboundRendering
 
 @MainActor private final class PrivateProfile {
     let app = NotificationCenter()
+    let clock = FixtureWindowClock()
     let owner = SceneOwner()
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     let marker = UUID()
@@ -31,7 +33,8 @@ import UnboundRendering
             scope: .protected, id: saved.flatMap(UUID.init(uuidString:)) ?? UUID(),
             authenticator: owner)
         let surface = PrivateWindowSurface()
-        let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
+        let candidate = WindowProtection(
+            session: session, clock: clock, visible: { true }, cover: surface.cover)
         let protection = try #require(candidate)
         let reading = PrivateReading(protection: protection, surface: surface, store: store)
         let host = ShieldedHost(dark: dark) {
@@ -65,6 +68,64 @@ extension ShieldedHost {
         }
         return false
     }
+}
+
+@Test(.hostedScene) @MainActor
+func privateReaderAppUpdateClearsNativeContentAndRestoresOnlyAfterUnlock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: true, toolbar: true)
+    let reader = book.reader
+    defer {
+        reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    let text = try #require(host.child(NSTextView.self))
+    try reader.finder.begin()
+    try await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+    let editor = try #require(host.window.firstResponder as? NSTextView)
+    let field = try #require(editor.delegate as? NSTextField)
+    editor.insertText(profile.marker.uuidString, replacementRange: NSRange(location: 0, length: 0))
+    try await host.settle { reader.finder.query == profile.marker.uuidString }
+    try await reader.finder.search().value
+    try await host.settle { text.selectedRange().length > 0 }
+
+    profile.clock.advance(.seconds(299), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(!host.view.isHidden && host.exposes(profile.marker))
+    try #require(!text.string.isEmpty && !editor.string.isEmpty && !field.stringValue.isEmpty)
+    profile.clock.advance(.seconds(1), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(text.string.isEmpty && text.selectedRange().length == 0)
+    #expect(field.stringValue.isEmpty && editor.string.isEmpty && editor.undoManager?.canUndo != true)
+    try #require(host.view.isHidden && reader.session.isLocked)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker))
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await reader.display.go(to: 2, mode: .original)
+    await reader.remember()?.value
+    try await host.settle {
+        profile.saved == reader.session.id.uuidString && host.child(OriginalReader.self)?.pageIndex == 2
+    }
+    let pdf = try #require(host.child(PDFView.self))
+    profile.clock.advance(.seconds(299), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(!pdf.isHiddenOrHasHiddenAncestor && pdf.document != nil)
+    profile.clock.advance(.seconds(1), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(host.view.isHidden && pdf.isHidden && pdf.document == nil && pdf.currentSelection == nil)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker) && profile.saved == reader.session.id.uuidString)
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.child(OriginalReader.self)?.pageIndex == 2 }
+    #expect(profile.owner.prompts == 3)
 }
 
 @Test(.hostedScene) @MainActor

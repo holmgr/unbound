@@ -102,6 +102,7 @@ import UnboundCore
     private let surfaces = NSHashTable<PrivateWindowSurface>.weakObjects()
     private let centers: [NotificationCenter]
     private var monitor: Any?
+    private var checkingIdle = false
 
     static func system() -> PrivateWindows {
         PrivateWindows(
@@ -112,6 +113,8 @@ import UnboundCore
     init(application: NotificationCenter, workspace: NotificationCenter, distributed: NotificationCenter) {
         centers = [application, workspace, distributed]
         super.init()
+        application.addObserver(
+            self, selector: #selector(checkIdle), name: NSApplication.willUpdateNotification, object: nil)
         for name in [
             NSApplication.willResignActiveNotification, NSApplication.willHideNotification,
             NSApplication.willTerminateNotification,
@@ -152,6 +155,19 @@ import UnboundCore
     }
 
     @objc private func interrupt(_ notification: Notification) { lockAll() }
+
+    // An update can precede delivery of the idle alarm. Requesting the current
+    // permit enforces its deadline without counting as input. Covering a window
+    // can itself trigger another update while AppKit dismisses its sheets.
+    @objc private func checkIdle(_ notification: Notification) {
+        guard !checkingIdle else { return }
+        checkingIdle = true
+        defer { checkingIdle = false }
+        for surface in surfaces.allObjects where surface.window != nil {
+            guard let protection = surface.protection, protection.state == .unlocked else { continue }
+            _ = try? protection.session.permit()
+        }
+    }
 
     func lockAll() {
         for surface in surfaces.allObjects {
