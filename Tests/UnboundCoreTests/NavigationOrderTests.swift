@@ -249,3 +249,59 @@ func findSubmittedBeforeProgressTrackingFollowsItsSelectionAndYieldsToALaterPeer
     #expect(saved.history.windows[owner.id]?.passage.position == hit)
     #expect(saved.history.focused[initial.revision]?.passage.position == (peerNavigates ? later : hit))
 }
+
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+private func delayedJumpToThePreferredPassageHonorsNewerPeerPreferences(peerSavesFirst: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: space.root.appending(component: "library"), scope: .ordinary)
+    let files = LocalFiles()
+    let owner = WindowSession(scope: .ordinary)
+    let peer = WindowSession(scope: .ordinary)
+    defer {
+        owner.close()
+        peer.close()
+    }
+    let display = ReadingPresentation(session: owner)
+    try await owner.openFile(file, using: files)
+    try await display.presentCurrent()
+    try await display.go(to: 2)
+    let initial = try owner.perform(.read)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try display.progress.begin(in: store)
+    try await peer.reopenLocal(document, from: store, using: files)
+    let caption = try #require(try await owner.find("painted scale")).position
+    try #require(caption.page == initial.anchor.page && caption != initial.anchor)
+    display.isFocused = { false }
+    let start = try display.selectInReader(caption, from: #require(display.focus))
+    try #require(await display.progress.flush() == .saved)
+    let before = try await store.localFile(document, permit: owner.permit())
+    let preferred = try #require(before.history.focused[initial.revision])
+    try #require(preferred.passage.position == initial.anchor)
+    var style = initial.style
+    style.pointSize = 25
+    display.isFocused = { true }
+    SourcePDF.workQueue.suspend()
+    let transfer = Task {
+        defer { SourcePDF.workQueue.resume() }
+        display.isFocused = { false }
+        try peer.perform(.style(style))
+        let edit = try peer.captureProgress(.focusedPreferences)
+        if peerSavesFirst { try await store.save(edit) }
+        return edit
+    }
+    try await display.inspectOriginal(on: 2, from: start)
+    let edit = try await transfer.value
+    try #require(await display.progress.flush() == .saved)
+    if !peerSavesFirst { try await store.save(edit) }
+    let saved = try await store.localFile(document, permit: owner.permit())
+    let latest = try #require(saved.history.focused[initial.revision])
+    #expect(latest.order.focusedOrder > preferred.order.focusedOrder)
+    #expect(latest.passage.position == initial.anchor)
+    #expect(latest.style == style && latest.mode == initial.mode)
+    #expect(saved.history.windows[owner.id]?.mode == .original)
+    #expect(saved.history.windows[owner.id]?.style == initial.style)
+    #expect(saved.history.windows[peer.id]?.style == style)
+}

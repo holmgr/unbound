@@ -76,6 +76,18 @@ struct ReadingHistory: Codable, Sendable {
         if edit.intent == .focusedNavigation,
             record.order.follows(focused[record.revision]?.order, by: \.focusedOrder)
         {
+            // A jump can reach the preferred passage after a peer restyled it.
+            // Keep the new navigation, and merge preferences by submission
+            // time independently of which window saved first.
+            record.preferenceOrder = edit.preferenceOrder
+            if let current = focused[record.revision],
+                current.passage.position == record.passage.position,
+                !preferenceOrder.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
+            {
+                record.style = current.style
+                record.mode = current.mode
+                record.preferenceOrder = current.preferenceOrder ?? current.order
+            }
             focused[record.revision] = record
         } else if edit.intent == .focusedPreferences,
             var current = focused[record.revision],
@@ -100,8 +112,8 @@ public struct ProgressEdit: Sendable {
     let intent: ProgressIntent
     let record: ReadingRecord
     var file: FileRevision?
-    // A delayed mode switch belongs to the window at completion, but its
-    // shared preference must yield to edits submitted after the switch.
+    // A delayed jump or mode switch belongs to the window at completion,
+    // but shared preferences yield to edits submitted after the command.
     var preferenceOrder: InputOrder?
     // Transient. Preserve input order for this passage while ordering the
     // outgoing window destination before the file that is being installed.
@@ -135,7 +147,7 @@ extension WindowSession {
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
             file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
-            preferenceOrder: intent == .focusedPreferences ? order : nil,
+            preferenceOrder: intent == .restoreWindow ? nil : order,
             outgoingOrder: fileResume?.outgoing)
     }
 }
