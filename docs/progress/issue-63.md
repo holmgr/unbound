@@ -945,3 +945,19 @@ done
 scripts/ui preview reader
 scripts/ui preview open-url
 ```
+
+## 30 December 2026 · R5 checking status in the observing window
+
+- `d2c1e5d` · Independent testing confirmed the remaining observation from review of `24b8d9a`. At the worker’s idle deadline an authorized observer could see Checking and lose Retry even though a fresh read showed Interrupted. A held synthetic check with two independent clocks reproduced seven assertions five times in the isolated worktree, also seen in three loopback trials. The observer’s preview, pin and revision remained valid. Extending the worker deadline and completing a 304 were positive controls.
+- Integration confirmed all seven mismatches and two more if a 304 finished before notification. A visible inspection now keeps a weak reference to the worker’s authorization and its live deadline. Show the existing durable interruption if that authorization expires during the reservation. When the task ends withdraw the stale status until a new inspection can determine the outcome. Keep local check failures and cancellation ownership separate. No catalog, clock, retry or network behavior changed.
+- The focused control passed for expiry and extension. Fifteen scenes, 71 rendering tests, 95 core tests and eight scenarios passed along with strict formatting and staged whitespace. Filtered results use `.build/M4/r5-cached-worker-*`. Re-review of these changes remains separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter privatePublisherStatusRechecksTheWorkerAfterInspection
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowLinkTests|LibraryPreviewTests|PublisherCheckTests|PublisherRefreshTests|NetworkRefreshTests|ScheduledPassTests|WindowProtectionTests|PolicyRevocationTests|ReaderRevisionTests|ReaderRecheckTests|LinkCheckTests|LinkStatusTests|LinkUpdateTests|LinkedListTests|LinkManagementSceneTests|WindowLinkSettingTests|UpdatePreferenceTests|LinkRemovalTests|LibraryChangesTests|WindowLinkStatusTests|WindowExpiryTests|ReaderLinkTests|WindowRecoveryTests|DownloadRetentionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-schedule linked-online linked-storage offline-version; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
