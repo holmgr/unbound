@@ -1,6 +1,6 @@
 # Unbound · engineering map
 
-[PLAN.md](PLAN.md) owns scope and experience. [AGENTS.md](AGENTS.md) governs execution. [TESTING.md](TESTING.md) defines evidence. [GitHub issues](https://github.com/holmgr/unbound-pages/issues) track work. [PROGRESS.md](PROGRESS.md) summarizes milestones and links to [verification records](docs/progress/). These accepted decisions define behavior from M0 onward. Their implementations still require validation. Supersede a decision explicitly if evidence changes it.
+[PLAN.md](PLAN.md) owns scope and experience. [AGENTS.md](AGENTS.md) governs execution. [TESTING.md](TESTING.md) defines evidence. [GitHub issues](https://github.com/holmgr/unbound/issues) track work. [PROGRESS.md](PROGRESS.md) summarizes milestones and links to [verification records](docs/progress/). These accepted decisions define behavior from M0 onward. Their implementations still require validation. Supersede a decision explicitly if evidence changes it.
 
 | Decision | Responsibility |
 | --- | --- |
