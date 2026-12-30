@@ -1374,3 +1374,26 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R1/R3 private interruption and save order
+
+Independent registration review at `14d47d4` found four defects after 103 repository tests passed. Reproduced its four controls and 20 failures at `119f7cf`. The parallel recheck at `233148d` added graphic and Find examples that reproduced five more assertions at `a77f168`. That recheck also found a stale Locate retry and a cancellation boundary. Both remain open at this checkpoint.
+
+- `188b9d8` ignores capture from a progress queue cleared during the grant check. Fifteen assertions failed before the change. Explicit lock and expiry one nanosecond after the last live sample now leave a usable next opening before commit, between commit and attachment, and after attachment. 90 tests, three repeats of three and four scenarios passed.
+- `5ab3b48` checks the grant when deciding whether to enqueue a sealed interruption warning. Expiry before alarm delivery lost two expected observations after commit. A rejected registration and registration with no subsequent edits stay clear. 91 tests, three repeats of four and four scenarios passed.
+- `a77f168` coalesces explicit styles by exact passage until the writer knows the preferred position. Four assertions failed under a burst and a rejected write in ordinary and protected libraries. A flushed control passed. 170 tests, three repeats of four and eight scenarios passed.
+- `8bdd69b` handles choices saved before a previously submitted jump becomes preferred. Five failures across all six save orders and a graphic jump showed why retaining only the current preferred style was insufficient. A cleanup control also caught activity in another PDF extending a choice. Limit eligibility to earlier submissions for this revision, using weak references. Keep only the mode, style and ordering at each relevant position. No additional quotes. Reject prior-process choices, prune after merging and discard at policy withdrawal. Covered withdrawal, repeated writes, legacy absent fields, separate store instances and unrelated navigation. 228 tests, three repeats of four and eight scenarios passed.
+
+At `8bdd69b` the eight registration checks ran once and the 29 navigation and window probes ran three times. All passed. Two separate test processes also verified an unresolved choice was ignored across launch while retaining the window and shared positions and original PDF bytes. These probes were temporary additions. The durable selections below overlap. The independent design assessment recommended matching by exact position and merging before pruning. See [decision 001](../decisions/001-document-lifecycle.md). Integrated persistence review requested. Scripted authorization, withheld alarms, synthetic data and temporary profiles only. Native input, hardware and CI remain pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RegistrationInterruptionTests|RegistrationProgressTests|WindowProtectionTests|WindowProgressTests|WindowAuthorizationTests|ReaderRetentionTests|ReaderClosingTests|WindowRecoveryTests|RecoveryNotificationTests|ReaderRecoveryTests|WindowSessionTests|PrivatePresentationExpiryTests|ReaderRemovalTests|LocalFilesTests|FileResumeCancellationTests|FileResumePublicationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RegistrationInterruptionTests|RegistrationProgressTests|WindowProtectionTests|WindowProgressTests|WindowAuthorizationTests|ReaderRetentionTests|ReaderClosingTests|WindowRecoveryTests|RecoveryNotificationTests|ReaderRecoveryTests|WindowSessionTests|PrivatePresentationExpiryTests|ReaderRemovalTests|LocalFilesTests|FileResumeCancellationTests|FileResumePublicationTests|ReadingHistoryTests|WindowRestorationTests|SavedUpdateTests|SavedReviewTests|WindowDestinationTests|NavigationOrderTests|FindViewportTests|ModeSubmissionTests|RegistrationOrderTests|WindowBookmarksTests|ReaderRevisionTests|ReaderWindowTests|ReadingPresentationTests|RememberedSwitchTests|LocalReplacementTests|LinkedDestinationTests|RevisionActivationTests|SavedActivationTests|DeferredPreferenceTests|WindowHistoryTests|LinkedStoreTests|LocalReopenTests|RelinkTests|LocalRestartTests|BookmarkRestartTests|PolicyRevocationTests|RevalidationTests|PublisherWithdrawalTests|LocalGrantTests|PersonalBookmarkTests|WindowLinkTests|PrivateRemovalTests|WithdrawalRecoveryTests|DownloadRetentionTests|CatalogUpgradeTests|OldCatalogTests|CatalogRecoveryTests|WindowFindTests|ReaderRestorationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'DeferredPreferenceTests|delayedJumpToThePreferredPassageHonorsNewerPeerPreferences|coalescedStylesPreserveThePassageChosenByAnotherWindow'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock private-removal linked-refresh reader-smoke offline-version linked-storage
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
