@@ -27,7 +27,10 @@ extension LibraryStore {
             edit.permit === context.permit, edit.window == context.window, edit.document == context.document,
             edit.intent == .focusedNavigation, edit.record.revision == offer.id, file.digest == offer.digest
         else { throw ReadingError.stale }
-        let committed = { [checkpoint] in checkpoint(.committedActivation) }
+        let committed = { [self] in
+            changes.replacedLocal(edit.document, in: self, from: edit.permit)
+            checkpoint(.committedActivation)
+        }
         try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
             var latest = try db.local(edit.document)
             guard latest.access == access.generation, latest.pathKey == StoredFile.key(for: source.url),

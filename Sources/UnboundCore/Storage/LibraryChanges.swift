@@ -156,11 +156,11 @@ extension ListingLifetime: ReadingSurface {
         observers.add(observer)
     }
 
-    private func notify(_ document: UUID, removed: Bool, in store: LibraryStore, except: WindowSession? = nil)
+    private func notify(_ document: UUID, removed: Bool, in store: LibraryStore, except: SessionPermit? = nil)
     {
         for case let observer as any LibraryObserver in observers.allObjects {
             let session = observer.session
-            guard session !== except, let permit = try? session.permit(),
+            guard let permit = try? session.permit(), permit !== except,
                 (try? permit.require(store.scope)) != nil
             else { continue }
             observer.localFileChanged(document, removed: removed)
@@ -217,9 +217,20 @@ extension ListingLifetime: ReadingSurface {
         }
     }
 
-    func retainedLocal(_ document: UUID, in store: LibraryStore, from session: WindowSession) {
+    func retainedLocal(_ document: UUID, in store: LibraryStore, from writer: SessionPermit) {
         invalidate(document)
-        notify(document, removed: false, in: store, except: session)
+        notify(document, removed: false, in: store, except: writer)
+    }
+
+    // At COMMIT the old grant or revision is already obsolete. The writer
+    // may close or lock before it returns from the catalog transaction.
+    nonisolated func replacedLocal(_ document: UUID, in store: LibraryStore, from writer: SessionPermit) {
+        let prior = listings.withLock { $0.removeValue(forKey: document) }
+        prior?.withdraw()
+        Task { @MainActor in
+            prior?.clearReading()
+            notify(document, removed: false, in: store, except: writer)
+        }
     }
 
     func watch(_ session: WindowSession) {

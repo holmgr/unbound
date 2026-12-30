@@ -221,7 +221,7 @@ public final class WindowSession {
         try await store.remember(file, bookmark: bookmark, edit: edit, allowText: allowText)
         try validate(edit.permit)
         try attachLibrary(store, to: opening)
-        store.changes.retainedLocal(edit.document, in: store, from: self)
+        store.changes.retainedLocal(edit.document, in: store, from: edit.permit)
     }
 
     private func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
@@ -479,9 +479,6 @@ public final class WindowSession {
             }
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
-            if committed, access.renewedBookmark != nil {
-                access.store.changes.retainedLocal(edit.document, in: access.store, from: self)
-            }
             guard fileResume != nil else { return }
             try await finishOutgoingPositions(grant: grant, ticket: ticket, committed: committed)
             if let current = content?.reading, current.document == reading.document,

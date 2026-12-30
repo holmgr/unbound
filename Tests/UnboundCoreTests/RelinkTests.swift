@@ -123,6 +123,7 @@ func supersededRememberedInstallationRollsBackTheGrantAndWindowPosition() async 
     let original = try await owner.openFile(file, using: files)
     let document = try await owner.rememberLocal(in: store, using: files)
     let saved = try await store.localFile(document, permit: grant)
+    let row = try #require(try await store.localItems(permit: grant).first)
     let snapshot = try await files.read(replacement, permit: grant)
     var request = try saved.opening(snapshot, in: store, restoring: owner.id)
     request.remembered?.renewedBookmark = try await files.makeBookmark(for: snapshot.source, permit: grant)
@@ -139,4 +140,5 @@ func supersededRememberedInstallationRollsBackTheGrantAndWindowPosition() async 
     #expect(persisted.access == saved.access && persisted.bookmark == saved.bookmark)
     #expect(persisted.pathKey == saved.pathKey && persisted.name == saved.name)
     #expect(persisted.history.windows[owner.id]?.passage.position == original.anchor)
+    #expect(row.lifetime.isCurrent)
 }

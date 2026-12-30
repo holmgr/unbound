@@ -52,7 +52,12 @@ extension LibraryStore {
             let file = edit.file, edit.document == request.document, edit.record.revision == request.revision,
             file.digest == source.digest, edit.intent == .restoreWindow
         else { throw ReadingError.stale }
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+        let committed = { [self] in
+            if access.renewedBookmark != nil {
+                changes.replacedLocal(edit.document, in: self, from: edit.permit)
+            }
+        }
+        try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
             var latest = try file.document(for: edit, in: db)
             guard latest.access == access.generation else { throw ReadingError.stale }
             if let bookmark = access.renewedBookmark {
