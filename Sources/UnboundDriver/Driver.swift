@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UnboundCore
 import UnboundFixtures
@@ -68,6 +69,7 @@ enum Driver {
             try files.createDirectory(
                 at: profile, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch { throw InputError.profileFailure }
+        reportProfileToContract(profile)
         let prompt = ScriptedAuth()
         let session = WindowSession(scope: scenario.scope ?? .ordinary, authenticator: prompt)
         let clock = FixtureWindowClock()
@@ -100,6 +102,23 @@ enum Driver {
         }
         emit(result)
         return failure != nil
+    }
+
+    // Let the contract check this exact directory after exit. Only the inherited pipe receives
+    // the parent identity and generated name, never a path or any scenario data.
+    private static func reportProfileToContract(_ profile: URL) {
+        guard let value = ProcessInfo.processInfo.environment["UNBOUND_DRIVER_PROFILE_FD"],
+            let fd = Int32(value), fd > STDERR_FILENO
+        else { return }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFIFO else { return }
+        let pipe = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        // A disconnected observer must not terminate the driver before cleanup.
+        guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0,
+            stat(profile.deletingLastPathComponent().path, &info) == 0
+        else { return }
+        let record = "\(info.st_dev):\(info.st_ino):\(profile.lastPathComponent)"
+        try? pipe.write(contentsOf: Data(record.utf8))
     }
 
     static func emit(_ report: [String: Any]) {

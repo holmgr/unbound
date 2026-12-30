@@ -1,9 +1,11 @@
-"""Public driver contract. Use only a disposable parent directory and synthetic input."""
+"""Public driver contract. Use only disposable profiles and synthetic input."""
 import concurrent.futures
 import contextlib
+import functools
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -13,13 +15,48 @@ import unittest
 DRIVER = Path(sys.argv.pop(1)).absolute()
 
 
+@functools.lru_cache(maxsize=1)
+def darwin_temp_directory():
+    return Path(subprocess.check_output(
+        ["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], text=True, timeout=15,
+    ).rstrip("\n"))
+
+
+def check_profile_removed(root, observation):
+    # Foundation can ignore TMPDIR. Match the actual parent without listing it or reporting paths.
+    parent, _, name = observation.rpartition(b":")
+    if not re.fullmatch(rb"unbound-[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}", name):
+        raise AssertionError("missing or invalid scenario profile observation")
+    for directory in (Path(root), darwin_temp_directory()):
+        try:
+            info = directory.stat()
+            if parent != f"{info.st_dev}:{info.st_ino}".encode():
+                continue
+            try:
+                (directory / name.decode("ascii")).lstat()
+            except FileNotFoundError:
+                return
+        except OSError:
+            raise AssertionError("could not check scenario profile") from None
+        raise AssertionError("scenario profile left behind")
+    raise AssertionError("unknown scenario profile parent")
+
+
 def invoke(*args, raw=b"", status=0):
     with tempfile.TemporaryDirectory() as root:
-        run = subprocess.run(
-            [DRIVER, *args, "--json"], input=raw,
-            env={**os.environ, "TMPDIR": root},
-            capture_output=True, timeout=15, check=False,
-        )
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb", buffering=0) as pipe, os.fdopen(writer, "wb"):
+            os.set_blocking(reader, False)
+            run = subprocess.run(
+                [DRIVER, *args, "--json"], input=raw, pass_fds=(writer,),
+                env={**os.environ, "TMPDIR": root, "UNBOUND_DRIVER_PROFILE_FD": str(writer)},
+                capture_output=True, timeout=15, check=False,
+            )
+            observation = pipe.read(128) or b""
+        if args[0] == "run" and status in (0, 1):
+            check_profile_removed(root, observation)
+        elif observation:
+            raise AssertionError("unexpected scenario profile")
         assert not list(Path(root).glob("unbound-*")), "scenario profile left behind"
     assert b"secret.invalid" not in run.stdout + run.stderr
     assert b"DO-NOT-LOG" not in run.stdout + run.stderr
