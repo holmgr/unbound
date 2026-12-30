@@ -16,6 +16,8 @@ struct RefreshAttempt: Sendable {
     let response: Representation
     let mayValidate: Bool
     var withdrawn: Set<UUID> = []
+    fileprivate(set) var conditionalDisplay: (body: UUID, matches: [DisplayMatch])?
+
     func conditions(for destination: PublisherURL) -> [String: String] {
         mayValidate ? response.conditions(for: destination) : [:]
     }
@@ -83,16 +85,28 @@ extension LibraryStore {
         _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
         onlineVersion: UUID? = nil, downloadGeneration: UUID? = nil, view: ViewIntent? = nil
     ) async throws -> RefreshAttempt {
-        try reserveRefresh(
+        let reservation = try reserveRefresh(
             id, permit: permit, automatic: automatic, trigger: trigger, onlineVersion: onlineVersion,
             downloadGeneration: downloadGeneration, view: view)
+        var attempt = reservation.attempt
+        // A 304 has no bytes. Compare before contacting the publisher so a
+        // restrictive answer never waits on the UI or PDF processing queue.
+        if let body = reservation.body, body.scope == scope, !attempt.withdrawn.isEmpty,
+            !attempt.conditions(for: attempt.response.effective).isEmpty,
+            let matches = try? await changes.displayedMatches(
+                attempt, comparing: .stored(count: body.byteCount, digest: body.digest), in: self),
+            !matches.isEmpty
+        {
+            attempt.conditionalDisplay = (body.id, matches)
+        }
+        return attempt
     }
 
     /// Keep the directory lease and writer confined to synchronous reservation.
     private func reserveRefresh(
         _ id: UUID, permit: SessionPermit, automatic: Bool, trigger: RefreshTrigger?,
         onlineVersion: UUID?, downloadGeneration: UUID?, view: ViewIntent?
-    ) throws -> RefreshAttempt {
+    ) throws -> (attempt: RefreshAttempt, body: BodyReceipt?) {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
@@ -138,7 +152,7 @@ extension LibraryStore {
             // Register before another connection can see the commit. The
             // attempt releases the registration if the transaction fails.
             attempt.activity.begin(directory: directory, scope: scope, permit: permit)
-            return attempt
+            return (attempt, current.body)
         }
     }
 

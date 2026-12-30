@@ -260,14 +260,14 @@ struct DisplayMatch: Sendable {
         sessions.add(session)
     }
 
-    func displayedMatches(_ attempt: RefreshAttempt, bytes: Data, in store: LibraryStore) async throws
-        -> [DisplayMatch]
-    {
+    func displayedMatches(
+        _ attempt: RefreshAttempt, comparing comparison: SourcePDF.Comparison, in store: LibraryStore
+    ) async throws -> [DisplayMatch] {
         var matches = [DisplayMatch]()
         for session in sessions.allObjects {
             try Task.checkCancellation()
             try attempt.permit.require(store.scope)
-            if let match = await session.matchingDisplay(attempt, bytes: bytes, in: store) {
+            if let match = await session.matchingDisplay(attempt, comparing: comparison, in: store) {
                 matches.append(match)
             }
         }

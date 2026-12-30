@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PDFKit
 
@@ -111,20 +112,33 @@ public actor SourcePDF {
         try permit.check()
     }
 
-    /// Compare a fresh response against a still-authorized view without
-    /// exporting that view's bytes or keeping a fingerprint after withdrawal.
-    func matches(_ incoming: Data, requestedBy requester: SessionPermit) throws -> Bool {
+    enum Comparison: Sendable {
+        case response(Data)
+        case stored(count: Int, digest: Data)
+    }
+
+    /// Compare against a still-authorized view without exporting its bytes
+    /// or keeping a fingerprint after withdrawal.
+    func matches(_ incoming: Comparison, requestedBy requester: SessionPermit) throws -> Bool {
         try checkAccess()
-        guard bytes.count == incoming.count else { return false }
+        switch incoming {
+        case .response(let data): guard bytes.count == data.count else { return false }
+        case .stored(let count, _): guard bytes.count == count else { return false }
+        }
+        var hash = SHA256()
         for offset in stride(from: 0, to: bytes.count, by: BodyStream.chunkSize) {
             try requester.check()
             try checkAccess()
-            guard
-                bytes.dropFirst(offset).prefix(BodyStream.chunkSize)
-                    == incoming.dropFirst(offset).prefix(BodyStream.chunkSize)
-            else { return false }
+            let chunk = bytes.dropFirst(offset).prefix(BodyStream.chunkSize)
+            switch incoming {
+            case .response(let data):
+                guard chunk == data.dropFirst(offset).prefix(BodyStream.chunkSize) else { return false }
+            case .stored: hash.update(data: chunk)
+            }
         }
+        try requester.check()
         try checkAccess()
+        if case .stored(_, let digest) = incoming { return Data(hash.finalize()) == digest }
         return true
     }
 

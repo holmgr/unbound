@@ -406,13 +406,15 @@ func anInterruptedDisplayComparisonCannotIdentifyWithdrawnBytes(scope: Protectio
     _ = try await p.store.finishOnlineCheck(first, response: p.dates.response("no-store"), bytes: bytes)
     let next = try await p.store.prepareRefresh(id, permit: p.permit)
     defer { next.activity.finish() }
-    let before = try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store)
+    let before = try await p.store.changes.displayedMatches(next, comparing: .response(bytes), in: p.store)
     try #require(before.compactMap(\.currentRevision) == [p.first.revision])
     let compare: Task<[DisplayMatch], any Error>
     do {
         SourcePDF.workQueue.suspend()
         defer { SourcePDF.workQueue.resume() }
-        compare = Task { try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store) }
+        compare = Task {
+            try await p.store.changes.displayedMatches(next, comparing: .response(bytes), in: p.store)
+        }
         await Task {
             if scope == .protected { p.reader.lock() } else { p.reader.close() }
         }.value

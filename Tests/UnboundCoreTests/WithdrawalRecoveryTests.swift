@@ -4,10 +4,15 @@ import UnboundFixtures
 
 @testable import UnboundCore
 
-@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [200, 304]) @MainActor
 func withdrawalRecoveryPreservesDisplayedMatchesWithoutRevalidatingThem(
-    scope: Protection, same: Bool
+    scope: Protection, status: Int
 ) async throws {
+    try await compareRecovered(scope: scope, status: status, same: true)
+    try await compareRecovered(scope: scope, status: status, same: false)
+}
+
+@MainActor private func compareRecovered(scope: Protection, status: Int, same: Bool) async throws {
     let p = try await HistoryLibrary(scope)
     defer { p.close() }
     let id = p.first.id
@@ -34,8 +39,13 @@ func withdrawalRecoveryPreservesDisplayedMatchesWithoutRevalidatingThem(
     defer { attempt.activity.finish() }
     try await p.store.setCatalogPressure(true)
     await #expect(throws: StorageFailure.outOfSpace) {
-        try await p.store.finishOnlineCheck(
-            attempt, response: p.dates.response("no-store"), bytes: current)
+        if status == 304 {
+            _ = try await p.store.validateFixture(
+                attempt, dates: p.dates, headers: ["Cache-Control": "no-store"])
+        } else {
+            _ = try await p.store.finishOnlineCheck(
+                attempt, response: p.dates.response("no-store"), bytes: current)
+        }
     }
     try await p.store.setCatalogPressure(false)
     let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })

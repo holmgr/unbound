@@ -21,7 +21,7 @@ extension LibraryStore {
         }
         let displayed =
             attempt.withdrawn.isEmpty
-            ? [] : try await changes.displayedMatches(attempt, bytes: bytes, in: self)
+            ? [] : try await changes.displayedMatches(attempt, comparing: .response(bytes), in: self)
         return try finishRestricted(
             attempt, verified: response.policy.verifiedAt,
             match: .bytes(response.effective, Data(hash.finalize()), bytes.count), displayed: displayed)
@@ -85,9 +85,19 @@ extension LibraryStore {
             guard current.response == attempt.response else { throw ReadingError.stale }
             let matches = try match.revisions(in: record, current: current)
             let ids = matches.map(\.id)
+            let views: [DisplayMatch]
+            switch match {
+            case .validator:
+                if let prior = attempt.conditionalDisplay, current.body?.id == prior.body {
+                    views = prior.matches
+                } else {
+                    views = []
+                }
+            case .bytes: views = displayed
+            }
             let withdrawal = try record.withdraw(
                 ids, verified: verified, generation: attempt.id, scope: scope,
-                displayed: Set(displayed.compactMap(\.currentRevision)))
+                displayed: Set(views.compactMap(\.currentRevision)))
             orphans = withdrawal.bodies
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }

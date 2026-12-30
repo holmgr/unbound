@@ -25,7 +25,7 @@ func withdrawnMatchesRequireALiveWindowAtThePolicyWrite(scope: Protection, anoth
     _ = try await p.store.finishOnlineCheck(first, response: p.dates.response("no-store"), bytes: bytes)
     let next = try await p.store.prepareRefresh(id, permit: p.permit)
     defer { next.activity.finish() }
-    let matches = try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store)
+    let matches = try await p.store.changes.displayedMatches(next, comparing: .response(bytes), in: p.store)
     try #require(
         matches.compactMap(\.currentRevision) == Array(repeating: original, count: anotherView ? 2 : 1))
     // Comparison and the writer run on different executors. The first
