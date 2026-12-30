@@ -312,3 +312,9 @@ do
     python3 "Tests/Checks/$check.py" || exit 1
 done
 ```
+
+## 31 December 2026 · M4 maintainer-run PR pilot
+
+On base `a20fda5`, added an opt-in launcher that runs Standard suite on GitHub's exact test merge in a fresh checkout. A separate check from the private Unbound Local CI app records the actual result. The app is installed on Unbound only with Checks write access and webhooks disabled. Keep GitHub Actions as the required source during the pilot.
+
+`python3 Tests/Checks/local_pr.py` passed four controls for PR eligibility, changed merge parents, stale results and scoped reporting. `python3 scripts/check-markdown.py` and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/test` passed on the pilot tree. On Apple silicon with Xcode 27.3 (27C47), `scripts/check-pr-locally 116` passed 974 selected Swift cases and 26 driver contracts at test merge `03692b79c3042b17fabb987abbbf7a037bc3f04d`. App-authenticated publication and trial merge enforcement are pending. Full verification and release gates are outside this pilot.

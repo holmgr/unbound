@@ -103,6 +103,20 @@ Keep fork approval and read-only workflow permissions. Use only pinned checkout 
 
 Run `python3 Tests/Checks/standard.py`, `python3 Tests/Checks/nightly.py` and `python3 Tests/Checks/window_tests.py` for suite selection, lane accounting and native inventory controls.
 
+### Maintainer-run PR pilot
+
+From a trusted checkout, review the same-repository PR and run `scripts/check-pr-locally PR_NUMBER`. The command fetches GitHub's test merge into a temporary checkout and runs the same `scripts/test` used by Standard suite with Xcode 27.3 (27C47). It checks the merge commit and its two parents before running and discards results if the PR changes. Use `DEVELOPER_DIR` if Xcode is installed outside `/Applications/Xcode.app`. The pilot runs only on demand and refuses fork PRs.
+
+To report the result, register a private [GitHub App](https://github.com/settings/apps/new), disable its webhook and grant only repository **Checks** read and write plus the default **Metadata** read permission. Install it on `holmgr/unbound` only. Generate a private key and store it outside all project checkouts with file permissions `600`. Run:
+
+```sh
+scripts/check-pr-locally PR_NUMBER --app-id APP_ID --app-key /path/to/private-key.pem
+```
+
+The reporter opens the key after the suite has exited and posts the outcome to **Standard suite (local pilot)** without uploading logs. The temporary home separates build settings and products. Processes still run as the local user, so run only code and dependencies you trust with access to that account. The check is an assertion by the maintainer's machine. Branch protection continues to require the GitHub Actions **Standard suite** during the pilot.
+
+Run `python3 Tests/Checks/local_pr.py` to verify fork and stale-result rejection and the reporting payload. Before considering a cutover, reproduce the pilot on GitHub and confirm the exact-merge result is visible, a failed or stale run blocks a merge in a trial ruleset, and maintainers have a hosted path when the Mac is unavailable.
+
 ### Native desktop coordination
 
 Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui RememberedReadingTests` for one class. The unfiltered command runs the complete plan during full verification. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
