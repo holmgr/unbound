@@ -40,7 +40,7 @@ final class FileResumePauses: Sendable {
 }
 
 private enum ResumeInterruption: CaseIterable {
-    case task, beforeRollback, afterRollback, repeatedInput
+    case task, beforeRollback, afterRollback, repeatedInput, withoutMovement
 }
 
 @Test(.hostedScene, arguments: ResumeInterruption.allCases) @MainActor
@@ -83,6 +83,24 @@ private func windowCancelPreventsAFreshGrantAfterResumeRollsBack(_ action: Resum
         pauses.signal()
         opening.cancel()
     }
+    if action == .withoutMovement {
+        try await pauses.wait(for: 1)
+        try #require(session.fileResume != nil && reader.isOpening && pauses.commits == 0)
+        let listed = try #require(reader.localItems.first { $0.id == destination })
+        reader.cancelOpen()
+        pauses.hold(0)
+        pauses.signal()
+        await opening.value
+        try #require(await reader.finishWrites() && !reader.isOpening)
+        let cold = LibraryStore(root: root, scope: .ordinary)
+        let saved = try await cold.localFile(destination, permit: session.permit())
+        #expect(pauses.commits == 0 && listed.lifetime.isCurrent)
+        #expect(saved.access == prior.access && saved.bookmark == prior.bookmark)
+        #expect(saved.pathKey == prior.pathKey && saved.name == prior.name)
+        #expect(reader.rememberedDocument == source && reader.problem == nil)
+        #expect(try await session.destination(in: cold) == .local(source))
+        return
+    }
     var last = first
     for index in 0..<rounds {
         try await pauses.wait(for: 2 * index + 1)
@@ -97,7 +115,7 @@ private func windowCancelPreventsAFreshGrantAfterResumeRollsBack(_ action: Resum
         switch action {
         case .task: opening.cancel()
         case .afterRollback: reader.cancelOpen()
-        case .beforeRollback, .repeatedInput: break
+        case .beforeRollback, .repeatedInput, .withoutMovement: break
         }
         pauses.signal()
     }

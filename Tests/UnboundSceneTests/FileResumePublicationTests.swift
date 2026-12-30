@@ -33,12 +33,17 @@ private final class CommittedFileGate: Sendable {
 }
 
 private enum FileWriterState {
-    case present, close, lock, reauthorize
+    case present, cancel, close, lock, reauthorize
 }
 
 @Test(.hostedScene, arguments: [false, true]) @MainActor
 private func currentWriterRetiresChangedRows(newRevision: Bool) async throws {
     try await checkCommittedFileChange(.present, newRevision: newRevision)
+}
+
+@Test(.hostedScene) @MainActor
+private func cancelAfterCommitStillInstallsTheRelinkedFile() async throws {
+    try await checkCommittedFileChange(.cancel, newRevision: false)
 }
 
 @Test(.hostedScene, arguments: [FileWriterState.close, .lock, .reauthorize], [false, true]) @MainActor
@@ -105,6 +110,7 @@ private func committedFileChangeOutlivesItsWriter(_ action: FileWriterState, new
     var restore: Task<Void, Never>?
     switch action {
     case .present: break
+    case .cancel: reader.cancelOpen()
     case .close: reader.close()
     case .lock, .reauthorize:
         writer.lock()

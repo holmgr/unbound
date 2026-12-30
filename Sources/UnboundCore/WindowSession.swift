@@ -307,10 +307,10 @@ public final class WindowSession {
 
     @discardableResult
     public func cancelOpen() -> Bool {
-        // A committed change must finish publishing. If a visible edit
-        // causes a rollback instead, Cancel still prevents another attempt.
+        // Ask a pending file resume to roll back at its final check. The
+        // window must still wait for an already committed view to publish.
         guard !committingRevision || isClosed || isLocked else {
-            fileResume?.retryCancelled = true
+            fileResume?.cancel()
             return false
         }
         pendingOpen = nil

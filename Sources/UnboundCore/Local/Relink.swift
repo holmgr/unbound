@@ -9,14 +9,20 @@ struct FileResumeAttempt: Sendable {
     @MainActor init() { outgoing = InputOrder(.restoreWindow) }
 
     let outgoing: InputOrder
-    // Only the window decides whether to start another transaction.
-    var retryCancelled = false
-    private let moved = OSAllocatedUnfairLock(initialState: false)
+    private(set) var retryCancelled = false
+    private let superseded = OSAllocatedUnfairLock(initialState: false)
 
-    func invalidate() { moved.withLock { $0 = true } }
+    func invalidate() { superseded.withLock { $0 = true } }
+
+    // The writer shares the invalidation flag. Only the window decides
+    // whether an uncommitted attempt can retry after saving its position.
+    mutating func cancel() {
+        invalidate()
+        retryCancelled = true
+    }
 
     func requireCurrent() throws {
-        if moved.withLock({ $0 }) { throw Superseded() }
+        if superseded.withLock({ $0 }) { throw Superseded() }
     }
 }
 
