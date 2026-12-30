@@ -1423,3 +1423,49 @@ do
     scripts/test-swift --skip-build --filter 'aLibraryBadgeDescribesTheDefault|withdrawalAtAnotherAddress|withdrawnViewsCannotDelayDenial|withdrawingTheSameRepublishedPDF|withdrawingADifferentRepublishedPDF|independentMatchesRequire' || exit 1
 done
 ```
+
+## 30 December 2026 · R1 cancelling Locate and retrying an outgoing position
+
+The independent recheck at `233148d` raised two further Locate cases. The earlier decision allowed an issued write to complete. The controls distinguished a pending writer that could still roll back from an actual commit. A fresh consent choice in a second window also has to survive retry in the first.
+
+- `6c6c64e` invalidates the pending attempt on Cancel even when the passage is stationary. The first test draft used a module-internal menu property and did not compile. Reading the public row instead reproduced five failures. The old file, grant, listing and destination now survive cancellation before the final writer check. The committed control still installs the new file. 135 tests, three repeats of eight and five drivers passed.
+- `e805913` identifies the grant before reading the selected file. Five failures reproduced a stale Try Again replacing a newer location after rollback and an interrupted position save. Recovery now saves the outgoing passage but refuses that superseded selection. With the original grant intact, Try Again finishes the requested Locate. The 30 focused and 178 broader tests, three repeats of 13 and five driver scenarios passed. All 45 disposable navigation and recovery checks passed, including the peer reading from the newer file. Results overlap.
+
+Filtered logs under `.build/M4/r1-before-commit-cancel-*`, `.build/M4/r1-locate-generation-*` and `.build/M4/r1-stale-retry-review-1.log`. The latter used the untracked `.build/M4/r1r3-all-and-latest.patch` with filter `ReviewNavigationTests|ReviewResumeTests|ReviewResumeCancellationTests|ReviewRecoveryBoundaries|ReviewNavigationBoundaries|CheckpointFindTests|CheckpointModeTests|CheckpointWindowTests`. Controls used disposable profiles, a coordinated selection and storage barriers. Native sheet ordering, Finder and hardware authentication remain separate checks. Independent recheck pending on the integrated revision.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|RelinkTests|LocalReplacementTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|ReaderRestorationTests|ReaderMonitoringTests|WindowSessionTests|RememberedFileTests|ReaderReconnectTests|LocalReviewTests|WindowAuthorizationTests|RegistrationInterruptionTests|WindowRecoveryTests|ReaderRetentionTests|LocalBookmarkTests|WindowBookmarksTests|ReaderFileTests|ReaderOpeningTests|OriginalNavigationTests|WindowDestinationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|RelinkTests|SavedReplacementTests|ReaderRestorationTests|LocalReplacementTests|WindowProgressTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'FileResumeCancellationTests|FileResumePublicationTests|RelinkTests|LocalReplacementTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|ReaderRestorationTests|ReaderMonitoringTests|WindowSessionTests|RememberedFileTests|ReaderReconnectTests|LocalReviewTests|WindowAuthorizationTests|RegistrationInterruptionTests|WindowRecoveryTests|ReaderRetentionTests|LocalBookmarkTests|WindowBookmarksTests|ReaderFileTests|ReaderOpeningTests|OriginalNavigationTests|WindowDestinationTests|SavedReplacementTests|SavedReviewTests|ReaderRevisionTests|SupersededLinkTests|WindowProtectionTests|FileReviewTests|ReaderOpenTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'FileResumeCancellationTests|FileResumePublicationTests|RelinkTests' || exit 1
+done
+```
+
+## 30 December 2026 · R4 restoring earlier local bytes
+
+At `ae21936` a saved window can explicitly locate its earlier edition while another reader keeps the newer default. An independent design review recommended preserving the existing document identity and its per-revision progress. Replacing the default bookmark would redirect new opens. A temporary document would lose the old window's bookmark and position continuity. The opening now carries a transient window and order check. It requires the exact digest and an unclaimed path, with no imported copy or second persistent grant.
+
+The independent regression reproduced four failures on `e805913` for exact and conflicting copies. Additional prepared-opening controls reproduced ten issues across wrong windows and stale positions. 52 focused tests, 130 broader tests, three repeats of nine and five driver scenarios passed. The old window recovered its Original mode, palette, page, offset and bookmarks. The passive open preserved recency, the other window's history, listing and grant. Intentional moves still saved progress. A new open used the newer PDF. Wrong bytes, a selected file already remembered elsewhere, another window and an outdated opening were refused. Filtered results use `.build/M4/r4-{historical-relink,identity-boundary,window-identity}*`. Cross-process replay, the picker and its feedback, and independent integration review remain open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'HistoricalRelinkTests|RelinkTests|SavedReplacementTests|RememberedFileTests|LocalReplacementTests|LocalReviewTests|SavedReviewTests|LocalProgressTests|LocalBookmarkTests|WindowDestinationTests|FileResumePublicationTests|FileResumeCancellationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'HistoricalRelinkTests|RelinkTests|SavedReplacementTests|RememberedFileTests|LocalReplacementTests|LocalReviewTests|SavedReviewTests|LocalProgressTests|LocalBookmarkTests|WindowDestinationTests|FileResumePublicationTests|FileResumeCancellationTests|ReaderRestorationTests|SavedReviewTests|WindowAuthorizationTests|LocalFileTests|LocalRemovalTests|LocalRevisionTests|PrivateRemovalTests|ReaderRetentionTests|LocalWindowTests|ReadingHistoryTests|WindowBookmarksTests|WindowSessionTests|WindowProgressTests|LocalMonitorTests|RegistrationInterruptionTests|LocalActivationTests|ReaderMonitoringTests|LibraryPreviewTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks reader-smoke private-lock private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'HistoricalRelinkTests|RelinkTests' || exit 1
+done
+```
