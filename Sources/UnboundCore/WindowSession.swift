@@ -422,7 +422,7 @@ public final class WindowSession {
                 else { throw ReadingError.stale }
             }
             let record = ReadingRecord(
-                order: InputOrder(.focusedNavigation), revision: reading.revision,
+                order: InputOrder(.focusedNavigation, revision: reading.revision), revision: reading.revision,
                 passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
             let edit = ProgressEdit(
                 window: id, permit: grant, document: reading.document, intent: .focusedNavigation,
@@ -467,7 +467,7 @@ public final class WindowSession {
             let before = content?.positionVersion
             fileResume = request.localChange == nil ? FileResumeAttempt() : nil
             let record = ReadingRecord(
-                order: InputOrder(intent), revision: reading.revision,
+                order: InputOrder(intent, revision: reading.revision), revision: reading.revision,
                 passage: try reading.page.passage(at: reading.anchor), style: reading.style,
                 mode: reading.mode)
             let edit = ProgressEdit(

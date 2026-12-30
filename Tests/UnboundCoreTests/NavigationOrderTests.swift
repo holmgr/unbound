@@ -251,8 +251,10 @@ func findSubmittedBeforeProgressTrackingFollowsItsSelectionAndYieldsToALaterPeer
     #expect(saved.history.focused[initial.revision]?.passage.position == (peerNavigates ? later : hit))
 }
 
-@Test(.libraryFixture, arguments: [false, true]) @MainActor
-private func delayedJumpToThePreferredPassageHonorsNewerPeerPreferences(peerSavesFirst: Bool) async throws {
+@Test(.libraryFixture, arguments: [false, true], [false, true]) @MainActor
+private func delayedJumpToThePreferredPassageHonorsNewerPeerPreferences(
+    peerSavesFirst: Bool, startsPreferred: Bool
+) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let file = space.root.appending(component: "Gauge.pdf")
@@ -275,12 +277,12 @@ private func delayedJumpToThePreferredPassageHonorsNewerPeerPreferences(peerSave
     try await peer.reopenLocal(document, from: store, using: files)
     let caption = try #require(try await owner.find("painted scale")).position
     try #require(caption.page == initial.anchor.page && caption != initial.anchor)
-    display.isFocused = { false }
+    display.isFocused = { !startsPreferred }
     let start = try display.selectInReader(caption, from: #require(display.focus))
     try #require(await display.progress.flush() == .saved)
     let before = try await store.localFile(document, permit: owner.permit())
     let preferred = try #require(before.history.focused[initial.revision])
-    try #require(preferred.passage.position == initial.anchor)
+    try #require(preferred.passage.position == (startsPreferred ? initial.anchor : caption))
     var style = initial.style
     style.pointSize = 25
     display.isFocused = { true }

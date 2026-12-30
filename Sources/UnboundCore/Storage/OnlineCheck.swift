@@ -138,6 +138,7 @@ extension StoredDocument {
                 requested: verified, received: verified)
             revisions[id] = previous
             if defaultRevision == id { pinned = false }
+            history?.discardPreferences(for: id)
             limitMetadata(for: id)
         }
         if let matched = ids.first { publisher = matched }

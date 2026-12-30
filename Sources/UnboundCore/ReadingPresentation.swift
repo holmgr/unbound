@@ -125,7 +125,7 @@ public final class ReadingPresentation: ReadingSurface {
     func captureNavigationInput() -> NavigationInput {
         let input = NavigationInput(navigationIntent)
         if progress.trackingDocument != nil {
-            input.order = InputOrder(input.intent)
+            input.order = InputOrder(input.intent, revision: reading?.revision)
         }
         if progress.document == nil, input.intent == .focusedNavigation, reading?.origin == .local {
             // Until Remember succeeds, only the operation owns its input.
@@ -141,7 +141,7 @@ public final class ReadingPresentation: ReadingSurface {
         // A pending selection and a Find submitted after it each need their
         // own place after the initial save and before the next peer input.
         for entry in unregisteredInputs {
-            entry.input?.order = InputOrder(.focusedNavigation)
+            entry.input?.order = InputOrder(.focusedNavigation, revision: request.edit.record.revision)
         }
         return request
     }
