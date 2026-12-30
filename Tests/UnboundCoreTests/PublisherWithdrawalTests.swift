@@ -407,8 +407,8 @@ func anInterruptedDisplayComparisonCannotIdentifyWithdrawnBytes(scope: Protectio
     let next = try await p.store.prepareRefresh(id, permit: p.permit)
     defer { next.activity.finish() }
     let before = try await p.store.changes.displayedMatches(next, bytes: bytes, in: p.store)
-    try #require(before == [p.first.revision])
-    let compare: Task<Set<UUID>, any Error>
+    try #require(before.compactMap(\.currentRevision) == [p.first.revision])
+    let compare: Task<[DisplayMatch], any Error>
     do {
         SourcePDF.workQueue.suspend()
         defer { SourcePDF.workQueue.resume() }

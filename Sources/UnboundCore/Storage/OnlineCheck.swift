@@ -46,7 +46,7 @@ extension LibraryStore {
     /// Commit the denial, delete quotes and detach each matching body atomically.
     /// A crash or failed unlink then leaves an unreachable object for authenticated recovery.
     func finishRestricted(
-        _ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch, displayed: Set<UUID> = []
+        _ attempt: RefreshAttempt, verified: Date, match: RestrictedMatch, displayed: [DisplayMatch] = []
     ) throws
         -> RefreshResult
     {
@@ -86,7 +86,8 @@ extension LibraryStore {
             let matches = try match.revisions(in: record, current: current)
             let ids = matches.map(\.id)
             let withdrawal = try record.withdraw(
-                ids, verified: verified, generation: attempt.id, scope: scope, displayed: displayed)
+                ids, verified: verified, generation: attempt.id, scope: scope,
+                displayed: Set(displayed.compactMap(\.currentRevision)))
             orphans = withdrawal.bodies
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }

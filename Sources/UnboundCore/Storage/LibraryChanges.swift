@@ -34,6 +34,29 @@ extension ListingLifetime: ReadingSurface {
     func linkedDocumentChanged(_ document: UUID, removed: LinkRemoval.Action?)
 }
 
+/// A comparison must not keep the reading or its grant alive. Each successful
+/// opening has its own lease, even when two windows show the same revision.
+struct DisplayMatch: Sendable {
+    private let revision: UUID
+    private weak var lease: RevisionLease?
+    private weak var permit: SessionPermit?
+    private let deadline: WindowDeadline.Check?
+
+    init(revision: UUID, lease: RevisionLease, permit: SessionPermit) throws {
+        self.revision = revision
+        self.lease = lease
+        self.permit = permit
+        deadline = try permit.checkedDeadline()
+    }
+
+    var currentRevision: UUID? {
+        guard let permit, deadline?.expired(at: .now) != true,
+            (try? permit.checkRevocation()) != nil, lease != nil
+        else { return nil }
+        return revision
+    }
+}
+
 /// Scoped to the store that owns the documents. There is no global stream of
 /// private document IDs and observing a store cannot extend a window's life.
 @MainActor @Observable package final class LibraryChanges {
@@ -238,15 +261,14 @@ extension ListingLifetime: ReadingSurface {
     }
 
     func displayedMatches(_ attempt: RefreshAttempt, bytes: Data, in store: LibraryStore) async throws
-        -> Set<UUID>
+        -> [DisplayMatch]
     {
-        var matches = Set<UUID>()
+        var matches = [DisplayMatch]()
         for session in sessions.allObjects {
             try Task.checkCancellation()
             try attempt.permit.require(store.scope)
-            if let id = await session.matchingDisplay(attempt, bytes: bytes, in: store, excluding: matches) {
-                matches.insert(id)
-                if matches == attempt.withdrawn { break }
+            if let match = await session.matchingDisplay(attempt, bytes: bytes, in: store) {
+                matches.append(match)
             }
         }
         return matches

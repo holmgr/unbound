@@ -660,16 +660,16 @@ public final class WindowSession {
     // Keep the PDF in its processing context. A close, lock or successful
     // replacement during comparison must also retire the answer.
     func matchingDisplay(
-        _ attempt: RefreshAttempt, bytes: Data, in store: LibraryStore, excluding matched: Set<UUID>
-    ) async -> UUID? {
+        _ attempt: RefreshAttempt, bytes: Data, in store: LibraryStore
+    ) async -> DisplayMatch? {
         guard content?.linkedLibrary === store, content?.reading.origin == .linked,
             content?.reading.document == attempt.document, let revision = content?.reading.revision,
-            attempt.withdrawn.contains(revision), !matched.contains(revision),
+            attempt.withdrawn.contains(revision),
             let source = content?.source, canPresentMetadata,
             (try? await source.matches(bytes, requestedBy: attempt.permit)) == true,
-            content?.source === source, canPresentMetadata
+            content?.source === source, let linkedLease, let current
         else { return nil }
-        return revision
+        return try? DisplayMatch(revision: revision, lease: linkedLease, permit: current)
     }
 
     public func originalBytes(for revision: UUID) throws(ReadingError) -> Data {
