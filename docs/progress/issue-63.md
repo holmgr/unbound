@@ -1895,3 +1895,23 @@ done
 scripts/ui preview library
 UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter ordinarySceneRemoval
 ```
+
+### 2026-12-30 · R5 · Removal confirmation and Unlock
+
+The independent review of `ca704b2` exposed a race before the private-library confirmation first mounted. A synthetic application update at the 300-second deadline locked the session, but the unanswered question displaced Unlock. The pre-mount case failed four assertions and the mounted control passed. No deletion occurred.
+
+- `00bb5f9` retires the question when the owner window is covered. Waiting for the confirmation view to observe a change from unlocked missed initial presentation in the locked state. The new mounted and pre-mount test failed six checks before repair, including passive presentation and immediate ability to ask again. Both independent probes then passed three times. All 62 related checks, four timing checks three times and four scenarios passed.
+- `280bb5e` binds the buttons to the visible step. A retained accessibility press of Confirm or Cancel could consume another question after dismissal or lock. All four combinations failed before repair. All 63 overlapping checks, five timing checks three times and four scenarios passed. A question requested directly from the locked gate still works. Existing two-window, in-flight and interrupted cleanup checks remain in the selection.
+
+The offscreen scenes used disposable stores, an injected owner and no capture. They do not prove external accessibility behavior or a provisioned hardware challenge. The same review also identified private text and Original accessibility, retained publisher retries and an Open URL transition. Those are separate release findings.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PrivateReaderTests|PrivateGateTests|PrivateWindowsTests|WindowProtectionTests|WindowAuthorizationTests|PrivateRemovalTests|RemovalSceneTests|CommittedRemovalRecoveryTests|PrivateOperationDeadlineTests|PrivatePresentationExpiryTests|PrivateCanvasTests|PrivateOpeningTests|PrivateWindowTests|ReadingPresentationTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateRemovalRequestedJustBeforeLockYieldsToUnlock|privateWindowsCancelAnUnlockedQuestionOnLockAndReturnBothWindowsToSetupAfterRemoval|privateReaderDoesNotRebuildAnExpiredSceneWhenAConfirmationCloses|privateGateCanCancelRemovalWithoutUnlockingOrAuthenticating|privateRemovalRespondsOnlyToTheQuestionOnScreen'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock private-removal bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
