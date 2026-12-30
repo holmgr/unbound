@@ -1100,3 +1100,20 @@ do
 done
 python3 Tests/Driver/contract.py .build/debug/unbound-driver --complete
 ```
+
+## 30 December 2026 · R5 removal and retained publisher hosts
+
+- Four assertions in the removal checkpoint exposed an old host during cleanup. `8353373` first exposed the row lifetime for recovery checks. Its 37 Swift tests and two scenarios passed. Using the row directly for the host then passed the 22 scene and 94 rendering checks but failed two Library preview assertions. An ordinary 304 can retire a cover on a policy change while the publisher remains a valid choice.
+- `889658a` separates the lifetime of that download from each listing refresh. All retained rows lose the publisher on Remove Download or Forget Link at commit, even before cleanup wakes the windows. Pin changes retain it. Fresh listings after removal can identify a still-remembered publisher. Forget Link leaves no listing and unrelated hosts stay available. The general listing lookup is internal again.
+- Both focused controls, 22 scene, 94 rendering and 56 core tests, six scenarios, strict formatting and staged whitespace checks passed. This covers the store's observer group. Another store still needs the durable generation check.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads|RememberedLinkTests|WindowProtectionTests|LinkRemovalTests|PublisherWithdrawalTests|LibraryPreviewTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'committedRemovalWithdrawsPeerClaimsBeforeCleaningDownloads|RememberedLinkTests|WindowProtectionTests|LinkRemovalTests|PublisherWithdrawalTests|LibraryPreviewTests|SavedReviewTests|SavedUpdateTests|ReaderLinkTests|ReaderReconnectTests|ReaderRemovalTests|LibraryRemovalTests|LibraryManagementTests|LinkRemovalSceneTests|WindowLibraryTests|LibrarySearchTests|LibraryRevisionTests|LinkedListTests|WindowLinkTests|ReaderLinkStatusTests|ReaderMonitoringTests|PrivateReaderTests|PrivateWindowsTests|LibraryWindowTests|RecentDocumentTests|LinkListTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in linked-storage private-lock private-removal linked-online offline-version linked-refresh
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
