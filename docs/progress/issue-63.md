@@ -2064,3 +2064,44 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R3 quit recheck and R4 passage identity
+
+An independent static review of `2f6e952..8bba854` found no remaining blocker in the normal quit receipt. It examined the ten regression combinations, the durable outcome check, discard on rollback and retry after a failed warning append. The ordinary PR selection excludes this scene. The reviewer did not repeat the runtime checks. Signed quit and abrupt termination before marker durability remain open.
+
+A separate reviewer on `9adf1fd` passed the 39 earlier probes and controls and reproduced 68 failed assertions in ten new functions three times. Four examples moved the reader to the wrong text. Checking a box also made an instruction disappear from Reader and Find. The fixtures included local changes, ordinary and protected stores reopened with saved positions and bookmarks, shifted chapters, and two-page number sequences after a cover. The reviewer's 142 combined controls included cancellation, authorization at additional sampling points, the bounded page count and selectable alternatives.
+
+The integration preserved each implementation patch separately. Counts include the nine rendering tests in each focused Swift selection. Before each commit the integration repeated strict formatting, filtered Swift tests and all nine driver scenarios below.
+
+| Integrated | Prior observation in isolated tests | Change | Passing Swift functions |
+| --- | --- | --- | ---: |
+| `8f229fc` | 24 assertions. A mirrored number in the second row came third from PDFKit. Reader and Find treated it as a quantity. | Rank up to three lines at either edge by height to find two candidates. Keep body order and the neighbor bound. | 110 |
+| `eeb61f2` | 24 assertions. Repeated checked steps were silently hidden. | Preserve explicit `[x]` and `[X]` steps alongside empty boxes. Keep negative controls for other labels and joined text. | 112 |
+| `ddfd1e7` | Four assertions. Changing the style of a subheading separated from the quote by another paragraph could switch chapters. | Look back as far as the nearest visible heading for that label. | 113 |
+| `591b24b` | Three assertions. Exposing a formerly hidden line favored the other copy. | Keep the previously hidden label as possible context. | 114 |
+| `c5d1ad7` | Six assertions in five functions after checking the legacy encodings. | Require independent evidence alongside an incomplete older excerpt. Keep multiple plausible choices selectable. | 115 |
+
+### Compatibility decision
+
+A deleted instruction followed by a restyled heading and a surviving instruction next to ordinary text could leave byte-identical complete older records. The proof compared sorted JSON including section where present, position, block, offset and bounds. Current records distinguished the histories. The integration reproduced twelve failed recovery assertions on `591b24b` including the earlier positive neighbor case and all eleven saturated lengths from 96 through 283 characters. The 95-character control still moved. There is no reliable way to recover the omitted role from the new PDF alone. We changed two related automatic expectations in the checked-in tests after observing both histories. Requiring confirmation for every missing role also lost four choice controls and five complete initial headings. Keep the choices and check the original start of the selected block against the complete first heading and its line break. No schema, source coordinate or search budget change.
+
+On `c5d1ad7` the unchanged historical selection **failed** with 11 issues in 81 functions, all at `R4EvidenceProbe.swift:143`. That assertion still expects an automatic move for the indistinguishable histories above. A separate comparison changing only those expectations to require confirmation passed all 81 three times. This comparison does not count as a pass of the historical selection. The unchanged five-finding reproductions, sample guards and additional collision and matching probes passed all 18 functions three times. Independent review of the compatibility decision is pending.
+
+The integrated run passed 386 functions (41 scene, 98 rendering, 247 core) and the timing selection passed 42 three more times. Eight automatic transcripts had zero word errors in 4,271 words. Twelve require manual scoring. All nine drivers passed again. These synthetic checks do not establish fidelity for arbitrary revisions, physical reading or human acceptance. The independent extraction checkout also encountered a linked standard-suite failure, recorded separately in [issue 31](issue-31.md).
+
+### Tracked replay
+
+The first filter applies to the number step, the second from the checkbox step onward and the third to the full change. Repeat the last filter three times with `--skip-build` after a strict build. The independent temporary files are outside the tracked selections.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|BookmarkVisitTests|MarginParagraphTests|PrintedNumberTests|ChecklistMarginTests|PrintedNumberOrderTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|BookmarkVisitTests|MarginParagraphTests|PrintedNumberTests|ChecklistMarginTests|PrintedNumberOrderTests|CheckedStepTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|MarginRecoveryTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests|LibraryRevisionTests|LocalReviewTests|WithdrawalRecoveryTests|PolicyJournalTests|PublisherWithdrawalTests|ReaderWithdrawalTests|ReaderWithdrawnPublisherTests|RetentionTests|DetachedRevisionTests|DatabaseUpgradeTests|LinkRemovalTests|HistoricalLocateSceneTests|PassageNeighborTests|ReadingBlockTests|ReadingLayoutTests|MarginParagraphTests|PrintedNumberTests|ChecklistMarginTests|PrintedNumberOrderTests|CheckedStepTests|LocalAcceptanceTests|LocalSelectionTests|HistoricalRelinkTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|anEarlierSectionIsNotALegacyParagraphPrefix|changingLabelStylesCannotMoveARepeatedObservation|withdrawalDropsLongParagraphEvidenceWithTheExcerpt|introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding|PassageNeighborTests|aSharedLabelChangingStyleCannotPickAnotherCopy|MarginParagraphTests|PrintedNumberTests|ChecklistMarginTests|changingTheStyleOfTheSavedLineCannotSelectAnotherChapter|aRestyledSubheadingStillMattersBeyondItsFirstParagraph|aDemotedHeadingAndAnIndependentParagraphCanHaveIdenticalLegacyRecords|aSurvivingSectionCannotHideAChangedPrecedingLabel|PrintedNumberOrderTests|CheckedStepTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
