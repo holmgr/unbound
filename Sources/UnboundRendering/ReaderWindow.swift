@@ -68,7 +68,8 @@ public final class ReaderWindow: ReadingSurface {
     public let management: LibraryManagement
     public let storage: LibraryStorage
     public var localItems: [RememberedFile] { library.localItems }
-    public private(set) var isRemembering = false
+    // Hide activity at expiry. Opening and shutdown still await the registration itself.
+    public var isRemembering: Bool { registration != nil && session.canPresentMetadata }
     public var confirmRemember = false
     public var filesUnavailable: Bool { library.filesUnavailable }
     public private(set) var removedDestination = false
@@ -148,7 +149,7 @@ public final class ReaderWindow: ReadingSurface {
         store != nil && linkDraft == nil && display.reading?.origin == .local
             && (bookmarks.id == nil || bookmarks.state == .remembering)
             && display.progress.status == .inactive
-            && !isRemembering && !isOpening
+            && registration == nil && !isOpening
     }
 
     /// Original can already show a new passage while progress still describes
@@ -159,7 +160,7 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     @ObservationIgnored private let store: LibraryStore?
-    @ObservationIgnored private var registration: Task<Void, Never>?
+    private var registration: Task<Void, Never>?
 
     @ObservationIgnored private let client: LinkedLibrary?
 
@@ -336,14 +337,10 @@ public final class ReaderWindow: ReadingSurface {
             if (try? session.validate(grant)) != nil, problem != .bookmark { problem = .retention }
             return nil
         }
-        isRemembering = true
         let work = Task { [weak self] in
             guard let self, (try? self.session.validate(grant)) != nil else { return }
             defer {
-                if (try? self.session.validate(grant)) != nil {
-                    self.isRemembering = false
-                    self.registration = nil
-                }
+                if (try? self.session.validate(grant)) != nil { self.registration = nil }
             }
             do {
                 try await self.display.register(request, using: self.files)
@@ -1462,7 +1459,6 @@ public final class ReaderWindow: ReadingSurface {
         confirmRemember = false
         library.clear()
         removedDestination = false
-        isRemembering = false
         registration?.cancel()
         registration = nil
         preferences.clearPrivateDimming()
