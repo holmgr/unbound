@@ -14,6 +14,15 @@ On a new repository, establish the baseline in a dedicated commit if needed. At 
 
 Self-review the cumulative diff after each milestone. At M0, before freezing the production persistence or authorization implementation, and before the release candidate, request an independent review from a separate agent when available. Give it the relevant documents, diff and tests without your conclusions. Record findings, responses and retest evidence. If unavailable, record the outstanding independent review and continue unaffected work. Do not count self-review as independent review.
 
+## Label every new GitHub issue
+
+When creating any issue, including a sub-issue, follow-up or tracking issue, apply exactly one model label and one reasoning effort label. Choose both from the issue’s acceptance criteria.
+
+- Use `model: sol 6.2` for scoped implementation, research or repeatable checks. Use `model: astra 6.3` for complex investigations, architecture, integration or high-risk decisions.
+- Use `effort: low` for prescribed checks, `effort: medium` for bounded work, `effort: high` for investigations or interacting requirements, and `effort: xhigh` for complex recovery, privacy or consistency problems.
+
+If the creation tool cannot set labels, apply them immediately afterward. Read back each issue’s labels and correct missing or conflicting recommendations while preserving unrelated labels. Report any unresolved labeling failure with the issue link. For human-led checks, the labels recommend agent support only. Required reviews and approvals still apply.
+
 ## Design for agent-driven verification from the first commit
 
 - Read the [driver contract](docs/decisions/004-headless-testing.md). Build the shared Swift application layer and development-only unbound-driver in M0. Route SwiftUI and driver actions through the same typed commands, state queries and authorization checks. Keep window and system services behind adapters.
