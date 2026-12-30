@@ -155,10 +155,15 @@ public struct Passage: Codable, Equatable, Sendable {
             if saved.beforeIsHeading != false, previous.sectionLabel == label { return true }
 
             // A demoted subheading can still precede several paragraphs.
-            // Stop at the visible heading that starts this section.
+            // If the current subheading was promoted instead, the heading
+            // immediately above it may still be the saved section.
             guard saved.beforeIsHeading != true else { return false }
-            for earlier in priorBlocks.dropLast().reversed() {
-                if earlier.isHeading { break }
+            let earlierBlocks = priorBlocks.dropLast()
+            for index in earlierBlocks.indices.reversed() {
+                let earlier = earlierBlocks[index]
+                if earlier.isHeading {
+                    return earlierBlocks[..<index].last(where: \.isHeading)?.sectionLabel == label
+                }
                 if earlier.sectionLabel == label { return true }
             }
             return false
