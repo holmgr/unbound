@@ -15,7 +15,13 @@ public final class ReaderWindow: ReadingSurface {
     public let pages: WindowContents
     public let bookmarks: WindowBookmarks
     public var session: WindowSession { display.session }
-    public private(set) var linkDraft: LinkDraft?
+    // The alarm can be late. Keep the actual draft for revocation and cleanup,
+    // even after its panel has stopped participating in presentation.
+    private var addressEntry: LinkDraft?
+    public var linkDraft: LinkDraft? {
+        guard let addressEntry, session.canPresentMetadata else { return nil }
+        return addressEntry
+    }
     private var openingProgress: TransferProgress?
     private var openingPublisher: String?
     public private(set) var transfer: TransferProgress? {
@@ -72,7 +78,11 @@ public final class ReaderWindow: ReadingSurface {
         display.isFocused = isFocused
     }
 
-    public private(set) var libraryID: UUID?
+    private var libraryPanel: UUID?
+    public var libraryID: UUID? {
+        guard let libraryPanel, session.canPresentMetadata else { return nil }
+        return libraryPanel
+    }
 
     private var reviewingBehindLibrary: Bool { libraryID != nil && reviewingLink != nil }
 
@@ -99,7 +109,7 @@ public final class ReaderWindow: ReadingSurface {
         else { return }
         finder.dismiss()
         reportedProblem?.id = UUID()
-        libraryID = UUID()
+        libraryPanel = UUID()
     }
 
     /// A button retained by AppKit from a previous presentation must not
@@ -113,7 +123,7 @@ public final class ReaderWindow: ReadingSurface {
         // A peer can offer an update while the Library covers the reader.
         // Its availability timer starts only when the review becomes visible.
         if reviewedUpdate?.offlineLifetime == 0 { reinspectSavedAvailability() }
-        libraryID = nil
+        libraryPanel = nil
         return true
     }
 
@@ -242,7 +252,7 @@ public final class ReaderWindow: ReadingSurface {
         let id = UUID()
         management.clear()
         storage.clear()
-        libraryID = nil
+        libraryPanel = nil
         request = id
         priorOpening = session.installedOpening
         isOpening = true
@@ -288,20 +298,20 @@ public final class ReaderWindow: ReadingSurface {
         finder.dismiss()
         // Keep the explanation for Cancel, but retire the buttons underneath the editor.
         reportedProblem?.id = UUID()
-        linkDraft = draft
+        addressEntry = draft
         return draft
     }
 
     public func dismissLink(_ draft: LinkDraft) {
-        guard linkDraft === draft else { return }
-        linkDraft = nil
+        guard addressEntry === draft else { return }
+        addressEntry = nil
         draft.clearReading()
     }
 
     @discardableResult
     public func submitLink(_ draft: LinkDraft) -> Task<Void, Never>? {
-        guard linkDraft === draft, let input = try? draft.submit() else { return nil }
-        linkDraft = nil
+        guard addressEntry === draft, let input = try? draft.submit() else { return nil }
+        addressEntry = nil
         return open(.publisher(input))
     }
 
@@ -897,7 +907,7 @@ public final class ReaderWindow: ReadingSurface {
             }
         }
         guard !savedLaterFailed else { return Task {} }
-        if let linkDraft { dismissLink(linkDraft) }
+        if let addressEntry { dismissLink(addressEntry) }
         if let review = versions.previousID { versions.dismissPrevious(review) }
         guard interruptOpen() else {
             // Complete the already committed view before replacing it. Keep
@@ -922,7 +932,7 @@ public final class ReaderWindow: ReadingSurface {
         if !reviewOnly {
             management.clear()
             storage.clear()
-            libraryID = nil
+            libraryPanel = nil
         }
         request = id
         pendingLocalDocument = selection?.localDocument
@@ -1433,11 +1443,11 @@ public final class ReaderWindow: ReadingSurface {
         postponement = nil
         removal.clear()
         management.clear()
-        if let linkDraft { dismissLink(linkDraft) }
+        if let addressEntry { dismissLink(addressEntry) }
         openingHost = nil
         transfer = nil
         storage.clear()
-        libraryID = nil
+        libraryPanel = nil
         showsDropTarget = false
         confirmRemember = false
         library.clear()

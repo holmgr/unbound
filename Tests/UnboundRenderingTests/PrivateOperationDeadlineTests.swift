@@ -263,3 +263,35 @@ private func privateStorageOutlivingItsReaderCannotReviveAnOldConfirmation() asy
     #expect(retry == nil)
     await retry?.value
 }
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func privateOverlayExpiresWithoutTransferringItsActions(address: Bool) async throws {
+    let window = try await OperationWindow()
+    defer { window.close() }
+    let reader = window.reader
+    window.clock.advance(.seconds(299), deliver: false)
+    let draft = address ? reader.enterLink("https://example.com/chart.pdf") : nil
+    if !address { reader.showLibrary() }
+    let library = reader.libraryID
+    try #require((library != nil) != address && (reader.linkDraft != nil) == address)
+
+    window.clock.advance(.seconds(1), deliver: false)
+    #expect(reader.libraryID == nil && reader.linkDraft == nil)
+    try #require(window.protection.state == .unlocked)
+    window.protection.lock()
+    await window.protection.unlock()?.value
+    try #require(reader.libraryID == nil && reader.linkDraft == nil)
+    if let draft {
+        #expect(draft.text.isEmpty)
+        let fresh = try #require(reader.enterLink())
+        reader.dismissLink(draft)
+        #expect(reader.submitLink(draft) == nil)
+        #expect(reader.linkDraft === fresh)
+        reader.dismissLink(fresh)
+    } else if let library {
+        reader.showLibrary()
+        let current = try #require(reader.libraryID)
+        #expect(!reader.dismissLibrary(library))
+        #expect(reader.dismissLibrary(current))
+    }
+}
