@@ -258,8 +258,8 @@ extension SourceLine {
     }
 
     fileprivate var startsListItem: Bool {
-        text.prefix(10).range(
-            of: #"^(?:[•‣–*-]|[0-9]{1,5}[.)]|\([0-9]{1,5}\)|\[ \])\s"#, options: .regularExpression) != nil
+        let marker = #"^(?:[•‣–*-]|[0-9]{1,5}[.)]|\([0-9]{1,5}\)|\[[ xX]\])\s"#
+        return text.prefix(10).range(of: marker, options: .regularExpression) != nil
     }
 
     fileprivate func continuesStyle(into next: SourceLine) -> Bool {
