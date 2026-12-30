@@ -23,10 +23,8 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var registration: (id: UUID, document: UUID, receipt: RegistrationReceipt)?
     @ObservationIgnored private var focused: ProgressEdit?
-    @ObservationIgnored private var preferredPosition: SourcePosition?
     @ObservationIgnored private var preferredOrder: InputOrder?
-    @ObservationIgnored private var preferredStyle: ProgressEdit?
-    @ObservationIgnored private var preferences: ProgressEdit?
+    @ObservationIgnored private var preferences: [SourcePosition: PassagePreference] = [:]
     @ObservationIgnored private var passive: ProgressEdit?
     @ObservationIgnored private var rejected: ProgressEdit?
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -38,7 +36,7 @@ public final class WindowProgress: ReadingSurface {
     // or starting a save before the registration transaction commits.
     var trackingDocument: UUID? { document ?? registration?.document }
     private var hasQueuedEdits: Bool {
-        focused != nil || preferredStyle != nil || preferences != nil || passive != nil
+        focused != nil || passive != nil
     }
 
     func stage(_ request: LocalRegistration) throws {
@@ -78,7 +76,6 @@ public final class WindowProgress: ReadingSurface {
         try session.bind(self, to: reading.revision)
         self.warning = warning
         self.store = store
-        preferredPosition = reading.anchor
         return reading
     }
 
@@ -115,8 +112,8 @@ public final class WindowProgress: ReadingSurface {
         if registration == nil, status != .failed { start() }
     }
 
-    // Keep a bounded set of edits for one opening. Completion order controls
-    // this window, but a delayed mapping cannot evict a newer user choice.
+    // Keep one navigation and the final window snapshot. Coalesce explicit
+    // preferences by position until the writer can match the shared passage.
     private func enqueue(_ edit: ProgressEdit) {
         let position = edit.record.passage.position
         switch edit.intent {
@@ -125,32 +122,20 @@ public final class WindowProgress: ReadingSurface {
                 passive = edit
                 return
             }
-            let matching = position == preferredPosition ? preferredStyle : preferences
-            preferredPosition = position
             preferredOrder = edit.record.order
-            preferredStyle =
-                matching?.record.passage.position == position && !edit.hasNewerPreferences(than: matching)
-                ? matching : nil
+            let submitted = edit.preferenceOrder ?? edit.record.order
+            preferences = preferences.filter { $0.value.order.follows(submitted, by: \.windowOrder) }
             focused = edit
-            preferences = nil
+            passive = nil
         case .focusedPreferences:
-            // A style chosen after a passive scroll may apply only to this
-            // window. Save the choice at the focused passage separately.
-            let preferred = position == preferredPosition
-            if !edit.hasNewerPreferences(than: preferred ? preferredStyle : preferences) {
-                passive = edit
-                return
+            let choice = PassagePreference(edit)
+            if choice.order.follows(preferences[position]?.order, by: \.windowOrder) {
+                preferences[position] = choice
             }
-            if preferred {
-                preferredStyle = edit
-            } else {
-                preferences = edit
-            }
+            passive = edit
         case .restoreWindow:
             passive = edit
-            return
         }
-        passive = nil
     }
 
     public func retry() {
@@ -202,20 +187,15 @@ public final class WindowProgress: ReadingSurface {
             rejected = nil
             return edit
         }
-        if let edit = focused {
+        guard var edit = focused ?? passive else { return nil }
+        if focused != nil {
             focused = nil
-            return edit
+        } else {
+            passive = nil
         }
-        if let edit = preferredStyle {
-            preferredStyle = nil
-            return edit
-        }
-        if let edit = preferences {
-            preferences = nil
-            return edit
-        }
-        defer { passive = nil }
-        return passive
+        edit.coalesced = preferences
+        preferences.removeAll()
+        return edit
     }
 
     public func clearReading() {
@@ -236,22 +216,12 @@ public final class WindowProgress: ReadingSurface {
         refreshRelinkedFile = nil
         rejected = nil
         focused = nil
-        preferredPosition = nil
         preferredOrder = nil
-        preferredStyle = nil
-        preferences = nil
+        preferences.removeAll()
         passive = nil
         store = nil
         document = nil
         status = .inactive
-    }
-}
-
-extension ProgressEdit {
-    fileprivate func hasNewerPreferences(than previous: ProgressEdit?) -> Bool {
-        guard let previous else { return true }
-        return (preferenceOrder ?? record.order).follows(
-            previous.preferenceOrder ?? previous.record.order, by: \.windowOrder)
     }
 }
 

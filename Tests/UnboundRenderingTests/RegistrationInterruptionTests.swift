@@ -394,6 +394,72 @@ private func idleExpiryOnlyWarnsAboutStagedEditsAfterCommit(_ timing: Registrati
     }
 }
 
+private enum PreferenceSave: CaseIterable { case drained, queued, rejected }
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], PreferenceSave.allCases) @MainActor
+private func coalescedStylesPreserveThePassageChosenByAnotherWindow(
+    scope: Protection, when: PreferenceSave
+) async throws {
+    let fixture = try RegistrationFixture(scope)
+    defer { fixture.close() }
+    let initial = try await fixture.open()
+    let reader = fixture.reader
+    fixture.gate.release()
+    try await #require(reader.remember()).value
+    try #require(reader.filePositionStatus == .saved)
+    let peer = ReaderWindow(
+        session: WindowSession(scope: scope, authenticator: fixture.owner), store: fixture.store)
+    defer { peer.close() }
+    if peer.session.isLocked { try await peer.session.unlock() }
+    await peer.reopenLocal(initial.document).value
+    let preferred = try #require(try await reader.session.find("upward arrow")).position
+    let final = try #require(try await reader.session.find("in your notebook")).position
+    try #require(initial.anchor != preferred && preferred != final && initial.anchor != final)
+    peer.checkFocus { true }
+    _ = try peer.display.selectInReader(preferred, from: #require(peer.display.focus))
+    try #require(await peer.finishWrites())
+    peer.checkFocus { false }
+    if when == .rejected { try await fixture.store.rejectLocalWrite(.progress) }
+    reader.checkFocus { false }
+    let focus = try #require(reader.display.focus)
+    _ = try reader.display.observeReaderViewport(preferred, from: focus)
+    let saved = await reader.finishWrites()
+    try #require(saved == (when != .rejected))
+    var atPreferred = initial.style
+    atPreferred.pointSize = 23
+    var atFinal = initial.style
+    atFinal.pointSize = 27
+    reader.checkFocus { true }
+    try reader.setStyle(atPreferred)
+    if when == .drained { try #require(await reader.finishWrites()) }
+    reader.checkFocus { false }
+    _ = try reader.display.observeReaderViewport(final, from: focus)
+    reader.checkFocus { true }
+    try reader.setStyle(atFinal)
+    if when == .rejected {
+        try await fixture.store.rejectLocalWrite(nil)
+        reader.retryWrite()
+    }
+    try #require(await reader.finishWrites() && reader.filePositionStatus == .saved)
+    let cold = LibraryStore(root: fixture.store.root, scope: scope)
+    let fresh = WindowSession(scope: scope, authenticator: fixture.owner)
+    let returning = WindowSession(scope: scope, id: reader.session.id, authenticator: fixture.owner)
+    defer {
+        fresh.close()
+        returning.close()
+    }
+    if scope == .protected {
+        try await fresh.unlock()
+        try await returning.unlock()
+    }
+    let shared = try await fresh.reopenLocal(initial.document, from: cold, using: LocalFiles())
+    let restored = try await returning.reopenLocal(
+        initial.document, from: cold, using: LocalFiles(), restoring: true)
+    #expect(restored.anchor == final && restored.style == atFinal)
+    #expect(shared.anchor == preferred)
+    #expect(shared.style == atPreferred)
+}
+
 @Test(.readerFixture) @MainActor
 func lockingAfterRegistrationCommitsButBeforeAttachmentWarnsAboutStagedEdits() async throws {
     let fixture = try RegistrationFixture(.protected, pauseAfterCommit: true)

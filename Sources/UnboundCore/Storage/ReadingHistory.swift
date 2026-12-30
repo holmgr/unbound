@@ -39,6 +39,26 @@ struct ReadingRecord: Codable, Sendable {
     var preferenceOrder: InputOrder?
 }
 
+/// A focused style choice never carries a quote or a window destination.
+struct PassagePreference: Sendable {
+    let order: InputOrder
+    let style: ReaderStyle
+    let mode: ReadingMode
+
+    init(_ edit: ProgressEdit) {
+        order = edit.preferenceOrder ?? edit.record.order
+        style = edit.record.style
+        mode = edit.record.mode
+    }
+
+    func apply(to record: inout ReadingRecord) {
+        guard order.follows(record.preferenceOrder ?? record.order, by: \.windowOrder) else { return }
+        record.style = style
+        record.mode = mode
+        record.preferenceOrder = order
+    }
+}
+
 /// A one-based location for a new open. Listings never need quoted text,
 /// window restoration entries or the publisher's candidate revision.
 public struct SavedPosition: Equatable, Sendable {
@@ -89,18 +109,16 @@ struct ReadingHistory: Codable, Sendable {
                 record.preferenceOrder = current.preferenceOrder ?? current.order
             }
             focused[record.revision] = record
-        } else if edit.intent == .focusedPreferences,
-            var current = focused[record.revision],
-            current.passage.position == record.passage.position,
-            preferenceOrder.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
-        {
-            // Preferences can follow a matching passage without advancing
-            // navigation or copying a different window's position.
-            current.style = record.style
-            current.mode = record.mode
-            current.preferenceOrder = preferenceOrder
-            focused[record.revision] = current
         }
+        // A peer may have changed the shared passage since this window
+        // opened. Only the writer knows which exact position to match.
+        guard var current = focused[record.revision] else { return }
+        let position = current.passage.position
+        if edit.intent == .focusedPreferences && position == record.passage.position {
+            PassagePreference(edit).apply(to: &current)
+        }
+        edit.coalesced[position]?.apply(to: &current)
+        focused[record.revision] = current
     }
 }
 
@@ -115,6 +133,7 @@ public struct ProgressEdit: Sendable {
     // A delayed jump or mode switch belongs to the window at completion,
     // but shared preferences yield to edits submitted after the command.
     var preferenceOrder: InputOrder?
+    var coalesced: [SourcePosition: PassagePreference] = [:]
     // Transient. Preserve input order for this passage while ordering the
     // outgoing window destination before the file that is being installed.
     var outgoingOrder: InputOrder?
