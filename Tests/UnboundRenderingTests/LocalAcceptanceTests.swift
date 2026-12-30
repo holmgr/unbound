@@ -134,6 +134,45 @@ import os
     }
 }
 
+@Test(.readerFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
+@MainActor private func lockingDuringLocalReplacementReportsAWithdrawnGrant(_ stop: StorageCheckpoint)
+    async throws
+{
+    let paused = OSAllocatedUnfairLock(initialState: false)
+    let release = DispatchSemaphore(value: 0)
+    let fixture = try await AcceptanceFixture(.protected) { step in
+        guard step == stop else { return }
+        paused.withLock { $0 = true }
+        #expect(release.wait(timeout: .now() + 6) == .success)
+    }
+    defer { fixture.close() }
+    let writer = fixture.reader.session
+    let grant = try writer.permit()
+    try ReferenceManual.pdf(.inserted).write(to: fixture.file)
+    let files = LocalFiles()
+    let offer = try #require(try await writer.replacement(using: files))
+    let work = Task { try await writer.acceptReplacement(offer, using: files, resolution: .beginning) }
+    defer { release.signal() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !paused.withLock({ $0 }) {
+        try #require(ContinuousClock.now < deadline)
+        await Task.yield()
+    }
+    writer.lock()
+    release.signal()
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    await #expect(throws: ReadingError.stale) { try await work.value }
+    #expect(writer.isLocked && fixture.reader.display.reading == nil)
+
+    let peer = WindowSession(scope: .protected, authenticator: fixture.owner)
+    defer { peer.close() }
+    try await peer.unlock()
+    let stored = try await fixture.fresh.localFile(fixture.original.document, permit: peer.permit())
+    let committed = stop == .committedActivation
+    #expect(stored.current == (committed ? offer.id : fixture.original.revision))
+    #expect((stored.access != fixture.initial.access) == committed)
+}
+
 private enum NewReadingInput: CaseIterable {
     case selectAgain, returnToPage, changeModeTwice
 }

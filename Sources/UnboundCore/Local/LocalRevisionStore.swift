@@ -52,7 +52,7 @@ extension LibraryStore {
             try db.save(latest)
             try db.follow(edit)
             checkpoint(.willCommitActivation)
-            try change.cancellation.check()
+            try change.cancellation.check(permit: edit.permit)
             return latest.access
         }
     }

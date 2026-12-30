@@ -8,8 +8,12 @@ struct ActivationCancellation: Sendable {
 
     func cancel() { cancelled.withLock { $0 = true } }
 
-    func check() throws {
-        if cancelled.withLock({ $0 }) { throw CancellationError() }
+    func check(permit: SessionPermit) throws {
+        guard cancelled.withLock({ $0 }) else { return }
+        // Lock revokes the grant before stopping the open. Only a reader
+        // who still has that grant can report a voluntary cancellation.
+        try permit.check()
+        throw CancellationError()
     }
 }
 
@@ -260,7 +264,7 @@ extension LibraryStore {
                     in: files, permit: context.permit, limit: nil, only: document.id)
             }
             checkpoint(.willCommitActivation)
-            try change.cancellation.check()
+            try change.cancellation.check(permit: context.permit)
         }
     }
 }
