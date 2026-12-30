@@ -299,3 +299,42 @@ func aSuppressedLabelOnlyRulesOutTheMatchingSection() async throws {
     #expect(try await unrelated.resolve(missing) == .missing(section: SourcePosition(page: 1, offset: 13)))
     #expect(try await unrelated.resolve(retained) == .exact(SourcePosition(page: 1, offset: 20)))
 }
+
+@Test(arguments: [false, true]) @MainActor
+func aMarginLineCannotHidePartOfAWrappedInstruction(pageNumber: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let start = "Move the dial to"
+    let end = pageNumber ? "1" : "the next stop."
+    func instruction(_ y: Int, intended: Bool, aligned: Bool = true) -> ProofPage {
+        var page = ProofPage()
+        page.line(start, y: y, size: 10)
+        page.line(end, y: y - 14, x: aligned ? 72 : 310, size: 10)
+        if intended { page.line("Wait for the light.", y: y - 50, size: 10) }
+        return page
+    }
+
+    var neighbor = ProofPage()
+    neighbor.line(start, y: 750, size: 10)
+    neighbor.line("Other settings.", y: 600, size: 10)
+    let other = instruction(550, intended: false)
+    func source(_ y: Int) -> SourcePDF {
+        let first = instruction(y, intended: true)
+        return SourcePDF(data: SyntheticPDF.render([first, neighbor, other]), permit: permit)
+    }
+    let before = source(680)
+    let intended = SourcePosition(page: 0, offset: 0)
+    let saved = try await before.readingPage(at: 0).passage(at: intended)
+    try #require(saved.quote == "\(start) \(end)")
+    try #require(try await before.resolve(saved) == .exact(intended))
+    // The top line now looks like the facing header or the last line like a page number.
+    let height = pageNumber ? 78 : 750
+    let separate = instruction(height, intended: false, aligned: false)
+    let control = SourcePDF(data: SyntheticPDF.render([separate, neighbor]), permit: permit)
+    try #require(try await control.page(at: 0).lines.map(\.text) == [start, end])
+    #expect(try await control.readingPage(at: 0).blocks.map(\.text) == [pageNumber ? start : end])
+    let update = source(height)
+    #expect(try await update.readingPage(at: 0).blocks.first?.text == saved.quote)
+    #expect(try await update.resolve(saved) == .exact(intended))
+}

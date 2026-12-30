@@ -93,17 +93,17 @@ extension PositionedPage {
     }
 
     func assemble(hasRunningHeader: Bool = false) -> ReadingPage {
-        let header = hasRunningHeader ? lines.first?.range : nil
         var suppressedLines: [String] = []
-        let body = lines.filter { line in
+        let body = lines.enumerated().compactMap { i, line -> SourceLine? in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
             let pageNumber = (top || bottom) && line.text == String(index + 1)
-            if line.range == header || pageNumber {
-                suppressedLines.append(line.text)
-                return false
-            }
-            return true
+            guard (hasRunningHeader && i == 0) || pageNumber else { return line }
+            // A suppressed fragment alone cannot reveal a quote that spans the line break.
+            if i > 0, lines[i - 1].canWrap(to: line) { return line }
+            if i + 1 < lines.count, line.canWrap(to: lines[i + 1]) { return line }
+            suppressedLines.append(line.text)
+            return nil
         }
         let sizes = body.map(\.size).sorted()
         let normal = sizes.isEmpty ? 12 : sizes[(sizes.count - 1) / 2]
@@ -121,8 +121,7 @@ extension PositionedPage {
                 }
                 let join =
                     kind == current && (kind == .body || kind == .code)
-                    && descent > 0 && descent < 1.8 * prior.size
-                    && (kind == .code || abs(line.bounds.minX - prior.bounds.minX) <= normal * 1.2)
+                    && prior.canWrap(to: line, normal: normal)
                 if !join {
                     blocks.append(ReadingBlock(lines: group, kind: current, page: index))
                     group.removeAll(keepingCapacity: true)
@@ -143,6 +142,14 @@ extension PositionedPage {
 extension SourceLine {
     fileprivate var size: Double {
         max(1, styles.first?.size ?? bounds.height)
+    }
+
+    fileprivate func canWrap(to next: SourceLine, normal: Double? = nil) -> Bool {
+        let descent = bounds.midY - next.bounds.midY
+        guard descent > 0, descent < 1.8 * size else { return false }
+        // The body median is only available after removing isolated margin lines.
+        let measure = normal ?? max(size, next.size)
+        return styles.first?.isCode == true || abs(bounds.minX - next.bounds.minX) <= measure * 1.2
     }
 
     fileprivate func kind(normal: Double) -> ReadingBlock.Kind {
