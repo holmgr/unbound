@@ -51,14 +51,15 @@ struct FileAccessButton: View {
                 .padding(18)
             }
         } else {
+            let remember = reader.rememberAction
             Button {
-                reader.confirmRemember = true
+                remember?()
             } label: {
                 Label("Remember This PDF…", systemImage: "clock")
             }
             .help("Remember this PDF and your reading position (⌘S)")
             .accessibilityIdentifier("file.remember")
-            .disabled(!reader.canRemember)
+            .disabled(remember == nil)
         }
     }
 }

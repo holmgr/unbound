@@ -36,6 +36,7 @@ struct ReaderScene: View {
     }
 
     var body: some View {
+        let rememberPrompt = reader.rememberPrompt
         VStack(spacing: 0) {
             if reader.isOpening {
                 OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: reader.cancelOpen)
@@ -129,11 +130,17 @@ struct ReaderScene: View {
         ) { prompt in
             ForgetFile(removal: reader.removal, token: prompt.id)
         }
-        .alert("Remember this PDF?", isPresented: $reader.confirmRemember) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remember PDF") { reader.remember() }
+        .alert(
+            "Remember this PDF?",
+            isPresented: Binding(
+                get: { rememberPrompt != nil && reader.rememberPrompt == rememberPrompt },
+                set: { if !$0, let rememberPrompt { reader.dismissRemember(rememberPrompt) } }),
+            presenting: rememberPrompt
+        ) { token in
+            Button("Cancel", role: .cancel) { reader.dismissRemember(token) }
+            Button("Remember PDF") { reader.remember(from: token) }
                 .keyboardShortcut(.defaultAction)
-        } message: {
+        } message: { _ in
             Text(
                 "Save your position, reading preferences and read-only access on this Mac. The PDF stays where you opened it. If you move it, you may need to choose it again."
             )
@@ -237,7 +244,6 @@ struct ReaderScene: View {
         .onChange(of: reader.display.reading?.revision) {
             appearanceSheet = false
             showingAppearance = false
-            reader.confirmRemember = false
         }
         .onChange(of: reader.problem) { _, problem in
             if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }

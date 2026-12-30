@@ -64,9 +64,10 @@ struct DocumentCommands: Commands {
         }
         // The native save group also supplies Close Window in a WindowGroup.
         CommandGroup(after: .saveItem) {
-            Button("Remember This PDF…") { reader?.confirmRemember = true }
+            let remember = reader?.rememberAction
+            Button("Remember This PDF…") { remember?() }
                 .keyboardShortcut("s")
-                .disabled(reader?.canRemember != true)
+                .disabled(remember == nil)
             Button("Forget This PDF…") {
                 if let document = reader?.rememberedDocument { reader?.requestRemoval(document) }
             }

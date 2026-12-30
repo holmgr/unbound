@@ -70,7 +70,8 @@ public final class ReaderWindow: ReadingSurface {
     public var localItems: [RememberedFile] { library.localItems }
     // Hide activity at expiry. Opening and shutdown still await the registration itself.
     public var isRemembering: Bool { registration != nil && session.canPresentMetadata }
-    public var confirmRemember = false
+    private var pendingRemember: (id: UUID, opening: UUID, grant: SessionPermit)?
+    private var confirmRemember: Bool { rememberPrompt != nil }
     public var filesUnavailable: Bool { library.filesUnavailable }
     public private(set) var removedDestination = false
 
@@ -149,7 +150,7 @@ public final class ReaderWindow: ReadingSurface {
         store != nil && linkDraft == nil && display.reading?.origin == .local
             && (bookmarks.id == nil || bookmarks.state == .remembering)
             && display.progress.status == .inactive
-            && registration == nil && !isOpening
+            && registration == nil && !isOpening && !confirmRemember
     }
 
     /// Original can already show a new passage while progress still describes
@@ -324,6 +325,39 @@ public final class ReaderWindow: ReadingSurface {
 
     public func refreshFiles() async throws {
         try await library.refreshFiles()
+    }
+
+    // Both the toolbar and the File menu can outlive the displayed opening.
+    // Acquire the permit on activation, never while building the controls.
+    public var rememberAction: (@MainActor () -> Void)? {
+        guard canRemember, let opening = session.installedOpening else { return nil }
+        return { [weak self] in
+            guard let self, self.session.installedOpening == opening, self.canRemember,
+                let grant = try? self.session.permit()
+            else { return }
+            self.pendingRemember = (UUID(), opening, grant)
+        }
+    }
+
+    public var rememberPrompt: UUID? {
+        guard let pendingRemember, pendingRemember.opening == session.installedOpening,
+            (try? pendingRemember.grant.check()) != nil
+        else { return nil }
+        return pendingRemember.id
+    }
+
+    public func dismissRemember(_ token: UUID) {
+        guard rememberPrompt == token else { return }
+        pendingRemember = nil
+    }
+
+    @discardableResult
+    public func remember(from token: UUID) -> Task<Void, Never>? {
+        guard rememberPrompt == token, let consent = pendingRemember,
+            (try? session.validate(consent.grant)) != nil
+        else { return nil }
+        pendingRemember = nil
+        return remember()
     }
 
     @discardableResult
@@ -1456,7 +1490,7 @@ public final class ReaderWindow: ReadingSurface {
         storage.clear()
         libraryPanel = nil
         showsDropTarget = false
-        confirmRemember = false
+        pendingRemember = nil
         library.clear()
         removedDestination = false
         registration?.cancel()
@@ -1551,7 +1585,7 @@ extension ReaderWindow: LibraryObserver {
         }
         if display.reading?.document == document {
             removedDestination = true
-            confirmRemember = false
+            pendingRemember = nil
         }
         if retrySource?.localDocument == document {
             if display.reading == nil { removedDestination = true }
