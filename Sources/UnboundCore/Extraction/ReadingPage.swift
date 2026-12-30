@@ -21,6 +21,8 @@ public struct ReadingPage: Sendable, Identifiable {
     public let warning: PageWarning?
     public let bounds: CGRect
     let hasCompleteText: Bool
+    // Keep margin text available for uniqueness checks without offering it as a Reader destination.
+    let suppressedLines: [String]
 }
 
 public struct ReadingBlock: Sendable, Identifiable {
@@ -91,10 +93,17 @@ extension PositionedPage {
     }
 
     func assemble(hasRunningHeader: Bool = false) -> ReadingPage {
-        let body = lines.dropFirst(hasRunningHeader ? 1 : 0).filter { line in
+        let header = hasRunningHeader ? lines.first?.range : nil
+        var suppressedLines: [String] = []
+        let body = lines.filter { line in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
-            return !(top || bottom) || line.text != String(index + 1)
+            let pageNumber = (top || bottom) && line.text == String(index + 1)
+            if line.range == header || pageNumber {
+                suppressedLines.append(line.text)
+                return false
+            }
+            return true
         }
         let sizes = body.map(\.size).sorted()
         let normal = sizes.isEmpty ? 12 : sizes[(sizes.count - 1) / 2]
@@ -126,7 +135,8 @@ extension PositionedPage {
         if !group.isEmpty { blocks.append(ReadingBlock(lines: group, kind: current, page: index)) }
         if blocks.isEmpty && issue == nil { issue = .noText }
         return ReadingPage(
-            index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText)
+            index: index, blocks: blocks, warning: issue, bounds: bounds, hasCompleteText: hasCompleteText,
+            suppressedLines: suppressedLines)
     }
 }
 

@@ -207,23 +207,95 @@ func movingTextIntoTheTopMarginCannotMakeAShortPassageOrSectionUnique() async th
     #expect(try await after.resolve(brief) == .ambiguous([first, second]))
 }
 
-@Test @MainActor
-func aRunningHeaderLeavesIdenticalBodyTextNearTheTopMapped() async throws {
+@Test(arguments: ["Wait.", "Measure the current.", "Hold " + String(repeating: "i", count: 390)]) @MainActor
+func aRunningHeaderLeavesIdenticalBodyTextMappedForExplicitRecovery(label: String) async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }
-    let label = "Measure the current."
+    let permit = try owner.permit()
+    // Fit the deliberately clipped quote on one line, including on the mirrored page.
+    let size = label.count > 384 ? 2 : 9
+    var original = ProofPage()
+    original.line(label, y: 680, size: size)
+    original.line("Record the time.", y: 600)
+    let before = SourcePDF(data: SyntheticPDF.render([original]), permit: permit)
+    let saved = try await before.readingPage(at: 0).passage(at: SourcePosition(page: 0, offset: 0))
+    try #require(saved.quote == String(label.prefix(384)))
+
     var first = ProofPage()
-    first.line(label, y: 765, size: 9)
+    first.line(label, y: 765, size: size)
     first.line("Previous reading.", y: 610)
     var second = ProofPage()
-    second.line(label, y: 765, x: 310, size: 9)
-    second.line(label, y: 730, size: 9)
+    second.line(label, y: 765, x: 310, size: size)
+    second.line(label, y: 730, size: size)
     second.line("Record the time.", y: 650)
-    let source = try SourcePDF(data: SyntheticPDF.render([first, second]), permit: owner.permit())
+    let source = SourcePDF(data: SyntheticPDF.render([first, second]), permit: permit)
     let raw = try await source.page(at: 1)
     try #require(raw.lines.map(\.text) == [label, label, "Record the time."])
     #expect(try await source.readingPage(at: 0).blocks.map(\.text) == ["Previous reading."])
     let page = try await source.readingPage(at: 1)
     #expect(page.blocks.map(\.text) == [label, "Record the time."])
-    #expect(page.blocks.first?.id == SourcePosition(page: 1, offset: label.utf16.count + 1))
+    let visible = SourcePosition(page: 1, offset: label.utf16.count + 1)
+    #expect(page.blocks.first?.id == visible)
+    #expect(try await source.resolve(saved) == .ambiguous([visible]))
+}
+
+@Test(arguments: [40, 750]) @MainActor
+func aPageNumberCanHideASecondNumericPassage(y: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    func page(numberAt height: Int) -> ProofPage {
+        var page = ProofPage()
+        page.line("Record the time.", y: 440)
+        page.line("1", y: height, size: 9)
+        return page
+    }
+    let visible = page(numberAt: y < 440 ? 300 : 600)
+    let original = SourcePDF(data: SyntheticPDF.render([visible]), permit: permit)
+    let before = try await original.readingPage(at: 0)
+    let number = try #require(before.blocks.first { $0.text == "1" }?.id)
+    let saved = try before.passage(at: number)
+    try #require(try await original.resolve(saved) == .exact(number))
+    let update = SourcePDF(data: SyntheticPDF.render([page(numberAt: y), visible]), permit: permit)
+    try #require(try await update.readingPage(at: 0).blocks.map(\.text) == ["Record the time."])
+    let choice = SourcePosition(page: 1, offset: number.offset)
+    #expect(try await update.resolve(saved) == .ambiguous([choice]))
+}
+
+@Test @MainActor
+func aSuppressedLabelOnlyRulesOutTheMatchingSection() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    var visible = ProofPage()
+    visible.line("Harbor", y: 680, size: 24, face: .heading)
+    visible.line("Check instrument 1.", y: 620)
+    var original = visible
+    original.line("Log the result.", y: 560)
+    let before = SourcePDF(data: SyntheticPDF.render([original]), permit: permit)
+    let oldPage = try await before.readingPage(at: 0)
+    let retained = try oldPage.passage(at: SourcePosition(page: 0, offset: 7))
+    let missing = try oldPage.passage(at: #require(oldPage.blocks.last?.id))
+    try #require(retained.section == "Harbor" && missing.section == "Harbor")
+    try #require(retained.quote == "Check instrument 1." && missing.quote == "Log the result.")
+
+    func update(header: String) -> SourcePDF {
+        var intro = ProofPage()
+        intro.line(header, y: 750, size: 9)
+        intro.line("Introduction", y: 650)
+        intro.line("1", y: 40, size: 9)
+        var chapter = visible
+        chapter.line(header, y: 750, size: 9)
+        chapter.line("2", y: 40, size: 9)
+        return SourcePDF(data: SyntheticPDF.render([intro, chapter]), permit: permit)
+    }
+    let collision = update(header: "Harbor")
+    let chapter = try await collision.readingPage(at: 1)
+    try #require(chapter.blocks.map(\.text) == ["Harbor", "Check instrument 1."])
+    #expect(try await collision.resolve(missing) == .missing(section: nil))
+    #expect(try await collision.resolve(retained) == .exact(SourcePosition(page: 1, offset: 14)))
+
+    let unrelated = update(header: "Harbor study")
+    #expect(try await unrelated.resolve(missing) == .missing(section: SourcePosition(page: 1, offset: 13)))
+    #expect(try await unrelated.resolve(retained) == .exact(SourcePosition(page: 1, offset: 20)))
 }

@@ -181,6 +181,15 @@ extension SourcePDF {
             // Extraction can skip a whole page or individual lines with unusable bounds.
             // Keep searching the remaining blocks for choices the reader can verify.
             if !page.hasCompleteText { textMayBeMissing = true }
+            // A running header or page number can hide a copy of the quote or section.
+            // A label collision alone only rules out the section fallback.
+            for line in page.suppressedLines {
+                try Task.checkCancellation()
+                if line.range(of: context.quote, options: .literal) != nil { textMayBeMissing = true }
+                if matchingLabels < 2, let section = context.section, line.prefix(sectionLimit) == section {
+                    matchingLabels += 1
+                }
+            }
             for (i, block) in page.blocks.enumerated() {
                 try Task.checkCancellation()
                 // A longer heading can share the entire stored label. It rules
