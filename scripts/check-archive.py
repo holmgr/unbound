@@ -40,7 +40,7 @@ def inspect(app):
         b"linked-refresh.json", b"linked-schedule.json", b"linked-online.json", b"linkedscenario", b"reader-smoke.json",
         b"linked-storage.json", b"lease-restart.json", b"leaserestart",
         b"private-removal.json", b"privateremovalrestart", b"removalfixtureowner",
-        b"review.webloc",
+        b"review.webloc", b"unbound_driver_profile_fd",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):

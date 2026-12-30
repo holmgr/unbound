@@ -86,7 +86,7 @@ class ArchiveChecks(unittest.TestCase):
         self.assertIn("reader-smoke.json", scenarios)
         self.assertIn("ColdRestart", workers)
         other = {"LocalPublisher", "FixtureRoute", "https_fixture.py", "Unbound_Ordinary_Folder",
-                 "LinkedScenario", "RemovalFixtureOwner", "Review.webloc"}
+                 "LinkedScenario", "RemovalFixtureOwner", "Review.webloc", "UNBOUND_DRIVER_PROFILE_FD"}
         for name in sorted(scenarios | workers | other):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
                 app = Path(root) / "Unbound.app"
