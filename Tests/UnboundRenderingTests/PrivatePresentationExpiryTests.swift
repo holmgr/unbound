@@ -83,3 +83,86 @@ func privatePresentationWithholdsContentAtIdleDeadline(library: Bool) async thro
     #expect(reader.finder.query.isEmpty && reader.library.query.isEmpty)
     #expect(fixture.server.requests.count == 1)
 }
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func privatePresentationWithholdsOwnPublisherStatusAtIdleDeadline(pending: Bool) async throws {
+    let response: LocalPublisher.Reply = pending ? .init(200, body: Data([1]), hold: true) : .init(404)
+    let fixture = try await SavedReader([response], scope: .protected, policy: "public")
+    defer { fixture.close() }
+    let (reader, protection, clock) = try await openPrivateManual(fixture)
+    defer { reader.close() }
+    let grant = try reader.session.permit()
+    clock.advance(.seconds(299), deliver: false)
+    let check = try #require(reader.link.check())
+    if pending {
+        try await fixture.server.waitForRequest(2)
+        try #require(reader.link.publisherCheckInProgress && reader.link.isChecking)
+    } else {
+        await check.value
+        try #require(reader.link.failure == .notFound && !reader.link.isChecking)
+    }
+
+    // Only the protected owner expires. Cleanup must still cancel its subscription.
+    clock.advance(.seconds(1), deliver: false)
+    let expired = (try? grant.check()) == nil
+    let showsChecking = reader.link.publisherCheckInProgress
+    let showsCancel = reader.link.isChecking
+    let showsFailure = reader.link.failure != nil
+    let showsItem = reader.link.item != nil
+    let active = reader.link.status != .inactive || reader.link.canCheck
+    try #require(expired && protection.state == .unlocked)
+    #expect(!active)
+    #expect(!showsItem)
+    #expect(!showsChecking)
+    #expect(!showsCancel)
+    #expect(!showsFailure)
+
+    protection.lock()
+    await check.value
+    #expect(!reader.link.isChecking && !reader.link.publisherCheckInProgress && reader.link.failure == nil)
+    #expect(fixture.server.requests.count == 2)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func privatePublisherSettingHidesFeedbackWhileKeepingPendingWork(pending: Bool) async throws {
+    let fixture = try await SavedReader([], scope: .protected, policy: "public")
+    defer { fixture.close() }
+    let (reader, protection, clock) = try await openPrivateManual(fixture)
+    defer { reader.close() }
+    let item = try #require(reader.link.item)
+    try #require(item.pinRequested)
+    if !pending {
+        // A separate store changed the choice without notifying this window.
+        let writer = LibraryStore(root: fixture.root, scope: .protected)
+        _ = try await writer.pin(item.id, enabled: false, permit: reader.session.permit())
+    }
+    clock.advance(.seconds(299), deliver: false)
+    let edit = try #require(reader.link.change(.pin(false), for: item))
+    if pending {
+        try #require(reader.link.isSavingSetting && reader.hasPendingWrites)
+    } else {
+        await edit.value
+        try #require(reader.link.settingFailure == .changed && !reader.hasPendingWrites)
+    }
+    clock.advance(.seconds(1), deliver: false)
+    let showsProgress = reader.link.isSavingSetting
+    let showsFailure = reader.link.settingFailure != nil
+    let offersRetry = reader.needsLinkRetry
+    let isActive = reader.link.status != .inactive
+    #expect(!showsProgress)
+    #expect(!showsFailure)
+    #expect(!offersRetry)
+    #expect(!isActive)
+    #expect(protection.state == .unlocked && !reader.session.isLocked)
+    #expect(reader.hasPendingWrites == pending)
+    #expect(reader.link.change(.pin(false), for: item) == nil)
+    protection.lock()
+    await edit.value
+    await protection.unlock()?.value
+    #expect(!reader.hasPendingWrites && reader.link.status == .inactive)
+    #expect(reader.link.settingFailure == nil && reader.link.change(.pin(false), for: item) == nil)
+    let cold = LibraryStore(root: fixture.root, scope: .protected)
+    let stored = try await cold.item(item.id, permit: reader.session.permit())
+    #expect(stored.pinRequested == pending)
+    #expect(fixture.server.requests.count == 1)
+}

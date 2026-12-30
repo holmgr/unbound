@@ -40,7 +40,10 @@ public final class WindowLink: ReadingSurface {
         else { return nil }
         return inspection
     }
-    public var status: Status { phase == .ready && published == nil ? .inspecting : phase }
+    public var status: Status {
+        guard authorized else { return .inactive }
+        return phase == .ready && published == nil ? .inspecting : phase
+    }
     public var item: LibraryItem? { published?.item }
     public var onlineUpdate: OnlineUpdate? { published?.onlineUpdate }
     public var choices: [RevisionChoice] {
@@ -57,11 +60,12 @@ public final class WindowLink: ReadingSurface {
         case later(OnlineUpdate)
     }
     public enum SettingFailure: Equatable { case changed, unavailable }
-    public private(set) var settingFailure: SettingFailure?
-    public var isSavingSetting: Bool { settingID != nil }
+    private var settingProblem: SettingFailure?
+    public var settingFailure: SettingFailure? { authorized ? settingProblem : nil }
+    public var isSavingSetting: Bool { settingID != nil && authorized }
     private var settingID: UUID?
     private var unsavedSetting: (Setting, LibraryItem)?
-    package var hasPendingWrites: Bool { isSavingSetting || unsavedSetting != nil }
+    package var hasPendingWrites: Bool { settingID != nil || unsavedSetting != nil }
     @ObservationIgnored private var settingWork: Task<Void, Never>?
 
     @discardableResult public func change(_ setting: Setting, for expected: LibraryItem) -> Task<Void, Never>?
@@ -80,12 +84,12 @@ public final class WindowLink: ReadingSurface {
     }
 
     private func persist(_ setting: Setting, for expected: LibraryItem) -> Task<Void, Never>? {
-        guard !isSavingSetting, let store = client?.store, let grant = try? session.permit(),
+        guard settingID == nil, let store = client?.store, let grant = try? session.permit(),
             display.reading?.document == expected.id, display.reading?.revision == expected.revision
         else { return nil }
         let id = UUID()
         settingID = id
-        settingFailure = nil
+        settingProblem = nil
         let work = Task { [weak self] in
             var failure: SettingFailure?
             do {
@@ -107,7 +111,7 @@ public final class WindowLink: ReadingSurface {
             await self.inspect()?.value
             guard self.settingID == id, (try? self.session.validate(grant)) != nil else { return }
             self.unsavedSetting = failure == .unavailable ? (setting, expected) : nil
-            self.settingFailure = failure
+            self.settingProblem = failure
             self.settingID = nil
             self.settingWork = nil
             await self.finishDeferredInspection()
@@ -131,11 +135,12 @@ public final class WindowLink: ReadingSurface {
         else {
             return false
         }
-        return !item.hasOnlineUpdate && (try? session.permit()) != nil
+        return !item.hasOnlineUpdate && authorized
     }
     private var reportedFailure: CheckFailure?
     public private(set) var failure: CheckFailure? {
         get {
+            guard authorized else { return nil }
             if reportedFailure == nil, !isChecking, inspection?.item.isCheckingPublisher == true {
                 return item?.lastFailure
             }
@@ -144,7 +149,7 @@ public final class WindowLink: ReadingSurface {
         set { reportedFailure = newValue }
     }
     /// Only a subscribing window owns a Cancel action.
-    public var isChecking: Bool { checkID != nil }
+    public var isChecking: Bool { checkID != nil && authorized }
     public var publisherCheckInProgress: Bool { isChecking || item?.isCheckingPublisher == true }
     private var checkID: UUID?
     @ObservationIgnored private var checkWork: Task<Void, Never>?
@@ -334,7 +339,7 @@ public final class WindowLink: ReadingSurface {
         unsavedSetting = nil
         settingWork?.cancel()
         settingWork = nil
-        settingFailure = nil
+        settingProblem = nil
         checkID = nil
         checkWork?.cancel()
         checkWork = nil

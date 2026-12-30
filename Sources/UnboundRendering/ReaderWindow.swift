@@ -1251,7 +1251,8 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var needsLinkRetry: Bool {
-        (link.hasPendingWrites && !link.isSavingSetting)
+        guard session.canPresentMetadata else { return false }
+        return (link.hasPendingWrites && !link.isSavingSetting)
             || (versions.hasPendingWrites && !versions.isDeferring)
     }
 
