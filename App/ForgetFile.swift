@@ -3,7 +3,12 @@ import UnboundRendering
 
 extension FileRemoval {
     var sheetDismissal: @MainActor (Prompt?) -> Void {
-        { if $0 == nil { self.cancel() } }
+        // Observe the prompt when SwiftUI builds the binding, even before the first review.
+        let token = prompt?.id
+        return { [weak self] value in
+            guard value == nil, let token else { return }
+            self?.cancel(token)
+        }
     }
 }
 

@@ -1,9 +1,11 @@
 import AppKit
+import Observation
 import SwiftUI
 import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @testable import UnboundViews
 
@@ -52,6 +54,62 @@ func privateForgetFileCancelOnlyDismissesItsOwnReview(relock: Bool) async throws
     try #require(current.press("forget.cancel"))
     try await current.settle { removal.prompt == nil }
     #expect(removal.confirm(second) == nil)
+    #expect(try await store.localItems(permit: session.permit()).count == 1)
+}
+
+private enum EarlierSheet: CaseIterable, Sendable {
+    case empty, cancelled, locked
+}
+
+@Test(.hostedScene, arguments: EarlierSheet.allCases) @MainActor
+private func privateForgetFileSheetOnlyDismissesItsOwnReview(_ earlier: EarlierSheet) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Waves.pdf")
+    let store = LibraryStore(root: directory.appending(component: "library"), scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: SceneOwner())
+    let reader = ReaderWindow(session: session, store: store)
+    defer { reader.close() }
+    try await session.unlock()
+    try ReferenceManual.pdf(.original).write(to: file)
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let document = try #require(reader.rememberedDocument)
+    let removal = reader.removal
+
+    // Building the setter with no prompt must observe the next review.
+    let observed = OSAllocatedUnfairLock(initialState: false)
+    var stale = withObservationTracking {
+        removal.sheetDismissal
+    } onChange: {
+        observed.withLock { $0 = true }
+    }
+    if earlier != .empty {
+        await reader.requestRemoval(document)?.value
+        let token = try #require(removal.prompt?.id)
+        stale = removal.sheetDismissal
+        if earlier == .locked {
+            session.lock()
+            try await session.unlock()
+            await reader.loadRecentFiles()
+        } else {
+            stale(nil)
+        }
+        try #require(removal.prompt == nil && removal.confirm(token) == nil)
+    }
+
+    let checking = try #require(reader.requestRemoval(document))
+    let current = Binding(get: { removal.prompt }, set: removal.sheetDismissal)
+    await checking.value
+    #expect(observed.withLock { $0 })
+    let prompt = try #require(current.wrappedValue)
+    stale(nil)
+    try #require(removal.prompt?.id == prompt.id && removal.state == .ready)
+    current.wrappedValue = prompt
+    #expect(removal.prompt?.id == prompt.id)
+    current.wrappedValue = nil
+    #expect(removal.prompt == nil && removal.confirm(prompt.id) == nil)
     #expect(try await store.localItems(permit: session.permit()).count == 1)
 }
 
