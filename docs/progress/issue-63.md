@@ -2236,3 +2236,20 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · Cancellation after native control replacement
+
+At `437cacf` Opening Status uses the identity of the request whose cancellation it offers. The previous action already checked the request and its permit. An accessibility traversal could still make SwiftUI give a retained element the newer callback, including when a lock and reauthentication appeared in a single redraw. The offscreen worker reproduced five issues twice before `560c425`. The transferred patch is identical. In eight combinations, a retired control left the next drop and grant alone. The visible Cancel still cancelled or enforced the overdue deadline.
+
+All 40 surrounding tests and four driver scenarios passed here. The retained-button, current Escape and same-request progress tests passed together on three runs. Only the retained-button test is permanent. The Escape control used the hosting view's responder. It does not prove physical key delivery. Two focused ordinary scenes passed, and the eight new Light and Dark previews showed the drop frame, empty view, transfer with visible Cancel and a recoverable missing publisher PDF at minimum width. No protected capture. The independent recheck, native interaction, actual VoiceOver and authentication remain separate.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retainedOpeningCancel|OpeningControlsTests|openingStatusWithdraws|stoppingAnOpeningTransfer|abandonedOpens|failedOpenCanBeRetried|readerRequestKeeps|readerLockDropsFailedFileGrants|readerReviewsWebLocations|committedReplacementRemainsVisibleAfterLateInput|readerRevisionViewUpdateCanBeCancelled|readerClosingRevokesPrivateWorkSynchronously|windowCancelPreventsAFreshGrant|privateOpening|externalEvents|ordinarySceneTransferReports|ordinarySceneFileDrop|transferSummary|fileDrop|browserDrop|welcomePaste|readerThrottlesTransferUpdates|publisherFailuresKeepTheReading'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock local-restart linked-refresh
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+UNBOUND_PREVIEW_RUN="$(uuidgen)" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneTransferReports|ordinarySceneFileDrop'
+```
