@@ -154,7 +154,7 @@ func staleRememberedInstallationKeepsTheVisibleOriginalTurn() async throws {
 
 private enum LateInput: CaseIterable {
     case readerScroll, sameFile, newRevision, unfocused, peerNavigation, laterTurn, selection
-    case close, failedWrite, lock
+    case close, failedWrite, lock, cancelAfterCommit
 }
 
 // Hold the store after a successful transaction but before the main actor
@@ -266,6 +266,10 @@ private func inputAfterRememberedInstallationCommits(_ action: LateInput) async 
     if action == .failedWrite {
         try FileManager.default.moveItem(at: root, to: backup)
         try Data([0]).write(to: root)
+    }
+    if action == .cancelAfterCommit {
+        reader.cancelOpen()
+        #expect(reader.isOpening)
     }
     let closing = action == .close ? Task { await reader.finishWrites() } : nil
     resume.signal()

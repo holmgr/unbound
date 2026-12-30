@@ -301,8 +301,12 @@ public final class WindowSession {
 
     @discardableResult
     public func cancelOpen() -> Bool {
-        // Once the atomic acceptance transaction begins, only revocation may interrupt publication.
-        guard !committingRevision || isClosed || isLocked else { return false }
+        // A committed change must finish publishing. If a visible edit
+        // causes a rollback instead, Cancel still prevents another attempt.
+        guard !committingRevision || isClosed || isLocked else {
+            fileResume?.retryCancelled = true
+            return false
+        }
         pendingOpen = nil
         stopPending?()
         stopPending = nil
@@ -489,6 +493,7 @@ public final class WindowSession {
                 reading.style = current.style
             }
             if committed { return }
+            if fileResume?.retryCancelled == true { throw CancellationError() }
             try Task.checkCancellation()
         }
     }

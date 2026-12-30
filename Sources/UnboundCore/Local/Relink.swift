@@ -9,6 +9,8 @@ struct FileResumeAttempt: Sendable {
     @MainActor init() { outgoing = InputOrder(.restoreWindow) }
 
     let outgoing: InputOrder
+    // Only the window decides whether to start another transaction.
+    var retryCancelled = false
     private let moved = OSAllocatedUnfairLock(initialState: false)
 
     func invalidate() { moved.withLock { $0 = true } }
