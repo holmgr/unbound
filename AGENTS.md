@@ -28,7 +28,7 @@ Self-review the cumulative diff after each milestone. At M0, before freezing the
 
 ## Standard verification
 
-Run `scripts/test` locally and on each PR. It builds Debug without launching it and uses checkout-local products, offscreen Swift tests and the isolated driver. Keep this path free of desktop leases and live input. Follow [CI lanes](TESTING.md#ci-lanes) for the separate app job, [hosted cutover](TESTING.md#hosted-cutover) and `scripts/verify nightly`. Keep full release and personal-build checks separate.
+Run `scripts/test` locally and as the sole automatic PR check. It builds Debug without launching it and uses checkout-local products, offscreen Swift tests and the isolated driver. Keep this path free of desktop leases and live input. Follow [CI lanes](TESTING.md#ci-lanes) and the [hosted cutover](TESTING.md#hosted-cutover). Before release, dispatch Full verification manually on main and verify the exact candidate SHA and all six lanes, including every native case and all four audits. Keep personal builds and manual release evidence separate.
 
 For user-visible work, try the intended journey and plausible failures, cancellation and recovery. Use the driver, disposable probes and focused previews. Record observations and gaps. Turn confirmed defects into deterministic tests at the lowest reliable level.
 
@@ -36,7 +36,7 @@ For user-visible work, try the intended journey and plausible failures, cancella
 
 Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
-For keyboard delivery, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Use `scripts/verify ui all` for startup, app identity or build-profile changes. Record the tested revision and results. Exit 75 means pending. Continue independent work and retry on a free desktop. The separate PR app job monitors launch. Run the full hosted suite manually before release, including interaction tests and accessibility audits.
+For input, focus, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Run `scripts/verify ui all` for startup, app identity or build-profile changes. It includes the isolated launch monitor. Run `scripts/verify app` for packaging, entitlements, build profiles, icons or archive changes. Run both when applicable. Record the revision, outcomes and remaining gaps. Explain material omissions. Exit 75 means pending. Continue independent work and retry on a free desktop.
 
 ## Work in small, verified steps
 
