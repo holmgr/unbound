@@ -2519,3 +2519,12 @@ scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcross
 ```
 
 Local result bundles are under `.build/WindowTests/Runs/tmpj5ou8gy2/` and `.build/WindowTests/Runs/tmpk8fa8_4k/`. Logs are `.build/M4/rc-a20fda5-ui-unlocked.log` and `.build/M4/rc-a20fda5-ui-keyboard-focused.log`. No test or timeout configuration changed during this replay.
+
+## 30 December 2026 · Library keyboard test within the time budget
+
+At `dcb9f9e5d26672b7141bf4779c9a0712100899d6`, the test checks immediately for existing elements before using the same bounded waits for asynchronous transitions. The full keyboard journey, assertions and 60-second allowance are unchanged. The earlier full and isolated runs both reproduced the timeout on main.
+
+- The focused UI replay passed in 41.341 seconds. Full local `scripts/verify ui all` exited 0 with 33 ordinary cases and all four automated accessibility audits passed. The keyboard-return case took 42.822 seconds in the full run. The isolated UITest launch check passed.
+- `scripts/test` exited 1. The eight Standard scenes passed. The rendering and core selections reported 140 and 156 issues respectively, including linked-PDF failures. The suite stopped before the complete driver contract. A narrow comparison covering `LinkedListTests`, `DirectTransferChoiceTests`, and the two scheduled and queued cases reproduced failures on both the fix and unchanged main `a20fda5`. Both controls reported address-in-use waits before publisher admission and missing initial GETs. Those observations match categories tracked in [#31](https://github.com/holmgr/unbound/issues/31) without establishing a cause for the wider failure.
+
+Local fix logs are under `.build/M4/keyboard-appearance-*.log` in the fix checkout. The unchanged-main publisher control is `.build/M4/a20fda5-keyboard-fix-publisher-control.log` in the main checkout. Native verification passed locally at the fix revision. The broader M4 decision remains on hold.
