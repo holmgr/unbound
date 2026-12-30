@@ -41,20 +41,39 @@ public final class LibraryDownload: ReadingSurface {
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    public func inspectVisible(_ document: RecentDocument, in library: WindowLibrary) async {
-        clearReading()
+    private func begin(_ document: RecentDocument, in library: WindowLibrary)
+        -> (SessionPermit, LibraryStore)?
+    {
         guard let grant = try? library.session.permit(), let store = library.store, !Task.isCancelled
-        else { return }
+        else { return nil }
+        // A task retained across unlock must not cancel the replacement row.
+        switch document {
+        case .link(let entry):
+            guard library.contains(entry) else {
+                // An explicit reload can retire this inspection within the same grant.
+                if current?.grant === grant, current?.id == entry.inspection { clearReading() }
+                return nil
+            }
+        case .file(let entry):
+            guard library.contains(entry) else { return nil }
+        }
+        clearReading()
         library.session.bindWindow(self)
-        let token = request
         current = Inspection(id: document.inspection, grant: grant)
+        return (grant, store)
+    }
+
+    public func inspectVisible(_ document: RecentDocument, in library: WindowLibrary) async {
+        guard let (grant, store) = begin(document, in: library) else { return }
+        let token = request
         let task = library.schedulePreview(for: document) { [weak self, weak library] in
             guard let self, self.request == token, let library,
                 (try? library.session.validate(grant)) != nil
             else { return }
             switch document {
             case .link(let entry):
-                await self.load(entry, in: library, withPreview: true)
+                guard library.contains(entry) else { return }
+                await self.load(entry, in: library, store: store, grant: grant, withPreview: true)
             case .file(let entry):
                 guard library.contains(entry) else { return }
                 let result = try? await library.session.preview(entry, in: store)
@@ -74,17 +93,16 @@ public final class LibraryDownload: ReadingSurface {
     }
 
     public func inspect(_ entry: RememberedLink, in library: WindowLibrary) async {
-        clearReading()
-        await load(entry, in: library, withPreview: false)
+        guard let (grant, store) = begin(.link(entry), in: library) else { return }
+        await load(entry, in: library, store: store, grant: grant, withPreview: false)
     }
 
-    private func load(_ entry: RememberedLink, in library: WindowLibrary, withPreview: Bool) async {
-        guard let grant = try? library.session.permit(), let store = library.store,
-            library.contains(entry), !Task.isCancelled
-        else { return }
-        library.session.bindWindow(self)
+    private func load(
+        _ entry: RememberedLink, in library: WindowLibrary, store: LibraryStore, grant: SessionPermit,
+        withPreview: Bool
+    ) async {
+        guard !Task.isCancelled else { return }
         let token = request
-        current = Inspection(id: entry.inspection, grant: grant)
         do {
             let checked: LibraryItem
             let artwork: LibraryPreview?

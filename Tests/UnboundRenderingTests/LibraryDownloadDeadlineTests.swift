@@ -66,7 +66,19 @@ func libraryDownloadWithholdsFailedAndVisibleInspectionsBeforeTheIdleAlarm() asy
     for row in [status, visible, verified, cover] {
         #expect(row.inspection == nil && !row.failed && row.item == nil && row.preview == nil)
     }
+    // A delayed task can still hold the old listing after this window has unlocked.
+    await visible.inspectVisible(.link(entry), in: library)
+    await cover.inspectVisible(.file(local), in: library)
+    #expect(visible.inspection == nil)
+    #expect(cover.inspection == nil)
+
     await status.inspect(fresh, in: library)
-    #expect(status.inspection == fresh.inspection && status.item?.canPin == true && !status.failed)
+    await verified.inspectVisible(.link(fresh), in: library)
+    try #require(status.inspection == fresh.inspection && status.item?.canPin == true && !status.failed)
+    try #require(verified.inspection == fresh.inspection && verified.preview != nil)
+    await status.inspect(entry, in: library)
+    await verified.inspectVisible(.link(entry), in: library)
+    #expect(status.inspection == fresh.inspection && status.item?.canPin == true)
+    #expect(verified.inspection == fresh.inspection && verified.preview != nil)
     #expect(fixture.server.requests.count == 1)
 }
