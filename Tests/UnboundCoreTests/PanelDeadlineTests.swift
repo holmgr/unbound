@@ -28,6 +28,11 @@ import UnboundFixtures
         try await display.presentCurrent()
     }
 
+    func openSaved(_ library: HistoryLibrary) async throws {
+        try await session.openSaved(library.first.id, from: library.store)
+        try await display.presentCurrent()
+    }
+
     // Keep the main actor through both reads, including when a worker is queued.
     func reachDeadline(visible: () -> Bool) throws -> WindowProtection? {
         clock.advance(.seconds(299), deliver: false)
@@ -138,4 +143,102 @@ private func contentsPanelWithholdsHeadingsAndPageInputBeforeTheIdleAlarm(
         try await window.openManual()
         await #expect(throws: ReadingError.stale) { try await window.session.visit(chapter) }
     }
+}
+
+@Test(.libraryFixture, arguments: [Protection.protected, .ordinary], [true, false]) @MainActor
+func bookmarkPanelWithholdsChoicesAndExcerptsBeforeTheIdleAlarm(
+    scope: Protection, resolving: Bool
+) async throws {
+    let library = try await HistoryLibrary(scope)
+    defer { library.close() }
+    try await library.reader.addBookmark(in: library.store)
+    if resolving { try await library.publish(.duplicated) }
+    let window = try await PanelWindow(scope, owner: library.owner)
+    defer { window.session.close() }
+    try await window.openSaved(library)
+    let panel = WindowBookmarks(display: window.display, store: library.store)
+    await panel.begin(adding: false)?.value
+    let token = try #require(panel.id)
+    let entry = try #require(panel.entries.first)
+    let answer: () -> Task<Void, Never>?
+    if resolving {
+        await panel.visit(entry, from: token)?.value
+        guard case .choose(.ambiguous(let matches)) = panel.state, matches.count == 2 else {
+            Issue.record("Missing passage choice")
+            return
+        }
+        answer = { panel.visit(entry, from: token, resolution: .match(matches[1])) }
+    } else {
+        try #require(panel.requestRemoval(entry, from: token))
+        guard case .confirmRemoval(let question) = panel.state else {
+            Issue.record("Missing removal confirmation")
+            return
+        }
+        answer = { panel.confirmRemoval(question, from: token) }
+    }
+    let question = panel.state
+    let protection = try window.reachDeadline {
+        panel.id == token && panel.state == question && panel.entries.count == 1
+            && panel.target?.id == entry.id && panel.excerpt(for: entry)?.isEmpty == false
+            && entry.position != nil && entry.savedAt != nil && entry.isCurrentVersion == !resolving
+    }
+    guard let protection else { return }
+    let idle = panel.state == .idle
+    let hasRows = !panel.entries.isEmpty
+    let hasTarget = panel.target != nil
+    let hasExcerpt = panel.excerpt(for: entry) != nil
+    let retainedDetails = entry.position != nil || entry.savedAt != nil || entry.isCurrentVersion
+    #expect(panel.id == nil)
+    #expect(idle)
+    #expect(!hasRows)
+    #expect(!hasTarget)
+    #expect(!hasExcerpt)
+    #expect(!retainedDetails)
+    #expect(protection.state == .unlocked && !window.session.isLocked)
+    #expect(answer() == nil)
+    #expect(window.session.isLocked)
+    await protection.unlock()?.value
+    #expect(panel.id == nil && panel.entries.isEmpty && panel.target == nil && panel.state == .idle)
+    try await window.openSaved(library)
+    await panel.begin(adding: false)?.value
+    let fresh = try #require(panel.id)
+    #expect(fresh != token && panel.entries.count == 1)
+    #expect(answer() == nil)
+    #expect(panel.visit(entry, from: fresh) == nil)
+    #expect(panel.excerpt(for: entry) == nil)
+}
+
+@Test(.libraryFixture, arguments: [Protection.protected, .ordinary], [true, false]) @MainActor
+func bookmarkPanelWithholdsFeedbackWithoutLosingPendingWritesBeforeTheIdleAlarm(
+    scope: Protection, saving: Bool
+) async throws {
+    let library = try await HistoryLibrary(scope)
+    defer { library.close() }
+    let window = try await PanelWindow(scope, owner: library.owner)
+    defer { window.session.close() }
+    try await window.openSaved(library)
+    let panel = WindowBookmarks(display: window.display, store: library.store)
+    let job = try #require(panel.begin(adding: true))
+    if !saving { await job.value }
+    let protection = try window.reachDeadline {
+        panel.id == nil && panel.state == (saving ? .saving : .idle)
+            && (panel.feedback != nil) == !saving && panel.hasPendingWrites == saving
+    }
+    guard let protection else {
+        await job.value
+        return
+    }
+    #expect(panel.state == .idle)
+    #expect(panel.feedback == nil)
+    #expect(panel.hasPendingWrites == saving)
+    #expect(protection.state == .unlocked && !window.session.isLocked)
+    protection.lock()
+    await job.value
+    await protection.unlock()?.value
+    #expect(panel.feedback == nil && !panel.hasPendingWrites && panel.state == .idle)
+    let warning = try await window.session.interruptions(in: library.store)
+    #expect((warning != nil) == saving)
+    if let warning { try await window.session.acknowledge(warning) }
+    let count = try await library.reader.bookmarks(in: library.store).count
+    #expect(count == (saving ? 0 : 1))
 }
