@@ -71,6 +71,7 @@ struct LibrarySelection {
 
 extension WindowLibrary {
     public func count(_ filter: LibrarySource) -> Int? {
+        guard session.canPresentMetadata else { return 0 }
         guard countsAvailable else { return nil }
         return switch filter {
         case .all: filesUnavailable || linksUnavailable ? nil : listedFiles.count + listedLinks.count
@@ -98,13 +99,15 @@ extension WindowLibrary {
             }
         }
         if order == .title {
-            return documents.sorted {
+            documents.sort {
                 let comparison = $0.displayName.localizedStandardCompare($1.displayName)
                 return comparison == .orderedSame
                     ? RecentDocument.mostRecent($0, $1) : comparison == .orderedAscending
             }
+        } else {
+            documents.sort(by: RecentDocument.mostRecent)
         }
-        return documents.sorted(by: RecentDocument.mostRecent)
+        return session.canPresentMetadata ? documents : []
     }
 
     public var hasSelection: Bool { selection != nil }

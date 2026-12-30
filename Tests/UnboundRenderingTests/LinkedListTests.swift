@@ -467,6 +467,97 @@ func linkedListFollowsOnlyCommittedSettingsAfterTheWriterLocks(stop: StorageChec
     }
 }
 
+@Test(.readerFixture) @MainActor
+func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let owner = ListOwner()
+    let peer = WindowSession(scope: .protected, authenticator: owner)
+    defer { peer.close() }
+    try await peer.unlock()
+    try await profile.pin("public", using: peer)
+    let file = profile.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let files = LocalFiles()
+    try await peer.openFile(file, using: files)
+    try await peer.rememberLocal(in: profile.store, using: files)
+    let other = await profile.library(for: peer)
+
+    let clock = FixtureWindowClock()
+    let session = WindowSession(scope: .protected, authenticator: owner)
+    let reader = ReaderWindow(session: session, store: profile.store)
+    defer { reader.close() }
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let grant = try session.permit()
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let list = reader.library
+    let local = try #require(list.localItems.first)
+    let link = try #require(list.pinnedLinks.first)
+    try #require(reader.browse(.filter(.pinned), from: panel))
+    try #require(reader.browse(.search("manuals"), from: panel))
+    try #require(reader.browse(.sort(.title), from: panel))
+    try #require(reader.browse(.select(link.id), from: panel))
+    let rows = list.results
+
+    // Hold a complete listing across expiry and reauthentication.
+    try await list.loadRecentFiles {
+        clock.advance(.seconds(299), deliver: false)
+        try #require(list.count(.all) == 2 && list.count(.pinned) == 1 && list.recents.count == 2)
+        try #require(list.contains(local) && list.contains(link) && list.selected(in: rows) == link.id)
+        try #require(list.query == "manuals" && list.source == .pinned && list.order == .title)
+
+        // Read every surface before a command or the alarm can clear the window.
+        clock.advance(.seconds(1), deliver: false)
+        let hiddenFiles = list.localItems.isEmpty
+        let hiddenLinks = list.linkedItems.isEmpty
+        let hiddenRecents = list.recents.isEmpty
+        let hiddenResults = list.results.isEmpty
+        let hiddenPins = list.pinnedLinks.isEmpty
+        let hiddenQuery = list.query.isEmpty
+        let hiddenSource = list.source == .all
+        let hiddenOrder = list.order == .lastRead
+        let hiddenSelection = !list.hasSelection
+        let noSelectedRow = list.selected(in: rows) == nil
+        let hiddenCounts = LibrarySource.allCases.allSatisfy { list.count($0) == 0 }
+        let rejectedFile = !list.contains(local)
+        let rejectedLink = !list.contains(link)
+        let expired = (try? grant.check()) == nil
+        try #require(expired && protection.state == .unlocked)
+        #expect(hiddenFiles)
+        #expect(hiddenLinks)
+        #expect(hiddenRecents)
+        #expect(hiddenResults)
+        #expect(hiddenPins)
+        #expect(hiddenQuery)
+        #expect(hiddenSource)
+        #expect(hiddenOrder)
+        #expect(hiddenSelection)
+        #expect(noSelectedRow)
+        #expect(hiddenCounts)
+        #expect(rejectedFile)
+        #expect(rejectedLink)
+        #expect(other.count(.all) == 2 && other.pinnedLinks.count == 1)
+
+        #expect(!reader.browse(.next, from: panel))
+        let denied = (try? session.perform(.read)) == nil
+        #expect(denied)
+        try #require(protection.state == .locked())
+        await protection.unlock()?.value
+    }
+    try #require(protection.state == .unlocked)
+    #expect(list.isLoading && list.recents.isEmpty && list.count(.all) == nil)
+    #expect(list.query.isEmpty && list.source == .all && list.order == .lastRead && !list.hasSelection)
+    await reader.checkLibrary()
+    reader.showLibrary()
+    #expect(!reader.browse(.search("stale"), from: panel))
+    #expect(list.query.isEmpty && list.results.count == 2 && list.count(.pinned) == 1)
+    #expect(!list.contains(link) && !list.contains(local))
+}
+
 // Each getter must be safe as the first read after expiry, even if a read triggers cleanup.
 private enum DownloadRead: CaseIterable, Sendable {
     case status, visibleStatus, preview
