@@ -27,7 +27,6 @@ For each UI edit start with the narrowest applicable scene. These commands use t
 ```sh
 scripts/ui test reader
 scripts/ui preview find
-scripts/ui preview bookmarks
 scripts/ui preview open-url
 scripts/ui preview reader
 scripts/ui preview library
@@ -38,7 +37,6 @@ Both modes accept all five names. `test` suppresses file export. `preview` print
 | Scene | Ordinary images in Light and Dark |
 | --- | --- |
 | find | Narrow search, two images |
-| bookmarks | Consent, list, increased contrast, confirmation and empty list, ten images |
 | open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
 | reader | Welcome, reading, failed open and narrow recovery, eight images |
 | library | Continue Reading and Library at 480, 880 and 1200 points, compact recovery and keyboard return with and without the toolbar, twenty images |
@@ -51,7 +49,7 @@ Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.y
 
 Only preparation runs in parallel. The harness checks and lint overlap the build sequence, which runs Debug, the SwiftPM driver build and test discovery in order. All three tasks must pass before the single filtered Swift test invocation starts. Driver replay follows a successful Swift run. A failure or interruption stops the remaining work. Run `python3 Tests/Checks/standard.py` to exercise ordering, cancellation, output filtering and result accounting with synthetic commands.
 
-`swift test list` discovers required products and case counts. The standard filter includes every core case and every rendering case except the real 15-second file-drop timeout. It requires the offscreen Find, same-page bookmark removal, offline recovery and Library keyboard return cases. Four capture-free lock checks also cover window concealment, reader text and accessibility, Find editor cleanup and stale Library edits. Missing selections, failed builds and incomplete summaries fail the run. Rendering limits unrelated heavy reader fixtures to one per active processor and at most eight per process while preserving simultaneous work within each case. Keep the three-second deadline and the independent core limit. The standard suite uses the [complete Debug driver contract](docs/testing/driver.md#scenario-commands). Only complete runs validate the H01–H05 report.
+`swift test list` discovers required products and case counts. The standard filter includes every core case and every rendering case except the real 15-second file-drop timeout. It requires the offscreen Find, Continue Reading passage restoration, offline recovery and Library keyboard return cases. Four capture-free lock checks also cover window concealment, reader text and accessibility, Find editor cleanup and stale Library edits. Missing selections, failed builds and incomplete summaries fail the run. Rendering limits unrelated heavy reader fixtures to one per active processor and at most eight per process while preserving simultaneous work within each case. Keep the three-second deadline and the independent core limit. The standard suite uses the [complete Debug driver contract](docs/testing/driver.md#scenario-commands). Only complete runs validate the H01–H05 report.
 
 Run [Full verification](.github/workflows/nightly.yml) manually in GitHub Actions on a trusted branch, or run `scripts/verify nightly` locally on a free logged-in display. The command keeps its original name for compatibility. There is no automatic schedule. Before release, dispatch on main and compare the logged checkout SHA with the exact candidate. Require all six lanes, including every native test and all four audits. A missing, skipped, pending or failed lane leaves verification incomplete.
 
@@ -87,7 +85,7 @@ Choose affected driver scenarios and filtered Swift tests. Inspect [focused prev
 | Local group | Expected coverage |
 | --- | --- |
 | `reader` | LocalReadingTests, FileEventTests and ordinary WelcomeTests including Settings |
-| `library` | LibraryTests including the Library and Continue Reading audit, BookmarkTests, RememberedReadingTests and ForgetFileTests |
+| `library` | LibraryTests including the Library and Continue Reading audit, RememberedReadingTests and ForgetFileTests |
 | `links` | LinkEntryTests including the Open URL audit, and LocalUpdateTests |
 | `accessibility` | All four registered audits, including both Welcome cases |
 | `all` | Full discovered plan including fixture and pixel controls. Supersedes other groups |
@@ -107,7 +105,7 @@ Run `python3 Tests/Checks/standard.py`, `python3 Tests/Checks/nightly.py` and `p
 
 ### Native desktop coordination
 
-Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui BookmarkTests` for one class. The unfiltered command runs the complete plan during full verification. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
+Use `scripts/verify ui LocalReadingTests/testKeyboardFindAndWrap` for one keyboard case or `scripts/verify ui RememberedReadingTests` for one class. The unfiltered command runs the complete plan during full verification. Prefer these commands over raw Xcode invocations. Focused and complete runs use `.build/WindowTests` separately from the app lane.
 
 One method uses a single Xcode test action. A class or full run builds once for testing and enumerates that generated Ordinary `.xctestrun`. Both execution stages reuse it. Keep the checkout stable during the build. Results in `.build/WindowTests/Runs/` must contain the selected passes, including all four audits on a full run. The Library audit covers populated Continue Reading and Library in both appearances. Zero tests, skips and a failed first stage remain failures. Use `python3 Tests/Checks/window_tests.py` for the runner controls. See the [benchmark and native pilot replay](docs/progress/pr-25.md).
 
@@ -133,7 +131,7 @@ Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and f
 
 ### Personal bookmarks
 
-[Exercise bookmark commands, persistence and recovery](docs/testing/app.md#personal-bookmarks).
+Reader-created bookmarks are retired. [Verify automatic resume and file access](docs/testing/app.md#personal-bookmarks) instead.
 
 ### Returning to a previous version
 
@@ -204,7 +202,7 @@ Maintain one local entry point per CI lane. Keep display-dependent tests on a lo
 | Reflow and reading | Swift Testing with annotated real PDFs. Check page mapping, semantic order, required passages, original-page fallback, progressive rendering, selection, search and stable position through resize and theme changes. |
 | Networking | Use injected time and a controlled local HTTP server through production URLSession code. Assert conditional headers, 304, missing validators, identical bodies, redirects, stale responses, cache directives, HTML, truncation, timeouts, 404, cost restrictions, backoff and cancellation. Keep test transport exceptions out of production. |
 | Persistence | Relaunch with networking unavailable. Test pinned retention, cleanup, no-store, revalidation requirements, corrupt or missing bodies, full disk, migration, interrupted promotion, local file replacement and removal during refresh. Verify original files remain untouched and permitted user state survives. |
-| Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, View Update, rollback, ambiguous bookmarks and note recovery. Verify background work cannot move the viewport. |
+| Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, View Update, rollback, ambiguous passages and saved-position recovery. Verify background work cannot move the viewport. |
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
 | UI or interaction | Follow [requested native coverage](#requested-native-coverage) locally. Inspect changed states in the running app. Capture only ordinary fixtures. Require all native cases and audits during manual Full verification. |
 | Before review | Run `scripts/test` locally. Verify Standard suite on the current PR merge SHA. Record applicable local native and app results and explain gaps. Check the cumulative diff and commit history. |

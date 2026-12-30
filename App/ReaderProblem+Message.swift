@@ -22,7 +22,7 @@ extension ReaderProblem {
         case .previousVersion: "That version couldn’t be opened. Your current PDF is unchanged."
         case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
         case .linkSettings: "The link change couldn’t be saved. Check available storage and try again."
-        case .bookmark: "Your bookmark change couldn’t be saved. Check available storage and try again."
+        case .bookmark: "Your changes couldn’t be saved. Check available storage and try again."
         case .progress: "Your position couldn’t be saved. Check available storage and try again."
         }
     }

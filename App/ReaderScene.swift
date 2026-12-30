@@ -32,7 +32,7 @@ struct ReaderScene: View {
 
     private var isCovered: Bool {
         reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil
-            || reader.versions.previousID != nil || reader.bookmarks.id != nil
+            || reader.versions.previousID != nil
     }
 
     var body: some View {
@@ -70,11 +70,6 @@ struct ReaderScene: View {
                     },
                     onFailure: reader.failedToRender
                 )
-                .overlay(alignment: .bottom) {
-                    if let token = reader.bookmarks.feedback {
-                        BookmarkFeedback(model: reader.bookmarks, token: token)
-                    }
-                }
                 if let reading = reader.display.reading, reading.origin != .local {
                     LinkUpdateBar(reader: reader)
                     LinkStatusBar(reader: reader).id(reading.revision)
@@ -99,8 +94,6 @@ struct ReaderScene: View {
                 LinkPanel(reader: reader, draft: draft).id(draft.id)
             } else if let token = reader.libraryID {
                 LibraryPanel(reader: reader, token: token).id(token)
-            } else if let token = reader.bookmarks.id {
-                BookmarksPanel(reader: reader, token: token).id(token)
             } else if let review = reader.versions.previousID {
                 PreviousVersionsPanel(reader: reader, token: review).id(review)
             } else if let notice = reader.savedChange {

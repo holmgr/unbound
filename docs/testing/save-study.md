@@ -31,7 +31,7 @@ Pause before each choice, after each status and **before** any imagined removal.
 
 ## Current Mac controls
 
-These are excerpts at `d5630c8`. For the first bookmark, show the [consent panel](../../App/BookmarksPanel.swift). Cancel returns to the passage without remembering the file. On success show the list excerpt. Use the brief announcement only for a later quick add.
+These are excerpts at `d5630c8`. For the first bookmark, show the [consent panel](https://github.com/holmgr/unbound/blob/d5630c8c674067f2e8c11a30d790f8c61c83e8b2/App/BookmarksPanel.swift). Cancel returns to the passage without remembering the file. On success show the list excerpt. Use the brief announcement only for a later quick add.
 
 > Remember this PDF? Unbound needs permission to reopen this file and save your place. Bookmarks stay on this Mac. The PDF stays unchanged.
 >

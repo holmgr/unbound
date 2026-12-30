@@ -65,7 +65,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         let text: Any? = explanation.accessibilityValue?()
         let detail = try #require(text as? String)
         #expect(detail.contains("manually") && detail.contains("place") && !detail.contains("private="))
-        #expect(detail.contains("Keep the link, bookmarks") && detail.contains("connection"))
+        #expect(detail.contains("Keep the link and your place") && detail.contains("connection"))
         let confirmation = try scene.snapshot("link-remove-download")
         try scene.checkInk(
             in: #require(explanation.accessibilityFrame?()), against: confirmation, excludingLeading: 0,
@@ -91,7 +91,8 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         try await scene.settle { scene.element("remove.confirm") != nil }
         #expect(scene.element("remove.confirm")?.accessibilityLabel?() == "Forget Link")
         let warning: String? = scene.element("remove.explanation")?.accessibilityValue?()
-        #expect(warning?.contains("bookmarks") == true && warning?.contains("delete") == true)
+        #expect(warning?.contains("saved reading positions") == true)
+        #expect(warning?.contains("bookmarks") == false && warning?.contains("delete") == true)
         try scene.snapshot("link-forget")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("library.empty") != nil }

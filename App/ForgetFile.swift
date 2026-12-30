@@ -38,7 +38,7 @@ struct ForgetFile: View {
                     }
                 }
                 Text(
-                    "Unbound will close this PDF in every window using this library and delete its bookmarks, saved positions, preferences and file access from this library. The PDF in Finder will stay where it is."
+                    "Unbound will close this PDF in every window using this library and delete all its data from this library, including saved positions, preferences and file access. The PDF in Finder will stay where it is."
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)

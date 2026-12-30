@@ -44,7 +44,7 @@ tests = ['WelcomeTests/testWelcome', 'ReaderTests/testA', 'ReaderTests/testB', '
          'WelcomeTests/testWelcomeAccessibility', 'WelcomeTests/testWelcomeAccessibilityWhileHoveringOpen']
 tests += ['FixtureTests/testSynthetic', 'PixelTests/testPixels',
           'FileEventTests/testOpen', 'LocalReadingTests/testNewCase', 'LibraryTests/testNewCase',
-          'BookmarkTests/testB', 'RememberedReadingTests/testR', 'ForgetFileTests/testF',
+          'RememberedReadingTests/testR', 'ForgetFileTests/testF',
           'LinkEntryTests/testAddress', 'LocalUpdateTests/testUpdate']
 if case == 'missing-pixels':
     tests.remove('PixelTests/testPixels')

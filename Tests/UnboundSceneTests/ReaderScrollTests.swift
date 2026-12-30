@@ -56,27 +56,6 @@ import UnboundFixtures
 }
 
 @Test(.hostedScene) @MainActor
-func quickBookmarkCapturesTheVisibleReaderScrollDuringExpansion() async throws {
-    let fixture = try ScrollingReader()
-    defer { fixture.close() }
-    let reader = fixture.reader
-    let (visible, saving) = try await fixture.duringExpansion { _, visible in
-        (visible, try #require(reader.addBookmark()))
-    }
-    await saving.value
-    let entries = try await reader.session.bookmarks(in: fixture.store)
-    try #require(entries.count == 1)
-    #expect(entries.first?.position == visible)
-    try await fixture.scene.settle {
-        !reader.display.isExpanding && reader.display.reading?.anchor == visible
-            && fixture.scene.child(NSTextView.self)?.string.contains("Station 5") == true
-    }
-    #expect(await reader.finishWrites())
-    #expect(fixture.scene.child(NativeReader.self)?.visiblePosition == visible)
-    #expect(reader.problem == nil)
-}
-
-@Test(.hostedScene) @MainActor
 func readerClosingKeepsTheVisibleReaderScrollDuringExpansion() async throws {
     let fixture = try ScrollingReader()
     defer { fixture.close() }
@@ -268,12 +247,17 @@ func coveringAShortFinalPageDoesNotPromoteTheLineAboveTheDestination() async thr
     let focus = try #require(reader.display.focus)
     try #require(focus.position.page == 3)
     #expect(reader.display.reading?.anchor == focus.position)
-    _ = control("toolbar.bookmarks")?.accessibilityPerformPress?()
+    #expect(control("toolbar.bookmarks") == nil)
+    reader.showLibrary()
     #expect(reader.display.reading?.anchor == focus.position)
-    try await scene.settle { scene.element("bookmarks.done") != nil && control("page.current") == nil }
+    try await scene.settle { control("library.done") != nil && control("page.current") == nil }
     #expect(canvas.isHiddenOrHasHiddenAncestor)
     #expect(reader.display.reading?.anchor == focus.position)
-    try #require(scene.element("bookmarks.done")?.accessibilityPerformPress?() == true)
+    try await scene.settle {
+        (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+    }
+    try scene.pressLibraryKey(.escape)
+    try await scene.settle { reader.libraryID == nil && control("page.current") != nil }
     #expect(!canvas.isHiddenOrHasHiddenAncestor)
     #expect(reader.display.reading?.anchor == focus.position)
     try await scene.settle { control("toolbar.find") != nil }

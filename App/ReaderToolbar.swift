@@ -24,16 +24,6 @@ struct ReaderToolbar: ToolbarContent {
             .accessibilityIdentifier("toolbar.contents")
             .help("Contents and Go to Page (⌘L)")
         }
-        ToolbarItem(placement: .navigation) {
-            Button {
-                reader.showBookmarks()
-            } label: {
-                Label("Show Bookmarks", systemImage: "bookmark")
-            }
-            .disabled(!reader.canShowBookmarks || showingAppearance)
-            .accessibilityIdentifier("toolbar.bookmarks")
-            .help("Show Bookmarks (⇧⌘B)")
-        }
         if !compact {
             ToolbarItem(placement: .principal) { ReaderModeControl(reading: reading, jump: jump) }
             ToolbarItem(placement: .primaryAction) {

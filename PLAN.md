@@ -44,7 +44,7 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 - Support Finder, drag and drop and File → Open (⌘O). Show Reader by default where supported. Provide Original via PDFKit from day one. Preserve the visible passage through mode changes, resizing and typography edits.
 - Offer New York or another system serif, sans serif, adjustable type size, measure and line spacing, light, paper, sepia and dark appearances, native fullscreen and quiet controls. Provide chapter navigation, ⌘F search, native selection and copy.
-- Save position per revision and window and restore on relaunch. Monitor user-selected files for moves and external replacement through coordinated file access. Recover stale bookmarks with a relink action. Never modify originals.
+- Save position per revision and window and restore on relaunch. Monitor user-selected files for moves and external replacement through coordinated file access. Recover stale file-access bookmarks with a relink action. Never modify originals.
 
 **Exit** A keyboard-only reader can open, customize, search, inspect the original and resume the same passage after quitting. Local reading makes no network requests. Cold launch and live theme changes are flash-free. A locked private window reveals no content or metadata, including through accessibility.
 
@@ -59,11 +59,11 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 ### 4 · Protect reading state and prepare the reader release
 
 - Feature the latest saved PDF in Continue Reading and keep three more actions visible during compact recovery. Use a searchable Library list with source filters, last-read and title sorting, and per-window return to the same document. Show saved positions and on-demand previews only for authorized content. Keep previews in memory. See [issue 42](https://github.com/holmgr/unbound/issues/42).
-- Add bookmarks and refine position recovery after revision changes. Show a previous revision when available. Make rollback explicit. Preserve unresolved anchors and avoid silently attaching them to similar text.
+- Resume saved PDFs automatically and refine position recovery after revision changes. Keep personal bookmarks out of scope. Show a previous revision when available. Make rollback explicit. Preserve unresolved anchors and avoid silently attaching them to similar text.
 - Observe first-time readers opening a URL, going offline, accepting an update and recovering from failure. Repair friction, retest and complete the release checks in [TESTING.md](TESTING.md).
 - Integrate the supplied [Unbound icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.
 
-**Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify progress, bookmarks, accessibility, offline status and recovery on the signed build.
+**Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify automatic resume, accessibility, offline status and recovery on the signed build.
 
 ### Personal use during development
 

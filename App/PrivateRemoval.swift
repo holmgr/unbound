@@ -150,7 +150,7 @@ struct PrivateRemovalView: View {
             case .confirm:
                 title("Remove Private Library?")
                 Text(
-                    "This permanently removes all private downloads, links, bookmarks, reading positions and the encryption key from this Mac. All private windows will lock."
+                    "This permanently removes all private downloads, links, saved data and the encryption key from this Mac. All private windows will lock."
                 )
                 .accessibilityIdentifier("private.remove.scope")
                 Text(

@@ -224,12 +224,12 @@ private struct RemoveLinkPanel: View {
         if download {
             return String(
                 localized:
-                    "Remove all downloaded versions and unpin this PDF. Keep the link, bookmarks and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
+                    "Remove all downloaded versions and unpin this PDF. Keep the link and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
             )
         }
         return String(
             localized:
-                "Unbound will delete this link, its downloads, bookmarks and saved reading positions from this library. This can’t be undone."
+                "Unbound will delete this link and all its data from this library, including downloads and saved reading positions. This can’t be undone."
         )
     }
 

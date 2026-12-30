@@ -2,7 +2,7 @@
 
 These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change.
 
-Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
+Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. Restore progress automatically for saved documents. Keep reader-created bookmarks out of scope. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
 
 ## Autonomous execution
 
@@ -36,7 +36,7 @@ For user-visible work, try the intended journey and plausible failures, cancella
 
 ## Fast UI feedback
 
-Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
+Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
 For input, focus, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Run `scripts/verify ui all` for startup, app identity or build-profile changes. It includes the isolated launch monitor. Run `scripts/verify app` for packaging, entitlements, build profiles, icons or archive changes. Run both when applicable. Record the revision, outcomes and remaining gaps. Explain material omissions. Exit 75 means pending. Continue independent work and retry on a free desktop.
 
@@ -74,7 +74,7 @@ Use [TESTING.md](TESTING.md) for all commands and required evidence. Run affecte
 - Use Swift 6 with strict concurrency, SwiftUI and Observation where available. Prefer native controls, menus, settings, file panels and system behaviors. Use AppKit for specific platform gaps. Respect deployment availability. Justify new dependencies and review their licenses.
 - Keep presentation on the main actor. Isolate refresh and reading state, bound concurrent work and keep extraction, OCR, archive writing and directory scans off the main actor. Confine PDFKit objects to their processing context. Pass immutable Sendable values between boundaries. Avoid unchecked concurrency escape hatches.
 - Keep the reading engine independent of UI. Separate source access, revision storage, extraction, layout and optional export where their responsibilities differ. Use structured concurrency and cooperative cancellation between stages and pages. Measure performance with Instruments before optimizing.
-- Enable App Sandbox early. Request the least access needed. Balance security-scoped access on every exit path. Persist bookmarks only when requested and handle stale grants. A file grant may exclude its parent. Request a writable destination only for explicit export.
+- Enable App Sandbox early. Request the least access needed. Balance security-scoped access on every exit path. Persist security-scoped file bookmarks only when requested and handle stale grants. A file grant may exclude its parent. Request a writable destination only for explicit export.
 - Use PDFKit for Original. Preserve source ranges in semantic blocks. Evaluate TextKit 2 and WKWebView with real reading and accessibility tests. If using WebKit, isolate generated content from scripts and remote resources.
 - Never edit source PDFs or overwrite existing exports. Make unsupported pages easy to inspect in Original. Keep optional export and OCR independent of opening a document.
 

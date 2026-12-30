@@ -618,58 +618,6 @@ func privatePreviousVersionsCannotActOnTheNextAuthorization() async throws {
     #expect(book.reader.display.reading?.revision == update.id && server.requests.count == 2)
 }
 
-@Test(.hostedScene, arguments: [false, true]) @MainActor
-func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands(toolbar: Bool) async throws {
-    let profile = try PrivateProfile()
-    defer { try? FileManager.default.removeItem(at: profile.directory) }
-    let (book, host) = try profile.create(dark: true, toolbar: toolbar)
-    defer {
-        book.reader.close()
-        host.window.close()
-    }
-    let reader = book.reader
-    try await host.settle { host.element("private.unlock") != nil }
-    #expect(!reader.canShowBookmarks && !reader.canAddBookmark)
-    try #require(host.press("private.unlock"))
-    try await host.settle { host.element("welcome.open") != nil }
-    await reader.openFile(profile.manual).value
-    if toolbar {
-        host.window.setContentSize(NSSize(width: 480, height: 420))
-        try await host.settle { host.element("page.current") != nil && host.view.bounds.width == 480 }
-        let controls = host.elements(windowRoot: true)
-        for id in ["private.lock", "page.current", "toolbar.find", "toolbar.typography"] {
-            let item = try #require(controls.first { $0.accessibilityIdentifier?() == id })
-            let frame = try #require(item.accessibilityFrame?())
-            #expect(!frame.isEmpty && host.window.frame.contains(frame))
-            if id == "private.lock" { #expect(item.isAccessibilityEnabled?() == true) }
-        }
-    }
-    await reader.remember()?.value
-    await reader.addBookmark()?.value
-    await reader.showBookmarks()?.value
-    try await host.settle { host.element("bookmarks.visit.0") != nil }
-    let token = try #require(reader.bookmarks.id)
-    let entry = try #require(reader.bookmarks.entries.first)
-    #expect(!host.exposes(profile.marker) && host.fits("bookmarks.remove.0"))
-    try #require(host.press("bookmarks.remove.0"))
-    try await host.settle { host.element("bookmarks.confirm") != nil }
-    guard case .confirmRemoval(let question) = reader.bookmarks.state else {
-        Issue.record("Expected a removal question")
-        return
-    }
-    book.protection.lock()
-    #expect(host.view.isHidden && reader.bookmarks.entries.isEmpty && reader.bookmarks.id == nil)
-    #expect(entry.position == nil && !reader.canShowBookmarks && !reader.canAddBookmark)
-    try await host.settle { host.element("private.unlock") != nil }
-    #expect(host.element("bookmarks.visit.0") == nil && !host.exposes(profile.marker))
-    #expect(
-        !host.elements(windowRoot: true).contains {
-            $0.accessibilityIdentifier?()?.hasPrefix("bookmarks.") == true
-        })
-    #expect(reader.bookmarks.visit(entry, from: token) == nil)
-    #expect(reader.bookmarks.target == nil && reader.bookmarks.confirmRemoval(question, from: token) == nil)
-}
-
 @Test(.hostedScene) @MainActor
 func privateReaderCancellingRemovalKeepsAnUnsentAddressAfterFailedRestoration() async throws {
     let profile = try PrivateProfile()

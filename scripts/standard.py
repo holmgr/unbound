@@ -8,7 +8,7 @@ import sys
 import time
 
 SCENES = (
-    "ordinarySceneBookmarksDistinguishRemovalOnTheSamePage",
+    "ordinarySceneContinueReadingShowsActualRecordsAndReopensTheSelectedPassage",
     "ordinarySceneOfflineRecoveryOffersPreviousVersionBesidePublisherAction",
     "ordinarySceneLibraryReturnsToTheSameManualAfterReadingChangesItsRank",
     "ordinarySceneFindNavigatesTheWholeManualInANarrowWindow",

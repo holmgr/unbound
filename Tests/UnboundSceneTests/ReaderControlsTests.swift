@@ -126,12 +126,15 @@ func ordinarySceneToolbarNavigatesBetweenPagesAndHidesWhenCovered() async throws
     try await reader.display.go(to: 3)
     try await scene.settle { control("page.next")?.isAccessibilityEnabled?() == false }
 
-    #expect(control("toolbar.bookmarks")?.isAccessibilityEnabled?() == true)
-    // The native toolbar item can report false even when it opens the panel.
-    _ = control("toolbar.bookmarks")?.accessibilityPerformPress?()
-    try await scene.settle { scene.element("bookmarks.done") != nil && control("page.current") == nil }
+    #expect(control("toolbar.bookmarks") == nil)
+    reader.showLibrary()
+    try await scene.settle { control("library.done") != nil && control("page.current") == nil }
     #expect(control("toolbar.find") == nil)
-    try #require(scene.element("bookmarks.done")?.accessibilityPerformPress?() == true)
+    try await scene.settle {
+        (scene.window.firstResponder as? NSButton)?.accessibilityIdentifier() == "library.done"
+    }
+    try scene.pressLibraryKey(.escape)
+    try await scene.settle { reader.libraryID == nil && control("page.current") != nil }
     try await scene.settle { control("toolbar.find") != nil }
     #expect(reader.display.reading?.anchor.page == 3)
 }
