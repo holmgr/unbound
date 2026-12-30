@@ -53,7 +53,7 @@ extension ListingLifetime: ReadingSurface {
 
     @ObservationIgnored private lazy var observers = NSHashTable<AnyObject>.weakObjects()
 
-    nonisolated func lifetime(for document: UUID) -> ListingLifetime {
+    package nonisolated func lifetime(for document: UUID) -> ListingLifetime {
         listings.withLock { current in
             if let lifetime = current[document] { return lifetime }
             let lifetime = ListingLifetime()
