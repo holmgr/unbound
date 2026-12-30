@@ -1186,3 +1186,24 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R2 repeat requests after withdrawal
+
+Independent review of `811811f` passed the nine earlier cases, cold recovery, journal replay, legacy and changed-response controls. A second request after withdrawal failed. With A still displayed as a peer accepted B, a restricted 200 returning A correctly withdrew its receipt. A peer then fetched identical A again and the first window could defer it as a different edition. The same occurred when rollback preceded a 304. I reproduced 16 assertions from the review patch on `91eff67` and twelve in the new regression.
+
+`7a80981` · Only a window still displaying an already withdrawn revision in that store can confirm identity. Compare the fresh response in bounded chunks in the PDF processing context. Recheck both grants and the displayed source. Keep no new receipt or digest. A match can hide an offer, never change the publisher pointer, advance the previous verification date or authorize storage. A saved window without displayed bytes still needs explicit online recovery. Independent stores do not share live content.
+
+All 27 focused checks passed with the independent probes. The nine repeat and recovery controls passed three additional runs. The wider run passed 453 tests and eleven scenarios. No private captures. Strict formatting and whitespace passed. A fresh independent check is pending.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'withdrawnOnlineEditionIsAnUpdateOnlyForTheOtherReader|repeatedWithdrawalRequiresALiveReadingInTheSameStore|onlineChangeRemembersOnlyPositiveMatchesAcrossDuplicateAndLegacyRecords|anInterruptedDisplayComparisonCannotIdentifyWithdrawnBytes'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PublisherCheckTests|SavedActivationTests|SavedUpdateTests|ValidatedViewTests|ReaderReconnectTests|SavedReviewTests|FirstLinkViewTests|ApprovedLinkTests|OnlineOpeningTests|RevisionActivationTests|ReaderRevisionTests|WindowLinkTests|PolicyRevocationTests|RevisionChoiceTests|LinkRemovalTests|OnlineCheckTests|RollbackTests|ReaderRecheckTests|ReaderRestorationTests|WindowRecoveryTests|SupersededLinkTests|ReaderLinkTests|LinkedOpenTests|NetworkOpenTests|FirstOpenTests|ReturningPublisherTests|WindowDestinationTests|WindowProtectionTests|LinkDraftTests|ValidatedActivationTests|RevalidationTests|PublisherWithdrawalTests|PublisherRefreshTests|NetworkRefreshTests|LinkedDestinationTests|LibraryChangesTests|LinkedListTests|ReaderWindowTests|WindowLinkStatusTests|SavedLinkSceneTests|LinkUpdateTests|SavedChangeSceneTests|ReaderMonitoringTests|WindowLinkSettingTests|ReaderRetentionTests|OpeningNavigationTests|WindowProgressTests|RevisionLeaseTests|DownloadRetentionTests|LinkSettingsTests|ReaderLibraryTests|ReaderBookmarkTests|WindowBookmarksTests|LibraryPreviewTests|RecentDocumentTests|WindowHistoryTests|LinkedStoreTests|PublisherIdentityTests|CatalogPressureTests|DownloadAdmissionTests|PublisherRouteTests|LinkEntrySceneTests|FirstRegistrationTests|OpeningStatusTests|LinkEntryTests|ReaderUpdateTests|RefreshReservationTests|CheckPublisherTests|DirectTransferChoiceTests|ReaderWithdrawnPublisherTests|CatalogUpgradeTests|OldCatalogTests|CatalogRecoveryTests|DownloadLimitTests|DownloadUsageTests|PublisherHistoryTests|VersionHistoryTests|CatalogDatabaseTests|PolicyJournalTests|PublisherRevalidationTests|PublisherOfferTests|WindowLinkExpiryTests|StoredBookmarkTests|UpdatePreferenceTests|LinkRemovalSceneTests|DownloadStorageTests|ReaderWithdrawalTests|LinkManagementSceneTests|SourcePDFTests|WindowAuthorizationTests|DocumentLifetimeTests|PolicyReservationTests|PrivateRemovalTests|ReopenTests|WindowSessionTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-storage linked-online offline-version cold-restart linked-schedule bookmarks local-restart
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+`dba1c7e` · Integrated `817cdb6` after [PR 60](https://github.com/holmgr/unbound/pull/60) merged. Verified all seven active documents changed only their repository URLs. The PR evidence matches main. The Markdown checker passed 526 links in 64 files and all four controls. No candidate CI result is implied.
