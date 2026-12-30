@@ -243,7 +243,10 @@ final class SnapshotPDFView: PDFView {
         return reading
     }
     private let isProtected: Bool
-    var protectedPages: OriginalAccessibility?
+    private var scrollerObservations: [NSKeyValueObservation] = []
+    var protectedPages: OriginalAccessibility? {
+        didSet { scrollerObservations.removeAll() }
+    }
 
     init(owner: WindowSession) {
         self.owner = owner
@@ -283,7 +286,7 @@ final class SnapshotPDFView: PDFView {
         // NSWindow can start an accessibility hit on the innermost mouse target,
         // skipping PDFView entirely. Preserve PDFKit's gesture handling while
         // routing the ignored page surface back through its guarded parent.
-        if hit is OriginalScroller { return hit }
+        if let bar = hit as? OriginalScroller { return bar.currentPDF === self ? bar : nil }
         if !hit.isAccessibilityElement() {
             let parent =
                 documentView.flatMap { hit.isDescendant(of: $0) ? $0 : nil }
@@ -296,14 +299,24 @@ final class SnapshotPDFView: PDFView {
 
     fileprivate func guardScrollerHits() {
         guard let scroll = documentView?.enclosingScrollView else { return }
-        for key in [\NSScrollView.verticalScroller, \.horizontalScroller] {
-            guard let bar = scroll[keyPath: key], !(bar is OriginalScroller) else { continue }
-            let replacement = OriginalScroller(frame: bar.frame)
-            replacement.pdf = self
-            replacement.controlSize = bar.controlSize
-            replacement.scrollerStyle = bar.scrollerStyle
-            replacement.knobStyle = bar.knobStyle
-            scroll[keyPath: key] = replacement
+        // PDFKit can add or replace either bar after a zoom. Install the guard
+        // when AppKit assigns the control, before a client can retain a hit.
+        scrollerObservations = [\NSScrollView.verticalScroller, \.horizontalScroller].map { key in
+            let install: @MainActor (NSScrollView) -> Void = { [weak self] scroll in
+                guard let self, let pages = self.protectedPages, let bar = scroll[keyPath: key],
+                    (bar as? OriginalScroller)?.presentation !== pages
+                else { return }
+                let replacement = OriginalScroller(frame: bar.frame)
+                replacement.pdf = self
+                replacement.presentation = pages
+                replacement.controlSize = bar.controlSize
+                replacement.scrollerStyle = bar.scrollerStyle
+                replacement.knobStyle = bar.knobStyle
+                scroll[keyPath: key] = replacement
+            }
+            return scroll.observe(key, options: [.initial]) { scroll, _ in
+                MainActor.assumeIsolated { install(scroll) }
+            }
         }
     }
 
@@ -355,10 +368,18 @@ final class SnapshotPDFView: PDFView {
 // bar. Keep AppKit's drawing and tracking, and bind those hits just like pages.
 private final class OriginalScroller: NSScroller {
     weak var pdf: SnapshotPDFView?
+    weak var presentation: OriginalAccessibility?
     override class var isCompatibleWithOverlayScrollers: Bool { true }
 
+    var currentPDF: SnapshotPDFView? {
+        guard let pdf, let presentation, pdf.protectedPages === presentation,
+            isDescendant(of: pdf), presentation.allows()
+        else { return nil }
+        return pdf
+    }
+
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        guard Thread.isMainThread, let pdf = MainActor.assumeIsolated({ self.pdf }) else { return nil }
+        guard Thread.isMainThread, let pdf = MainActor.assumeIsolated({ self.currentPDF }) else { return nil }
         return pdf.accessibleRoot?.represent(super.accessibilityHitTest(point))
     }
 }
