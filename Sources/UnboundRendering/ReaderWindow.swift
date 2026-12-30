@@ -1359,9 +1359,12 @@ public final class ReaderWindow: ReadingSurface {
     }
 
     public var needsLinkRetry: Bool {
-        guard session.canPresentMetadata else { return false }
-        return (link.hasPendingWrites && !link.isSavingSetting)
+        // Expiry can hide the saving indicator while the write is still
+        // pending. Check the grant after reading both kinds of activity.
+        let retry =
+            (link.hasPendingWrites && !link.isSavingSetting)
             || (versions.hasPendingWrites && !versions.isDeferring)
+        return retry && session.canPresentMetadata
     }
 
     private var hasPendingOriginalWrite: Bool {
