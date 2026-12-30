@@ -29,6 +29,8 @@ Acknowledge edits as saved only after a durable protected transaction. Serialize
 
 If a private window locks while Remember is in flight, the catalog commit decides whether there is a registered file to recover. Hold only the sealed interruption notice for staged progress until the result is known. Discard it on rollback. Report it once on commit, even if the original grant expires before the window attaches. A pending personal bookmark retains its own interruption handling.
 
+Count a sealed warning as pending before Quit can decide, including the interval between the last grant check and receipt confirmation. Resolve the receipt on the same serial store. Wait only at termination or during recovery. A failed append must remain retryable. If the process is forcibly stopped before the notice is durable, the last committed version can return without a notice.
+
 ## Removing the private library
 
 The [removal command](https://github.com/holmgr/unbound/issues/9) covers **all** protected app data for the current profile, including its Keychain item. Require explicit confirmation and fresh device-owner authentication. Allow a locked window to start removal even if the old library key is unavailable. Requiring that key would make recovery from key loss impossible. Leave the ordinary library and original PDFs untouched. Removal makes no promise about physical erasure, backups or copies outside this library.

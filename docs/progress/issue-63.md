@@ -2044,3 +2044,23 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · Normal termination and unresolved window restoration
+
+- The protected-storage reviewer identified an interval after SQLite commits and before registration confirmation. Lock could detach the reader while a warning was present only on its receipt. Quit then saw no pending work. The previous 11 tests all passed. A new scene test stops on either side of commit, locks or closes the window and checks termination before yielding. The first run failed 18 assertions including the missed storage failure.
+- `8bba854` arms the receipt before the final grant check. When a staged edit is interrupted, the store counts its sealed warning immediately. The same serial store checks the final receipt after the transaction exits. It drops a rollback and keeps a failed append for retry. A lock never waits on disk. A successful registration without subsequent edits owes no warning. Keep no PDF, key or edit on the receipt. Waiting on the original reader would miss a closed window. An unconditional marker could falsely report rollback.
+- 14 focused checks passed, followed by 155 adjacent checks, three more passes of 14 and four scenarios on both runs. The ten new combinations include staged navigation, style alone, failure and retry, untouched and rollback. Fresh authorization and store reconstruction verified the original passage, the exact marker count and no second notice after acknowledgement. These checks exercise the termination coordinator. Forced stop before an unacknowledged warning reaches disk can still restore the last saved position without a notice. A real signed quit or storage dialog remains unverified.
+- `65f59f1` addresses the fifth local persistence finding. Two failures when storage was unavailable at the first lookup. Tie retry to the still-empty window, original grant and exact error presentation. Retry reads that window’s destination again, even when the shared default points to another page. Another selection or lock retires the retry. 163 checks, three repeats of eight and eight scenarios passed. The two independent persistence suites (16 and 15 functions) ran together with nine permanent checks. All 40 passed three times. No native panel, human interaction or signed install is claimed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerClosingTracksTheRegistrationOutcomeBeforeItsReceiptArrives|readerClosingWaitsForSealedWarningsOnlyWhenQuitting|lockingDuringRememberKeepsOnlyCommittedProgress|losingAccessAtTheFocusSampleLeavesTheNextOpeningUsable|idleExpiryOnlyWarnsAboutStagedEditsAfterCommit|lockingAfterRegistrationCommitsButBeforeAttachmentWarnsAboutStagedEdits|localProgressRejectsLateProtectedWritesAndExposesInterruptedSavesOnlyAfterUnlock|readerClosingRevokesUnmappedPrivateInputBeforeCloseOrQuit|RecoveryNoticeTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RegistrationInterruptionTests|ReaderClosingTests|WindowProtectionTests|PrivateWindowsTests|RecoveryNoticeTests|ReaderRetentionTests|LocalProgressTests|WindowProgressTests|RememberedFileTests|FileResumeCancellationTests|WindowDestinationTests|WindowRecoveryTests|ForgetLocalTests|PrivateRemovalTests|WindowAuthorizationTests|BookmarkEditTests|PrivateOperationDeadlineTests|ReadingHistoryTests|LocalAcceptanceTests|ReaderRestorationTests|SavedReviewTests|WindowBookmarksTests|PersonalBookmarkTests|PrivateSettingsTests|WindowSessionTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalSelectionTests|ReaderRestorationTests|WindowRecoveryTests|WindowDestinationTests|ReaderWindowTests|ReadingHistoryTests|WindowAuthorizationTests|ReaderMonitoringTests|ReaderRetentionTests|LocalAcceptanceTests|ReaderRecoveryTests|ReaderRecoveryActionTests|RecoveryActionsTests|RecoveryNoticeTests|ReaderClosingTests|SavedReviewTests|SavedReplacementTests|HistoricalRelinkTests|ReaderReconnectTests|ReaderReviewBoundaryTests|ReaderLinkTests|PrivateOperationDeadlineTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'retryingTheInitialLookupRestoresOnlyTheFailedWindow|ReaderRestorationTests|WindowDestinationTests|readerRecovery.*(Action|Retry)|readerSavedChangeDropsTheOfferAndAllChoicesOnPrivateLock'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks private-lock reader-smoke linked-refresh linked-storage linked-online offline-version private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
