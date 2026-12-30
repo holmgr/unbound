@@ -1281,3 +1281,28 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+### 2026-12-30 · R5 · Delayed idle alarm, viewport, publisher and Library rows
+
+With the alarm held, reads at 299 seconds were authorized. At exactly 300 the original reviewer’s viewport and publisher probes still observed protected values. Reproduced five additional viewport assertions and four of the original checks, then nine publisher assertions including three from the reviewer. Two retained-row checks also failed on `351c239`, including after another unlock. All used temporary profiles and a controlled clock, with no protected captures.
+
+- `6ef28bd` checks authorization on fresh reads of the snapshot, source name, slice, focus, page and pending expansion. Observation and progress tracking still use the backing values. 125 tests and five driver scenarios passed.
+- `351c239` ties publisher activity, errors and settings feedback to the opening grant. Expired feedback cannot invite a retry or a second check. Pending writes remain visible to the drain. 176 tests, three repeats of the focused three and seven scenarios passed. This includes both original reviewer probes, pending and refused responses, interrupted operations and failed settings writes.
+- `c8b70d3` checks the original grant and row lifetime on retained dates, update settings and pin state, preserving stable internal sorting. 165 tests and eight scenarios passed, then four focused checks including the saved row’s accessibility value. Three ordinary Library scene tests passed. Inspected 22 Light and Dark previews, including full-size narrow and regular Library windows. Page, availability, recovery actions and selection remained distinguishable. This checks presentation reads, not erasure of values already copied by an authorized caller or a live VoiceOver run.
+
+Further native surface, recovery action, storage panel and independent checks remain open. No release decision changed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readingPresentationWithholdsTheViewportBeforeTheIdleAlarm|privatePresentationWithholdsContentAtIdleDeadline|ReadingPresentationTests|ProgressiveReadingTests|PanelDeadlineTests|WindowProtectionTests|WindowAuthorizationTests|WindowProgressTests|WindowFindTests|OriginalNavigationTests|NavigationOrderTests|ReaderClosingTests|ReaderScrollTests|PrivateReaderTests|PrivateWindowsTests|ReaderCanvasTests|ReaderRestorationTests|WindowReadingTests|CoveredReaderTests|PrivateOpeningTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privatePresentationWithholdsContentAtIdleDeadline|privatePresentationWithholdsOwnPublisherStatusAtIdleDeadline|privatePublisherSettingHidesFeedbackWhileKeepingPendingWork|WindowLinkTests|WindowLinkSettingTests|WindowLinkStatusTests|WindowLinkExpiryTests|WindowProtectionTests|WindowAuthorizationTests|ReaderReconnectTests|ReaderMonitoringTests|ReaderRecheckTests|ReaderClosingTests|ReaderWithdrawnPublisherTests|PublisherCheckTests|PublisherWithdrawalTests|ReaderLinkTests|LinkManagementSceneTests|LinkRemovalTests|ReaderWindowTests|SupersededLinkTests|ScheduledPassTests|WindowRecoveryTests|ReaderLinkSettingsTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privatePresentationWithholdsContentAtIdleDeadline|privatePresentationWithholdsOwnPublisherStatusAtIdleDeadline|privatePublisherSettingHidesFeedbackWhileKeepingPendingWork'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateLibrary|privateLinkedLibrary|LinkedListTests|LibraryChangesTests|WindowProtectionTests|WindowAuthorizationTests|RememberedLinkTests|LibraryPreviewTests|LibraryBrowsingTests|LibraryKeyboardTests|LibraryAvailabilityTests|LibraryWindowTests|LinkedLibrarySceneTests|LinkManagementSceneTests|LibraryStorageSceneTests|LinkRemovalTests|RememberedFileTests|ReaderRetentionTests|WindowRecoveryTests|LibrarySearchTests|RecentDocumentTests|LibraryManagementTests|LinkRemovalSceneTests|ReaderWindowTests|LibraryStorageTests|ReaderRecoveryTests|WindowLinkSettingTests|PrivatePresentationExpiryTests|ReaderWithdrawnPublisherTests|PublisherWithdrawalTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateSavedRowWithholdsItsAccessibilityDetailsAtExpiry|privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm|privateLibraryWithholdsManagementBeforeTheIdleAlarm|privateLibraryCannotReviveBrowsingWhenItOutlivesTheReader'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock bookmarks local-restart linked-refresh private-removal linked-schedule linked-online linked-storage offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview library
+```
