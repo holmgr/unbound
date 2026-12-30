@@ -23,6 +23,107 @@ private let address = "https://manuals.example.com/current"
     }
 }
 
+@Test(.readerFixture) @MainActor
+func closingTheLibraryRechecksAnUpdateThatExpiredBehindIt() async throws {
+    let fixture = try await SavedReader(
+        [
+            .init(304, headers: ["Cache-Control": "no-store"]),
+            .init(
+                200, headers: ["Cache-Control": "max-age=30, must-revalidate"],
+                body: ReferenceManual.pdf(.inserted)),
+        ], policy: "public")
+    defer { fixture.close() }
+    fixture.clock.withLock { $0 = Date() }
+    let original = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    try #require(reader.savedOnline != nil)
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let peer = WindowSession(scope: .ordinary)
+    defer { peer.close() }
+    _ = try await client.check(original.document, permit: peer.permit())
+    try await recheckUntil { !reader.isOpening }
+    let fresh = try #require(reader.savedUpdate)
+    try #require(fresh.offlineLifetime == 30)
+
+    fixture.clock.withLock { $0?.addTimeInterval(30) }
+    try #require(reader.dismissLibrary(panel))
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+    try await recheckUntil { !reader.isOpening }
+    #expect(reader.savedUpdate?.id == fresh.id && reader.savedUpdate?.reuse == .connectionRequired)
+    #expect(reader.acceptSavedUpdate(fresh) == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+}
+
+@Test(.readerFixture) @MainActor
+func readerReinspectionKeepsTheLibraryFileRemovalActionAvailable() async throws {
+    let fixture = try await SavedReader(
+        [.init(304, headers: ["Cache-Control": "no-store"])], policy: "public")
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let file = fixture.root.appending(component: "Other.pdf")
+    try ReferenceManual.pdf(.inserted).write(to: file)
+    let writer = try await fixture.cold(UUID())
+    defer { writer.close() }
+    await writer.openFile(file).value
+    await writer.remember()?.value
+    let other = try #require(writer.rememberedDocument)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.checkLibrary()
+    await reader.restoreWindow(fixture.window)?.value
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    try #require(reader.browse(.select(other), from: panel))
+    let lookup = try #require(reader.reinspectSavedAvailability())
+    let review = try #require(reader.requestRemoval(other))
+    await lookup.value
+    await review.value
+    #expect(reader.removal.prompt?.document == other && reader.removal.state == .ready)
+    reader.removal.cancel()
+    #expect(reader.dismissLibrary(panel) && reader.savedOnline != nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+}
+
+@Test(.readerFixture) @MainActor
+func readerReinspectionLeavesAFailedLookupBehindLibraryStorageUntilDismissal() async throws {
+    let fixture = try await SavedReader(
+        [.init(304, headers: ["Cache-Control": "no-store"])], scope: .protected, policy: "public")
+    defer { fixture.close() }
+    _ = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    await reader.restoreWindow(fixture.window)?.value
+    let old = try #require(reader.savedOnline)
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let storage = try #require(reader.manageStorage(from: panel))
+    try await recheckUntil { reader.storage.usage != nil }
+
+    let files = FileManager.default
+    let backup = fixture.root.deletingLastPathComponent().appending(component: UUID().uuidString)
+    try files.moveItem(at: fixture.root, to: backup)
+    defer { try? files.removeItem(at: backup) }
+    try Data([1]).write(to: fixture.root)
+    let lookup = try #require(reader.reinspectSavedAvailability())
+    await lookup.value
+    #expect(reader.savedOnline == nil && reader.reconnectHost == nil)
+    #expect(reader.problem == .publisher(.storage) && reader.acceptOnline(old) == nil)
+    try #require(reader.retry() == nil && reader.libraryID == panel && reader.storage.id == storage)
+
+    try files.removeItem(at: fixture.root)
+    try files.moveItem(at: backup, to: fixture.root)
+    try #require(reader.storage.back(storage) && reader.dismissLibrary(panel))
+    let retry = try #require(reader.retry())
+    await retry.value
+    #expect(reader.savedOnline != nil && reader.acceptOnline(old) == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 2)
+}
+
 @Test(.readerFixture, arguments: [false, true]) @MainActor
 func readerRechecksAStaleSavedLinkAfterShowingTheOfflinePage(restoring: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

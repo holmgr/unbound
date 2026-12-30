@@ -32,13 +32,16 @@ struct ReaderScene: View {
 
     private var isCovered: Bool {
         reader.savedChange != nil || reader.libraryID != nil || reader.linkDraft != nil
-            || reader.versions.previousID != nil || reader.bookmarks.id != nil
+            || reader.versions.previousID != nil
     }
 
     var body: some View {
+        let rememberPrompt = reader.rememberPrompt
         VStack(spacing: 0) {
-            if reader.isOpening {
-                OpeningStatus(host: reader.openingHost, transfer: reader.transfer, cancel: reader.cancelOpen)
+            if let cancel = reader.openingCancellation {
+                OpeningStatus(reader: reader, cancel: cancel)
+                    // A retained accessibility button must not inherit the next request's Cancel action.
+                    .id(reader.openingDecisionID)
                 Divider()
             }
             if let problem = reader.problem, reader.savedChange == nil {
@@ -61,14 +64,12 @@ struct ReaderScene: View {
                     display: reader.display, dimOriginal: reader.dimOriginal,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
                         && !reader.pages.isPresented && !isCovered && !appearanceSheet,
-                    onOriginal: { page in move { try await reader.display.go(to: page, mode: .original) } },
+                    onOriginal: { page in
+                        guard !isCovered, let origin = reader.display.focus else { return }
+                        move { try await reader.display.inspectOriginal(on: page, from: origin) }
+                    },
                     onFailure: reader.failedToRender
                 )
-                .overlay(alignment: .bottom) {
-                    if let token = reader.bookmarks.feedback {
-                        BookmarkFeedback(model: reader.bookmarks, token: token)
-                    }
-                }
                 if let reading = reader.display.reading, reading.origin != .local {
                     LinkUpdateBar(reader: reader)
                     LinkStatusBar(reader: reader).id(reading.revision)
@@ -93,8 +94,6 @@ struct ReaderScene: View {
                 LinkPanel(reader: reader, draft: draft).id(draft.id)
             } else if let token = reader.libraryID {
                 LibraryPanel(reader: reader, token: token).id(token)
-            } else if let token = reader.bookmarks.id {
-                BookmarksPanel(reader: reader, token: token).id(token)
             } else if let review = reader.versions.previousID {
                 PreviousVersionsPanel(reader: reader, token: review).id(review)
             } else if let notice = reader.savedChange {
@@ -111,18 +110,32 @@ struct ReaderScene: View {
             reader.changes.checkOnReturn()
         }
         .task { await reader.checkLibrary() }
+        .task(id: reader.savedAvailabilityID) { await reader.monitorSavedAvailability() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) {
+            _ in
+            if reader.savedAvailabilityID != nil { reader.reinspectSavedAvailability() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            if reader.savedAvailabilityID != nil { reader.reinspectSavedAvailability() }
+        }
         .sheet(
             item: Binding(
                 get: { reader.removal.prompt },
-                set: { if $0 == nil { reader.removal.cancel() } })
+                set: reader.removal.sheetDismissal)
         ) { prompt in
             ForgetFile(removal: reader.removal, token: prompt.id)
         }
-        .alert("Remember this PDF?", isPresented: $reader.confirmRemember) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remember PDF") { reader.remember() }
+        .alert(
+            "Remember this PDF?",
+            isPresented: Binding(
+                get: { rememberPrompt != nil && reader.rememberPrompt == rememberPrompt },
+                set: { if !$0, let rememberPrompt { reader.dismissRemember(rememberPrompt) } }),
+            presenting: rememberPrompt
+        ) { token in
+            Button("Cancel", role: .cancel) { reader.dismissRemember(token) }
+            Button("Remember PDF") { reader.remember(from: token) }
                 .keyboardShortcut(.defaultAction)
-        } message: {
+        } message: { _ in
             Text(
                 "Save your position, reading preferences and read-only access on this Mac. The PDF stays where you opened it. If you move it, you may need to choose it again."
             )
@@ -175,9 +188,9 @@ struct ReaderScene: View {
                 set: { if !$0 { reader.pages.dismiss() } }
             )
         ) {
-            if let reading = reader.display.reading {
+            if let page = reader.display.visiblePage {
                 ContentsPanel(
-                    pages: reader.pages, currentPage: reading.anchor.page,
+                    pages: reader.pages, currentPage: page,
                     go: { index in jump(.page(index)) },
                     visit: { chapter in move { try await reader.display.visit(chapter) } })
             }
@@ -226,7 +239,6 @@ struct ReaderScene: View {
         .onChange(of: reader.display.reading?.revision) {
             appearanceSheet = false
             showingAppearance = false
-            reader.confirmRemember = false
         }
         .onChange(of: reader.problem) { _, problem in
             if problem != nil { focus = .recovery } else if reader.display.reading == nil { focus = .welcome }

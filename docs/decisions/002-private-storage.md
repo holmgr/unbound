@@ -17,13 +17,29 @@ Use one protected library per macOS account with independent authenticated windo
 
 Bind work to window ID and authorization generation. Recheck before publication or rendering. Late authentication after lock or closure is invalid. No shared private transfer may confer authority on a locked window. A remaining authorized window may continue its own work. Keep in-use records protected without exposing titles to a locked session.
 
+If locking stops a pending activation, report a stale grant to the caller. A still-authorized window can cancel voluntarily. The transaction boundary determines the stored revision in either case. A revoked window cannot display a committed change.
+
+Bind a recovery button to the decision and grant that presented it. A later failure, peer update or fresh unlock can require a different network decision even if the same text is still visible. Retire the earlier action. When a shared store commits Forget Link or Remove Download, withdraw its standalone recovery prompt before cleanup notifications arrive.
+
+A protected window can reach the idle deadline before its alarm runs. Check the existing grant when presenting content, choices or activity. Return a neutral state on expiry without locking or starting work from a getter. Keep write coordination independent so a hidden operation still drains or records an interruption. Neither the alarm nor the next unlock can authorize an old action.
+
+Bind native text replies and Original accessibility elements to the opening that supplied them. Recheck before returning text or geometry and before preparing Copy. A client can retain an element after its window closes. Hiding a parent alone cannot revoke that element. Keep TextKit ranges and backing storage consistent during layout, then empty the original store during lock cleanup.
+
+A retained accessibility element must also stop reporting private status text when its opening or question ends. Supply the saved filename and publisher name only from the same live presentation and grant. Withhold the value as soon as the deadline expires, the view is covered or removed, or authorization changes. Reauthentication starts a new presentation.
+
 Stream bounded URLSession data into protected storage from the first byte. Avoid temporary plaintext download files. Use platform authenticated encryption through established libraries and Keychain access controls. Keep sensitive database payloads encrypted before insertion, including values that reach journals. Use opaque file names and nonpersistent renderer stores. Inspect both candidate renderers and PDFKit before adoption. If protected rendering exceeds the budget, fail safely and revisit the design.
 
 Acknowledge edits as saved only after a durable protected transaction. Serialize edits with revocation. An already sealed write may finish without restoring access. Cancel unsealed changes at lock, retain the last committed version and disclose interrupted saves after reauthentication using a protected recovery marker. Never report pending work as saved. Test before enabling editable comments. Avoid making a data-loss guarantee for unacknowledged edits.
 
+If a private window locks while Remember is in flight, the catalog commit decides whether there is a registered file to recover. Hold only the sealed interruption notice for staged progress until the result is known. Discard it on rollback. Report it once on commit, even if the original grant expires before the window attaches. A pending personal bookmark retains its own interruption handling.
+
+Count a sealed warning as pending before Quit can decide, including the interval between the last grant check and receipt confirmation. Resolve the receipt on the same serial store. Wait only at termination or during recovery. A failed append must remain retryable. If the process is forcibly stopped before the notice is durable, the last committed version can return without a notice.
+
 ## Removing the private library
 
 The [removal command](https://github.com/holmgr/unbound/issues/9) covers **all** protected app data for the current profile, including its Keychain item. Require explicit confirmation and fresh device-owner authentication. Allow a locked window to start removal even if the old library key is unavailable. Requiring that key would make recovery from key loss impossible. Leave the ordinary library and original PDFs untouched. Removal makes no promise about physical erasure, backups or copies outside this library.
+
+An unanswered question from an unlocked window belongs to that authorization. Retire it when covering the window, even if the question never appeared. A new request at the locked gate is a separate decision. Bind Confirm, Cancel and Try Again to the exact step that displayed them. Keep a removal already in progress under the transaction rules below.
 
 Bind confirmation to the library present when the request starts. Prevent new private sessions, lock current ones, cancel transfers and bound the wait for exclusive access. An interruption before commit must leave the library recoverable. Under the exclusive lease, rename `Protected.noindex` to `RemovingProtected.noindex`. For a key without a directory, create the reserved directory instead. This is the point of no return. Discard pending private warnings, sync the parent, delete the scoped Keychain item, unlink the retired contents without following symbolic links, remove the directory and sync the parent again.
 

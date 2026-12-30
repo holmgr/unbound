@@ -3,21 +3,25 @@ import Foundation
 import UnboundCore
 import UnboundFixtures
 
-/// Terminate the writer before and after catalog commit, then after body removal.
+/// Terminate a writer at reservation or during the withdrawal of storage permission.
 @MainActor
 enum PolicyRestart {
+    private nonisolated static let instant = Date(timeIntervalSince1970: 1_700_000_000)
+    private static let target = SourcePosition(page: 1, offset: 334)
+
     static func worker(_ operation: Operation, phase: ColdRestart.Phase, profile: URL) async throws {
         let root = profile.appending(component: operation.rawValue)
         let beforeUnlink = operation != .recoverPurge
-        let point: StorageCheckpoint
+        let point: StorageCheckpoint?
         switch operation {
+        case .recoverCheck: point = nil
         case .recoverJournal: point = .journaledWithdrawal
         case .recoverWithdrawal: point = .recordedOnlinePolicy
         case .recoverPurge: point = .removedRevokedBody
         default: throw InputError.profileFailure
         }
         let store = LibraryStore(
-            root: root, scope: .ordinary, now: { Date(timeIntervalSince1970: 1_700_000_000) },
+            root: root, scope: .ordinary, now: { instant },
             checkpoint: { if $0 == point { stopFixtureProcess() } })
         let session = WindowSession(scope: .ordinary)
         defer { session.close() }
@@ -37,12 +41,21 @@ enum PolicyRestart {
             guard let item = try await session.openLink(link, using: client).item
             else { throw InputError.profileFailure }
             _ = try await store.pin(item.id, enabled: true, permit: grant)
-            try await session.showPage(1, at: SourcePosition(page: 1, offset: 334))
+            try await session.showPage(target.page, at: target)
             try await store.save(session.captureProgress(.focusedNavigation))
             guard try containsQuote(root, includeBody: false) else { throw InputError.profileFailure }
-            _ = try await client.check(item.id, permit: grant)
+            _ = try await client.check(item.id, permit: grant) { progress in
+                guard operation == .recoverCheck, progress == .connecting,
+                    let live = try? await store.item(item.id, permit: grant),
+                    live.isCheckingPublisher, live.lastFailure == nil, server.requests.count == 1
+                else { return }
+                stopFixtureProcess()
+            }
             throw InputError.profileFailure
         case .inspect:
+            if operation == .recoverCheck {
+                return try await inspectInterruptedCheck(root, session: session)
+            }
             // Observe the files before opening SQLite, which can checkpoint the WAL.
             let folder = root.appending(component: "Ordinary.noindex")
             let files = try FileManager.default.contentsOfDirectory(
@@ -73,6 +86,25 @@ enum PolicyRestart {
                 throw InputError.profileFailure
             } catch ReadingError.restricted {}
         }
+    }
+
+    private static func inspectInterruptedCheck(_ root: URL, session: WindowSession) async throws {
+        let grant = try session.permit()
+        let early = LibraryStore(root: root, scope: .ordinary, now: { instant.addingTimeInterval(299) })
+        let report = try await early.recover(permit: grant)
+        let ids = try await early.documentIDs(permit: grant)
+        guard report.orphans == 0, report.stages == 0, report.missing == 0, report.interrupted == 0,
+            ids.count == 1, let id = ids.first
+        else { throw InputError.profileFailure }
+        let item = try await early.item(id, permit: grant)
+        let reading = try await session.openSaved(id, from: early)
+        let due = LibraryStore(root: root, scope: .ordinary, now: { instant.addingTimeInterval(300) })
+        guard !item.isCheckingPublisher, item.lastFailure == .interrupted, item.isPinned,
+            item.reuse == .offline, reading.revision == item.revision, reading.anchor == target,
+            try session.originalBytes(for: reading.revision) == ReferenceManual.pdf(.original),
+            try await early.dueDocuments(permit: grant).isEmpty,
+            try await due.dueDocuments(permit: grant) == [id]
+        else { throw InputError.profileFailure }
     }
 
     private static func containsQuote(_ root: URL, includeBody: Bool) throws -> Bool {

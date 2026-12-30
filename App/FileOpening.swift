@@ -16,7 +16,7 @@ struct DocumentCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Open…") { reader?.choosePDF() }
                 .keyboardShortcut("o")
-                .disabled(reader == nil || reader?.isOpening == true)
+                .disabled(reader?.canPresentFilePanel != true)
             Button("Open URL…") { reader?.enterLink() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(reader?.canEnterLink != true)
@@ -28,7 +28,7 @@ struct DocumentCommands: Commands {
             }
             Button("View Library") { reader?.showLibrary() }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-                .disabled(reader == nil || reader?.isOpening == true || reader?.isRemembering == true)
+                .disabled(reader?.canShowLibrary != true)
             Menu("Open Recent") {
                 if let reader {
                     RecentMenuItems(reader: reader)
@@ -64,9 +64,10 @@ struct DocumentCommands: Commands {
         }
         // The native save group also supplies Close Window in a WindowGroup.
         CommandGroup(after: .saveItem) {
-            Button("Remember This PDF…") { reader?.confirmRemember = true }
+            let remember = reader?.rememberAction
+            Button("Remember This PDF…") { remember?() }
                 .keyboardShortcut("s")
-                .disabled(reader?.canRemember != true)
+                .disabled(remember == nil)
             Button("Forget This PDF…") {
                 if let document = reader?.rememberedDocument { reader?.requestRemoval(document) }
             }
@@ -142,7 +143,10 @@ extension ReaderWindow {
     func choosePDF() { choosePDF(relinking: nil) }
 
     func choosePDF(relinking document: UUID?) {
-        guard let parent = NSApp.keyWindow, parent.attachedSheet == nil, canPresentFilePanel else { return }
+        guard let permit = try? session.permit(), canPresentFilePanel,
+            document == nil || document == relinkTarget, let parent = NSApp.keyWindow,
+            parent.attachedSheet == nil
+        else { return }
         let panel = NSOpenPanel()
         if document != nil {
             panel.message = "Choose the same PDF in its new location to restore your saved position."
@@ -160,12 +164,10 @@ extension ReaderWindow {
                 panel.directoryURL = Bundle.main.resourceURL
             }
         #endif
-        guard let permit = try? session.permit() else { return }
-        panel.beginSheetModal(for: parent) { [weak self] result in
-            guard let self, result == .OK, let url = panel.url,
-                (try? self.session.validate(permit)) != nil
-            else { return }
-            if let document { self.relink(document, to: url) } else { self.openFile(url) }
+        guard (try? session.validate(permit)) != nil else { return }
+        let select = filePanelSelection(relinking: document, authorizedBy: permit)
+        panel.beginSheetModal(for: parent) { result in
+            _ = select(result == .OK ? panel.url : nil)
         }
     }
 }

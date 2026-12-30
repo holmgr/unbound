@@ -7,15 +7,17 @@ struct FileUpdateBar: View {
 
     var body: some View {
         let changes = reader.changes
+        let actions = reader.localUpdateActions
         if changes.notice == .later && !reader.isOpening && reader.problem == nil {
             Divider()
             HStack {
                 Spacer()
-                Button("View Update", action: reader.viewUpdate)
+                Button("View Update") { if reader.canViewUpdate { actions.accept() } }
                     .disabled(!reader.canViewUpdate)
                     .help("View the updated PDF (⇧⌘R)")
                     .accessibilityIdentifier("change.deferred")
             }
+            .id(actions.decisionID)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         } else if changes.showsNotice && !reader.isOpening && reader.problem == nil {
@@ -29,12 +31,13 @@ struct FileUpdateBar: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("change.notice")
                         Spacer(minLength: 0)
-                        later
-                        Button("View Update") { reader.acceptChange() }
+                        later(actions)
+                        Button("View Update") { actions.accept() }
                             .disabled(reader.isRemembering)
                             .help("Switch this window to the updated PDF")
                             .accessibilityIdentifier("change.view")
                     }
+                    .id(actions.decisionID)
                 case .choose(let match):
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 10) {
@@ -42,11 +45,12 @@ struct FileUpdateBar: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("change.explanation")
                             Spacer(minLength: 0)
-                            later
+                            later(actions)
                         }
-                        PassageButtons(match: match) { reader.acceptChange($0) }
+                        PassageButtons(match: match) { actions.accept($0) }
                             .disabled(reader.isRemembering)
                     }
+                    .id(actions.decisionID)
                 case .moved, .removed, .unavailable:
                     HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
@@ -83,8 +87,8 @@ struct FileUpdateBar: View {
         }
     }
 
-    private var later: some View {
-        Button("Later") { reader.changes.later() }
+    private func later(_ actions: ReaderWindow.LocalUpdateActions) -> some View {
+        Button("Later", action: actions.later)
             .help("Keep this version open. Choose View Update in the File menu to switch later.")
             .accessibilityIdentifier("change.later")
     }
@@ -101,11 +105,14 @@ struct FileUpdateBar: View {
 extension PassageMatch {
     var explanation: LocalizedStringKey {
         switch self {
-        case .ambiguous: "This passage appears more than once. Where would you like to continue?"
+        case .ambiguous(let points) where points.count == 1:
+            "Unbound found a possible match. Where would you like to continue?"
+        case .ambiguous:
+            "Unbound found multiple possible matches. Where would you like to continue?"
         case .missing(nil):
-            "Your passage isn’t in the update. You can start at the beginning or keep this version."
+            "Unbound couldn’t match your passage. Start at the beginning or keep reading this version."
         case .missing(.some):
-            "Your passage is missing. Continue at the nearest section or start at the beginning."
+            "Unbound couldn’t match your passage. Try the suggested section or start at the beginning."
         case .exact: "Continue at the matching passage."
         }
     }

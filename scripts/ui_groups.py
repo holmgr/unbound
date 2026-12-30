@@ -9,7 +9,7 @@ AUDITS = {
 
 CLASSES = {
     "reader": {"LocalReadingTests", "FileEventTests", "WelcomeTests"},
-    "library": {"LibraryTests", "BookmarkTests", "RememberedReadingTests", "ForgetFileTests"},
+    "library": {"LibraryTests", "RememberedReadingTests", "ForgetFileTests"},
     "links": {"LinkEntryTests", "LocalUpdateTests"},
 }
 GROUPS = set(CLASSES) | {"accessibility", "all"}

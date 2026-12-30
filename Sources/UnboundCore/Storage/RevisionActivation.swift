@@ -1,4 +1,21 @@
 import Foundation
+import os
+
+/// One writer and its window share a cancellation signal. It has no effect
+/// after the final check, when the window must wait for the commit result.
+struct ActivationCancellation: Sendable {
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    func cancel() { cancelled.withLock { $0 = true } }
+
+    func check(permit: SessionPermit) throws {
+        guard cancelled.withLock({ $0 }) else { return }
+        // Lock revokes the grant before stopping the open. Only a reader
+        // who still has that grant can report a voluntary cancellation.
+        try permit.check()
+        throw CancellationError()
+    }
+}
 
 public enum RevisionResolution: Sendable {
     case automatic, beginning, previousPosition, samePage
@@ -23,6 +40,7 @@ enum RevisionDecision: Sendable {
 }
 
 struct RevisionActivation: Sendable {
+    let cancellation = ActivationCancellation()
     let decision: RevisionDecision
     var choice: RevisionChoice { decision.choice }
     let previous: ReadingRecord?
@@ -111,7 +129,8 @@ extension WindowSession {
         let target: SourcePosition?
         switch mapped {
         case .position(let position): target = position
-        case .needsChoice(let result): return .needsChoice(result)
+        case .needsChoice(let result):
+            return try reviewQuestion(result, during: ticket, for: choice.context)
         }
         var request = OpenPDF(
             data: bytes, document: choice.context.document, revision: choice.id, position: target,
@@ -124,7 +143,8 @@ extension WindowSession {
 }
 
 extension StoredDocument {
-    func target(of choice: RevisionChoice) throws -> StoredRevision {
+    func target(of decision: RevisionDecision) throws -> StoredRevision {
+        let choice = decision.choice
         guard downloadGeneration == choice.downloadGeneration else { throw ReadingError.stale }
         switch choice.action {
         case .viewUpdate:
@@ -132,9 +152,12 @@ extension StoredDocument {
                 throw ReadingError.stale
             }
         case .rollback:
-            guard try rollbackOptions(for: choice.context).contains(choice.id) else {
-                throw ReadingError.stale
+            let options: [UUID]
+            switch decision {
+            case .displayed: options = try rollbackOptions(for: choice.context)
+            case .saved: options = try retainedRollbacks(for: choice.context)
             }
+            guard options.contains(choice.id) else { throw ReadingError.stale }
         }
         return try revision(choice.id)
     }
@@ -149,7 +172,7 @@ extension LibraryStore {
         let document = try CatalogDatabase.transaction(files, .read, permit: context.permit) {
             try $0.document(context.document)
         }
-        let target = try document.target(of: choice)
+        let target = try document.target(of: decision)
         let previous: ReadingRecord?
         switch decision {
         case .displayed(_, let current): previous = current
@@ -170,7 +193,20 @@ extension LibraryStore {
 
     /// The new default, the consenting window and its mapped position advance together.
     /// No other window's restoration entry or publisher pointer moves.
-    func commit(_ change: RevisionActivation, edit: ProgressEdit) throws {
+    func commit(_ change: RevisionActivation, edit: ProgressEdit) async throws {
+        // A lock after COMMIT can deny the writer its result. Other windows
+        // must still withdraw the old default and check their own access.
+        var committed = false
+        let result = Result {
+            try writeActivation(change, edit: edit) { committed = true }
+        }
+        if committed { await changes.changedLink(edit.document, in: self) }
+        try result.get()
+    }
+
+    private func writeActivation(
+        _ change: RevisionActivation, edit: ProgressEdit, didCommit: () -> Void
+    ) throws {
         let context = change.choice.context
         guard context.permit === edit.permit, context.window == edit.window,
             edit.document == context.document, change.choice.id == edit.record.revision
@@ -180,13 +216,15 @@ extension LibraryStore {
         var retired = RetiredDownloads()
         var clean = true
         defer { if !clean { needsCleanup() } }
-        let committed = { [checkpoint, files] in
-            checkpoint(.committedActivation)
-            clean = retired.remove(in: files)
+        func committed() {
+            didCommit()
+            clean = retired.remove(in: files, changes: changes) {
+                checkpoint(.committedActivation)
+            }
         }
         try CatalogDatabase.transaction(files, .write, permit: context.permit, didCommit: committed) { db in
             var document = try db.document(context.document)
-            let target = try document.target(of: change.choice)
+            let target = try document.target(of: change.decision)
             guard document.defaultRevision == change.expectedDefault, target.body?.id == change.body else {
                 throw ReadingError.stale
             }
@@ -216,7 +254,9 @@ extension LibraryStore {
                 document.previousDefaults = previous
             }
             document.defaultRevision = target.id
-            document.deferred?[context.window] = nil
+            // Going back changes the default without deciding when to view
+            // a separate publisher update, including an online-only change.
+            if change.choice.action == .viewUpdate { document.deferred?[context.window] = nil }
             try db.save(document)
             try db.follow(edit)
             if document.revisions.values.count(where: { $0.body != nil }) > 3 {
@@ -224,6 +264,7 @@ extension LibraryStore {
                     in: files, permit: context.permit, limit: nil, only: document.id)
             }
             checkpoint(.willCommitActivation)
+            try change.cancellation.check(permit: context.permit)
         }
     }
 }

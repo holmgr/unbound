@@ -47,8 +47,13 @@ extension WindowSession {
 
     @discardableResult
     public func visit(_ hit: SearchHit) async throws -> ReadingSnapshot {
+        try await visit(hit, ifCurrent: { true })
+    }
+
+    func visit(_ hit: SearchHit, ifCurrent: () -> Bool) async throws -> ReadingSnapshot {
         try requireOpening(hit.opening)
-        return try await showPage(hit.position.page, at: hit.position)
+        return try await showPage(
+            hit.position.page, at: hit.position, originalSelection: nil, ifCurrent: ifCurrent)
     }
 }
 

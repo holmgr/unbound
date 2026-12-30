@@ -29,6 +29,7 @@ struct LinkUpdateBar: View {
         } else if let choice = review.update, !reader.isOpening, reader.problem == nil,
             !choice.isDeferred || review.match != nil || review.problem != nil
         {
+            let actions = reader.linkUpdateActions(for: choice)
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
@@ -53,10 +54,10 @@ struct LinkUpdateBar: View {
                     }
                     Spacer(minLength: 0)
                     if choice.isDeferred {
-                        Button("Keep Reading") { review.keepReading(choice) }
+                        Button("Keep Reading", action: actions.keepReading)
                             .accessibilityIdentifier("link.update.keep")
                     } else if review.problem != .unavailable {
-                        Button("Later") { review.later(choice) }
+                        Button("Later", action: actions.later)
                             .help("Keep this version. Choose View Update in the File menu to switch later.")
                             .accessibilityIdentifier("link.update.later")
                     }
@@ -66,9 +67,11 @@ struct LinkUpdateBar: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if let match = review.match {
-                    PassageButtons(match: match) { reader.acceptUpdate(choice, resolution: $0) }
+                    PassageButtons(match: match) { actions.accept($0) }
                 }
             }
+            // A retained accessibility button must not inherit the next answer.
+            .id(actions.decisionID)
             .disabled(!reader.canViewUpdate)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
@@ -83,7 +86,9 @@ struct ViewLinkUpdate: View {
 
     var body: some View {
         let online = choice.reuse == .connectionRequired
-        Button(online ? "Verify & View" : "View Update") { reader.acceptUpdate(choice) }
+        let actions = reader.linkUpdateActions(for: choice)
+        Button(online ? "Verify & View" : "View Update") { actions.accept() }
+            .id(actions.decisionID)
             .disabled(!reader.canViewUpdate)
             .help(
                 online

@@ -8,14 +8,39 @@ struct SavedLinkPanel: View {
     let notice: SavedChangeNotice
 
     private var requiresConnection: Bool { update.reuse == .connectionRequired }
+    private var offlineCopy: SavedUpdate? {
+        if update.isPreviousVersion { return update }
+        if case .choose = notice { return nil }
+        return update.previousVersion
+    }
 
     var body: some View {
+        Group {
+            // Either copy can lose offline access while the write still needs its review ticket.
+            if reader.isPostponing {
+                ProgressView {
+                    Text("Saving your choice for this window…")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("saved.savingLater")
+            } else {
+                review
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 384)
+        .padding(24)
+        .scrollablePrompt()
+    }
+
+    private var review: some View {
         VStack(spacing: 0) {
-            Image(systemName: requiresConnection ? "network" : "doc.on.doc")
+            Image(systemName: symbol)
                 .font(.system(size: 36, weight: .light))
                 .accessibilityHidden(true)
                 .padding(.bottom, 16)
-            Text(title)
+            Text(reader.savedLaterFailed ? "Couldn’t save Later" : title)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(update.isDeferred ? "saved.deferred" : "saved.title")
@@ -29,15 +54,14 @@ struct SavedLinkPanel: View {
                     .accessibilityValue(Text(verbatim: host))
                     .accessibilityIdentifier("saved.publisher")
             }
-            if update.isPreviousVersion {
-                Text(
-                    "Offline copy · Verified \(update.verifiedAt.formatted(date: .abbreviated, time: .standard))"
-                )
-                .font(.callout)
-                .padding(.top, 4)
-                .accessibilityIdentifier("saved.verified")
+            if !reader.savedLaterFailed {
+                if let offlineCopy {
+                    offlineStatus(offlineCopy)
+                } else if case .offlineUntil = update.reuse {
+                    offlineStatus(update)
+                }
             }
-            if update.isPreviousVersion, case .publisher(let failure) = reader.problem,
+            if offlineCopy != nil, case .publisher(let failure) = reader.problem,
                 failure != .restricted && failure != .changed
             {
                 Text(failure.message)
@@ -45,19 +69,31 @@ struct SavedLinkPanel: View {
                     .padding(.top, 10)
                     .accessibilityIdentifier("saved.publisherFailure")
             }
-            Text(explanation)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
-                .accessibilityIdentifier(
-                    reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
             if reader.savedLaterFailed {
-                Text("Couldn’t save Later. Check your storage, then try again.")
+                Text("Check your storage, then try saving your choice again.")
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .accessibilityIdentifier("saved.retryReason")
             } else {
-                choices.padding(.top, 22)
+                Text(explanation)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                    .accessibilityIdentifier(
+                        reader.savedPageUnavailable ? "saved.missingPage" : "saved.explanation")
+                VStack(spacing: 8) {
+                    choices
+                    if let offlineCopy, offlineCopy.hasPreviousPosition {
+                        Button("Return to Last Position in Previous Version") {
+                            reader.acceptSavedUpdate(offlineCopy, resolution: .previousPosition)
+                        }
+                        .accessibilityHint(
+                            "Resume where you left this version in this window. Use it for future opens."
+                        )
+                        .accessibilityIdentifier("saved.resume")
+                    }
+                }
+                .padding(.top, 16)
             }
             if !update.isDeferred && !update.isPreviousVersion && !reader.savedLaterFailed {
                 Text("Later saves your choice for this window. Cancel leaves it undecided.")
@@ -82,11 +118,21 @@ struct SavedLinkPanel: View {
             }
             .padding(.top, 12)
         }
-        .disabled(reader.isPostponing)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 384)
-        .padding(24)
-        .scrollablePrompt()
+    }
+
+    private func offlineStatus(_ copy: SavedUpdate) -> some View {
+        offlineDescription(copy)
+            .font(.callout)
+            .padding(.top, 4)
+            .accessibilityIdentifier("saved.verified")
+    }
+
+    private func offlineDescription(_ copy: SavedUpdate) -> Text {
+        if case .offlineUntil(let date) = copy.reuse {
+            return Text("Offline until \(date.formatted(date: .abbreviated, time: .standard))")
+        }
+        let verified = copy.verifiedAt.formatted(date: .abbreviated, time: .standard)
+        return Text("Offline copy · Verified \(verified)")
     }
 
     @ViewBuilder private var choices: some View {
@@ -98,13 +144,17 @@ struct SavedLinkPanel: View {
                 }
                 PassageButtons(match: match) { reader.acceptSavedUpdate(update, resolution: $0) }
             }
-        } else if update.isPreviousVersion {
+        } else if let offlineCopy {
             HStack(spacing: 12) {
-                Button("Open Previous Version") { reader.acceptSavedUpdate(update) }
+                Button("Open Previous Version") { reader.acceptSavedUpdate(offlineCopy) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Use this version offline and for future opens.")
                     .accessibilityIdentifier("saved.previous")
-                if let online = reader.savedOnline {
+                if !update.isPreviousVersion {
+                    Button("Verify and View Update") { reader.acceptSavedUpdate(update) }
+                        .accessibilityHint("Contact the publisher to verify the update before opening it.")
+                        .accessibilityIdentifier("saved.viewUpdate")
+                } else if let online = reader.savedOnline {
                     Button("Open Online") { reader.acceptOnline(online) }
                         .accessibilityHint("Fetch a new copy without saving your place.")
                         .accessibilityIdentifier("open.online")
@@ -124,6 +174,11 @@ struct SavedLinkPanel: View {
         }
     }
 
+    private var symbol: String {
+        if reader.savedLaterFailed { return "exclamationmark.triangle" }
+        return requiresConnection ? "network" : "doc.on.doc"
+    }
+
     private var title: LocalizedStringKey {
         switch notice {
         case .available where update.isPreviousVersion: "Read a previous version?"
@@ -136,6 +191,9 @@ struct SavedLinkPanel: View {
 
     private var explanation: LocalizedStringKey {
         switch notice {
+        case .available where update.previousVersion != nil, .superseded where update.previousVersion != nil:
+            return
+                "Open the previous version offline or connect to verify the update. New windows will use the version you open."
         case .available where update.isPreviousVersion:
             if reader.savedOnline != nil {
                 return
@@ -157,6 +215,10 @@ struct SavedLinkPanel: View {
             }
             return
                 "Your place was saved without the passage text. The same page may show a different passage in this version."
+        case .choose(.missing(nil)):
+            return requiresConnection
+                ? "Unbound couldn’t match your saved passage. Reconnect to start at the beginning or cancel to keep your place."
+                : "Unbound couldn’t match your saved passage. Start at the beginning or cancel to keep your place."
         case .choose(let match): return match.explanation
         case .superseded:
             return requiresConnection

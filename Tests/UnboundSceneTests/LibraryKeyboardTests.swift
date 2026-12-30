@@ -272,12 +272,12 @@ extension FieldEditorTests {
             try await scene.waitForSelectedRow(12)
             #expect(library.selected(in: library.results) == files[12])
         }
-        try await writer.session.forgetLocal(files[12], in: store)
+        try await writer.session.confirmRemoval(writer.session.reviewLocalRemoval(files[12], in: store))
         try await scene.settle { library.results.count == 13 }
         try await scene.waitForSelectedRow(12)
         #expect(library.selected(in: library.results) == files[13])
         for file in files.reversed() where file != files[12] {
-            try await writer.session.forgetLocal(file, in: store)
+            try await writer.session.confirmRemoval(writer.session.reviewLocalRemoval(file, in: store))
         }
         try await scene.settle { scene.element("library.empty") != nil }
         let search = try #require(scene.child(NSSearchField.self))

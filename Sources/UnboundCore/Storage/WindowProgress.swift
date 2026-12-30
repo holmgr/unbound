@@ -2,7 +2,12 @@ import Foundation
 import Observation
 
 /// A window cannot replace a revision while its progress still needs a retry.
-package struct UnsavedProgress: Error {}
+package struct UnsavedProgress: Error {
+    // Retry a position write without replaying a committed file selection.
+    package let renewedAccess: UUID?
+
+    init(renewedAccess: UUID? = nil) { self.renewedAccess = renewedAccess }
+}
 
 /// One queue per displayed opening. Capture the input order and anchor before
 /// handing work to storage. A passive update can never displace a pending jump.
@@ -16,27 +21,67 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var store: LibraryStore?
     @ObservationIgnored private var warning: CatalogDatabase.SealedWarning?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var registration: (id: UUID, document: UUID, receipt: RegistrationReceipt)?
     @ObservationIgnored private var focused: ProgressEdit?
-    @ObservationIgnored private var preferences: ProgressEdit?
+    @ObservationIgnored private var preferredOrder: InputOrder?
+    @ObservationIgnored private var preferences: [SourcePosition: PassagePreference] = [:]
     @ObservationIgnored private var passive: ProgressEdit?
     @ObservationIgnored private var rejected: ProgressEdit?
     @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored package var refreshRelinkedFile: (@MainActor () async -> Void)?
 
     public init(session: WindowSession) { self.session = session }
 
-    /// Called only following an acknowledged registration or stored open.
-    package func begin(in store: LibraryStore) throws {
+    // Collect edits from consent onward without acknowledging a document
+    // or starting a save before the registration transaction commits.
+    var trackingDocument: UUID? { document ?? registration?.document }
+    private var hasQueuedEdits: Bool {
+        focused != nil || passive != nil
+    }
+
+    func stage(_ request: LocalRegistration) throws {
+        try session.validate(request.edit.permit)
+        try session.requireOpening(request.opening)
+        let reading = try bind(to: request.store)
+        preferredOrder = request.edit.record.order
+        registration = (request.edit.id, reading.document, request.receipt)
+    }
+
+    func registered(_ edit: ProgressEdit) {
+        guard registration?.id == edit.id else { return }
+        registration = nil
+        document = edit.document
+        if hasQueuedEdits {
+            start()
+        } else {
+            status = .saved
+        }
+    }
+
+    func discardRegistration(_ request: LocalRegistration) -> Bool {
+        guard registration?.id == request.edit.id else { return false }
+        clearReading()
+        return true
+    }
+
+    private func bind(to store: LibraryStore) throws -> ReadingSnapshot {
         let reading = try session.perform(.inspect)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         let grant = try session.permit()
         try grant.require(store.scope)
-        guard document == nil else { throw ReadingError.stale }
+        guard trackingDocument == nil else { throw ReadingError.stale }
         let warning =
             store.scope == .protected
             ? try store.identity.warning(for: reading.document, permit: grant) : nil
         try session.bind(self, to: reading.revision)
         self.warning = warning
         self.store = store
+        return reading
+    }
+
+    /// Called only following an acknowledged registration or stored open.
+    package func begin(in store: LibraryStore) throws {
+        let reading = try bind(to: store)
         document = reading.document
         if reading.origin == .linked {
             // A user can close this scene without navigating. Save its initial
@@ -49,28 +94,53 @@ public final class WindowProgress: ReadingSurface {
     }
 
     public func note(_ intent: ProgressIntent) {
-        guard let document else { return }
-        guard let edit = try? session.captureProgress(intent), edit.document == document else {
+        note(intent, order: nil)
+    }
+
+    func note(_ intent: ProgressIntent, order: InputOrder?) {
+        guard let document = trackingDocument, !session.isForgettingLocal else { return }
+        // Checking the grant during capture can synchronously lock the
+        // window and clear this queue. Never fail or revive its successor.
+        let reading = generation
+        let edit = try? session.captureProgress(intent, order: order)
+        guard reading == generation else { return }
+        guard let edit, edit.document == document else {
             status = .failed
             return
         }
-        switch intent {
+        enqueue(edit)
+        if registration == nil, status != .failed { start() }
+    }
+
+    // Keep one navigation and the final window snapshot. Coalesce explicit
+    // preferences by position until the writer can match the shared passage.
+    private func enqueue(_ edit: ProgressEdit) {
+        let position = edit.record.passage.position
+        switch edit.intent {
         case .focusedNavigation:
+            if !edit.record.order.follows(preferredOrder, by: \.focusedOrder) {
+                passive = edit
+                return
+            }
+            preferredOrder = edit.record.order
+            let submitted = edit.preferenceOrder ?? edit.record.order
+            preferences = preferences.filter { $0.value.order.follows(submitted, by: \.windowOrder) }
             focused = edit
-            preferences = nil
             passive = nil
         case .focusedPreferences:
-            preferences = edit
-            passive = nil
+            let choice = PassagePreference(edit)
+            if choice.order.follows(preferences[position]?.order, by: \.windowOrder) {
+                preferences[position] = choice
+            }
+            passive = edit
         case .restoreWindow:
             passive = edit
         }
-        if status != .failed { start() }
     }
 
     public func retry() {
-        guard status == .failed else { return }
-        if rejected != nil || focused != nil || preferences != nil || passive != nil { start() }
+        guard status == .failed, registration == nil else { return }
+        if rejected != nil || hasQueuedEdits { start() }
     }
 
     public func flush() async -> Status {
@@ -91,6 +161,10 @@ public final class WindowProgress: ReadingSurface {
                         guard self?.generation == reading else { return }
                         self?.clearReading()
                         return
+                    }
+                    if self?.generation == reading, let refresh = self?.refreshRelinkedFile {
+                        self?.refreshRelinkedFile = nil
+                        await refresh()
                     }
                     if edit.intent == .focusedNavigation {
                         store.changes.moved(in: edit.document, store: store)
@@ -113,29 +187,37 @@ public final class WindowProgress: ReadingSurface {
             rejected = nil
             return edit
         }
-        if let edit = focused {
+        guard var edit = focused ?? passive else { return nil }
+        if focused != nil {
             focused = nil
-            return edit
+        } else {
+            passive = nil
         }
-        if let edit = preferences {
-            preferences = nil
-            return edit
-        }
-        defer { passive = nil }
-        return passive
+        edit.coalesced = preferences
+        preferences.removeAll()
+        return edit
     }
 
     public func clearReading() {
-        if let warning, let store, session.isLocked, status == .saving || status == .failed {
-            store.changes.warnings.enqueue(warning, in: store)
+        // A post-commit grant check may report expiry before the idle
+        // alarm has locked the window. Keep the sealed warning either way.
+        if let warning, let store, !session.canPresentMetadata {
+            if let registration, hasQueuedEdits {
+                registration.receipt.interrupt(warning, in: store)
+            } else if status == .saving || status == .failed {
+                store.changes.warnings.enqueue(warning, in: store)
+            }
         }
+        registration = nil
         warning = nil
         generation = UUID()
         worker?.cancel()
         worker = nil
+        refreshRelinkedFile = nil
         rejected = nil
         focused = nil
-        preferences = nil
+        preferredOrder = nil
+        preferences.removeAll()
         passive = nil
         store = nil
         document = nil

@@ -1,10 +1,278 @@
 import AppKit
 import PDFKit
 import Testing
-import UnboundCore
 
+@testable import UnboundCore
 @testable import UnboundFixtures
 @testable import UnboundRendering
+
+@Test(arguments: [false, true], [false, true]) @MainActor
+func overlappingOriginalPageAndSelectionKeepTheMostPreciseMappedPosition(
+    turnFirst: Bool, omittedHeader: Bool
+) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    let page = SourcePosition(page: 3, offset: 0)
+    try #require(notebook.position.page == page.page && notebook.position.offset > 0)
+    let choice = omittedHeader ? page : notebook.position
+    func turn() {
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Unexpected page failure") }
+    }
+    var accepted: [SourcePosition] = []
+    func select() throws {
+        try display.selectInOriginal(choice, from: diagram) { accepted.append($0.position) }
+    }
+
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    if turnFirst { turn() } else { try select() }
+    // Let the first task reach the closed extraction queue before the other notification.
+    try await Task {
+        if turnFirst { try select() } else { turn() }
+    }.value
+    try #require(display.hasPendingOriginalPosition && display.reading?.anchor == diagram.position)
+    gate.release()
+    try await display.setMode(.reader)
+    #expect(accepted == (omittedHeader ? [] : [notebook.position]))
+    #expect(try owner.perform(.read).anchor == choice)
+    #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
+    #expect(!display.hasPendingOriginalPosition)
+}
+
+@Test @MainActor
+func aLaterCenterSupersedesThePageBehindARejectedOriginalSelection() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    try await display.presentCurrent()
+    let first = try #require(display.focus)
+    let diagram = SourcePosition(page: 2, offset: 0)
+    let notebook = SourcePosition(page: 3, offset: 0)
+    display.observeOriginalPage(diagram, from: first) { Issue.record("Unexpected page failure") }
+    try display.selectInOriginal(notebook, from: first) { _ in
+        Issue.record("The omitted header became a selection.")
+    }
+
+    // Let the header mapping fail and hold its fallback extraction. The user
+    // now centers the notebook itself, replacing the earlier diagram turn.
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    await withCheckedContinuation { ready in
+        DispatchQueue.main.async {
+            SourcePDF.workQueue.async {
+                gate.close()
+                DispatchQueue.main.async { ready.resume() }
+            }
+        }
+    }
+    try #require(display.hasPendingOriginalPosition && display.reading?.anchor == first.position)
+    display.observeOriginalPage(notebook, from: first) { Issue.record("Unexpected page failure") }
+    gate.release()
+    try await display.setMode(.reader)
+    #expect(try owner.perform(.read).anchor == notebook)
+    #expect(display.reading?.anchor == notebook && display.focus?.selectionLength == 0)
+}
+
+@Test(arguments: ["painted scale", "At the harbor wall", "station log"]) @MainActor
+func selectingInOriginalSupersedesAWarningReturnDuringExtraction(phrase: String) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let choice = try #require(try await owner.find(phrase)).position
+    try #require(match.position.page != choice.page)
+
+    // The selection can run on the main actor only after setMode suspends.
+    let gate = ExtractionGate()
+    var selected: ReadingFocus?
+    gate.close()
+    let selection = Task {
+        defer { gate.release() }
+        try display.selectInOriginal(choice, from: diagram) { selected = $0 }
+        if choice.page == diagram.position.page { #expect(selected?.position == choice) }
+    }
+    do {
+        try await display.setMode(.reader)
+        Issue.record("The superseded warning return completed.")
+    } catch ReadingError.stale {}
+    try await selection.value
+    // A queued observation must wait for the other page's mapping, then
+    // reject the old focus without scrolling back to the diagram.
+    await #expect(throws: ReadingError.stale) { try await display.follow(diagram.position, from: diagram) }
+    let current = try owner.perform(.read)
+    #expect(current.anchor == choice && current.mode == .original)
+    #expect(display.reading?.anchor == choice && display.focus?.id == selected?.id)
+    #expect(selected?.position == choice && selected?.selectionLength == 0)
+    try await display.setMode(.reader)
+    #expect(display.reading?.anchor == choice && display.focus?.selectionLength == 0)
+}
+
+@Test(arguments: [false, true]) @MainActor
+func aLatePageChangeDuringAWarningReturnKeepsTheNewPage(mappingSelection: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    let match = try #require(try await owner.find("the two readings"))
+    try await display.visit(match)
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    let page = SourcePosition(page: 0, offset: 0)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    if mappingSelection {
+        try display.selectInOriginal(notebook.position, from: diagram) { _ in
+            Issue.record("The superseded selection was applied.")
+        }
+    }
+    // Let the page notification arrive only once the mode switch suspends.
+    let turn = Task {
+        defer { gate.release() }
+        display.observeOriginalPage(page, from: diagram) { Issue.record("Unexpected page failure") }
+    }
+    do {
+        try await display.setMode(.reader)
+    } catch ReadingError.stale {
+        Issue.record("The page change prevented the return to Reader.")
+        return
+    }
+    await turn.value
+    let current = try owner.perform(.read)
+    #expect(current.mode == .reader && current.anchor == page)
+    #expect(display.reading?.anchor == page && display.focus?.selectionLength == 0)
+}
+
+@Test @MainActor
+func anOriginalSelectionDoesNotConsumeADelayedCenterChange() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let opened = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    let diagram = try await owner.showPage(2)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    try reader.display(opened.revision, at: diagram.anchor, scheme: .light)
+    try #require(reader.pageIndex == 2)
+    let page = try #require(reader.pdf.document?.page(at: 3))
+    let header = (try #require(page.string) as NSString).range(of: "THE HARBOR SERIES")
+    try #require(header.location == 0)
+    // The center has moved, but the page callback is delivered only after selection.
+    reader.pdf.go(to: page)
+    try #require(reader.pageIndex == 3)
+    var centers: [SourcePosition] = []
+    var selections: [SourcePosition] = []
+    reader.onPosition = { centers.append($0) }
+    reader.onSelection = { selections.append($0) }
+    reader.pdf.currentSelection = page.selection(for: header)
+    NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    let start = SourcePosition(page: 3, offset: 0)
+    #expect(centers == [start])
+    #expect(selections == [start])
+}
+
+@Test @MainActor
+func originalReportsNewMappedSelectionsButIgnoresProgrammaticAlignmentAndRedraw() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    let request = OpenPDF(data: ReferenceManual.pdf(.original), mode: .original)
+    try await owner.open(request)
+    let match = try #require(try await owner.find("the two readings"))
+    let current = try await owner.visit(match)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    let window = NSWindow(
+        contentRect: reader.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    var positions: [SourcePosition] = []
+    reader.onPosition = { positions.append($0) }
+    reader.onSelection = { positions.append($0) }
+    for scheme in [Scheme.light, .dark] {
+        try reader.display(
+            current.revision, at: match.position, scheme: scheme, selecting: match.utf16Count)
+        reader.layoutSubtreeIfNeeded()
+        reader.displayIfNeeded()
+        #expect(reader.pdf.currentSelection?.string == "the two readings")
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+        #expect(positions.isEmpty)
+    }
+    let page = try #require(reader.pdf.document?.page(at: match.position.page))
+    reader.pdf.clearSelection()
+    // The repeated running header isn't present in the Reader flow.
+    reader.pdf.currentSelection = page.selection(for: NSRange(location: 0, length: 3))
+    reader.pdf.clearSelection()
+    let destination = try #require(try await owner.find("upward arrow"))
+    let range = NSRange(location: destination.position.offset, length: destination.utf16Count)
+    reader.isHidden = true
+    reader.pdf.currentSelection = page.selection(for: range)
+    reader.pdf.clearSelection()
+    reader.isHidden = false
+    #expect(positions.isEmpty)
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(reader.pdf.currentSelection?.string == "upward arrow")
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    #expect(positions == [destination.position])
+    reader.pdf.clearSelection()
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(positions == [destination.position, destination.position])
+    reader.pdf.currentSelection = page.selection(for: NSRange(location: 0, length: 3))
+    reader.pdf.currentSelection = page.selection(for: range)
+    #expect(positions == [destination.position, destination.position, destination.position])
+}
+
+@Test @MainActor
+func originalNeverPublishesTextPositionsForACopyRestrictedPage() async throws {
+    _ = NSApplication.shared
+    let source = try #require(PDFDocument(data: ReferenceManual.pdf(.original)))
+    let limited = try #require(
+        source.dataRepresentation(options: [
+            PDFDocumentWriteOption.ownerPasswordOption: UUID().uuidString,
+            PDFDocumentWriteOption.userPasswordOption: "",
+            PDFDocumentWriteOption.accessPermissionsOption: NSNumber(value: 0),
+        ]))
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let current = try await owner.open(OpenPDF(data: limited))
+    try #require(!current.summary.allowsCopy && current.mode == .original)
+    let reader = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: owner)
+    var positions: [SourcePosition] = []
+    reader.onPosition = { positions.append($0) }
+    reader.onSelection = { positions.append($0) }
+    try reader.display(current.revision, at: current.anchor, scheme: .dark)
+    #expect(throws: ReadingError.invalidPosition) {
+        try reader.display(current.revision, at: current.anchor, scheme: .dark, selecting: 1)
+    }
+    NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: reader.pdf)
+    #expect(positions.isEmpty && reader.pdf.currentSelection == nil)
+}
 
 @Test @MainActor
 func originalUsesTheAuthorizedSnapshotAndDropsItsDocumentAndSelection() async throws {

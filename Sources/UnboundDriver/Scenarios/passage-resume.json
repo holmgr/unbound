@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "steps": [
+    {"command":"recoverPassage","expect":{"atPassage":true,"mode":"reader"}},
+    {"command":"prepareReader","expect":{"atPassage":true}},
+    {"command":"linkManual","expect":{"edition":"original","atPassage":false}},
+    {"command":"findPassage","expect":{"atPassage":true}},
+    {"command":"larger","expect":{"pointSize":21}},
+    {"command":"original"},
+    {"command":"saveProgress"},
+    {"command":"checkUpdate","expect":{"edition":"original","update":"available","atPassage":true}},
+    {"command":"later","expect":{"update":"deferred"}},
+    {"command":"visitChapter","expect":{"atPassage":false}},
+    {"command":"reopenLink","expect":{"edition":"original","update":"deferred","atPassage":true,"mode":"original","pointSize":21,"offlineReady":true}},
+    {"command":"reader"},
+    {"command":"viewUpdate","expect":{"edition":"inserted","atPassage":true}},
+    {"command":"visitChapter","expect":{"atPassage":false}},
+    {"command":"reopenLink","expect":{"edition":"inserted","update":"none","atPassage":true,"mode":"reader","pointSize":21,"offlineReady":true}},
+    {"command":"rollback","expect":{"edition":"original","atPassage":true}},
+    {"command":"visitChapter","expect":{"atPassage":false}},
+    {"command":"reopenLink","expect":{"edition":"original","update":"available","atPassage":true,"mode":"reader","pointSize":21,"offlineReady":true}},
+    {"wait":"ready","timeoutMS":1}
+  ]
+}

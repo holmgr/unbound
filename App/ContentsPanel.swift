@@ -24,7 +24,7 @@ struct NavigationCommands: Commands {
 
     var body: some Commands {
         let current = reader?.display.reading
-        let page = current?.anchor.page ?? 0
+        let pages = PageNavigation(display: reader?.display, jump: jump)
         let unavailable = jump == nil || current == nil || reader?.pages.isPresented == true
         CommandGroup(before: .toolbar) {
             Button("Show Reader") { jump?(.mode(.reader)) }
@@ -36,23 +36,16 @@ struct NavigationCommands: Commands {
             Divider()
         }
         CommandMenu("Go") {
-            Button("Previous Page") { jump?(.page(page - 1)) }
+            Button("Previous Page") { pages.turn(.previous) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-                .disabled(unavailable || page == 0)
-            Button("Next Page") { jump?(.page(page + 1)) }
+                .disabled(unavailable || pages.destination(.previous) == nil)
+            Button("Next Page") { pages.turn(.next) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                .disabled(unavailable || page + 1 >= (current?.summary.pageCount ?? 0))
+                .disabled(unavailable || pages.destination(.next) == nil)
             Divider()
             Button("Go to Page…") { _ = try? reader?.pages.show() }
                 .keyboardShortcut("l")
                 .disabled(unavailable)
-            Divider()
-            Button("Add Bookmark") { reader?.addBookmark() }
-                .keyboardShortcut("d")
-                .disabled(reader?.canAddBookmark != true)
-            Button("Show Bookmarks") { reader?.showBookmarks() }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(reader?.canShowBookmarks != true)
         }
     }
 }

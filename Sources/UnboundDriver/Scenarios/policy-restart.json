@@ -1,6 +1,7 @@
 {
   "version": 1,
   "steps": [
+    {"command": "recoverCheck", "expect": {"offlineReady": false}},
     {"command": "recoverJournal", "expect": {"offlineReady": false}},
     {"command": "recoverWithdrawal", "expect": {"offlineReady": false}},
     {"command": "recoverPurge", "expect": {"offlineReady": false}}

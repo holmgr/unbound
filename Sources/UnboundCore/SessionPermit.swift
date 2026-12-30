@@ -31,11 +31,37 @@ public final class SessionPermit: Sendable {
     }
 
     public func check() throws(ReadingError) {
+        _ = try checkedDeadline()
+    }
+
+    func checkedDeadline() throws(ReadingError) -> WindowDeadline.Check? {
+        // The window can lock while a worker reads the deadline. Check
+        // the grant afterwards, as storageKey does, without nesting locks.
+        let current = deadline?.check
+        guard current?.expired(at: .now) != true else { throw .stale }
+        try checkRevocation()
+        return current
+    }
+
+    /// Recheck for a lock after a full authorization check, without
+    /// consulting a potentially blocking clock again.
+    func checkRevocation() throws(ReadingError) {
         let revoked = state.withLock { state in
             if case .revoked = state.state { return true }
             return false
         }
-        if revoked || deadline?.expired == true { throw .stale }
+        if revoked { throw .stale }
+    }
+
+    /// Finish any clock lookup before the final publisher sample. Check
+    /// the live deadline directly afterwards, even with a delayed UI timer.
+    func permitsReuse(_ eligible: () -> Bool) throws(ReadingError) -> Bool {
+        let before = eligible()
+        let current = try checkedDeadline()
+        guard before, eligible() else { return false }
+        guard current?.expired(at: .now) != true else { throw .stale }
+        try checkRevocation()
+        return true
     }
 
     /// Only install immediate cancellation signals. Cleanup runs on the worker that owns the task.

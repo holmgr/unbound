@@ -1,8 +1,10 @@
 import AppKit
+import PDFKit
 import Testing
-import UnboundCore
-import UnboundFixtures
 import UnboundRendering
+
+@testable import UnboundCore
+@testable import UnboundFixtures
 
 @MainActor private func press(_ id: String, in scene: OrdinaryScene) throws {
     let button = try #require(scene.element(id))
@@ -52,6 +54,17 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
         try await scene.settle { scene.element("change.match.1") != nil }
         #expect(scene.reader.display.reading?.revision == first)
         try scene.snapshot("matches")
+        try await scene.reader.display.go(to: 0)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 0 }
+        #expect(scene.element("change.match.0") == nil && scene.element("change.match.1") == nil)
+        #expect(scene.element("change.beginning") == nil && scene.element("change.explanation") == nil)
+        try scene.checkVisibleButtons(["change.view", "change.later"])
+        #expect(scene.reader.display.reading?.revision == first && scene.reader.problem == nil)
+        try scene.snapshot("update-after-navigation")
+        try await scene.reader.display.go(to: 1)
+        try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 1 }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.match.1") != nil }
         try press("change.match.1", in: scene)
         try await scene.settle {
             scene.reader.display.reading?.anchor.page == 2 && scene.reader.changes.isMonitoring
@@ -60,6 +73,51 @@ func ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearance
         #expect(scene.reader.changes.notice == .none)
         #expect(!scene.reader.isOpening && scene.reader.problem == nil)
         #expect(scene.reader.display.progress.status == .inactive)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    defer { try? FileManager.default.removeItem(at: file) }
+    for dark in [false, true] {
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
+        defer { scene.close() }
+        let reader = scene.reader
+        try ReferenceManual.pdf(.original).write(to: file)
+        await reader.openFile(file).value
+        try await reader.display.go(to: 1, mode: .original)
+        try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == 1 }
+        let pdf = try #require(scene.child(PDFView.self))
+        let first = try #require(pdf.document?.page(at: 0))
+        let second = try #require(pdf.document?.page(at: 1))
+        try ReferenceManual.pdf(.duplicated).write(to: file, options: .atomic)
+        await reader.changes.check()?.value
+        try await scene.settle { scene.element("change.view") != nil }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.match.1") != nil }
+        try scene.snapshot("original-matches")
+
+        do {
+            SourcePDF.workQueue.suspend()
+            defer { SourcePDF.workQueue.resume() }
+            pdf.go(to: first)
+            try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
+            #expect(reader.display.reading?.anchor.page == 1 && reader.display.hasPendingOriginalPosition)
+            #expect(scene.element("change.match.1") == nil && scene.element("change.beginning") == nil)
+            try scene.snapshot("original-update-pending")
+            pdf.go(to: second)
+            try await scene.settle { scene.element("change.match.1") != nil }
+            #expect(!reader.display.hasPendingOriginalPosition && reader.problem == nil)
+            pdf.go(to: first)
+            try await scene.settle { scene.element("change.view") != nil && reader.display.visiblePage == 0 }
+            try press("change.view", in: scene)
+            try await scene.settle { reader.isOpening }
+        }
+        try await scene.settle { scene.element("change.beginning") != nil }
+        #expect(reader.display.reading?.anchor.page == 0 && reader.problem == nil)
+        #expect(reader.changes.notice == .choose(.missing(section: nil)))
+        try scene.snapshot("original-update-reviewed")
     }
 }
 
@@ -125,4 +183,70 @@ func ordinarySceneUpdateOffersTheBeginningWhenThePassageIsGone() async throws {
         }
         #expect(scene.reader.display.reading?.revision != first)
     }
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func ordinarySceneUpdateAsksBeforeUsingAnUnconfirmedPassage(dark: Bool) async throws {
+    func page(_ instruction: String) -> ProofPage {
+        var page = ProofPage()
+        page.line("North quay", y: 680, size: 24, face: .heading)
+        page.line("Record the water level at noon.", y: 560)
+        page.line(instruction, y: 500)
+        return page
+    }
+
+    let intended = page("Close the cover.")
+    let conflict = page("Secure the line.")
+    let file = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString + ".pdf")
+    try SyntheticPDF.render([intended]).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let scene = OrdinaryScene(dark: dark, width: 480, height: 420)
+    defer { scene.close() }
+    let reader = scene.reader
+    await reader.openFile(file).value
+    let hit = try #require(try await reader.session.find("Record the water level at noon."))
+    try await reader.display.visit(hit)
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart == hit.position }
+    let original = try #require(reader.display.reading)
+
+    func review(_ pages: [ProofPage]) async throws -> String {
+        try SyntheticPDF.render(pages).write(to: file, options: .atomic)
+        await reader.changes.check()?.value
+        try await scene.settle { scene.element("change.view") != nil }
+        try press("change.view", in: scene)
+        try await scene.settle { scene.element("change.beginning") != nil }
+        #expect(reader.display.reading?.revision == original.revision)
+        #expect(reader.display.reading?.anchor == hit.position)
+        #expect(scene.child(NativeReader.self)?.selectionStart == hit.position)
+        return try #require(scene.documentValue("change.explanation"))
+    }
+
+    // The intended passage still exists, beyond the 64 conflicting copies the search examined.
+    let rejected = Array(repeating: conflict, count: 63)
+    let unconfirmed = try await review(rejected + [conflict, intended])
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(unconfirmed.contains("couldn’t match") && unconfirmed.contains("keep reading"))
+    #expect(scene.element("change.match.0") == nil && scene.element("change.section") == nil)
+    try scene.snapshot("update-search-limit")
+    try press("change.later", in: scene)
+    try await scene.settle { reader.changes.notice == .later }
+
+    // A heading alone can offer a section, without establishing proximity to the passage.
+    let section = try await review([conflict])
+    #expect(section.contains("couldn’t match") && section.contains("suggested section"))
+    try scene.checkVisibleButtons(["change.section", "change.beginning", "change.later"])
+    try scene.snapshot("update-section")
+    try press("change.later", in: scene)
+    try await scene.settle { reader.changes.notice == .later }
+
+    // Even a full match at the limit is only a choice. The second lies outside the search.
+    let possible = try await review(rejected + [intended, intended])
+    let candidate = SourcePosition(page: 63, offset: hit.position.offset)
+    #expect(reader.changes.notice == .choose(.ambiguous([candidate])))
+    #expect(possible.contains("a possible match"))
+    #expect(scene.element("change.match.1") == nil)
+    try scene.snapshot("update-possible-match")
+    try press("change.match.0", in: scene)
+    try await scene.settle { reader.display.reading?.revision != original.revision && !reader.isOpening }
+    #expect(reader.display.reading?.anchor == candidate)
 }

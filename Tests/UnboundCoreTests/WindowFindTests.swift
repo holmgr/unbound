@@ -1,7 +1,8 @@
 import Foundation
 import Testing
-import UnboundCore
 import UnboundFixtures
+
+@testable import UnboundCore
 
 @Test @MainActor
 func findUsesTheCurrentAnchorAndReportsDirectionWrappingAndNoMatches() async throws {
@@ -44,6 +45,222 @@ func findUsesTheCurrentAnchorAndReportsDirectionWrappingAndNoMatches() async thr
     find.dismiss()
     #expect(find.focus == nil && find.query.isEmpty)
     #expect(throws: ReadingError.stale) { try find.edit("ignored") }
+}
+
+@Test(arguments: [true, false]) @MainActor
+func anEarlierFindCannotTakeOverANewOriginalPosition(selecting: Bool) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let notebook = try #require(try await owner.find("station log"))
+    try #require(notebook.position.page == 3 && diagram.position.page == 2)
+
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("painted scale")
+    let earlier = try find.search()
+    // The result is on the extracted diagram. The new position still needs
+    // its page, so neither the focus nor the anchor has changed yet.
+    let destination = selecting ? notebook.position : SourcePosition(page: 3, offset: 0)
+    var selected: ReadingFocus?
+    if selecting {
+        try display.selectInOriginal(destination, from: diagram) { selected = $0 }
+    } else {
+        display.observeOriginalPage(destination, from: diagram) { Issue.record("Unexpected page failure") }
+    }
+    try #require(display.focus?.id == diagram.id && display.reading?.anchor == diagram.position)
+    await earlier.value
+    #expect(find.state == .ready)
+    try await display.setMode(.reader)
+    if selecting { #expect(selected?.position == destination) }
+    #expect(try owner.perform(.read).anchor == destination)
+    #expect(display.focus?.position == destination && display.focus?.selectionLength == 0)
+
+    try await find.search().value
+    #expect(find.state == .found(page: 2, wrapped: true))
+    #expect(display.focus?.selectionLength == "painted scale".utf16.count)
+}
+
+@Test(.libraryFixture, arguments: [ReadingMode.original, .reader]) @MainActor
+func turningAPageDuringFindDestinationExtractionKeepsTheNewPosition(mode: ReadingMode) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let file = space.root.appending(component: "Guide.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: space.root.appending(component: "library"), scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let files = LocalFiles()
+    let opened = try await owner.openFile(file, using: files)
+    try await display.presentCurrent()
+    try await owner.rememberLocal(in: store, using: files)
+    try display.progress.begin(in: store)
+    display.isFocused = { true }
+    if mode == .original {
+        try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    } else {
+        try await display.go(to: 2)
+    }
+    let diagram = try #require(display.focus)
+    let navigation = owner.navigation
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("painted scale")
+    let earlier = try find.search()
+    // Queue a barrier behind the current page match, before its main-actor
+    // continuation requests a second extraction to visit the result.
+    await withCheckedContinuation { ready in
+        DispatchQueue.main.async {
+            SourcePDF.workQueue.async {
+                SourcePDF.workQueue.suspend()
+                ready.resume()
+            }
+        }
+    }
+    let destination = SourcePosition(page: 3, offset: 0)
+    do {
+        defer { SourcePDF.workQueue.resume() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while owner.navigation == navigation {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        try #require(find.isSearching && display.reading?.anchor == diagram.position)
+        if mode == .original {
+            display.observeOriginalPage(destination, from: diagram) {
+                Issue.record("Unexpected page failure")
+            }
+            try #require(display.hasPendingOriginalPosition)
+        } else {
+            // Reader already has the destination in its slice and can commit it immediately.
+            try await display.follow(destination, from: diagram)
+            try #require(display.reading?.anchor == destination)
+        }
+    }
+    await earlier.value
+    #expect(find.state == .ready)
+    try await display.setMode(.reader)
+    #expect(try owner.perform(.read).anchor == destination)
+    #expect(display.reading?.anchor == destination && display.focus?.selectionLength == 0)
+    try #require(await display.progress.flush() == .saved)
+    let saved = try await store.localFile(opened.document, permit: owner.permit())
+    #expect(saved.history.windows[owner.id]?.passage.position == destination)
+    #expect(saved.history.focused[opened.revision]?.passage.position == destination)
+    try await find.search().value
+    #expect(find.state == .found(page: 2, wrapped: true))
+}
+
+@Test @MainActor
+func findSubmittedDuringAnOriginalTurnWrapsFromTheNewPage() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    try await display.inspectOriginal(on: 2, from: #require(display.focus))
+    let diagram = try #require(display.focus)
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("painted scale")
+    let search: Task<Void, Never>
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        display.observeOriginalPage(SourcePosition(page: 3, offset: 0), from: diagram) {
+            Issue.record("Unexpected page failure")
+        }
+        try #require(display.hasPendingOriginalPosition && display.reading?.anchor == diagram.position)
+        search = try find.search()
+        #expect(find.isSearching)
+    }
+    await search.value
+    await display.waitForOriginalPosition()
+    #expect(find.state == .found(page: 2, wrapped: true))
+    #expect(try owner.perform(.read).anchor.page == 2)
+    #expect(display.focus?.position == display.reading?.anchor)
+    #expect(display.focus?.selectionLength == "painted scale".utf16.count)
+}
+
+@Test(arguments: [SearchDirection.forward, .backward]) @MainActor
+func findUsesThePendingOriginalPageToChooseBetweenRepeatedPassages(direction: SearchDirection) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.duplicated), mode: .original))
+    try await display.presentCurrent()
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("Compare the two readings")
+    let origin = try #require(display.focus)
+    display.observeOriginalPage(SourcePosition(page: 2, offset: 0), from: origin) {
+        Issue.record("Unexpected page failure")
+    }
+    try await find.search(direction).value
+    let page = direction == .forward ? 2 : 1
+    #expect(find.state == .found(page: page, wrapped: false))
+    #expect(display.reading?.anchor.page == page && display.focus?.selectionLength == 24)
+}
+
+private enum FindInterruption: CaseIterable, Sendable {
+    case turn, returnToPage, go, cancel, dismiss, lock, replaceView
+}
+
+@Test(arguments: FindInterruption.allCases) @MainActor
+private func findWaitingForAnOriginalTurnYieldsToLaterInput(_ change: FindInterruption) async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    try await owner.unlock()
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    try await display.presentCurrent()
+    let origin = try #require(display.focus)
+    let find = WindowFind(display: display)
+    try find.begin()
+    try find.edit("painted scale")
+    let page = SourcePosition(page: 3, offset: 0)
+    let later = SourcePosition(page: 1, offset: 0)
+    func turn(to position: SourcePosition) {
+        display.observeOriginalPage(position, from: origin) { Issue.record("Unexpected page failure") }
+    }
+    let search: Task<Void, Never>
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        turn(to: page)
+        search = try find.search()
+        // Let Find start while the first page is still waiting for extraction.
+        try await Task {
+            try #require(find.isSearching && display.hasPendingOriginalPosition)
+            switch change {
+            case .turn: turn(to: later)
+            case .returnToPage:
+                turn(to: later)
+                turn(to: page)
+            case .go: break
+            case .cancel: find.cancel()
+            case .dismiss: find.dismiss()
+            case .lock: owner.lock()
+            case .replaceView: try await display.presentCurrent()
+            }
+        }.value
+    }
+    if change == .go { try await display.go(to: page.page) }
+    await search.value
+    await display.waitForOriginalPosition()
+    #expect(find.state == .ready)
+    if change == .dismiss || change == .lock { #expect(find.focus == nil && find.query.isEmpty) }
+    if change == .lock {
+        #expect(display.reading == nil && display.focus == nil)
+        return
+    }
+    let expected = change == .turn ? later : change == .replaceView ? origin.position : page
+    #expect(display.reading?.anchor.page == expected.page && display.focus?.selectionLength == 0)
+    #expect(try owner.perform(.read).anchor == display.reading?.anchor)
 }
 
 @Test @MainActor

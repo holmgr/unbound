@@ -2,11 +2,13 @@
 
 These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change.
 
-Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
+Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. Restore progress automatically for saved documents. Keep reader-created bookmarks out of scope. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
 
 ## Autonomous execution
 
 Read [PROGRESS.md](PROGRESS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md) alongside the plan. Use [GitHub issues](https://github.com/holmgr/unbound/issues) as the work queue. Start with the issue assigned to you. When selecting work, check dependencies, existing assignments and open branches or pull requests to avoid duplicating work. Respect the owner’s priorities and coordinate overlapping changes. Default scope is M0 through the M4 release candidate. Continue across milestones without routine approvals. Make reversible engineering decisions locally. Respect any narrower user task. Stop short of distribution, external communication or destructive work without authorization.
+
+Follow [roadmap #62](https://github.com/holmgr/unbound/issues/62) and GitHub’s native blockers. During M4, limit parallel follow-on work to #46 and isolated research under #64. Start the [three parallel workstreams](PLAN.md#follow-on-work-after-the-reader-release-candidate) only after #63 passes and observe each issue’s prerequisites. Keep one integration owner for shared storage, command registration, ReaderWindow, WindowLibrary, project configuration, entitlements, archive inspection and CI. Coordinate one native desktop session at a time.
 
 On a new repository, establish the baseline in a dedicated commit if needed. At checkpoints and before handoff, append evidence to your own `docs/progress/issue-N.md` or `docs/progress/pr-N.md` per the [evidence rules](PROGRESS.md#append-only-evidence-log). Change the shared tracker only when milestone status or a release gate changes. Record decisions with rationale, alternatives and evidence. If a dependency is unavailable, work on independent items and mark affected checks pending. Surface unresolved safety, scope or irreversible choices with a recommendation. Never weaken a gate to clear a blocker.
 
@@ -34,7 +36,7 @@ For user-visible work, try the intended journey and plausible failures, cancella
 
 ## Fast UI feedback
 
-Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `bookmarks`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
+Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.
 
 For input, focus, menus, panels, window behavior, accessibility or displayed pixels, run `scripts/verify ui ClassTests/testMethod` or the [matching groups](TESTING.md#requested-native-coverage) locally on a free desktop. Run `scripts/verify ui all` for startup, app identity or build-profile changes. It includes the isolated launch monitor. Run `scripts/verify app` for packaging, entitlements, build profiles, icons or archive changes. Run both when applicable. Record the revision, outcomes and remaining gaps. Explain material omissions. Exit 75 means pending. Continue independent work and retry on a free desktop.
 
@@ -72,7 +74,7 @@ Use [TESTING.md](TESTING.md) for all commands and required evidence. Run affecte
 - Use Swift 6 with strict concurrency, SwiftUI and Observation where available. Prefer native controls, menus, settings, file panels and system behaviors. Use AppKit for specific platform gaps. Respect deployment availability. Justify new dependencies and review their licenses.
 - Keep presentation on the main actor. Isolate refresh and reading state, bound concurrent work and keep extraction, OCR, archive writing and directory scans off the main actor. Confine PDFKit objects to their processing context. Pass immutable Sendable values between boundaries. Avoid unchecked concurrency escape hatches.
 - Keep the reading engine independent of UI. Separate source access, revision storage, extraction, layout and optional export where their responsibilities differ. Use structured concurrency and cooperative cancellation between stages and pages. Measure performance with Instruments before optimizing.
-- Enable App Sandbox early. Request the least access needed. Balance security-scoped access on every exit path. Persist bookmarks only when requested and handle stale grants. A file grant may exclude its parent. Request a writable destination only for explicit export.
+- Enable App Sandbox early. Request the least access needed. Balance security-scoped access on every exit path. Persist security-scoped file bookmarks only when requested and handle stale grants. A file grant may exclude its parent. Request a writable destination only for explicit export.
 - Use PDFKit for Original. Preserve source ranges in semantic blocks. Evaluate TextKit 2 and WKWebView with real reading and accessibility tests. If using WebKit, isolate generated content from scripts and remote resources.
 - Never edit source PDFs or overwrite existing exports. Make unsupported pages easy to inspect in Original. Keep optional export and OCR independent of opening a document.
 

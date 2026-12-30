@@ -186,3 +186,34 @@ func openRecentMenuDisplaysOrdinaryPublishersAndNeverListsPrivateSources() async
         #expect(server.requests.count == 1)
     }
 }
+
+@Test @MainActor
+func privateOpeningWithdrawsMenuCommandsAndRejectsLateDelivery() async throws {
+    let requests = PrivateRequests()
+    let id = requests.reserve(.enterAddress)
+    let clock = FixtureWindowClock()
+    let session = WindowSession(scope: .protected, id: id, authenticator: SceneOwner())
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let book = PrivateReading(
+        protection: protection, surface: PrivateWindowSurface(),
+        store: LibraryStore(root: root, scope: .protected))
+    let reader = book.reader
+    defer { reader.close() }
+    reader.checkFocus { true }
+    await protection.unlock()?.value
+    let grant = try session.permit()
+    clock.advance(.seconds(299), deliver: false)
+    try #require(reader.canPresentFilePanel && reader.canShowLibrary)
+    clock.advance(.seconds(1), deliver: false)
+    let openEnabled = reader.canPresentFilePanel
+    let libraryEnabled = reader.canShowLibrary
+    #expect(!openEnabled && !libraryEnabled)
+    #expect(protection.state == .unlocked)
+    requests.deliver(to: book, authorizedBy: grant)
+    #expect(reader.linkDraft == nil && reader.libraryID == nil)
+    #expect(protection.state == .locked())
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}

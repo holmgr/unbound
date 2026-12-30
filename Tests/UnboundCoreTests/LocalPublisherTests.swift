@@ -1,7 +1,99 @@
 import Foundation
+import Network
 import Testing
-import UnboundCore
 import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test func loopbackClientsKeepTheirFirstDecisiveState() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let socket = try await server.route.socket(for: source, automatic: false, permit: SessionPermit())
+    let endpoint = try #require(socket.endpoints.first)
+    // Drive the factory callbacks directly, without starting any connections.
+    let pending = socket.make(endpoint)
+    defer { pending.forceCancel() }
+    let advance = try #require(pending.stateUpdateHandler)
+    advance(.setup)
+    #expect(server.activity.clients.isEmpty)
+    advance(.preparing)
+    advance(.preparing)
+    #expect(server.activity.clientEvidence == .preparing)
+    let cases: [(NWConnection.State, FixtureRoute.ClientState)] = [
+        (.cancelled, .cancelled), (.ready, .ready),
+        (.failed(.posix(.ETIMEDOUT)), .failedOther),
+        (.waiting(.posix(.ENETDOWN)), .waitingOther),
+        (.failed(.posix(.EADDRINUSE)), .failedAddressInUse),
+        (.waiting(.posix(.EADDRINUSE)), .waitingAddressInUse),
+    ]
+    for (state, expected) in cases {
+        let client = socket.make(endpoint)
+        defer { client.forceCancel() }
+        let update = try #require(client.stateUpdateHandler)
+        update(state)
+        update(.cancelled)
+        update(.ready)
+        #expect(server.activity.clients[expected] == 1)
+        #expect(server.activity.clientEvidence == expected)
+    }
+    #expect(server.activity.clients[.preparing] == 1)
+    advance(.waiting(.posix(.EADDRINUSE)))
+    advance(.cancelled)
+    let activity = server.activity
+    #expect(activity.clients[.preparing, default: 0] == 0)
+    #expect(activity.clients[.waitingAddressInUse] == 2)
+    #expect(activity.clients.values.reduce(0, +) == cases.count + 1)
+    #expect(activity.initialPaths == 0 && activity.received == 0)
+}
+
+@Test func publisherDistinguishesAnUnusedRouteFromAReceivedRequest() async throws {
+    let url = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let grant = SessionPermit()
+    _ = try await server.route.socket(for: url, automatic: true, permit: grant)
+    let unused = server.activity
+    #expect(unused.routed == 1 && unused.created == 0)
+    #expect(unused.admitted == 0 && unused.received == 0)
+    #expect(server.requests.isEmpty)
+
+    let http = PublisherHTTP(route: server.route)
+    await #expect(throws: TransportFailure.notFound) {
+        try await http.transfer(from: url, permit: grant)
+    }
+    let delivered = server.activity
+    #expect(delivered.routed == 2 && delivered.created == 1)
+    #expect(delivered.initialPaths == 1)
+    #expect(delivered.clients[.ready] == 1)
+    #expect(delivered.clientEvidence == nil)
+    #expect(delivered.admitted == 1 && delivered.rejected == 0 && delivered.received == 1)
+    #expect(server.requests.count == 1)
+    let redacted = !String(describing: delivered).contains("PRIVATE-SENTINEL")
+    #expect(redacted)
+}
+
+@Test func revokingAfterSocketCreationCanPreventConnectionStartup() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test")
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let grant = SessionPermit()
+    let base = try await server.route.socket(for: source, automatic: false, permit: grant)
+    let socket = PublisherSocket(endpoints: base.endpoints) { endpoint in
+        let connection = base.make(endpoint)
+        grant.revoke()
+        return connection
+    }
+    let request = URLRequest(url: source.url)
+    await #expect(throws: ReadingError.stale) {
+        try await socket.stream(request, source: source, limit: 64, timeout: 3, permit: grant) { _ in }
+    }
+    let stopped = server.activity
+    #expect(stopped.created == 1 && stopped.admitted == 0 && stopped.received == 0)
+    #expect(stopped.initialPaths == 0 && stopped.unsatisfiedPaths == 0)
+    #expect(stopped.clients.isEmpty)
+    #expect(server.requests.isEmpty)
+}
 
 @Test func isolatedLoopbackPublishersServeOnlyTheScriptedOrder() async throws {
     let source = try PublisherURL("https://manuals.example.com/guide.pdf?edition=2")

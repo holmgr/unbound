@@ -9,66 +9,83 @@ public final class LibraryManagement {
     public enum Problem: Equatable {
         case inUse, busy, changed, unavailable, cleanupPending
     }
-    public private(set) var id: UUID?
-    public private(set) var prompt: LinkRemoval?
-    public private(set) var problem: Problem?
-    public private(set) var isReviewing = false
-    public private(set) var isRemoving = false
+    private struct Panel {
+        let id = UUID()
+        let document: UUID
+        let grant: SessionPermit
+    }
+
+    // Hide the entire panel as soon as its original grant expires. Keep
+    // tracking work independently so a hidden removal can still be drained.
+    private var panel: Panel?
+    private var question: LinkRemoval?
+    private var failure: Problem?
+    private var reviewing = false
+    private var removing = false
+    public var id: UUID? {
+        guard let panel, (try? panel.grant.check()) != nil else { return nil }
+        return panel.id
+    }
+    public var prompt: LinkRemoval? { id == nil ? nil : question }
+    public var problem: Problem? { id == nil ? nil : failure }
+    public var isReviewing: Bool { reviewing && id != nil }
+    public var isRemoving: Bool { removing && id != nil }
+    var hasPendingWrites: Bool { removing }
     public var entry: RememberedLink? {
-        guard let document else { return nil }
+        guard id != nil, let document = panel?.document else { return nil }
         return library.linkedItems.first { $0.id == document }
     }
 
     private let library: WindowLibrary
-    private var document: UUID?
     @ObservationIgnored private var work: Task<Void, Never>?
 
     init(library: WindowLibrary) { self.library = library }
 
     func begin(_ entry: RememberedLink) -> UUID? {
-        guard id == nil, library.contains(entry), (try? library.session.permit()) != nil else { return nil }
-        let selection = UUID()
-        id = selection
-        document = entry.id
-        return selection
+        guard panel == nil, library.contains(entry), let grant = try? library.session.permit() else {
+            return nil
+        }
+        let selection = Panel(document: entry.id, grant: grant)
+        panel = selection
+        return selection.id
     }
 
     @discardableResult
     public func back(_ token: UUID) -> Bool {
-        guard id == token, !isRemoving, prompt == nil else { return false }
+        guard id == token, !removing, question == nil else { return false }
         clear()
         return true
     }
 
     @discardableResult
     public func cancel(_ token: UUID) -> Bool {
-        guard prompt?.id == token, !isRemoving else { return false }
-        prompt = nil
+        guard prompt?.id == token, !removing else { return false }
+        question = nil
         return true
     }
 
     @discardableResult
     public func review(_ action: LinkRemoval.Action, from token: UUID) -> Task<Void, Never>? {
         let session = library.session
-        guard id == token, !isRemoving, !isReviewing, prompt == nil,
-            problem != .cleanupPending, let entry, action == .link || entry.hasDownloads,
+        guard id == token, !removing, !reviewing, question == nil,
+            failure != .cleanupPending, let entry, action == .link || entry.hasDownloads,
             let store = library.store, let grant = try? session.permit()
         else { return nil }
-        problem = nil
-        isReviewing = true
+        failure = nil
+        reviewing = true
         let task = Task { [weak self] in
             do {
                 let question = try await session.reviewRemoval(action, of: entry, in: store)
                 guard !Task.isCancelled, let self, self.id == token else { return }
-                self.prompt = question
+                self.question = question
             } catch {
-                guard !Task.isCancelled, let self, self.id == token,
+                guard !Task.isCancelled, let self, self.panel?.id == token,
                     (try? session.validate(grant)) != nil
                 else { return }
                 self.report(error)
             }
             self?.work = nil
-            self?.isReviewing = false
+            self?.reviewing = false
         }
         work = task
         return task
@@ -77,24 +94,24 @@ public final class LibraryManagement {
     @discardableResult
     public func confirm(_ token: UUID) -> Task<Void, Never>? {
         let session = library.session
-        guard !isRemoving, let prompt, prompt.id == token, let grant = try? session.permit() else {
+        guard !removing, let prompt, prompt.id == token, let grant = try? session.permit() else {
             return nil
         }
-        isRemoving = true
+        removing = true
         let task = Task { [weak self] in
             do {
                 try await session.confirmRemoval(prompt)
-                guard let self, self.prompt?.id == token else { return }
+                guard let self, self.question?.id == token else { return }
                 await self.library.reloadLinks()?.value
-                guard self.prompt?.id == token else { return }
+                guard self.question?.id == token else { return }
                 self.reset()
             } catch {
-                guard let self, self.prompt?.id == token, (try? session.validate(grant)) != nil else {
+                guard let self, self.question?.id == token, (try? session.validate(grant)) != nil else {
                     return
                 }
                 self.work = nil
-                self.isRemoving = false
-                self.prompt = nil
+                self.removing = false
+                self.question = nil
                 self.report(error)
             }
         }
@@ -104,31 +121,31 @@ public final class LibraryManagement {
 
     private func report(_ error: Error) {
         switch error {
-        case LinkRemovalFailure.inUse: problem = .inUse
-        case StorageFailure.conflict: problem = .busy
-        case LinkRemovalFailure.cleanupPending: problem = .cleanupPending
+        case LinkRemovalFailure.inUse: failure = .inUse
+        case StorageFailure.conflict: failure = .busy
+        case LinkRemovalFailure.cleanupPending: failure = .cleanupPending
         case ReadingError.stale, LinkRemovalFailure.noDownload, StorageFailure.notFound:
-            problem = .changed
+            failure = .changed
             library.reloadLinks()
-        default: problem = .unavailable
+        default: failure = .unavailable
         }
     }
 
     func changed(_ link: UUID, removed: LinkRemoval.Action?) {
-        guard document == link, !isRemoving else { return }
+        guard panel?.document == link, !removing else { return }
         if removed == .link {
             clear()
-        } else if prompt != nil || isReviewing {
+        } else if question != nil || reviewing {
             work?.cancel()
             work = nil
-            prompt = nil
-            isReviewing = false
-            problem = .changed
+            question = nil
+            reviewing = false
+            failure = .changed
         }
     }
 
     func finish() async {
-        if isRemoving { await work?.value }
+        if removing { await work?.value }
     }
 
     func clear() {
@@ -138,11 +155,10 @@ public final class LibraryManagement {
 
     private func reset() {
         work = nil
-        id = nil
-        document = nil
-        prompt = nil
-        problem = nil
-        isReviewing = false
-        isRemoving = false
+        panel = nil
+        question = nil
+        failure = nil
+        reviewing = false
+        removing = false
     }
 }

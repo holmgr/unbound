@@ -111,6 +111,8 @@ func failuresRecordAnAttemptWithoutAnyChangeToTheSavedCopyOrVerificationDate() a
     let stalled = LinkedLibrary(store: store, route: server.route, timeout: 0.6)
     let reader = WindowSession(scope: .ordinary)
     let permit = try reader.permit()
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     let opened = try await reader.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
     let first = try #require(opened.item)
     for problem: CheckFailure in [.notFound, .invalidPDF, .interrupted, .timedOut, .invalidPDF] {
@@ -123,6 +125,7 @@ func failuresRecordAnAttemptWithoutAnyChangeToTheSavedCopyOrVerificationDate() a
         } else {
             await #expect(throws: (any Error).self) { try await client.check(first.id, permit: permit) }
         }
+        arrivals.expectAtLeast(sent + 1)
         #expect(server.requests.count == sent + 1)
         let status = try await store.item(first.id, permit: permit)
         #expect(status.lastAttempt == dates.now && status.lastFailure == problem)
@@ -133,6 +136,7 @@ func failuresRecordAnAttemptWithoutAnyChangeToTheSavedCopyOrVerificationDate() a
         #expect(!space.files.contains { $0.pathExtension == "partial" })
     }
     dates.advance(120)
+    defer { arrivals.expectAtLeast(7) }
     #expect(try await client.check(first.id, permit: permit) == .unchanged)
     let verified = try await store.item(first.id, permit: permit)
     #expect(verified.lastFailure == nil && verified.verifiedAt == dates.now)

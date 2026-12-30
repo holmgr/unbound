@@ -14,9 +14,6 @@ SCENES = {
     "open-url": ("ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize|"
                  "emptyLinkPanelKeepsLegibleHintsWithIncreasedContrast",
                  ["welcome-link", "link-empty", "link-panel", "link-increased"]),
-    "bookmarks": ("ordinarySceneBookmarksRequireConsentAndSupportVisitAndRemoval",
-                  ["bookmarks", "bookmarks-increased", "bookmarks-consent",
-                   "bookmarks-confirm", "bookmarks-empty"]),
     "reader": ("ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances",
                ["welcome", "reading", "recovery", "narrow"]),
     "library": ("ordinarySceneLibraryAndContinueInTheWindow|"

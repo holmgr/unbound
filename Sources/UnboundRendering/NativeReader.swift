@@ -11,9 +11,11 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     let text = PassageView(usingTextLayoutManager: true)
     public var onOriginal: ((Int) -> Void)?
     var onPosition: ((SourcePosition) -> Void)?
+    var onSelection: ((SourcePosition) -> Void)?
     var whenSized: ((NativeReader) -> Void)?
     var onViewportChange: (() -> Void)?
     private var lastOrigin: NSPoint = .zero
+    private var lastSelection = NSRange()
     public var isUsingTextKit2: Bool { text.textLayoutManager != nil }
 
     public init(frame: NSRect, owner: WindowSession) {
@@ -62,6 +64,7 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
 
     isolated deinit {
         text.delegate = nil
+        text.presentation = nil
         discardText()
         if let layout = text.textLayoutManager {
             layout.textContentManager?.removeTextLayoutManager(layout)
@@ -116,7 +119,9 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         defer { aligningViewport = false }
         super.setFrameSize(newSize)
         tile()
-        try? reveal(saved.position, distanceFromTop: saved.y)
+        guard let slice, let flow = owner?.presentedFlow(for: slice) else { return }
+        try? positionViewport(at: saved.position, in: flow, distanceFromTop: saved.y)
+        guard text.canPresent else { return }
         onViewportChange?()
     }
 
@@ -133,16 +138,19 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
     public func display(_ slice: ReadingSlice, scheme: Scheme, increasedContrast: Bool) throws {
         guard let owner else { throw ReadingError.closed }
         let flow = try owner.read(slice)
-        let style = try owner.perform(.read).style
+        guard let opening = owner.installedOpening else { throw ReadingError.stale }
+        let grant = try owner.permit()
+        let reading = try owner.perform(.read)
+        let style = reading.style
         let colors = style.palette.colors(system: scheme, increasedContrast: increasedContrast)
-        let attributed = try NativeTypesetter.render(
-            flow, style: style, colors: colors, permit: owner.permit())
+        let attributed = try NativeTypesetter.render(flow, style: style, colors: colors, permit: grant)
         let viewport = captureViewport()
-        let oldRange = text.selectedRange()
+        let oldRange = text.layoutSelection
         let oldPosition = selectionStart
         try owner.bind(self, to: slice.revision)
+        guard owner.installedOpening == opening else { throw ReadingError.stale }
         self.slice = slice
-        text.revision = slice.revision
+        text.presentation = (opening, grant, reading.summary.allowsCopy)
         backgroundColor = NSColor(readerRGB: colors.canvas)
         text.backgroundColor = backgroundColor
         text.linkTextAttributes = [
@@ -166,12 +174,16 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         }
         if let viewport, flow.offset(for: viewport.position) != nil {
             try reveal(viewport.position, distanceFromTop: viewport.y)
+            // A resize can sample this line before TextKit lays out the new clip.
+            // Until then, the insertion point lookup can return the document end.
+            text.layoutSubtreeIfNeeded()
         }
     }
 
     public var selectionStart: SourcePosition? {
-        guard let owner, let slice, let flow = try? owner.read(slice) else { return nil }
-        return flow.position(at: text.selectedRange().location)
+        let range = text.layoutSelection
+        guard let slice, let flow = owner?.presentedFlow(for: slice) else { return nil }
+        return flow.position(at: range.location)
     }
 
     public func select(_ position: SourcePosition, length: Int = 0) throws {
@@ -205,65 +217,96 @@ public final class NativeReader: NSScrollView, ReadingSurface, NSTextViewDelegat
         guard abs(lastOrigin.y - origin.y) >= pixel else { return }
         lastOrigin = origin
         guard !aligningViewport, let onPosition, let position = visiblePosition else { return }
-        onPosition(position)
+        // AppKit reports a new selection before scrolling it into view. Revealing
+        // the same range after scrolling away moves only the viewport, without
+        // issuing a new selection or promoting the line above the requested text.
+        switch text.accessibilityReveal {
+        case nil: onPosition(position)
+        case .newSelection: break
+        case .existingSelection:
+            if let selected = selectionStart { onPosition(selected) }
+        }
         onViewportChange?()
     }
 
     public func textViewDidChangeSelection(_ notification: Notification) {
-        guard !aligningViewport, let onPosition, text.selectedRange().length > 0,
+        // Remember programmatic selections too. A repeated notification after
+        // layout is not a manual change, but a shorter range at the same start is.
+        let range = text.layoutSelection
+        guard range != lastSelection else { return }
+        lastSelection = range
+        guard !aligningViewport, text.canPresent, let select = onSelection ?? onPosition, range.length > 0,
             let position = selectionStart
         else { return }
-        onPosition(position)
+        select(position)
     }
 
     public func clearReading() {
         onPosition = nil
+        onSelection = nil
         onViewportChange = nil
         whenSized = nil
         slice = nil
-        text.revision = nil
+        text.presentation = nil
+        lastSelection = NSRange()
         discardText()
     }
 }
 
 final class PassageView: NSTextView {
-    weak var owner: WindowSession?
-    var revision: UUID?
+    enum AccessibilityReveal { case newSelection, existingSelection }
 
-    override func accessibilityValue() -> String? {
-        guard !isHiddenOrHasHiddenAncestor, let revision,
-            (try? owner?.perform(.read).revision) == revision
-        else { return nil }
-        return super.accessibilityValue()
+    weak var owner: WindowSession?
+    fileprivate var presentation: (opening: UUID, grant: SessionPermit, allowsCopy: Bool)?
+    var accessibilityReveal: AccessibilityReveal?
+
+    // A covered surface can reflow. Preserve its selection internally without
+    // interpreting an unavailable text-input response as the first character.
+    fileprivate var layoutSelection: NSRange { super.selectedRange() }
+
+    // The alarm may still be queued. Queries must not revoke the session from inside AppKit.
+    var canPresent: Bool {
+        guard !isHiddenOrHasHiddenAncestor, let owner, let presentation else { return false }
+        return owner.installedOpening == presentation.opening
+            && owner.presentationPermit === presentation.grant
+    }
+
+    func canPerform(_ command: ReadingCommand) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, let owner, let presentation,
+            owner.installedOpening == presentation.opening,
+            (try? owner.validate(presentation.grant)) != nil
+        else { return false }
+        return (try? owner.perform(command)) != nil
     }
 
     // Route selection through AppKit's mouse-tracking path. With the macOS 27
     // SDK a fresh set of text-selection recognizers otherwise survives each view.
     override func mouseDown(with event: NSEvent) {
-        guard let owner, let revision, (try? owner.perform(.read).revision) == revision else { return }
+        guard canPerform(.read) else { return }
         super.mouseDown(with: event)
     }
 
-    private var mayCopy: Bool {
-        guard !isHiddenOrHasHiddenAncestor, let owner, let revision, let snapshot = try? owner.perform(.copy)
-        else { return false }
-        return snapshot.revision == revision
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        owner?.scope == .ordinary && canPresent && presentation?.allowsCopy == true ? [.string] : []
     }
 
-    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        mayCopy && owner?.scope == .ordinary ? [.string] : []
+    func textForCopy() -> String? {
+        guard canPerform(.copy) else { return nil }
+        let range = layoutSelection
+        guard range.length > 0 else { return nil }
+        let selection = (string as NSString).substring(with: range)
+        return canPresent ? selection : nil
     }
 
     override func copy(_ sender: Any?) {
-        guard mayCopy, selectedRange().length > 0 else { return }
-        let selection = (string as NSString).substring(with: selectedRange())
+        guard let selection = textForCopy() else { return }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(selection, forType: .string)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard mayCopy else { return nil }
+        guard canPerform(.copy) else { return nil }
         let menu = NSMenu()
         menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "c")
         menu.addItem(
@@ -275,12 +318,12 @@ final class PassageView: NSTextView {
 extension NativeReader {
     var needsMoreText: Bool {
         let visible = contentView.documentVisibleRect
-        guard !visible.isEmpty, slice != nil else { return false }
+        guard !visible.isEmpty, text.canPresent else { return false }
         return text.bounds.height - visible.maxY < max(100, visible.height * 0.25)
     }
 
     public var visiblePosition: SourcePosition? {
-        guard let owner, let slice, let flow = try? owner.read(slice),
+        guard text.canPresent, let slice, let flow = owner?.presentedFlow(for: slice),
             !flow.text.isEmpty, !contentView.documentVisibleRect.isEmpty
         else { return nil }
         // The text view is already clipped by the new window during setFrameSize.
@@ -293,11 +336,11 @@ extension NativeReader {
             x: text.textContainerOrigin.x + 1,
             y: visible.minY + min(20, visible.height * 0.1))
         let index = text.characterIndexForInsertion(at: point)
-        return flow.position(at: index)
+        return text.canPresent ? flow.position(at: index) : nil
     }
 
     private func captureViewport() -> (position: SourcePosition, y: CGFloat)? {
-        guard let owner, let slice, let flow = try? owner.read(slice),
+        guard let slice, let flow = owner?.presentedFlow(for: slice),
             let position = visiblePosition, let index = flow.offset(for: position),
             let line = lineFrame(at: index), line.intersects(contentView.documentVisibleRect)
         else { return nil }
@@ -324,7 +367,12 @@ extension NativeReader {
         guard let owner else { throw ReadingError.closed }
         _ = try owner.permit()
         guard let slice else { throw ReadingError.empty }
-        let flow = try owner.read(slice)
+        try positionViewport(at: position, in: owner.read(slice), distanceFromTop: distanceFromTop)
+    }
+
+    private func positionViewport(
+        at position: SourcePosition, in flow: ReadingFlow, distanceFromTop: CGFloat
+    ) throws {
         guard distanceFromTop.isFinite, let index = flow.offset(for: position) else {
             throw ReadingError.invalidPosition
         }

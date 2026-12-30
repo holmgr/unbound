@@ -76,7 +76,11 @@ struct AvailabilityLabel: View {
                 .font(.system(size: compact ? 11 : 12))
                 .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
             }
-            if status.checkFailed {
+            if status.checking {
+                Label("Checking for changes", systemImage: "arrow.clockwise")
+                    .font(.system(size: compact ? 11 : 12, weight: .medium))
+                    .foregroundStyle(contrast == .increased ? .primary : Color.librarySecondary)
+            } else if status.checkFailed {
                 Label("Last check failed", systemImage: "exclamationmark.triangle")
                     .font(.system(size: compact ? 11 : 12, weight: .medium))
                     .foregroundStyle(contrast == .increased ? .primary : Color.libraryWarning)

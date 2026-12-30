@@ -8,7 +8,7 @@ extension LibraryStore {
     func refreshManual(
         _ id: UUID, _ revision: ReferenceManual, response: Representation, permit: SessionPermit
     ) async throws -> RefreshResult {
-        let attempt = try prepareRefresh(id, permit: permit)
+        let attempt = try await prepareRefresh(id, permit: permit)
         let transfer = try startResponse(attempt, response: response)
         try append(ReferenceManual.pdf(revision), to: transfer.ticket)
         return try await finishResponse(transfer)

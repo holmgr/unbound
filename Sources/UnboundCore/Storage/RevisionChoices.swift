@@ -10,12 +10,15 @@ struct RevisionContext: Sendable {
 public struct RevisionChoice: Identifiable, Sendable {
     public enum Action: Sendable { case viewUpdate, rollback }
     package let inspection = UUID()
+    package var document: UUID { context.document }
     public let id: UUID
     public let action: Action
     public let isDeferred: Bool
     public let hasPreviousPosition: Bool
     public let verifiedAt: Date
     public let reuse: Reuse
+    // Capture on the store actor with the policy, before returning to the UI.
+    var lifetime: ListingLifetime
     let context: RevisionContext
     let downloadGeneration: UUID
 }
@@ -47,11 +50,17 @@ extension WindowSession {
 
 extension StoredDocument {
     func rollbackOptions(for context: RevisionContext) throws -> [UUID] {
+        let retained = try retainedRollbacks(for: context)
+        // A withheld publisher copy gets its own slot in Previous Versions.
+        return Array(retained.prefix(retained.first == publisher ? 3 : 2))
+    }
+
+    func retainedRollbacks(for context: RevisionContext) throws -> [UUID] {
         let saved = ([defaultRevision] + (previousDefaults ?? [])).filter {
             $0 != context.displayed && revisions[$0]?.body != nil
         }
         let withheld = try canOfferUpdate(to: context) ? [] : saved.filter { $0 == publisher }.prefix(1)
-        return Array(withheld) + saved.filter { $0 != publisher }.prefix(2)
+        return Array(withheld) + saved.filter { $0 != publisher }
     }
 
     func canOfferUpdate(to context: RevisionContext) throws -> Bool {
@@ -86,6 +95,7 @@ extension LibraryStore {
                 hasPreviousPosition: record.history?.departures?[context.window]?[id] != nil,
                 verifiedAt: policy.verifiedAt,
                 reuse: available ? policy.reuse(at: now()) : .connectionRequired,
+                lifetime: changes.readingLifetime(for: record.id, revision: target.id),
                 context: context, downloadGeneration: record.downloadGeneration)
         }
     }

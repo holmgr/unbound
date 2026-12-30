@@ -150,3 +150,21 @@ func bookmarkDuringAnOpenMustSaveOrKeepTheDisplayedFile(blocked: Bool) async thr
     let saved = try await reader.session.bookmarks(in: store)
     #expect(saved.count == 1 && saved.first?.position == original.anchor)
 }
+
+@Test @MainActor func aPreferenceOnlyEditCannotRedirectAnOpenToAnotherPassage() async throws {
+    let session = WindowSession(scope: .ordinary)
+    defer { session.close() }
+    let bytes = ReferenceManual.pdf(.original)
+    let first = try await session.open(OpenPDF(data: bytes))
+    let selected = SourcePosition(page: 1, offset: 0)
+    let request = OpenPDF(
+        data: bytes, document: first.document, revision: first.revision, position: selected, mode: .reader)
+    let gate = ExtractionGate()
+    defer { gate.release() }
+    gate.close()
+    let opening = await beginInspection(request, in: session)
+    _ = try session.perform(.mode(.original))
+    gate.release()
+    let displayed = try await opening.value
+    #expect(displayed.anchor == selected && displayed.mode == .reader)
+}

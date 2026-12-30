@@ -247,6 +247,18 @@ public actor LocalFiles {
 
 package enum FileRetention: Sendable { case temporary, remembered, unavailable }
 
+/// Identity of the remembered file found while opening an explicit selection.
+/// A pending retry or replacement review cannot silently switch to a new grant.
+package struct SavedFileMatch: Sendable, Equatable {
+    package let document: UUID
+    package let generation: UUID
+
+    init(_ file: StoredFile) {
+        document = file.id
+        generation = file.access
+    }
+}
+
 extension WindowSession {
     @discardableResult
     public func openFile(_ file: URL, using files: LocalFiles) async throws -> ReadingSnapshot {
@@ -255,29 +267,39 @@ extension WindowSession {
 
     /// Use the grant the reader just provided. Only a known path and matching
     /// revision can resume an existing record. An identical copy is independent.
-    package func openSelection(_ file: URL, using files: LocalFiles, matching store: LibraryStore?)
-        async throws -> (reading: ReadingSnapshot, retention: FileRetention)
-    {
+    package func openSelection(
+        _ file: URL, using files: LocalFiles, matching store: LibraryStore?,
+        expecting expected: SavedFileMatch? = nil, identified: @MainActor (SavedFileMatch) -> Void = { _ in }
+    ) async throws -> (reading: ReadingSnapshot, retention: FileRetention) {
         let grant = try permit()
         if let store { try grant.require(store.scope) }
         let ticket = try beginOpen()
-        let (request, retention) = try await duringOpen(ticket) {
-            () async throws -> (OpenPDF, FileRetention) in
+        let (snapshot, match, fallback) = try await duringOpen(ticket) {
+            () async throws -> (LocalSnapshot, (StoredFile, ListingLifetime)?, FileRetention) in
             let snapshot = try await files.read(file, permit: grant)
-            var request = OpenPDF(data: snapshot.bytes)
-            request.local = snapshot.source
-            guard let store else { return (request, .temporary) }
-            let saved: StoredFile?
+            guard let store else { return (snapshot, nil, .temporary) }
             do {
-                saved = try await store.localFile(at: snapshot.source.url, permit: grant)
+                let match = try await store.replacementSource(nil, file: snapshot.source.url, permit: grant)
+                return (snapshot, match, .temporary)
             } catch is StorageFailure where store.scope == .ordinary {
                 // Storage trouble must not require a reader to import a local PDF.
-                return (request, .unavailable)
+                return (snapshot, nil, .unavailable)
             }
-            guard let saved else { return (request, .temporary) }
-            return (try saved.opening(snapshot, in: store, restoring: nil), .remembered)
         }
         try validate(grant)
-        return (try await open(request, ticket: ticket), retention)
+        if let expected, match.map({ SavedFileMatch($0.0) }) != expected { throw ReadingError.stale }
+        guard let store, let (saved, lifetime) = match else {
+            var request = OpenPDF(data: snapshot.bytes)
+            request.local = snapshot.source
+            return (try await open(request, ticket: ticket), fallback)
+        }
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        guard lifetime.isCurrent else { throw ReadingError.stale }
+        // Forget must withdraw retries even if the digest or saved style
+        // prevents this selection from reaching installation.
+        identified(SavedFileMatch(saved))
+        let request = try saved.opening(snapshot, in: store, restoring: nil)
+        return (try await open(request, ticket: ticket), .remembered)
     }
 }

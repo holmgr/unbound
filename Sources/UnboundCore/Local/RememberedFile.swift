@@ -1,22 +1,33 @@
 import CryptoKit
 import Foundation
+import os
 
 /// A catalog entry grants no direct access to either a source URL or bookmark bytes.
 public struct RememberedFile: Identifiable, Sendable {
     public let id: UUID
     public let revision: UUID
-    public let lastRead: Date
+    fileprivate let readDate: Date
+    public var lastRead: Date {
+        (try? permit.check()) != nil && lifetime.isCurrent ? readDate : .distantPast
+    }
     public var name: String { (try? permit.check()) == nil ? "" : filename }
-    public var position: SavedPosition? { lifetime.isCurrent && (try? permit.check()) != nil ? saved : nil }
+    public var position: SavedPosition? { (try? permit.check()) != nil && lifetime.isCurrent ? saved : nil }
     let permit: SessionPermit
     package let lifetime: ListingLifetime
+    package let accessGeneration: UUID
     fileprivate let filename: String
     fileprivate let saved: SavedPosition?
+
+    /// Two windows can share a listing lifetime without sharing authorization.
+    package func isAuthorized(by grant: SessionPermit) -> Bool {
+        permit === grant && (try? permit.check()) != nil
+    }
 
     fileprivate init(_ stored: StoredFile, permit: SessionPermit, lifetime: ListingLifetime) {
         id = stored.id
         revision = stored.current
-        lastRead = stored.lastRead
+        accessGeneration = stored.access
+        readDate = stored.lastRead
         self.permit = permit
         self.lifetime = lifetime
         filename = stored.name
@@ -28,6 +39,9 @@ struct LocalAccess: Sendable {
     let store: LibraryStore
     let generation: UUID
     var renewedBookmark: Data?
+    // A selected older copy restores just this window. It cannot replace
+    // the bookmark for the edition the Library now opens.
+    var historicalWindow: (id: UUID, order: InputOrder)?
 }
 
 /// Local revisions own reading state and a digest, never a body. A replacement at
@@ -69,6 +83,12 @@ struct StoredFile: Codable, Sendable {
         request.local = snapshot.source
         request.style = saved?.style
         request.remembered = LocalAccess(store: store, generation: access)
+        if revision != current {
+            guard let window, let saved = history.windows[window], saved.revision == revision else {
+                throw ReadingError.stale
+            }
+            request.remembered?.historicalWindow = (window, saved.order)
+        }
         return request
     }
 }
@@ -96,7 +116,7 @@ extension LibraryStore {
                 try Task.checkCancellation()
                 return RememberedFile(try db.local(id), permit: permit, lifetime: changes.lifetime(for: id))
             }.sorted {
-                $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+                $0.readDate == $1.readDate ? $0.id.uuidString < $1.id.uuidString : $0.readDate > $1.readDate
             }
         }
     }
@@ -108,8 +128,17 @@ extension LibraryStore {
         return RememberedFile(current, permit: entry.permit, lifetime: entry.lifetime)
     }
 
-    func remember(_ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool) throws {
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit) { db in
+    func remember(
+        _ source: LocalSource, bookmark: Data, edit: ProgressEdit, allowText: Bool,
+        receipt: RegistrationReceipt
+    ) throws -> UUID {
+        let committed = {
+            self.checkpoint(.willConfirmFileRegistration)
+            receipt.confirm()
+            self.checkpoint(.committedFileRegistration)
+        }
+        return try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) {
+            db in
             let key = StoredFile.key(for: source.url)
             for id in try db.ids(.local) {
                 guard id != edit.document, try db.local(id).pathKey != key else {
@@ -123,6 +152,11 @@ extension LibraryStore {
             record.history.record(edit, allowText: allowText)
             try db.follow(edit)
             try db.save(record)
+            // From here until SQLite returns, a lock cannot tell whether
+            // the transaction will pass its final grant check and commit.
+            receipt.prepareToCommit()
+            checkpoint(.willCommitFileRegistration)
+            return record.access
         }
     }
 
@@ -143,31 +177,85 @@ extension LibraryStore {
 
 }
 
+/// Capture the passage at consent, before the bookmark worker can yield to another selection.
+package struct LocalRegistration {
+    let opening: UUID
+    let store: LibraryStore
+    let edit: ProgressEdit
+    let allowText: Bool
+    let receipt = RegistrationReceipt()
+}
+
+/// A lock can race SQLite's final commit. A rolled-back registration has
+/// no progress to recover. Only an already sealed notice may cross the lock.
+final class RegistrationReceipt: Sendable {
+    private enum State { case preparing, committing, committed }
+    private let state = OSAllocatedUnfairLock(initialState: State.preparing)
+
+    func prepareToCommit() { state.withLock { $0 = .committing } }
+    func confirm() { state.withLock { $0 = .committed } }
+    var committed: Bool { state.withLock { $0 == .committed } }
+
+    @MainActor func interrupt(_ warning: CatalogDatabase.SealedWarning, in store: LibraryStore) {
+        // Revocation before the last validation guarantees rollback. Otherwise
+        // quit must see the pending notice even before the window task resumes.
+        guard state.withLock({ $0 != .preparing }) else { return }
+        store.changes.warnings.enqueue(warning, in: store, registration: self)
+    }
+}
+
 extension WindowSession {
-    @discardableResult
-    public func rememberLocal(in store: LibraryStore, using files: LocalFiles) async throws -> UUID {
+    func prepareRegistration(in store: LibraryStore) throws -> LocalRegistration {
         let grant = try permit()
         try grant.require(store.scope)
         let opening = try localOpening()
         guard opening.library == nil else { throw StorageFailure.conflict }
-        let edit = try captureProgress(.focusedNavigation)
-        let allowed = try perform(.inspect).summary.allowsCopy
-        let bookmark = try await files.makeBookmark(for: opening.file, permit: grant)
-        try await registerLocal(
-            store, opening: opening.id, edit: edit, bookmark: bookmark, allowText: allowed)
-        return edit.document
+        return LocalRegistration(
+            opening: opening.id, store: store, edit: try captureProgress(.focusedNavigation),
+            allowText: try perform(.inspect).summary.allowsCopy)
+    }
+
+    @discardableResult
+    public func rememberLocal(in store: LibraryStore, using files: LocalFiles) async throws -> UUID {
+        try await rememberLocal(prepareRegistration(in: store), using: files)
+    }
+
+    @discardableResult
+    func rememberLocal(
+        _ request: LocalRegistration, using files: LocalFiles, tracking progress: WindowProgress? = nil
+    ) async throws -> UUID {
+        try validate(request.edit.permit)
+        try requireOpening(request.opening)
+        let file = try localOpening().file
+        let bookmark = try await files.makeBookmark(for: file, permit: request.edit.permit)
+        try await registerLocal(request, bookmark: bookmark, tracking: progress)
+        return request.edit.document
     }
 
     @discardableResult
     public func reopenLocal(
         _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool = false
     ) async throws -> ReadingSnapshot {
+        try await reopenLocal(document, from: store, using: files, restoring: restoring, expecting: nil)
+    }
+
+    @discardableResult
+    package func reopenLocal(
+        _ document: UUID, from store: LibraryStore, using files: LocalFiles, restoring: Bool,
+        expecting access: UUID?, identified: @MainActor (UUID) -> Void = { _ in }
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = restoring ? id : nil
+        let saved = try await duringOpen(ticket) { try await store.localFile(document, permit: grant) }
+        try validate(grant)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        if let access, saved.access != access { throw ReadingError.stale }
+        // A missing file still identifies the grant the reader may want to replace.
+        identified(saved.access)
         let request = try await duringOpen(ticket) {
-            let saved = try await store.localFile(document, permit: grant)
             let snapshot = try await files.read(bookmark: saved.bookmark, permit: grant)
             return try saved.opening(snapshot, in: store, restoring: window)
         }
