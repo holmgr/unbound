@@ -17,6 +17,7 @@ struct FileUpdateBar: View {
                     .help("View the updated PDF (⇧⌘R)")
                     .accessibilityIdentifier("change.deferred")
             }
+            .id(actions.decisionID)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         } else if changes.showsNotice && !reader.isOpening && reader.problem == nil {
@@ -36,6 +37,7 @@ struct FileUpdateBar: View {
                             .help("Switch this window to the updated PDF")
                             .accessibilityIdentifier("change.view")
                     }
+                    .id(actions.decisionID)
                 case .choose(let match):
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 10) {
@@ -48,6 +50,7 @@ struct FileUpdateBar: View {
                         PassageButtons(match: match) { actions.accept($0) }
                             .disabled(reader.isRemembering)
                     }
+                    .id(actions.decisionID)
                 case .moved, .removed, .unavailable:
                     HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)

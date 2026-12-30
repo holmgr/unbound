@@ -256,6 +256,9 @@ extension ReaderWindow {
         fileprivate let decision: LocalReview.Decision?
         fileprivate let grant: SessionPermit?
 
+        /// A retained accessibility button must not inherit the next action.
+        public var decisionID: some Hashable { grant == nil ? nil : decision }
+
         private var current: ReaderWindow? {
             guard let owner, let decision, let grant, owner.libraryID == nil, owner.linkDraft == nil,
                 owner.bookmarks.id == nil, owner.versions.previousID == nil, owner.savedChange == nil
