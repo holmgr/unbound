@@ -81,8 +81,9 @@ public struct Passage: Codable, Equatable, Sendable {
             case restyled
             // An unproven label may be another copy. Never follow it alone.
             case unconfirmed
-            // A plain label in another chapter needs evidence that the
-            // intervening heading could itself have been ordinary text.
+            // A compatible copy can also prove a legacy predecessor was complete.
+            case coveredParagraph(String)
+            // Another copy must show the same words as ordinary text.
             case possiblePromotion(String)
         }
 
@@ -221,6 +222,14 @@ public struct Passage: Codable, Equatable, Sendable {
                 return change == .restyled ? .unconfirmed : change
             }
             if conflictsWithHeading(previous, excerpt: other.before) {
+                // A competing ordinary copy can prove the saved ending was
+                // the whole paragraph. The heading must match all of it.
+                if section == nil, beforeIsHeading == nil, let before, before.count == neighborLimit,
+                    change == .restyled, !block.isHeading, let previous, previous.isHeading,
+                    previous.fragments.count == 1, previous.text.utf8.elementsEqual(before.utf8)
+                {
+                    return .possiblePromotion(previous.text)
+                }
                 // In an older record the section can be an earlier heading
                 // whose ending happens to match the intervening paragraph.
                 if beforeIsHeading == nil, before?.count == neighborLimit, before == other.before,
@@ -250,11 +259,11 @@ public struct Passage: Codable, Equatable, Sendable {
             // A complete first paragraph can support a unique quote even
             // when the page ends here or the next block is a heading.
             // It cannot decide between copies or excuse a changed ending.
-            if preceding == .incomplete, section == nil, other.section == nil,
+            if preceding == .incomplete, section == nil, other.section == nil, let previous,
                 following == .same || (after == nil && other.after == nil),
                 coversFirstBlock(previous, savedBlock: savedBlock)
             {
-                return .compatible
+                return .coveredParagraph(previous.text)
             }
 
             // A repeated section can disappear, leaving its heading unique. Even if restyled
@@ -427,6 +436,7 @@ extension SourcePDF {
                             next: page.blocks[(i + 1)...].first, savedBlock: passage.block,
                             hiddenHeader: hiddenHeader
                         )
+                        if case .coveredParagraph(let text) = agreement { ordinaryLabels.insert(text) }
                         // Even a clipped legacy record can justify offering
                         // both copies when neither could prove a move alone.
                         if let other, context.section != nil, other.section == context.section,
@@ -452,8 +462,7 @@ extension SourcePDF {
         // An incomplete search cannot prove that a passage or section is unique.
         let complete = !textMayBeMissing && candidates.count < limit
         let section = complete && matchingLabels == 1 ? heading : nil
-        // Check both page orders. Only a matching copy with the same words
-        // under the saved section can corroborate a promotion across chapters.
+        // Check both page orders. Corroboration only adds a choice.
         for i in candidates.indices {
             guard case .possiblePromotion(let title) = candidates[i].agreement else { continue }
             candidates[i].agreement = ordinaryLabels.contains(title) ? .unconfirmed : .conflict

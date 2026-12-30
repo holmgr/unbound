@@ -154,6 +154,48 @@ func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int, follow
     #expect(try await repeated.resolve(complete) == .ambiguous(choices))
 }
 
+@Test(arguments: [false, true], [0, 7]) @MainActor
+func aProvenLegacyParagraphCanBecomeAHeadingOnOneCopy(reverse: Bool, delta: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let entire = "A" + String(repeating: "i", count: 95)
+    func page(_ text: String, promoted: Bool) -> ProofPage {
+        var page = ProofPage()
+        page.line(text, y: 680, size: promoted ? 8 : 6, face: promoted ? .heading : .serif)
+        page.line("Return the probe to the stand.", y: 630, size: 6)
+        return page
+    }
+    func source(_ pages: [ProofPage]) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render(pages), permit: permit)
+    }
+    let plain = page(entire, promoted: false)
+    let heading = page(entire, promoted: true)
+    let first = SourcePosition(page: 0, offset: 97 + delta)
+    let second = SourcePosition(page: 1, offset: first.offset)
+    let original = try await source([plain]).readingPage(at: 0)
+    let saved = try original.passage(at: first)
+    try #require(original.blocks.first?.kind == .body && saved.section == nil && saved.block?.offset == 97)
+    let legacy = try originalRecord(saved)
+    let update = source(reverse ? [plain, heading] : [heading, plain])
+    let changed = try await update.readingPage(at: reverse ? 1 : 0)
+    try #require(changed.blocks.first?.kind == .heading && changed.blocks.first?.text == entire)
+    for record in [saved, legacy] {
+        #expect(try await update.resolve(record) == .ambiguous([first, second]))
+        #expect(try await source([heading]).resolve(record) == .missing(section: nil))
+    }
+    #expect(try await source([heading, heading]).resolve(legacy) == .missing(section: nil))
+
+    // Sharing only the saved ending cannot establish the same promotion.
+    let longer = page("B" + entire, promoted: true)
+    let other = source(reverse ? [plain, longer] : [longer, plain])
+    #expect(try await other.resolve(legacy) == .ambiguous([reverse ? first : second]))
+    let clipped = try await source([page("B" + entire, promoted: false)]).readingPage(at: 0)
+    let old = try originalRecord(clipped.passage(at: SourcePosition(page: 0, offset: 98 + delta)))
+    try #require(old.block?.offset == 98)
+    #expect(try await update.resolve(old) == .missing(section: nil))
+}
+
 @Test @MainActor
 func synthesizedCodeIndentationCannotProveLegacySourceCoverage() async throws {
     let owner = WindowSession(scope: .ordinary)
