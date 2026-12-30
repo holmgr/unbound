@@ -242,6 +242,7 @@ private func sameFileReopenFollowsTheLastVisibleChoice(_ action: SameFileInput, 
 
 private enum RelinkProgressFailure: CaseIterable {
     case noFailure, retry, backgroundRetry, peerRelinkThenRetry, peerRelinkDuringRetry
+    case positionOnly, backgroundPositionOnly
 }
 
 @Test(.hostedScene, arguments: RelinkProgressFailure.allCases) @MainActor
@@ -279,7 +280,7 @@ private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: Re
     await reader.reopenLocal(destination).value
     try #require(reader.relinkTarget == destination)
     let oldRow = try #require(reader.menuRecents.first { $0.id == destination })
-    reader.checkFocus { action != .backgroundRetry }
+    reader.checkFocus { action != .backgroundRetry && action != .backgroundPositionOnly }
     gate.arm()
     let opening = try #require(reader.relink(destination, to: relinked))
     defer { gate.signal() }
@@ -309,8 +310,14 @@ private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: Re
         read.resume.signal()
         if action == .peerRelinkDuringRetry { NSFileCoordinator.removeFilePresenter(read) }
     }
-    let retry = action == .noFailure ? nil : reader.retry()
-    if action != .noFailure { try #require(retry != nil) }
+    let positionOnly = action == .positionOnly || action == .backgroundPositionOnly
+    if positionOnly {
+        // Dismiss the opening warning and retry only the still-visible PDF's position.
+        reader.dismissProblem()
+        reader.display.progress.retry()
+    }
+    let retry = action == .noFailure || positionOnly ? nil : reader.retry()
+    if action != .noFailure && !positionOnly { try #require(retry != nil) }
     if action == .peerRelinkDuringRetry {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !read.reading.withLock({ $0 }) {
@@ -341,12 +348,17 @@ private func retryingALatePositionSaveDoesNotReplayACommittedRelink(_ action: Re
         await reader.reopenLocal(destination).value
         #expect(reader.problem == nil && reader.display.fileName == newer.lastPathComponent)
     } else {
-        #expect(reader.problem == nil && reader.rememberedDocument == destination)
-        #expect(reader.display.fileName == relinked.lastPathComponent)
-        // A successful retry must refresh the writer's menu without requiring
+        if positionOnly {
+            #expect(reader.problem == nil && reader.display.fileName == file.lastPathComponent)
+            #expect(try await reader.session.destination(in: cold) == .local(original))
+        } else {
+            #expect(reader.problem == nil && reader.rememberedDocument == destination)
+            #expect(reader.display.fileName == relinked.lastPathComponent)
+            let other = try #require(reader.menuRecents.first { $0.id == original })
+            try await #require(reader.openRecent(other)).value
+        }
+        // Both retry paths must refresh the writer's menu without requiring
         // another Library visit. The retained menu item cannot gain access.
-        let other = try #require(reader.menuRecents.first { $0.id == original })
-        try await #require(reader.openRecent(other)).value
         try #require(reader.rememberedDocument == original)
         #expect(reader.openRecent(oldRow) == nil)
         let current = try #require(reader.menuRecents.first { $0.id == destination })

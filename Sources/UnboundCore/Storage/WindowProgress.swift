@@ -30,6 +30,7 @@ public final class WindowProgress: ReadingSurface {
     @ObservationIgnored private var passive: ProgressEdit?
     @ObservationIgnored private var rejected: ProgressEdit?
     @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored package var refreshRelinkedFile: (@MainActor () async -> Void)?
 
     public init(session: WindowSession) { self.session = session }
 
@@ -171,6 +172,10 @@ public final class WindowProgress: ReadingSurface {
                         self?.clearReading()
                         return
                     }
+                    if self?.generation == reading, let refresh = self?.refreshRelinkedFile {
+                        self?.refreshRelinkedFile = nil
+                        await refresh()
+                    }
                     if edit.intent == .focusedNavigation {
                         store.changes.moved(in: edit.document, store: store)
                     }
@@ -221,6 +226,7 @@ public final class WindowProgress: ReadingSurface {
         generation = UUID()
         worker?.cancel()
         worker = nil
+        refreshRelinkedFile = nil
         rejected = nil
         focused = nil
         preferredPosition = nil

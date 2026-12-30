@@ -1036,6 +1036,13 @@ public final class ReaderWindow: ReadingSurface {
             if let renewed = (failure as? UnsavedProgress)?.renewedAccess,
                 case .remembered(let document, let restoring, _) = source
             {
+                // Locate committed before the outgoing save failed. The reader
+                // can dismiss this problem and retry just the position. Reload
+                // the retired row when storage works, without replaying Locate.
+                display.progress.refreshRelinkedFile = { [weak library] in
+                    guard let library, (try? library.session.validate(grant)) != nil else { return }
+                    try? await library.refreshFiles()
+                }
                 retrySource = .remembered(document, restoring: restoring, access: .saved(expecting: renewed))
             } else {
                 retrySource = source?.original
