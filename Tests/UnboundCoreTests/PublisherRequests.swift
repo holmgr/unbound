@@ -10,8 +10,8 @@ struct PublisherRequests {
 
     init(_ server: LocalPublisher) { self.server = server }
 
-    mutating func expectAtLeast(_ count: Int) {
-        let activity = server.activity
+    mutating func expectAtLeast(_ count: Int, in snapshot: LocalPublisher.Activity? = nil) {
+        let activity = snapshot ?? server.activity
         guard !reported, activity.received < count else { return }
         reported = true
         let elapsed = start.duration(to: .now).components
@@ -55,6 +55,23 @@ struct PublisherRequests {
             case nil:
                 Issue.record("Client paths exceed admissions without another observed state by \(ms) ms")
             }
+        }
+    }
+
+    mutating func expectQueuedView(
+        _ required: Int, initialCount: Int, beforeView: LocalPublisher.Activity
+    ) {
+        // A queued GET can arrive before the test resumes from a failed background check.
+        // Classify both the first missing GET and its transport stage at the same boundary.
+        let throughBackground = min(required, initialCount + 1)
+        let activity = beforeView.received < throughBackground ? beforeView : server.activity
+        guard !reported, activity.received < required else { return }
+        expectAtLeast(required, in: activity)
+        switch activity.received {
+        case 0: Issue.record("Missing initial open GET")
+        case ..<initialCount: Issue.record("Missing update preparation GET")
+        case initialCount: Issue.record("Missing background check GET")
+        default: Issue.record("Missing queued view validation GET")
         }
     }
 }

@@ -620,7 +620,17 @@ private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
         defer { server.stop() }
         var arrivals = PublisherRequests(server)
         var required = 1
-        defer { arrivals.expectAtLeast(required) }
+        let beforeView = OSAllocatedUnfairLock(initialState: LocalPublisher.Activity?.none)
+        let progress: PublisherChecks.Progress = { event in
+            guard event == .connecting else { return }
+            beforeView.withLock { snapshot in
+                if snapshot == nil { snapshot = server.activity }
+            }
+        }
+        defer {
+            let snapshot = beforeView.withLock { $0 ?? server.activity }
+            arrivals.expectQueuedView(required, initialCount: initialCount, beforeView: snapshot)
+        }
         let client = LinkedLibrary(store: store, route: server.route)
         let first = try await reader.openLink(
             PublisherURL("https://manuals.example.com/current"), using: client)
@@ -631,13 +641,21 @@ private func queuedViewRechecksTheReadersDecisionBeforeContactingThePublisher(
         let open: @MainActor () async throws -> Void
         switch view {
         case .reopen, .reconnect:
-            open = { try await peer.openLinked(document, using: client, reconnecting: view == .reconnect) }
+            open = {
+                try await peer.openLinked(
+                    document, using: client, reconnecting: view == .reconnect, progress: progress)
+            }
         case .saved, .savedAfterMoving:
             let offer = try #require(try await peer.reviewSavedUpdate(document, in: store))
-            open = { try await peer.acceptSavedUpdate(offer, using: client, resolution: .beginning) }
+            open = {
+                try await peer.acceptSavedUpdate(
+                    offer, using: client, resolution: .beginning, progress: progress)
+            }
         case .displayed:
             let choice = try #require(try await reader.revisionChoices(in: store).first)
-            open = { try await reader.activate(choice, using: client, resolution: .beginning) }
+            open = {
+                try await reader.activate(choice, using: client, resolution: .beginning, progress: progress)
+            }
         }
         let permit = try (view == .displayed ? peer : reader).permit()
         let pause = CheckPause()
