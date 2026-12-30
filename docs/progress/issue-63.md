@@ -904,3 +904,44 @@ for scenario in policy-restart private-lock private-removal linked-refresh linke
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R5 delayed private alarm and nested recovery
+
+The independent review of `24b8d9a` reran 52 checks. It confirmed the earlier row, policy, pin, 404, pending Later and explicit lock controls. It raised delayed authorization and offer expiry, lost feedback for a restricted update with an offline fallback, and cached Checking after the worker alone expires. The first three have distinct reproductions. Cached activity and re-review are pending.
+
+- `baabc50` · Binding the virtual protection controller separately fixed an initial test compilation failure. With the window alarm held, advance 299 then one second. The saved host, choices, feedback, retry state and an in-flight host and transfer progress were still available before the next command triggered cleanup. Twelve assertions failed over two tests. Read the current grant without mutating the window during presentation. The alarm still covers the window and clears the state. Both tests then passed, followed by 30 scenes, 124 rendering tests, 57 core tests and seven scenarios.
+- `ceb429e` · The same control on an unsubmitted URL found both the typed address and its parsed host still readable. Both assertions failed. Read them only under the draft’s original grant. Submitting after the deadline triggers lock, clears the editor and cannot be replayed after authorization. Four focused tests, 30 scenes, eight rendering tests, 23 core tests and five scenarios passed.
+- These are model-level reproductions and capture-free controls. They do not prove visible disclosure before the fix or actual cover timing after it. Retain the native editor, private lock and hardware gates.
+- `e013f4f` · The independent worker reproduced eight failed assertions after a genuine 404 for C while A remained available beside C. Recheck both choices and the failed attempt after a peer changes the schedule. A fresh reader action is required after either changes. Four ordinary and protected combinations passed with four requests through the edit. Evicting A or successfully checking C retired the failure. The worker passed 153 related tests, seven regression and rollback tests and six driver scenarios. Integration passed 15 scenes, 98 rendering and 50 core tests plus seven scenarios.
+
+Strict formatting and staged whitespace passed. Filtered results use `.build/M4/r5-saved-idle-*`, `r5-address-*` and `r5-failed-nested-integrated*`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderLinkTests|SavedReviewTests|ReaderReconnectTests|WindowProtectionTests|PrivateReaderTests|WindowSessionTests|LinkDraftTests|WindowLinkTests|ReaderOnlineUpdateTests|SavedLinkSceneTests|LinkManagementSceneTests|SupersededLinkTests|ReaderRetentionTests|ReaderRecoveryRetentionTests|WindowRecoveryTests|LibraryPreviewTests|LinkedListTests|OnlineOpeningTests|LinkRemovalTests|ReaderRestorationTests|WindowProtectionSceneTests|PrivateSceneTests|PublisherWithdrawalTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LinkDraftTests|LinkEntrySceneTests|ReaderLinkTests|WindowProtectionTests|PrivateReaderTests|PrivateOpeningTests|OpeningStatusTests|FileEventTests|ApprovedLinkTests|FirstLinkViewTests|PublisherIdentityTests|linkEntry|addressUsesOneEditableAccessibilityElementAndRestoresTheSharedEditor|emptyLinkPanel'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'readerReconnectKeepsTheFailedUpdateBesideAnOfflineVersionThroughScheduleChanges|readerReconnectBeforeRollbackAsksBeforeOpeningAnotherRevision|reconnectDuringPeerRollbackFollowsTheLibraryOrRestoredTarget|withdrawnSavedUpdateDuringPeerRollbackKeepsTheOfflineChoice|readerReconnectKeepsTheOfflineChoiceAfterAFailedPublisherRequest|readerReconnectRetiresTheFailureAfterAPeerRestoresAccessOrReplacesTheOnlineOffer|linkedOpenChecksTheChosenRevisionAgainWhenItReadsTheBody|SavedReviewTests|SavedLinkSceneTests|ReaderReconnectTests|ReaderRecheckTests|ReaderRecoveryRetentionTests|ReaderRetentionTests|ReaderLinkTests|ReaderRevisionTests|LinkedOpenTests|SavedUpdateTests|SavedActivationTests|ValidatedActivationTests|ValidatedViewTests|WindowRecoveryTests|DownloadRetentionTests|PublisherWithdrawalTests|LinkRemovalTests|WindowLinkSettingTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock private-removal offline-version linked-refresh linked-online linked-schedule linked-storage policy-restart; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
+
+## 30 December 2026 · R5 saved update and rollback deadlines
+
+- `fe8f8de` · The independent concern reproduced at `e013f4f`. With the alarm delayed, ordinary and private controls kept both a stale offline promise and actions that could postpone or reconnect. Tests cover the exact deadline, a clock correction behind verification, and an expiring copy beside another choice. The filtered failing run reported 20 scene issues and 17 rendering issues, including consequences of activating retained buttons. The store already checked the bytes. A view and its retained actions must independently check the live policy.
+- Keep the opaque inspection on the scene. The panel can disappear on a redraw before the timer, wake or clock event arrives. Withdrawing the actions must still allow local reinspection. An already-submitted expired rollback explains the loss and allows a local retry. No forced switch, implicit verification request or change to Later recovery.
+- Five focused tests passed. The first broader run found four failures at ReaderReconnectTests.swift line 619 and the isolated removal control confirmed all four. An unlimited offer sampled the fixture clock during a synchronous presentation read, before the held byte read. Resolve time limits first and avoid the clock entirely when neither choice has a deadline. The original removal barrier and assertions remain intact. Eight focused tests and the full comparison then passed (40 scenes, 151 rendering, 96 core) with nine driver scenarios, strict formatting and staged whitespace.
+- Inspected eight fresh ordinary deadline previews plus 16 Reader and Open URL images in both appearances. A newly expired update gained Verify and View Update and the offline alternative. Expiring the alternative removed its opening and position controls. The Welcome, address, reading and narrow recovery surfaces retained legible actions. No private captures. Native timing, focus and speech remain with #22. Filtered results use `.build/M4/r5-review-timer-*` and `r5-saved-deadline-*`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'savedReviewRejectsAnExpiredRollbackBeforeOpeningOrReconnecting|offlineReviewStopsPromisingAccessAtTheDeadlineOrBeforeVerification|ordinarySceneOfflineRecoveryRechecksTheUpdatesOwnDeadline|ordinarySceneOfflineRecoveryWithdrawsOnlyTheExpiredChoice|offlineReviewFindsTheNextEligibleCopyWhenTheOfferedVersionExpires|readerRemovalDuringSavedPassageMappingCannotRestoreTheChoice|readerSavedUpdateLaterRetainsTheOriginalPositionAndWaitsForAWritableLibrary|readerSavedUpdateLaterDoesNotOutliveAuthorizationOrCancelTheNextReview'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ReaderLinkTests|SavedReviewTests|ReaderReconnectTests|WindowProtectionTests|PrivateReaderTests|WindowSessionTests|LinkDraftTests|WindowLinkTests|ReaderOnlineUpdateTests|SavedLinkSceneTests|LinkManagementSceneTests|SupersededLinkTests|ReaderRetentionTests|ReaderRecoveryRetentionTests|WindowRecoveryTests|LibraryPreviewTests|LinkedListTests|OnlineOpeningTests|LinkRemovalTests|ReaderRestorationTests|WindowProtectionSceneTests|PrivateSceneTests|PublisherWithdrawalTests|ReaderRecheckTests|ReaderRevisionTests|SavedUpdateTests|SavedActivationTests|ValidatedActivationTests|ValidatedViewTests|WindowLinkSettingTests|ReaderLibraryTests|LibraryChangesTests|DownloadRetentionTests|RevisionChoiceTests|RevalidationTests|SavedChangeSceneTests|LinkStatusTests|LinkUpdateTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in private-lock private-removal offline-version linked-refresh linked-online linked-storage policy-restart linked-schedule bookmarks; do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+scripts/ui preview open-url
+```
