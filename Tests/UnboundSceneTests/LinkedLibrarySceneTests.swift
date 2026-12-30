@@ -44,6 +44,36 @@ extension OrdinaryScene {
 }
 
 @Test(.hostedScene) @MainActor
+func privateSavedRowWithholdsItsAccessibilityDetailsAtExpiry() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.original))])
+    defer { server.stop() }
+    let store = LibraryStore(root: root, scope: .protected)
+    let session = WindowSession(scope: .protected, authenticator: SceneOwner())
+    defer { session.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let client = LinkedLibrary(store: store, route: server.route)
+    _ = try await session.openLink(PublisherURL("https://manuals.example.com/current"), using: client)
+    let row = try #require(try await store.linkedItems(permit: session.permit()).first)
+    let pdf = SavedPDF(
+        document: .link(row), download: LibraryDownload(), needsLocation: false, publisherRecovery: false)
+    clock.advance(.seconds(299), deliver: false)
+    let described = pdf.date != nil && pdf.details.contains("Checked ")
+    try #require(described)
+    clock.advance(.seconds(1), deliver: false)
+    let hidden = pdf.details.isEmpty && pdf.date == nil
+    #expect(hidden && protection.state == .unlocked)
+    protection.lock()
+    await protection.unlock()?.value
+    let stillHidden = pdf.details.isEmpty && pdf.date == nil
+    #expect(stillHidden && server.requests.count == 1)
+}
+
+@Test(.hostedScene) @MainActor
 func ordinarySceneLinkedLibraryShowsPinsAndSavedStatusAndReopensWithoutARequest() async throws {
     for dark in [false, true] {
         let pdf = ReferenceManual.pdf(.original)

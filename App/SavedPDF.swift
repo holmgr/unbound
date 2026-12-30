@@ -167,9 +167,10 @@ struct SavedPDF {
         var parts = [source, position, section]
         let status = availability
         if case .link(let entry) = document {
-            let when = entry.lastChecked.formatted(date: .numeric, time: .shortened)
+            guard let checked = entry.lastChecked, let updates = entry.updates else { return "" }
+            let when = checked.formatted(date: .numeric, time: .shortened)
             let schedule =
-                entry.updates == .automatic
+                updates == .automatic
                 ? String(localized: "Automatic checks") : String(localized: "Manual checks")
             parts += [status.title, status.detail, update, String(localized: "Checked \(when)"), schedule]
             if item?.isCheckingPublisher == true {

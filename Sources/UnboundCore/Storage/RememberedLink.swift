@@ -6,11 +6,15 @@ public struct RememberedLink: Identifiable, Sendable {
     public fileprivate(set) var inspection = UUID()
     public let id: UUID
     public let revision: UUID
-    public fileprivate(set) var lastRead: Date
-    public let lastChecked: Date
-    public let pinRequested: Bool
-    public let updates: UpdatePreference
+    fileprivate var readDate: Date
+    fileprivate let checkDate: Date
+    fileprivate let pinned: Bool
+    fileprivate let schedule: UpdatePreference
     private var isCurrent: Bool { (try? permit.check()) != nil && lifetime.isCurrent }
+    public var lastRead: Date { isCurrent ? readDate : .distantPast }
+    public var lastChecked: Date? { isCurrent ? checkDate : nil }
+    public var pinRequested: Bool { isCurrent && pinned }
+    public var updates: UpdatePreference? { isCurrent ? schedule : nil }
     public var hasUpdate: Bool { isCurrent && savedUpdate }
     public var hasOnlineUpdate: Bool { isCurrent && onlineUpdate }
     public var hasDownloads: Bool { isCurrent && downloaded }
@@ -71,8 +75,8 @@ public struct RememberedLink: Identifiable, Sendable {
         guard let previous, permit === previous.permit, lifetime === previous.lifetime, lifetime.isCurrent,
             downloadGeneration == previous.downloadGeneration,
             revision == previous.revision, body == previous.body, policy == previous.policy,
-            wasFresh == previous.wasFresh, pinRequested == previous.pinRequested,
-            updates == previous.updates, lastChecked == previous.lastChecked,
+            wasFresh == previous.wasFresh, pinned == previous.pinned,
+            schedule == previous.schedule, checkDate == previous.checkDate,
             savedUpdate == previous.savedUpdate, onlineUpdate == previous.onlineUpdate,
             downloaded == previous.downloaded
         else { return }
@@ -93,7 +97,7 @@ extension LibraryStore {
                 throw ReadingError.stale
             }
             var updated = entry
-            updated.lastRead = record.lastRead ?? .distantPast
+            updated.readDate = record.lastRead ?? .distantPast
             updated.saved = record.history?.position(
                 for: current.id, allowingText: current.response.policy.allowsQuotedAnchors)
             return updated
@@ -122,9 +126,9 @@ extension LibraryStore {
                 // Rolling back after a withdrawal does not create an online offer.
                 // Use the Reader's choices for the revision Resume will open.
                 var entry = RememberedLink(
-                    id: id, revision: current.id, lastRead: record.lastRead ?? .distantPast,
-                    lastChecked: record.onlineChange ?? publisher.response.policy.verifiedAt,
-                    pinRequested: record.pinned, updates: record.updates,
+                    id: id, revision: current.id, readDate: record.lastRead ?? .distantPast,
+                    checkDate: record.onlineChange ?? publisher.response.policy.verifiedAt,
+                    pinned: record.pinned, schedule: record.updates,
                     savedUpdate: try record.canOfferUpdate(from: current.id),
                     onlineUpdate: record.onlineChange != nil,
                     downloaded: record.revisions.values.contains { $0.body != nil },
@@ -139,7 +143,7 @@ extension LibraryStore {
                 entry.preserveInspection(from: prior[id])
                 return entry
             }.sorted {
-                $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+                $0.readDate == $1.readDate ? $0.id.uuidString < $1.id.uuidString : $0.readDate > $1.readDate
             }
         }
     }

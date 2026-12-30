@@ -56,7 +56,7 @@ struct LibraryLinkPanel: View {
 
     private var information: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let entry = management.entry {
+            if let entry = management.entry, let checked = entry.lastChecked, let updates = entry.updates {
                 VStack(alignment: .leading, spacing: 5) {
                     if let host = entry.host {
                         Label {
@@ -85,7 +85,7 @@ struct LibraryLinkPanel: View {
                     detail(
                         item?.lastFailure == nil && item?.isCheckingPublisher != true
                             ? "Last checked" : "Last verified",
-                        value: entry.lastChecked.formatted(date: .abbreviated, time: .shortened),
+                        value: checked.formatted(date: .abbreviated, time: .shortened),
                         id: "manage.checked")
                     if item?.isCheckingPublisher == true {
                         detail(
@@ -99,7 +99,7 @@ struct LibraryLinkPanel: View {
                     }
                     detail(
                         "Updates",
-                        value: entry.updates == .automatic
+                        value: updates == .automatic
                             ? String(localized: "Automatic") : String(localized: "Manual"),
                         id: "manage.updates")
                     if let size = usage?.bytes(for: entry.id) {

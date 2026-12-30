@@ -5,7 +5,10 @@ import Foundation
 public struct RememberedFile: Identifiable, Sendable {
     public let id: UUID
     public let revision: UUID
-    public let lastRead: Date
+    fileprivate let readDate: Date
+    public var lastRead: Date {
+        (try? permit.check()) != nil && lifetime.isCurrent ? readDate : .distantPast
+    }
     public var name: String { (try? permit.check()) == nil ? "" : filename }
     public var position: SavedPosition? { (try? permit.check()) != nil && lifetime.isCurrent ? saved : nil }
     let permit: SessionPermit
@@ -16,7 +19,7 @@ public struct RememberedFile: Identifiable, Sendable {
     fileprivate init(_ stored: StoredFile, permit: SessionPermit, lifetime: ListingLifetime) {
         id = stored.id
         revision = stored.current
-        lastRead = stored.lastRead
+        readDate = stored.lastRead
         self.permit = permit
         self.lifetime = lifetime
         filename = stored.name
@@ -96,7 +99,7 @@ extension LibraryStore {
                 try Task.checkCancellation()
                 return RememberedFile(try db.local(id), permit: permit, lifetime: changes.lifetime(for: id))
             }.sorted {
-                $0.lastRead == $1.lastRead ? $0.id.uuidString < $1.id.uuidString : $0.lastRead > $1.lastRead
+                $0.readDate == $1.readDate ? $0.id.uuidString < $1.id.uuidString : $0.readDate > $1.readDate
             }
         }
     }

@@ -503,12 +503,24 @@ func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
     try #require(reader.browse(.select(link.id), from: panel))
     let rows = list.results
 
+    // A view can still hold individual row values after the list disappears.
+    func retainedDetailsAreHidden() -> Bool {
+        let checked: Date? = link.lastChecked
+        let schedule: UpdatePreference? = link.updates
+        return checked == nil && schedule == nil && !link.pinRequested
+            && RecentDocument.link(link).lastRead == .distantPast
+            && RecentDocument.file(local).lastRead == .distantPast
+    }
+
     // Hold a complete listing across expiry and reauthentication.
     try await list.loadRecentFiles {
         clock.advance(.seconds(299), deliver: false)
         try #require(list.count(.all) == 2 && list.count(.pinned) == 1 && list.recents.count == 2)
         try #require(list.contains(local) && list.contains(link) && list.selected(in: rows) == link.id)
         try #require(list.query == "manuals" && list.source == .pinned && list.order == .title)
+        try #require(local.lastRead != .distantPast && link.lastRead != .distantPast)
+        try #require(link.lastChecked == profile.date.withLock { $0 })
+        try #require(link.updates == .manualOnly && link.pinRequested)
 
         // Read every surface before a command or the alarm can clear the window.
         clock.advance(.seconds(1), deliver: false)
@@ -525,6 +537,7 @@ func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
         let hiddenCounts = LibrarySource.allCases.allSatisfy { list.count($0) == 0 }
         let rejectedFile = !list.contains(local)
         let rejectedLink = !list.contains(link)
+        let hiddenDetails = retainedDetailsAreHidden()
         let expired = (try? grant.check()) == nil
         try #require(expired && protection.state == .unlocked)
         #expect(hiddenFiles)
@@ -540,6 +553,7 @@ func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
         #expect(hiddenCounts)
         #expect(rejectedFile)
         #expect(rejectedLink)
+        #expect(hiddenDetails)
         #expect(other.count(.all) == 2 && other.pinnedLinks.count == 1)
 
         #expect(!reader.browse(.next, from: panel))
@@ -556,6 +570,9 @@ func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
     #expect(!reader.browse(.search("stale"), from: panel))
     #expect(list.query.isEmpty && list.results.count == 2 && list.count(.pinned) == 1)
     #expect(!list.contains(link) && !list.contains(local))
+    #expect(retainedDetailsAreHidden())
+    #expect(list.pinnedLinks.first?.updates == .manualOnly)
+    #expect(list.localItems.first?.lastRead == profile.date.withLock { $0 })
 }
 
 @Test(.readerFixture) @MainActor
