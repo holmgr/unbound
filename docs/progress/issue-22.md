@@ -45,3 +45,7 @@ Use the [Library rehearsal](../testing/library-rehearsal.md) for controlled part
 | Private confirmation | Lock during confirmation on the provisioned account. Check that the details and removal action are unreachable and that no removal occurred. Record the outcome only. |
 
 Prepared against `cb45159` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47). `scripts/rehearse-library --check` passed eight offscreen recovery trials and six isolation checks. [Automated evidence](issue-56.md) is supplemental. Checked the guide with `python3 scripts/check-markdown.py`, `python3 Tests/Checks/markdown.py` and `git diff --cached --check`. The owner trials await an identified candidate and the environments above.
+
+## 30 December 2026 · Scope change for manual verification
+
+On `00f10c9` the owner retired reader-created bookmarks. The earlier bookmark-only row and the bookmark clauses of the removal row no longer describe the reader. Use the [current VoiceOver checks](../testing/library-rehearsal.md#check-the-candidate-separately) for automatic passage resume, Library failure, removal, cancellation and lock. Check the original file, saved position and other open windows after each relevant operation. These checks and the remaining hardware, interaction and signing requirements are pending. No human result is inferred from offscreen controls.

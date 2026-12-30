@@ -25,3 +25,7 @@ The GitHub queue showed independent preparation alongside #73 and #74. The branc
 **Pending human evidence.** With owner approval, observe new long-form and reference readers including keyboard-only and VoiceOver use. Record anonymous predictions for each acquisition in both sections. Decide whether the shortcut, copy confirmation and pending or failed states communicate when the original is still needed. Revise any unsafe wording and retest before recommending adoption. Separately prove exact bytes, bookmark recovery and offline restart without the source on an isolated implementation.
 
 29 December 2026 · Integrated the unchanged study cards as `d73240e`. Compared them with the research branch, checked 433 local links and passed four Markdown controls. The human study is pending.
+
+## 30 December 2026 · Resume from a saved position
+
+The owner withdrew reader-created bookmarks in M4. The [study](../testing/save-study.md) now asks how to return to a sentence after closing the PDF. At `00f10c9` the local control remains Remember This PDF. Compare that reference with an explicit future independent copy. Keep the deletion prediction, 30-second observation, signed-in and locked conditions, confirmation, share failures and recovery checks. A successful copy and persisted reading progress have separate outcomes. No participant results were collected. The earlier bookmark prompt above is historical. Check instructions with `python3 scripts/check-markdown.py` and `python3 Tests/Checks/markdown.py`.
