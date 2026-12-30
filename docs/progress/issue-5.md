@@ -59,3 +59,7 @@ scripts/verify ui WelcomeTests/testWelcomeAccessibility
 swift scripts/display.swift
 xcrun xcresulttool get test-results summary --path .build/WindowTests/Runs/tmp33qx3nk5/focused.xcresult
 ```
+
+## 30 December 2026 · Automation reached the native resume cases
+
+At `00f10c9`, `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/verify ui RememberedReadingTests` passed all four cases, zero failures, 99.181 seconds. The isolated UITest application renewed access through the file panel, kept the last page when quitting after window close and resumed in Light and Dark. Xcode 27.3 reported developer mode disabled on the preflight and the desktop was ready after the run. No system setting was changed. This run got past the earlier automation startup timeout. It did not run an accessibility audit or establish a cause for earlier failures. Repeat integrated native coverage on the final candidate.

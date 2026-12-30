@@ -1,12 +1,20 @@
 # Unbound · implementation tracker
 
-**Status** M4 is underway. M0 through M3 still need evidence. [GitHub issues](https://github.com/holmgr/unbound/issues) are the work queue. The two planning reviews do not satisfy implementation review gates.
+**M4 decision on 30 December 2026 — HOLD.** The [integrated Mac checkpoint](docs/progress/issue-63.md#30-december-2026--integrated-mac-checkpoint) identifies the app revision, local results and remaining proof. Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Neither [the six journeys](docs/testing/rehearsal.md) nor the [signed and human trials](docs/progress/issue-22.md) are complete. No release or publication is authorized.
 
-**Recent work** The [private library removal command](docs/progress/issue-9.md#independent-review-and-retests) now has a [confirmation and recovery interface](docs/progress/issue-10.md). [Continue Reading and Library](docs/progress/issue-42.md) restore the saved passage. The [reader and navigation checks](docs/progress/issue-44.md) cover position, keyboard controls and recovery.
+**Reading and resume.** Remember This PDF keeps access to the original file. Reading progress and return to the same passage are automatic for saved documents. The owner retired personal bookmarks. Preserve existing records, private policy enforcement and macOS file grants. An update still requires the reader’s decision.
 
 **Verification** The [standard suite](TESTING.md#ci-lanes) builds Debug without launching it and is the sole automatic PR check after the [hosted cutover](TESTING.md#hosted-cutover). Record the next 20 ordinary runs in the [issue 41 log](docs/progress/issue-41.md). Full verification is manual and remains required before release. Track [accessibility audit timeouts](https://github.com/holmgr/unbound/issues/5) separately from [automation startup](docs/progress/issue-5.md#30-december-2026--m4-retry-after-native-reader-changes). Preserve the earlier [Dark Open URL failure](docs/progress/issue-6.md#two-display-recheck), [integrated results](docs/progress/issue-9.md#integrated-verification) and [CI corrections](docs/progress/issue-15.md#ci-corrections).
 
-**Release gates** Provisioned authentication, Keychain and private removal checks remain open. Manual keyboard and VoiceOver checks for bookmarks and Library, the six release journeys, signing, self-review and independent release review are still required.
+**Release evidence still required**
+
+| Stage | Available evidence | Remaining proof |
+| --- | --- | --- |
+| M0 | [Architectural review](docs/m0-review.md), [storage](docs/storage-trial.md) and [transport](docs/transport-trial.md) trials | Installed icon, hardware and protected rendering, controlled HTTPS and performance on the reference Mac |
+| M1 | [Fidelity corpus](docs/fixtures.md), [renderer comparison](docs/renderer-trial.md) and [development survey](docs/progress/issue-12.md) | Human assessment, illustrated memory and progressive rendering targets, final renderer decision |
+| M2 | [Persistence and authorization review](docs/m2-review.md), local progress and lock regression coverage | Signed offline reopening, Keychain and real authentication, private removal, keyboard, VoiceOver and appearance |
+| M3 | [Update review](docs/m3-review.md), restart, revision choice, rollback and recovery tests | Integrated offline and publisher trials, [intermittent request admission](docs/progress/issue-31.md) and hosted coverage |
+| M4 | [Continue Reading and Library](docs/progress/issue-42.md), [native Library guide](docs/testing/library-rehearsal.md) and [independent component reviews](docs/progress/issue-63.md) | First-time use, oldest and current OS, signed installation and upgrade, complete verification and independent release review |
 
 ## M0 · Evidence before adoption
 
@@ -24,9 +32,11 @@
 - [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard, VoiceOver and editor-switch exercise.
 - [x] Independent [persistence and authorization reviews](docs/m2-review.md) received. Both interfaces remain provisional.
 - [ ] M3 Linked PDFs, offline restart, storage management, refresh, deferred acceptance and recovery.
-- [ ] M4 Bookmarks, usability observations, polish, installed icon verification, full release matrix and independent release review.
+- [ ] M4 Automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.
 
 ## Later scope
+
+Follow [#62](https://github.com/holmgr/unbound/issues/62) and its native dependencies. [Portability](docs/progress/issue-46.md) and [isolated research](docs/progress/issue-63.md#29-december-2026--m4-parallel-studies) do not clear #63. After it passes, begin #75, #47 once #46 also passes, and #76 and #77. Reconcile the older bookmark tasks with the [owner’s scope decision](docs/progress/issue-63.md#30-december-2026--integrated-mac-checkpoint) before taking them on.
 
 - [ ] M5 Only when requested, split view, annotations, history and OCR trials.
 - [ ] M6 Only when requested, optional EPUB export.

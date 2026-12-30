@@ -18,3 +18,7 @@
 | 6 | All scenarios, negative control and deterministic replay on this Mac. | Clean hosted macOS worker |
 
 **Hold.** No participants were recruited or observed. There are no human outcomes, interventions or coaching results to report. Rehearse again on the final integrated revision. The [real PDF survey](issue-12.md) remains separate.
+
+## 30 December 2026 · Automatic resume integration
+
+At `a508edc18f637c789f4257d99b848c7d47a9c5f9`, `scripts/test` passed. Replayed the [six-journey controls](../testing/rehearsal.md) using the existing `.build/debug/unbound-driver` executable in place of the Swift launcher. Discovery and schema v1 matched 55 commands and 13 bundled scenarios. All passed. Local reading used reader-smoke (16 steps), local-restart (4) and passage-resume (19). Offline and refresh used cold-restart (4), linked-refresh (16), offline-version (2), linked-storage (11), linked-online (12), linked-schedule (14), policy-restart (4) and lease-restart (2). Private-lock (33) and private-removal (3) used injection and no captures. The deliberate timeout and its replay were identical, exit 1, step 2, seed 38, 12 ms and empty state. `bash -n scripts/rehearsal-fixtures` and `python3 Tests/Checks/rehearsal.py` (4) passed. Redacted counts in `.build/M4/rehearse-38-a508edc1.log`. The table’s earlier personal bookmark exercise is retired. No hardware, first-time reader or hosted result is implied.

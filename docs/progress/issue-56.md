@@ -46,3 +46,7 @@ git diff --cached --check
 ```
 
 Local sanitized logs under ignored `.build/M4/` include `host-e0d968c.log`, `rehearse-accessible-page.log`, `rehearsal-appearance-red.log`, `rehearsal-appearance-green.log` and `host-scenes.log`.
+
+## 30 December 2026 · VoiceOver scope at the integration checkpoint
+
+The personal bookmark trials above are retired by the owner’s scope decision at `00f10c9`. On `a508edc` use the [updated rehearsal](../testing/library-rehearsal.md) for Library failure, automatic position recovery, focus after cancellation, removal and private lock. The [four native resume tests](issue-5.md#30-december-2026--automation-reached-the-native-resume-cases) on the earlier revision did not assess speech. Keep manual VoiceOver checks pending.
