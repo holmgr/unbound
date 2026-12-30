@@ -158,12 +158,8 @@ public struct Passage: Codable, Equatable, Sendable {
                 checkedHeading: beforeIsHeading == true)
             let following = Evidence(
                 after, other.after, digest: afterDigest, currentDigest: other.afterDigest)
-            if preceding != .changed, following != .changed {
-                // A clipped excerpt without its comparison can neither break a
-                // tie nor establish a match on its own, even for one surviving copy.
-                if preceding == .incomplete || following == .incomplete {
-                    return preceding == .same || following == .same ? .compatible : .unconfirmed
-                }
+            let contradiction = preceding == .changed || following == .changed
+            if !contradiction, preceding != .incomplete, following != .incomplete {
                 if section == other.section, before == other.before, after == other.after,
                     before != nil || after != nil
                 {
@@ -176,12 +172,12 @@ public struct Passage: Codable, Equatable, Sendable {
             // as ordinary text, the same label is not an independent neighboring paragraph.
             func independent(_ block: ReadingBlock?, matching snippet: String, on side: Neighbor) -> Bool {
                 guard let block, !block.isHeading else { return false }
-                // The new typography cannot prove the old role. For legacy
-                // passages only a predecessor with no section is known to be
-                // independent, since any preceding heading sets the section.
                 let wasHeading = side == .before ? beforeIsHeading : afterIsHeading
-                guard wasHeading == false || (wasHeading == nil && side == .before && section == nil)
-                else { return false }
+                guard wasHeading != true else { return false }
+                // A complete paragraph can corroborate an incomplete excerpt.
+                // To override an actual contradiction, its old role must also
+                // be known. A preceding heading would have set the section.
+                if contradiction, wasHeading == nil, side != .before || section != nil { return false }
                 guard let heading = section ?? other.section else { return true }
                 // A saved section at the limit may be only a prefix. A full preceding
                 // excerpt could be the same heading's suffix, even with no overlap.
@@ -198,7 +194,7 @@ public struct Passage: Codable, Equatable, Sendable {
             if let after, following == .same, independent(next, matching: after, on: .after) {
                 return .compatible
             }
-            return .conflict
+            return contradiction ? .conflict : .unconfirmed
         }
     }
 
