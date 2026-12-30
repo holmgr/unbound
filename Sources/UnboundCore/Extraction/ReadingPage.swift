@@ -94,8 +94,8 @@ extension PositionedPage {
         return first
     }
 
-    // A running line can sit outside the number. PDFKit can also return a mirrored
-    // number after the next body line. Rank one extra line without reordering text.
+    // A running line can sit outside the number. PDFKit can return either one
+    // after a whole column of body text. Rank the margin without reordering text.
     static let numberRowsPerEdge = 2
     static let numberSampleSize = numberRowsPerEdge + 1
 
@@ -114,19 +114,12 @@ extension PositionedPage {
     var wrappingNumbers: [(line: SourceLine, number: Int)] {
         guard lines.count > 1 else { return [] }
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
-        let first = Self.numberRows(lines.indices.prefix(Self.numberSampleSize), top: true) {
-            lines[$0].bounds.midY
-        }
-        let last = Self.numberRows(lines.indices.suffix(Self.numberSampleSize), top: false) {
-            lines[$0].bounds.midY
-        }
-        let top = first.filter {
-            lines[$0].bounds.midY > bounds.maxY - bounds.height * 0.09
-        }
-        let bottom = last.filter {
-            lines[$0].bounds.midY < bounds.minY + bounds.height * 0.09
-        }
-        return (top + bottom).compactMap { i in
+        let depth = bounds.height * 0.09
+        let top = lines.indices.filter { lines[$0].bounds.midY > bounds.maxY - depth }
+        let bottom = lines.indices.filter { lines[$0].bounds.midY < bounds.minY + depth }
+        let first = Self.numberRows(top, top: true) { lines[$0].bounds.midY }
+        let last = Self.numberRows(bottom, top: false) { lines[$0].bounds.midY }
+        return (first + last).compactMap { i in
             let line = lines[i]
             // A cover can shift printed numbering away from the PDF's page indices.
             guard line.text.utf8.count <= 5, let number = Int(line.text),
