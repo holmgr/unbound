@@ -71,7 +71,13 @@ struct LibrarySelection {
 
 extension WindowLibrary {
     public func count(_ filter: LibrarySource) -> Int? {
-        guard session.canPresentMetadata else { return 0 }
+        // Observe the listing even when hidden, so a fresh load after unlock
+        // invalidates views that read only the count.
+        let count = countIfAvailable(filter)
+        return session.canPresentMetadata ? count : 0
+    }
+
+    private func countIfAvailable(_ filter: LibrarySource) -> Int? {
         guard countsAvailable else { return nil }
         return switch filter {
         case .all: filesUnavailable || linksUnavailable ? nil : listedFiles.count + listedLinks.count

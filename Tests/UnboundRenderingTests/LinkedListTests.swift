@@ -584,6 +584,14 @@ func privateLibraryCannotReviveBrowsingWhenItOutlivesTheReader() async throws {
     }
     try #require(owner == nil && list.hasSelection && manage.entry != nil)
     session.lock()
+    // A view that reads just the hidden count must observe the next listing.
+    let updated = OSAllocatedUnfairLock(initialState: false)
+    let count = withObservationTracking {
+        list.count(.pinned)
+    } onChange: {
+        updated.withLock { $0 = true }
+    }
+    #expect(count == 0)
     try await session.unlock()
     let hiddenQuery = list.query.isEmpty
     let hiddenRows = list.recents.isEmpty
@@ -593,6 +601,8 @@ func privateLibraryCannotReviveBrowsingWhenItOutlivesTheReader() async throws {
     #expect(manage.id == nil && manage.entry == nil)
     await list.loadRecentFiles()
     #expect(list.query.isEmpty && !list.hasSelection && list.pinnedLinks.count == 1)
+    #expect(list.count(.pinned) == 1)
+    #expect(updated.withLock { $0 })
 }
 
 // Each getter must be safe as the first read after expiry, even if a read triggers cleanup.
