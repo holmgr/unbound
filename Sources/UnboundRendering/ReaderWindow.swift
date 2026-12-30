@@ -1240,7 +1240,7 @@ public final class ReaderWindow: ReadingSurface {
     /// Capture the decision when the control is built. Even the same failure
     /// on the same document can be a new request for publisher access.
     public var recoveryActions: RecoveryActions {
-        let grant = problem == nil ? nil : try? session.permit()
+        let grant = problem == nil ? nil : session.presentationPermit
         return RecoveryActions(owner: self, id: reportedProblem?.id, grant: grant)
     }
 

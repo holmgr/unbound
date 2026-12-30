@@ -38,3 +38,36 @@ func retryDoesNotAppearWhenIdleExpiryInterruptsTheAvailabilityRead(setting: Bool
     protection.lock()
     await work.value
 }
+
+@Test(.readerFixture) @MainActor
+func preparingRecoveryButtonsCannotLockTheReaderDuringPresentation() async throws {
+    let fixture = try await SavedReader([.init(404)], scope: .protected)
+    defer { fixture.close() }
+    _ = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let clock = ReviewReadClock()
+    reader.session.lock()
+    let binding = WindowProtection(session: reader.session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(binding)
+    await protection.unlock()?.value
+    let grant = try reader.session.permit()
+    try await #require(reader.restoreWindow(fixture.window)).value
+    try await #require(reader.recoveryActions.retry()).value
+    try #require(reader.problem == .publisher(.missing))
+    let before = clock.count
+    let actions = reader.recoveryActions
+    let samples = clock.count - before
+    try #require(samples > 0 && actions.current === reader)
+    let requests = fixture.server.requests.count
+    clock.expire(on: samples)
+    let expired = reader.recoveryActions
+    try #require((try? grant.check()) == nil)
+    #expect(!reader.session.isLocked && protection.state == .unlocked)
+    #expect(expired.current == nil && actions.retry() == nil)
+    #expect(fixture.server.requests.count == requests)
+    protection.lock()
+    await protection.unlock()?.value
+    #expect(expired.retry() == nil && actions.retry() == nil)
+    #expect(fixture.server.requests.count == requests)
+}

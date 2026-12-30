@@ -121,10 +121,13 @@ public final class WindowSession {
 
     /// A view can be read after the idle deadline but before the alarm runs.
     /// Inspect the grant without locking the window during a view update.
-    package var canPresentMetadata: Bool {
-        guard let current else { return false }
-        return (try? current.check()) != nil
+    /// Validate the captured identity again when an action is invoked.
+    package var presentationPermit: SessionPermit? {
+        guard let current, (try? current.check()) != nil else { return nil }
+        return current
     }
+
+    package var canPresentMetadata: Bool { presentationPermit != nil }
 
     public func validate(_ previous: SessionPermit) throws(ReadingError) {
         guard try permit() === previous else { throw .stale }
