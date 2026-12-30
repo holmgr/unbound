@@ -141,3 +141,89 @@ func unmappedTextAndStyleWarningsHaveDifferentRecoveryDecisions() async throws {
     #expect(try await complete.resolve(retained) == .exact(position))
     #expect(try await complete.resolve(missing) == .missing(section: SourcePosition(page: 0, offset: 0)))
 }
+
+@Test(arguments: [560, 765]) @MainActor
+func aFirstLineAtAnotherHeightCannotHideTheIntendedPassage(neighborY: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let instruction = "Record the water level at noon."
+    let follow = "Place the sensor in the south basin."
+    func page(_ y: Int, intended: Bool) -> ProofPage {
+        var page = ProofPage()
+        page.line(instruction, y: y, size: 10)
+        if intended { page.line(follow, y: y - 45, size: 10) }
+        return page
+    }
+    // The other copy is either in the body or at a different height in the top margin.
+    let other = page(neighborY, intended: false)
+    let original = SourcePDF(data: SyntheticPDF.render([other, page(680, intended: true)]), permit: permit)
+    let correct = SourcePosition(page: 1, offset: 0)
+    let saved = try await original.readingPage(at: 1).passage(at: correct)
+    try #require(saved.quote == instruction)
+    try #require(try await original.resolve(saved) == .exact(correct))
+    let update = SourcePDF(data: SyntheticPDF.render([other, page(735, intended: true)]), permit: permit)
+    #expect(try await update.readingPage(at: 0).blocks.map(\.text) == [instruction])
+    #expect(try await update.readingPage(at: 1).blocks.map(\.text) == [instruction, follow])
+    #expect(try await update.resolve(saved) == .exact(correct))
+}
+
+@Test @MainActor
+func movingTextIntoTheTopMarginCannotMakeAShortPassageOrSectionUnique() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    func page(_ y: Int, title: Bool, includeExtra: Bool = false) -> ProofPage {
+        var page = ProofPage()
+        page.line(title ? "Harbor" : "Wait.", y: y, size: title ? 10 : 6, face: title ? .heading : .serif)
+        page.line("Read the instrument.", y: y - 45, size: 6)
+        page.line("Write down the result.", y: y - 90, size: 6)
+        if includeExtra { page.line("Close the cover.", y: y - 135, size: 6) }
+        return page
+    }
+    let title = page(560, title: true)
+    let original = SourcePDF(
+        data: SyntheticPDF.render([page(560, title: true, includeExtra: true)]), permit: permit)
+    let oldPage = try await original.readingPage(at: 0)
+    let fromSection = try oldPage.passage(at: #require(oldPage.blocks.last?.id))
+    try #require(fromSection.section == "Harbor" && fromSection.quote == "Close the cover.")
+    let control = SourcePDF(data: SyntheticPDF.render([title, page(680, title: true)]), permit: permit)
+    try #require(try await control.resolve(fromSection) == .missing(section: nil))
+    let update = SourcePDF(data: SyntheticPDF.render([title, page(735, title: true)]), permit: permit)
+    let raw = try await update.page(at: 1)
+    try #require(raw.lines.first?.text == "Harbor" && raw.hasCompleteText)
+    let fallback = try await update.resolve(fromSection)
+    #expect(fallback == .missing(section: nil))
+
+    let short = page(560, title: false)
+    let before = SourcePDF(data: SyntheticPDF.render([short, page(680, title: false)]), permit: permit)
+    let first = SourcePosition(page: 0, offset: 0)
+    let second = SourcePosition(page: 1, offset: 0)
+    let brief = try await before.readingPage(at: 1).passage(at: second)
+    try #require(brief.quote == "Wait." && brief.section == nil)
+    try #require(try await before.resolve(brief) == .ambiguous([first, second]))
+    let after = SourcePDF(data: SyntheticPDF.render([short, page(735, title: false)]), permit: permit)
+    try #require(try await after.page(at: 1).lines.first?.text == "Wait.")
+    #expect(try await after.resolve(brief) == .ambiguous([first, second]))
+}
+
+@Test @MainActor
+func aRunningHeaderLeavesIdenticalBodyTextNearTheTopMapped() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let label = "Measure the current."
+    var first = ProofPage()
+    first.line(label, y: 765, size: 9)
+    first.line("Previous reading.", y: 610)
+    var second = ProofPage()
+    second.line(label, y: 765, x: 310, size: 9)
+    second.line(label, y: 730, size: 9)
+    second.line("Record the time.", y: 650)
+    let source = try SourcePDF(data: SyntheticPDF.render([first, second]), permit: owner.permit())
+    let raw = try await source.page(at: 1)
+    try #require(raw.lines.map(\.text) == [label, label, "Record the time."])
+    #expect(try await source.readingPage(at: 0).blocks.map(\.text) == ["Previous reading."])
+    let page = try await source.readingPage(at: 1)
+    #expect(page.blocks.map(\.text) == [label, "Record the time."])
+    #expect(page.blocks.first?.id == SourcePosition(page: 1, offset: label.utf16.count + 1))
+}

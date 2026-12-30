@@ -226,17 +226,31 @@ public actor SourcePDF {
 extension SourcePDF {
     public func readingPage(at index: Int) throws -> ReadingPage {
         let positioned = try page(at: index)
-        let pdf = try document()
-        var neighbor: String?
-        if pdf.allowsCopying, pdf.pageCount > 1, let first = positioned.lines.first,
-            first.bounds.midY > positioned.bounds.maxY - 0.09 * positioned.bounds.height,
-            let adjacent = pdf.page(at: index == 0 ? 1 : index - 1),
-            adjacent.numberOfCharacters <= 80_000
-        {
-            neighbor = adjacent.string?.split(whereSeparator: \.isNewline).first.map(String.init)
-        }
-        let result = positioned.assemble(neighborFirstLine: neighbor)
+        let result = try positioned.assemble(hasRunningHeader: hasRunningHeader(on: positioned))
         try checkAccess()
         return result
+    }
+
+    private func hasRunningHeader(on page: PositionedPage) throws -> Bool {
+        guard let first = page.headerCandidate else { return false }
+        let pdf = try document()
+        guard pdf.allowsCopying, pdf.pageCount > 1,
+            let adjacent = pdf.page(at: page.index == 0 ? 1 : page.index - 1)
+        else { return false }
+        let count = adjacent.numberOfCharacters
+        guard (1...80_000).contains(count), let value = adjacent.string, value.utf16.count == count
+        else { return false }
+        try checkAccess()
+        let prefix = value.prefix { !$0.isNewline }
+        guard prefix == first.text else { return false }
+        let range = NSRange(location: 0, length: prefix.utf16.count)
+        let crop = adjacent.bounds(for: .cropBox)
+        guard let box = adjacent.selection(for: range)?.bounds(for: adjacent),
+            !box.isEmpty, !box.isInfinite, box.intersects(crop),
+            box.midY > crop.maxY - crop.height * 0.09
+        else { return false }
+        // Allow mirrored margins and a point of rounding, but require the same row and size.
+        let inset = page.bounds.maxY - first.bounds.midY
+        return abs(crop.maxY - box.midY - inset) <= 1 && abs(box.height - first.bounds.height) <= 1
     }
 }

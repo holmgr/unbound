@@ -83,13 +83,18 @@ public struct ReadingBlock: Sendable, Identifiable {
 }
 
 extension PositionedPage {
-    func assemble(neighborFirstLine: String?) -> ReadingPage {
-        let body = lines.filter { line in
+    var headerCandidate: SourceLine? {
+        guard let first = lines.first, first.range.location == 0, first.size < 12,
+            first.bounds.midY > bounds.maxY - bounds.height * 0.09
+        else { return nil }
+        return first
+    }
+
+    func assemble(hasRunningHeader: Bool = false) -> ReadingPage {
+        let body = lines.dropFirst(hasRunningHeader ? 1 : 0).filter { line in
             let top = line.bounds.midY > bounds.maxY - bounds.height * 0.09
             let bottom = line.bounds.midY < bounds.minY + bounds.height * 0.09
-            if (top || bottom) && line.text == String(index + 1) { return false }
-            if top && line.text == neighborFirstLine && line.size < 12 { return false }
-            return true
+            return !(top || bottom) || line.text != String(index + 1)
         }
         let sizes = body.map(\.size).sorted()
         let normal = sizes.isEmpty ? 12 : sizes[(sizes.count - 1) / 2]
