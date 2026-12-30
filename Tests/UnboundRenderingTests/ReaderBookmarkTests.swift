@@ -388,3 +388,61 @@ private func publisherWithdrawalTakesEffectInAnOpenBookmarkPanel(
     #expect(panel.excerpt(for: original) == nil)
     #expect(server.requests.count == responses.count)
 }
+
+private enum BookmarkInterruption: CaseIterable { case lock, idle, dismiss, remove }
+
+@Test(.readerFixture, arguments: BookmarkInterruption.allCases) @MainActor
+private func aBookmarkVisitRechecksThePanelAfterSamplingFocus(_ event: BookmarkInterruption) async throws {
+    let pair = try await BookmarkReaders(.protected)
+    defer { pair.close() }
+    let reader = pair.first
+    reader.session.lock()
+    let clock = FixtureWindowClock()
+    let policy = WindowProtection(session: reader.session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(policy)
+    await protection.unlock()?.value
+    await reader.openFile(pair.file).value
+    try await #require(reader.remember()).value
+    try await #require(reader.addBookmark()).value
+    try await reader.display.go(to: 1)
+    try #require(await reader.finishWrites())
+    let saved = try reader.session.perform(.read)
+    try await #require(reader.showBookmarks()).value
+    let panel = reader.bookmarks
+    let token = try #require(panel.id)
+    let mark = try #require(panel.entries.first)
+    try #require(mark.position?.page != saved.anchor.page)
+    var sampled = 0
+    reader.checkFocus {
+        sampled += 1
+        switch event {
+        case .lock: protection.lock()
+        case .idle: clock.advance(.seconds(300), deliver: false)
+        case .dismiss: _ = panel.dismiss(token)
+        case .remove: _ = panel.requestRemoval(mark, from: token)
+        }
+        return true
+    }
+    let submitted = panel.visit(mark, from: token)
+    reader.checkFocus { true }
+    await submitted?.value
+    try #require(sampled == 1)
+    #expect(submitted == nil)
+    switch event {
+    case .lock, .idle:
+        try #require(reader.session.isLocked)
+        await protection.unlock()?.value
+        #expect(panel.id == nil && panel.state == .idle && panel.target == nil)
+        #expect(reader.canPresentFilePanel)
+        await reader.reopenLocal(saved.document).value
+    case .dismiss:
+        #expect(panel.id == nil && panel.state == .idle)
+    case .remove:
+        guard case .confirmRemoval = panel.state else {
+            Issue.record("The newer removal choice was lost")
+            return
+        }
+        #expect(panel.id == token && panel.target?.id == mark.id)
+    }
+    #expect(reader.display.reading?.anchor == saved.anchor)
+}

@@ -127,7 +127,11 @@ package struct UnsavedBookmark: Error {
         case (.choose, _) where selection?.id == entry.id: break
         default: return nil
         }
+        // Sampling window focus can synchronously close the panel or change
+        // the question. Never restart a visit after that panel was cleared.
+        let question = phase
         let input = display.captureNavigationInput()
+        guard isCurrent(token), phase == question, contains(entry) else { return nil }
         selection = entry
         phase = .locating
         return run { panel, ticket in
