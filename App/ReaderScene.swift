@@ -125,7 +125,7 @@ struct ReaderScene: View {
         .sheet(
             item: Binding(
                 get: { reader.removal.prompt },
-                set: { if $0 == nil { reader.removal.cancel() } })
+                set: reader.removal.sheetDismissal)
         ) { prompt in
             ForgetFile(removal: reader.removal, token: prompt.id)
         }

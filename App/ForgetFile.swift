@@ -1,6 +1,12 @@
 import SwiftUI
 import UnboundRendering
 
+extension FileRemoval {
+    var sheetDismissal: @MainActor (Prompt?) -> Void {
+        { if $0 == nil { self.cancel() } }
+    }
+}
+
 struct ForgetFile: View {
     let removal: FileRemoval
     let token: UUID
