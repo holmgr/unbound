@@ -76,6 +76,9 @@ public struct Passage: Codable, Equatable, Sendable {
 
         enum Agreement {
             case contextual, compatible, conflict
+            // Matching words under a newly styled label can identify a
+            // unique quote, but typography cannot decide between copies.
+            case restyled
             // An unproven label may be another copy. Never follow it alone.
             case unconfirmed
         }
@@ -136,12 +139,24 @@ public struct Passage: Codable, Equatable, Sendable {
             let longParagraph = beforeIsHeading == false && before?.count == neighborLimit
             // A style change can promote the original paragraph to a heading
             // while demoting a different label with the same ending to body.
-            if longParagraph, let previous, previous.isHeading, before == other.before,
-                beforeParagraphDigest == nil || beforeParagraphDigest == previous.textDigest
-            {
+            if longParagraph, let previous, previous.isHeading, before == other.before {
+                if let beforeParagraphDigest, beforeParagraphDigest != previous.textDigest {
+                    return .conflict
+                }
                 return .unconfirmed
             }
-            if let section, let found = other.section, section != found { return .conflict }
+            // Styling the preceding line can make it replace the enclosing
+            // section, or reveal that section again. Keep the original copy
+            // in the running when only the heading role distinguishes it.
+            let restyled =
+                section != other.section && before != nil && before == other.before
+                && after == other.after && (afterDigest == nil || afterDigest == other.afterDigest)
+                && (previous?.isHeading == true
+                    ? beforeIsHeading != true && previous?.sectionLabel == other.section
+                    : beforeIsHeading != false && previous?.sectionLabel == section)
+            if let section, let found = other.section, section != found {
+                return restyled ? .unconfirmed : .conflict
+            }
             if conflictsWithHeading(previous, excerpt: other.before) {
                 // In an older record the section can be an earlier heading
                 // whose ending happens to match the intervening paragraph.
@@ -160,6 +175,7 @@ public struct Passage: Codable, Equatable, Sendable {
                 after, other.after, digest: afterDigest, currentDigest: other.afterDigest)
             let contradiction = preceding == .changed || following == .changed
             if !contradiction, preceding != .incomplete, following != .incomplete {
+                if restyled { return .restyled }
                 if section == other.section, before == other.before, after == other.after,
                     before != nil || after != nil
                 {
@@ -335,7 +351,7 @@ extension SourcePDF {
         }
         let contextual = matches.filter { $0.agreement == .contextual }
         if complete, !hiddenPredecessorMayMatch, contextual.count == 1, let first = contextual.first,
-            !matches.contains(where: { $0.agreement == .unconfirmed })
+            !matches.contains(where: { $0.agreement == .unconfirmed || $0.agreement == .restyled })
         {
             return .exact(first.position)
         }

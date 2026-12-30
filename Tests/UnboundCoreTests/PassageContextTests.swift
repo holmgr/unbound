@@ -902,6 +902,40 @@ func anEarlierSectionIsNotALegacyParagraphPrefix(reverse: Bool) async throws {
     #expect(try await update.resolve(withoutNeighborRoles(saved)) == .ambiguous([a, b]))
 }
 
+@Test(arguments: [false, true], ["Calibration", "Calibration " + String(repeating: "i", count: 96)])
+@MainActor
+func aSharedLabelChangingStyleCannotPickAnotherCopy(titled: Bool, label: String) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    func source(swapped: Bool) -> SourcePDF {
+        let north = labeledObservation(label, heading: !swapped, section: titled ? "North quay" : nil)
+        let south = labeledObservation(label, heading: swapped, section: titled ? "South quay" : nil)
+        return SourcePDF(data: SyntheticPDF.render([north, south]), permit: permit)
+    }
+    let original = source(swapped: false)
+    let update = source(swapped: true)
+    let selected = try await original.readingPage(at: 0)
+    let first = try await update.readingPage(at: 0)
+    let second = try await update.readingPage(at: 1)
+    let instruction = "Record the water level at noon."
+    let a = try #require(first.blocks.first { $0.text == instruction }?.id)
+    let b = try #require(second.blocks.first { $0.text == instruction }?.id)
+    let saved = try selected.passage(at: a)
+    try #require(saved.section == label && saved.quote == instruction)
+    try #require(try first.passage(at: a).section == (titled ? "North quay" : nil))
+    try #require(try second.passage(at: b).section == label)
+    for record in [saved, try withoutNeighborRoles(saved)] {
+        #expect(try await update.resolve(record) == .ambiguous([a, b]))
+    }
+    if !titled {
+        let other = try await original.readingPage(at: 1).passage(at: b)
+        try #require(other.section == nil)
+        #expect(try await update.resolve(other) == .ambiguous([a, b]))
+        #expect(try await update.resolve(withoutNeighborRoles(other)) != .exact(a))
+    }
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func changingLabelStylesCannotMoveARepeatedObservation(repeatedTitle: Bool, reverse: Bool) async throws {
     let owner = WindowSession(scope: .ordinary)
