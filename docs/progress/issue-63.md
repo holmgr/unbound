@@ -1679,3 +1679,25 @@ do
     .build/debug/unbound-driver run "$scenario" --json || exit 1
 done
 ```
+
+## 30 December 2026 · R4 checklist steps, quantities and running labels
+
+At `a994d31` all nine independent margin probes reproduced 16 failures. Aligned lines could remove a checklist step, turn a page number into a quantity, change an unrelated paragraph’s wrapping or make a repeated section look unique. A position, bookmark or revision choice could then silently land on the wrong instruction.
+
+- `3e87420` retains explicitly numbered and bulleted steps. `2d72934` keeps an uncertain wrap separate, warns about the layout and counts the possible join as duplicate evidence only. `ac29da5` excludes candidate margins when estimating body size. The isolated worktree reproduced 21, 15 and four failures respectively before these changes.
+- `09b7e96` checks recurring labels even when one becomes a block and another is hidden. I combined its single-hit check with the newer legacy and unconfirmed passage rules. `30d4ae5` checks the expected neighboring number at the same row and size, including a mirrored margin. The isolated worktree reproduced three initial label failures, an additional clipped-ending case and twelve number failures. Its standard suite at `76e270b` passed 843 Swift tests and 25 driver contracts.
+- I also tested a duplicate with a visible first line on one page and the same line suppressed on the other. Four assertions failed across both page orders and two styles. `01894ce` retains both choices. With a cover before the first numbered page, six assertions failed for a number above or below the instruction. `852f72d` considers the next page only for unresolved numbers that could wrap. Misaligned numbers remain available for genuine continuations. Same-style margins without supporting evidence still depend on layout heuristics.
+
+On this branch 77, 78, 79, 82, 83, 84 and 84 focused tests passed respectively, with nine driver scenarios after each step. The nine independent tests and two supplementary checks for number boundaries, cancellation and authorization expiry passed three times at each of `30d4ae5` and `852f72d`. At `852f72d` all 341 broader tests passed, including the automated corpus. Nineteen focused tests passed on three more runs, followed by the same nine drivers. These runs used the repository fixtures. They do not replace manual fidelity or Original comparisons. Independent integration review remains open.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|PassageNeighborTests|PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|ReadingBlockTests|ReadingLayoutTests|DocumentProofTests|DocumentSearchTests|DocumentContentsTests|RevisionMappingTests|BookmarkVisitTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageCoverageTests|PassageContextTests|PassageTests|LegacyPassageTests|SourcePDFTests|ReadingPageTests|MarginRecoveryTests|RevisionMappingTests|BookmarkVisitTests|RevisionChoiceTests|PersonalBookmarkTests|RememberedReplacementTests|LocalReplacementTests|LocalBookmarkTests|RevisionActivationTests|SavedReplacementTests|WindowBookmarksTests|UpdateSceneTests|LinkUpdateTests|SavedReviewTests|SavedUpdateTests|SavedActivationTests|DocumentPermissionTests|ReadingHistoryTests|WindowProgressTests|LocalProgressTests|PolicyRevocationTests|CatalogMigrationTests|StoredRecordTests|DocumentContentsTests|DocumentSearchTests|ReaderRevisionTests|ReaderBookmarkTests|ReaderLocalTests|RollbackTests|CatalogDatabaseTests|ValidatedActivationTests|SavedLinkSceneTests|BookmarkSceneTests|RevalidationTests|DocumentProofTests|Corpus|WordScoreTests|LibraryRevisionTests|LocalReviewTests|WithdrawalRecoveryTests|PolicyJournalTests|PublisherWithdrawalTests|ReaderWithdrawalTests|ReaderWithdrawnPublisherTests|RetentionTests|DetachedRevisionTests|DatabaseUpgradeTests|LinkRemovalTests|HistoricalLocateSceneTests|PassageNeighborTests|ReadingBlockTests|ReadingLayoutTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'MarginRecoveryTests|anEarlierSectionIsNotALegacyParagraphPrefix|changingLabelStylesCannotMoveARepeatedObservation|withdrawalDropsLongParagraphEvidenceWithTheExcerpt|introducingAPageCannotRedirectToAShorterHeading|coldUpdatesAndBookmarksRequireChoiceAfterLengthChange|coldUpdatesAndBookmarksRejectChangedHeadingPrefixes|aStoredHeadingAndItsSuffixNeedNotOverlap|aRestyledHeadingMustMatchItsBeginningAndEnding|PassageNeighborTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke bookmarks local-restart linked-refresh linked-storage offline-version cold-restart policy-restart private-lock
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+```
