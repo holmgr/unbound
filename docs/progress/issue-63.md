@@ -2129,3 +2129,37 @@ python3 scripts/check-archive.py "$release"
 python3 -B Tests/Checks/archive.py "$release" "$testApp"
 python3 -B Tests/Checks/personal_build.py
 ```
+
+## 30 December 2026 · R5 opening and Remember at the private deadline
+
+Two isolated implementations used a controlled clock, a withheld idle alarm and synthetic ordinary and protected windows. Integration compared additions and removals, preserving the existing reported-problem identity and queued Original update when resolving two adjacent edits. Strict formatting and the affected drivers passed after each change.
+
+| Integrated | Prior failure | Verified response |
+| --- | --- | --- |
+| `7bc031f` | Registration remained visible at 300 seconds. | Hide activity while keeping the outstanding write for shutdown and lock. 34 Swift functions and four drivers passed. |
+| `2965659` | Nine further issues after the activity change. A retained confirmation could register another opening. | Bind the request, Cancel, dismissal and confirmation to the original opening and single-use prompt. Recheck the grant at activation. 49 functions and four drivers passed. |
+| `042c8be` | Six issues twice. A drop survived expiry and reading availability could trigger a lock during presentation. | Check presentation passively and acquire a grant on drop, paste or link entry. 15 functions including the real 15-second drop timeout and three drivers passed. |
+| `3a75cec` | Eight issues. A former Cancel stopped a newer request. | Check the opening request and original grant before cancellation. 28 functions and three drivers passed. |
+| `4f3d676` | Two issues at the one-second transition from 299 to 300. The menu's negative activity checks enabled both commands and late delivery skipped revocation. | Use the same affirmative eligibility checks for Open and View Library as for presentation. Command delivery checks the original grant even when the menu is disabled. Preserve the final sheet grant check. 53 functions and five drivers passed, followed by 16 focused functions. |
+
+At `3a75cec`, replaying the original nine deadline probes with the new Cancel and Remember callbacks left two failures in the single saved local review case. An initial temporary callback expression hit a Swift frontend assertion when calling a closure directly on a require macro. Calling the optional action and requiring the created prompt separately allowed the unchanged assertions to run. The old saved review could still accept a different replacement after reauthentication. Keep R5 open alongside the new persistence review on `65f59f1`. Its 16 original tests passed and its additional 17 tests reported 108 issues in twelve functions three times. The integration reproduced 108 at `1d710e7`. The outstanding cases cover stale queued and retried choices, direct commands, previously displayed controls and peer relocation.
+
+At `4f3d676` four offscreen scenes passed. Inspected 26 new ordinary images in both appearances. Recovery text wrapped clear of the buttons at narrow width. The address, publisher and update choice were readable, and bookmark consent and removal were distinct. The reader-only fixture has Open URL disabled. The address fixture enables it. Native menus, alert ordering, window focus, physical drops, VoiceOver and real private locking remain unverified. No private captures.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RememberConsentTests|readerRetention|readerClosingWaitsForOptIn|readerClosingKeepsTheConsentedPositionAcrossFailedRegistration|readerClosingRevokesPrivateWorkSynchronously|interruptedRegistrationRetriesOnlyTheVisiblePassage|failedProgressAfterRemember|lockingDuringRemember|lockingAfterRegistrationCommits|losingAccessAtTheFocusSample|rememberStartsAtConsent'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'RememberConsentTests|readerRetention|readerClosingWaitsForOptIn|readerClosingKeepsTheConsentedPositionAcrossFailedRegistration|readerClosingRevokesPrivateWorkSynchronously|interruptedRegistrationRetriesOnlyTheVisiblePassage|failedProgressAfterRemember|lockingDuringRemember|lockingAfterRegistrationCommits|losingAccessAtTheFocusSample|rememberStartsAtConsent|rememberingDuringOriginalMapping|rememberingKeepsTheFocus|readerBookmarksRequireFileConsent|readerClosingWarnsWhenPrivateLockPrecedesBookmarkRegistration|privateLifecycleExpiresWorker|readerLockDrops|privateReaderTracksRemember|ordinarySceneBookmarksRequireConsent'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OpeningControlsTests|fileDrop|browserDrop|welcomePaste|readerLockDropsFailedFileGrants|readerReviewsWebLocations|readerBookmarksRequireFileConsent|readerPreviousVersionsNeedFreshConsent|readerOpensOnlySubmittedAddresses'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'OpeningControlsTests|openingStatusWithdraws|stoppingAnOpeningTransfer|abandonedOpens|failedOpenCanBeRetried|readerRequestKeeps|readerLockDropsFailedFileGrants|readerReviewsWebLocations|committedReplacementRemainsVisibleAfterLateInput|readerRevisionViewUpdateCanBeCancelled|readerClosingRevokesPrivateWorkSynchronously|windowCancelPreventsAFreshGrant|privateOpening|externalEvents|ordinarySceneTransferReports|ordinarySceneFileDrop|transferSummary'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateOpening|OpeningControlsTests|FileEventTests|readerBookmarksRequireFileConsent|ReaderLibraryTests|LibrarySceneTests|ReaderStorageTests|ReaderManagementTests|ReaderRecoveryTests|ReaderDeadlineProbeTests|RememberConsentTests|readerRemember|readerRetention|readerLinks|readerLinkDraft|ReaderLinkDraftTests|privateReaderReopens|readerMenu|readerCloses|libraryPanel|openRecentMenu'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateOpening|OpeningControlsTests|RememberConsentTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in reader-smoke private-lock local-restart bookmarks linked-refresh
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+scripts/ui preview reader
+scripts/ui preview open-url
+scripts/ui preview bookmarks
+```
