@@ -261,12 +261,15 @@ extension SourcePDF {
         else { return (false, []) }
         try checkAccess()
         let crop = adjacent.bounds(for: .cropBox)
+        // A header and several numbers can share a sample. Measure each range at most once.
+        var boxes: [NSRange: CGRect] = [:]
         func aligned(_ line: SourceLine, expectedNumber: String? = nil) throws -> Bool {
             let top = line.bounds.midY > page.bounds.midY
             let text = value as NSString
             let inset = top ? page.bounds.maxY - line.bounds.midY : line.bounds.midY - page.bounds.minY
             // Running headers must still match the first line.
-            let rows = expectedNumber == nil ? 1 : PositionedPage.numberRowsPerEdge
+            let rows = expectedNumber == nil ? 1 : PositionedPage.numberSampleSize
+            var ranges: [NSRange] = []
             var offset = top ? 0 : count - 1
             for _ in 0..<rows {
                 guard (0..<count).contains(offset) else { break }
@@ -276,29 +279,44 @@ extension SourcePDF {
                 text.getLineStart(
                     &start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: offset, length: 1))
                 offset = top ? end : start - 1
-                let range = NSRange(location: start, length: contentsEnd - start)
-                if let expectedNumber, range.length != expectedNumber.utf16.count { continue }
-                guard text.substring(with: range) == (expectedNumber ?? line.text) else { continue }
-                try checkAccess()
-                guard let box = adjacent.selection(for: range)?.bounds(for: adjacent),
-                    !box.isEmpty, !box.isInfinite, box.intersects(crop)
-                else { continue }
-                // Allow mirrored margins and a point of rounding, but require the same row and size.
-                let other = top ? crop.maxY - box.midY : box.midY - crop.minY
-                if other < crop.height * 0.09 && abs(other - inset) <= 1
-                    && abs(box.height - line.bounds.height) <= 1
-                {
-                    return true
+                if contentsEnd > start {
+                    ranges.append(NSRange(location: start, length: contentsEnd - start))
                 }
             }
-            return false
+            let matches = ranges.filter { range in
+                if let expectedNumber, range.length != expectedNumber.utf16.count { return false }
+                return text.substring(with: range) == (expectedNumber ?? line.text)
+            }
+            guard !matches.isEmpty else { return false }
+            let sample = ranges.count > PositionedPage.numberRowsPerEdge ? ranges : matches
+            let measured = try sample.compactMap { range -> (range: NSRange, box: CGRect)? in
+                if boxes[range] == nil {
+                    try checkAccess()
+                    boxes[range] = adjacent.selection(for: range)?.bounds(for: adjacent) ?? .null
+                }
+                guard let box = boxes[range], !box.isEmpty, !box.isInfinite, box.intersects(crop) else {
+                    return nil
+                }
+                return (range, box)
+            }
+            let outer = PositionedPage.numberRows(measured, top: top) { $0.box.midY }
+            return outer.contains { range, box in
+                guard matches.contains(range) else { return false }
+                // Allow mirrored margins and a point of rounding, but require the same row and size.
+                let other = top ? crop.maxY - box.midY : box.midY - crop.minY
+                return other < crop.height * 0.09 && abs(other - inset) <= 1
+                    && abs(box.height - line.bounds.height) <= 1
+            }
         }
-        let repeated = try header.map { try aligned($0) } ?? false
-        let offsets = try numbers.compactMap { line, number -> Int? in
+        var repeated = false
+        if let header { repeated = try aligned(header) }
+        var offsets: Set<Int> = []
+        for (line, number) in numbers {
             let expected = number + (neighbor - page.index)
-            guard expected > 0, try aligned(line, expectedNumber: String(expected)) else { return nil }
-            return line.range.location
+            if expected > 0, try aligned(line, expectedNumber: String(expected)) {
+                offsets.insert(line.range.location)
+            }
         }
-        return (repeated, Set(offsets))
+        return (repeated, offsets)
     }
 }

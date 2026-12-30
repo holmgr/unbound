@@ -94,8 +94,16 @@ extension PositionedPage {
         return first
     }
 
-    // A running line can sit outside the number on either page.
+    // A running line can sit outside the number. PDFKit can also return a mirrored
+    // number after the next body line. Rank one extra line without reordering text.
     static let numberRowsPerEdge = 2
+    static let numberSampleSize = numberRowsPerEdge + 1
+
+    static func numberRows<Row>(
+        _ sample: some Collection<Row>, top: Bool, midY: (Row) -> CGFloat
+    ) -> ArraySlice<Row> {
+        sample.sorted { top ? midY($0) > midY($1) : midY($0) < midY($1) }.prefix(numberRowsPerEdge)
+    }
 
     private func couldWrap(at i: Int, normal: Double) -> Bool {
         (i > 0 && lines[i - 1].canWrap(to: lines[i], normal: normal))
@@ -106,10 +114,16 @@ extension PositionedPage {
     var wrappingNumbers: [(line: SourceLine, number: Int)] {
         guard lines.count > 1 else { return [] }
         lazy var largestSize = lines.lazy.map(\.size).max() ?? 12
-        let top = lines.indices.prefix(Self.numberRowsPerEdge).filter {
+        let first = Self.numberRows(lines.indices.prefix(Self.numberSampleSize), top: true) {
+            lines[$0].bounds.midY
+        }
+        let last = Self.numberRows(lines.indices.suffix(Self.numberSampleSize), top: false) {
+            lines[$0].bounds.midY
+        }
+        let top = first.filter {
             lines[$0].bounds.midY > bounds.maxY - bounds.height * 0.09
         }
-        let bottom = lines.indices.suffix(Self.numberRowsPerEdge).filter {
+        let bottom = last.filter {
             lines[$0].bounds.midY < bounds.minY + bounds.height * 0.09
         }
         return (top + bottom).compactMap { i in
