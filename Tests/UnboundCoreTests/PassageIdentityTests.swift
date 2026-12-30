@@ -57,3 +57,67 @@ func promotingASubheadingCannotSendTheReaderToAnotherInlet(paragraphs: Int, reve
         #expect(try await separate.resolve(record) == .exact(choices[north]))
     }
 }
+
+@Test(arguments: [0, 7]) @MainActor
+func aLegacyParagraphMustCoverTheOriginalSourceBeforeTheQuote(delta: Int) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let entire = "N" + String(repeating: "i", count: 95)
+    func page(_ text: String, introduction: Bool = false) -> ProofPage {
+        var page = ProofPage()
+        if introduction { page.line("Just added.", y: 715, size: 3) }
+        page.line(text, y: 680, size: 3)
+        page.line("Record the water level at noon.", y: 560, size: 3)
+        page.line("Close the cover.", y: 500, size: 3)
+        return page
+    }
+    func saved(_ page: ProofPage) async throws -> Passage {
+        let pdf = SourcePDF(data: SyntheticPDF.render([page]), permit: permit)
+        let first = try await pdf.readingPage(at: 0)
+        let step = try #require(first.blocks.first { $0.text == "Record the water level at noon." })
+        return try originalRecord(first.passage(at: step.position(atUTF16: delta)))
+    }
+    func updated(_ page: ProofPage) -> SourcePDF {
+        SourcePDF(data: SyntheticPDF.render([ProofPage(), page]), permit: permit)
+    }
+    let complete = try await saved(page(entire))
+    let clipped = try await saved(page("S" + entire))
+    let later = try await saved(page(entire, introduction: true))
+    try #require(complete.section == nil && complete.block?.offset == 97 && clipped.block?.offset == 98)
+    try #require(complete.position.offset == 97 + delta && later.block?.offset == 109)
+    let moved = updated(page(entire, introduction: true))
+    #expect(try await moved.resolve(complete) == .exact(SourcePosition(page: 1, offset: 109 + delta)))
+    #expect(try await moved.resolve(clipped) == .missing(section: nil))
+    #expect(try await moved.resolve(later) == .missing(section: nil))
+    #expect(try await updated(page("S" + entire)).resolve(complete) == .missing(section: nil))
+    #expect(try await updated(page("S" + entire.dropFirst())).resolve(complete) == .missing(section: nil))
+}
+
+@Test @MainActor
+func synthesizedCodeIndentationCannotProveLegacySourceCoverage() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let permit = try owner.permit()
+    let last = String(repeating: "i", count: 87)
+    func page(_ first: String, styled: Bool) -> ProofPage {
+        var page = ProofPage()
+        page.line(first, y: 680, x: 72, size: 8, face: .code)
+        page.line(last, y: 668, x: 86, size: 8, face: .code)
+        page.line("Record the pressure.", y: 615, size: 8)
+        page.line("Shutdown", y: 560, size: styled ? 13 : 8, face: styled ? .heading : .serif)
+        page.line("Close the valve.", y: 500, size: 8)
+        return page
+    }
+    let original = SourcePDF(data: SyntheticPDF.render([page("NorthXYZ", styled: true)]), permit: permit)
+    let selected = try await original.readingPage(at: 0)
+    try #require(selected.blocks[0].text == "NorthXYZ\n   " + last)
+    let saved = try originalRecord(selected.passage(at: selected.blocks[1].id))
+    try #require(saved.section == nil && saved.block?.offset == 97)
+    let update = SourcePDF(data: SyntheticPDF.render([page("thXYZ", styled: false)]), permit: permit)
+    let current = try await update.readingPage(at: 0)
+    let before = current.blocks[0].text
+    try #require(before == "thXYZ\n   " + last && before == selected.blocks[0].text.suffix(96))
+    try #require(before.utf16.count + 1 == saved.block?.offset)
+    #expect(try await update.resolve(saved) == .missing(section: nil))
+}

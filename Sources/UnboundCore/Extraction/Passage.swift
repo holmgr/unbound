@@ -169,6 +169,20 @@ public struct Passage: Codable, Equatable, Sendable {
             return false
         }
 
+        private func coversFirstBlock(_ previous: ReadingBlock?, savedBlock: SourcePosition?) -> Bool {
+            // Account for the entire original source span, including the line
+            // break. The new block can be anywhere in the updated document.
+            guard let previous, let text = section ?? before, savedBlock?.offset == text.utf16.count + 1
+            else { return false }
+            if section != nil { return text.count < sectionLimit && previous.text == text }
+
+            // Code indentation can add spaces that hide a clipped prefix.
+            // A suffix can start inside that indentation, past the newline.
+            return previous.kind == .body && previous.fragments.count == 1
+                && text.unicodeScalars.first != " " && !text.contains("\n")
+                && previous.text.utf8.elementsEqual(text.utf8)
+        }
+
         func compare(
             with other: Self?, priorBlocks: ArraySlice<ReadingBlock>, block: ReadingBlock,
             next: ReadingBlock?, savedBlock: SourcePosition?
@@ -227,11 +241,8 @@ public struct Passage: Codable, Equatable, Sendable {
                         guard section == nil else { return false }
                     } else {
                         // The next line's new style cannot confirm a clipped paragraph.
-                        // A complete first heading plus its line break can account for
-                        // every unit before the saved block, leaving no intervening text.
                         guard preceding == .incomplete, beforeIsHeading == nil,
-                            let section, section.count < sectionLimit, previous?.text == section,
-                            savedBlock?.offset == section.utf16.count + 1
+                            coversFirstBlock(previous, savedBlock: savedBlock)
                         else { return false }
                     }
                 }
