@@ -1016,3 +1016,57 @@ func readerRetentionBindsAChangedSelectionBeforeLookingUpItsReview(
     await pair.reader.openFile(pair.file).value
     #expect(pair.reader.savedChange == .available && pair.reader.relinkTarget == pair.document)
 }
+
+private enum WhileMapping: CaseIterable, Sendable {
+    case original, moved, advanced
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], WhileMapping.allCases) @MainActor
+private func readerRetentionRechecksTheSavedPassageBeforeOfferingMatches(
+    scope: Protection, peer: WhileMapping
+) async throws {
+    let pair = try await RetainedSelection(scope)
+    defer { pair.finish() }
+    let reader = pair.reader
+    let known = SourcePosition(page: 1, offset: 334)
+    try await pair.owner.showPage(1, at: known)
+    try await pair.store.save(pair.owner.captureProgress(.focusedNavigation))
+    await reader.openFile(pair.other).value
+    let outgoing = try #require(reader.display.reading)
+    let moved = pair.directory.appending(component: "Moved.pdf")
+    try FileManager.default.copyItem(at: pair.file, to: moved)
+    try ReferenceManual.pdf(.duplicated).write(to: pair.file)
+    await reader.reopenLocal(pair.document).value
+    try #require(reader.savedChange == .available)
+    let gate = BlockedDocument(pair.file)
+    NSFileCoordinator.addFilePresenter(gate)
+    defer {
+        gate.releaseRead()
+        NSFileCoordinator.removeFilePresenter(gate)
+    }
+    let accepting = try #require(reader.acceptSavedChange(.automatic))
+    try await gate.waitForRead()
+    switch peer {
+    case .original: break
+    case .moved:
+        try await pair.owner.relinkLocal(pair.document, to: moved, in: pair.store, using: LocalFiles())
+    case .advanced:
+        try await pair.owner.showPage(3)
+        try await pair.store.save(pair.owner.captureProgress(.focusedNavigation))
+    }
+    gate.releaseRead()
+    await accepting.value
+    #expect(reader.display.reading?.document == outgoing.document)
+    switch peer {
+    case .original:
+        guard case .choose(.ambiguous(let points)) = reader.savedChange, points.count == 2 else {
+            Issue.record("The unchanged passage should still have two choices")
+            return
+        }
+    case .moved:
+        #expect(reader.problem == .savedAccessChanged && !reader.canRetry)
+        #expect(reader.savedChange == nil && reader.relinkTarget == nil)
+    case .advanced:
+        #expect(reader.savedChange == .superseded)
+    }
+}

@@ -8,7 +8,7 @@ extension StoredFile {
         return record
     }
 
-    /// Check once before mapping and again inside the accepting transaction.
+    /// Check before mapping, before showing choices and inside the accepting transaction.
     /// A more recent reading position requires a new decision too.
     func previousReading(for offer: LocalReplacement) throws -> ReadingRecord {
         guard case .saved(_, let restoring, let expected) = offer.basis,
@@ -130,12 +130,19 @@ extension WindowSession {
         try requirePending(ticket)
         try validate(grant)
         let mapped = try await duringOpen(ticket) {
-            try await RevisionTarget.resolve(
+            let result = try await RevisionTarget.resolve(
                 previous.passage, in: snapshot.bytes, permit: grant, resolution: resolution, prior: nil
             ) {
                 try grant.check()
                 try Task.checkCancellation()
             }
+            // A question returns without entering the accepting transaction.
+            // The read or mapping may have outlasted the selected file or passage.
+            if case .needsChoice = result {
+                let latest = try await store.localFile(offer.document, permit: grant)
+                _ = try latest.previousReading(for: offer)
+            }
+            return result
         }
         try requirePending(ticket)
         try validate(grant)
