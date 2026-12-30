@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+import UnboundFixtures
+
+@testable import UnboundCore
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [true, false]) @MainActor
+func withdrawalRecoveryPreservesDisplayedMatchesWithoutRevalidatingThem(
+    scope: Protection, same: Bool
+) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let id = p.first.id
+    let a = p.first.revision
+    try await p.manager.openSaved(id, from: p.store)
+    try await p.manager.showPage(2)
+    try await p.store.save(p.manager.captureProgress(.restoreWindow))
+    let first = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { first.activity.finish() }
+    _ = try await p.store.validateFixture(first, dates: p.dates, headers: ["Cache-Control": "no-store"])
+    let withdrawnAt = p.dates.now
+    let renewed = try await p.publish(same ? .original : .inserted)
+    let current = try p.reader.originalBytes(for: renewed)
+    let old = try p.manager.originalBytes(for: a)
+    try #require(renewed != a && (current == old) == same)
+    let before = try await p.store.storedLink(id, permit: p.permit)
+    try #require(before.defaultRevision == renewed && before.publisher == renewed)
+    try #require(before.onlineMatches == nil && before.onlineGeneration == nil)
+    try #require(before.revisions[a]?.body == nil && before.revisions[a]?.detached == nil)
+    try #require(before.revisions[renewed]?.body != nil)
+
+    p.dates.advance(60)
+    let attempt = try await p.store.prepareRefresh(id, permit: p.permit)
+    defer { attempt.activity.finish() }
+    try await p.store.setCatalogPressure(true)
+    await #expect(throws: StorageFailure.outOfSpace) {
+        try await p.store.finishOnlineCheck(
+            attempt, response: p.dates.response("no-store"), bytes: current)
+    }
+    try await p.store.setCatalogPressure(false)
+    let cold = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let files = ManagedFiles(root: p.space.root, scope: scope)
+    try #require(try files.inventory().policies == [attempt.id])
+    let journaled = try await cold.storedLink(id, permit: p.permit)
+    let expected = same ? [renewed, a] : [renewed]
+    #expect(journaled.onlineMatches == expected)
+    #expect(journaled.revisions[a]?.response.policy.verifiedAt == withdrawnAt)
+    #expect(journaled.revisions[renewed]?.response.policy.verifiedAt == p.dates.now)
+    try #require(journaled.defaultRevision == renewed && journaled.publisher == renewed)
+    try #require(journaled.onlineChange == nil && journaled.onlineGeneration == attempt.id)
+    try #require(
+        journaled.revisions.values.allSatisfy {
+            $0.body == nil && $0.detached == nil && $0.title == nil && !$0.response.policy.allowsStorage
+        })
+    #expect(try await p.manager.linkedItem(in: p.store).hasOnlineUpdate == !same)
+    #expect(try await !p.reader.linkedItem(in: p.store).hasOnlineUpdate)
+    _ = try await cold.recover(permit: p.permit)
+    try #require(try files.inventory().policies.isEmpty)
+    let reopened = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let restored = try await reopened.storedLink(id, permit: p.permit)
+    #expect(restored.onlineMatches == expected)
+    #expect(restored.publisher == renewed && restored.defaultRevision == renewed)
+    #expect(restored.revisions[a]?.response.policy.verifiedAt == withdrawnAt)
+    #expect(restored.revisions[renewed]?.response.policy.verifiedAt == p.dates.now)
+    #expect(
+        restored.revisions.values.allSatisfy {
+            $0.body == nil && $0.detached == nil && $0.title == nil && !$0.response.policy.allowsStorage
+        })
+    #expect(try await p.manager.linkedItem(in: p.store).hasOnlineUpdate == !same)
+    #expect(try await !p.reader.linkedItem(in: p.store).hasOnlineUpdate)
+    let offer = try #require(try await p.manager.reviewOnlineUpdate(id, in: p.store))
+    if same {
+        await #expect(throws: ReadingError.stale) { try await p.manager.later(offer) }
+    } else {
+        try await p.manager.later(offer)
+    }
+    #expect(try await p.manager.reviewOnlineUpdate(id, in: cold)?.isDeferred == !same)
+    #expect(try await p.reader.reviewOnlineUpdate(id, in: cold)?.isDeferred == false)
+    #expect(try p.manager.perform(.read).anchor.page == 2 && p.reader.perform(.read).revision == renewed)
+    #expect(!p.space.files.contains { $0.pathExtension == "body" })
+}

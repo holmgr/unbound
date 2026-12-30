@@ -85,20 +85,15 @@ extension LibraryStore {
             guard current.response == attempt.response else { throw ReadingError.stale }
             let matches = try match.revisions(in: record, current: current)
             let ids = matches.map(\.id)
-            orphans = try record.withdraw(ids, verified: verified, generation: attempt.id, scope: scope)
-            // A live match can suppress a duplicate offer. It cannot confer
-            // reuse, advance verification or change the publisher pointer.
-            if !displayed.isEmpty {
-                let live = displayed.filter { record.revisions[$0]?.response.policy.allowsStorage == false }
-                if !live.isEmpty {
-                    record.onlineMatches = ids + live.sorted { $0.uuidString < $1.uuidString }
-                }
-            }
+            let withdrawal = try record.withdraw(
+                ids, verified: verified, generation: attempt.id, scope: scope, displayed: displayed)
+            orphans = withdrawal.bodies
             if !ids.isEmpty {
                 guard record.policyReservation == attempt.id else { throw ReadingError.stale }
                 changes.restrictReuse(of: ids, in: record)
                 journaled = db.policies.restrict(
-                    .withdrawn(ids, verified: verified), for: attempt.id, checkpoint: checkpoint)
+                    .withdrawn(ids, verified: verified, displayed: withdrawal.displayed),
+                    for: attempt.id, checkpoint: checkpoint)
                 if journaled { checkpoint(.journaledWithdrawal) }
             }
             try db.save(record)
@@ -110,9 +105,14 @@ extension LibraryStore {
 }
 
 extension StoredDocument {
-    mutating func withdraw(_ ids: [UUID], verified: Date, generation: UUID, scope: Protection) throws -> Set<
-        UUID
-    > {
+    mutating func withdraw(
+        _ ids: [UUID], verified: Date, generation: UUID, scope: Protection, displayed: Set<UUID> = []
+    ) throws -> (bodies: Set<UUID>, displayed: [UUID]?) {
+        // A displayed match can suppress a duplicate offer. It cannot confer
+        // reuse, advance verification or change the publisher pointer.
+        let live = displayed.subtracting(ids).filter {
+            revisions[$0]?.response.policy.allowsStorage == false
+        }.sorted { $0.uuidString < $1.uuidString }
         var bodies = Set<UUID>()
         for id in ids {
             var previous = try revision(id)
@@ -131,11 +131,11 @@ extension StoredDocument {
         }
         if let matched = ids.first { publisher = matched }
         onlineChange = ids.first == defaultRevision ? nil : verified
-        onlineMatches = ids.isEmpty ? nil : ids
+        onlineMatches = ids.isEmpty && live.isEmpty ? nil : ids + live
         onlineGeneration = generation
         deferred = nil
         refreshID = nil
         lastFailure = nil
-        return bodies
+        return (bodies, live.isEmpty ? nil : live)
     }
 }

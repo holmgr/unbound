@@ -26,6 +26,12 @@ struct PolicyJournal: Sendable {
     enum Entry: Codable, Equatable, Sendable {
         case checking
         case requiresValidation([UUID])
+        case withdrawn([UUID], verified: Date, displayed: [UUID]? = nil)
+    }
+
+    // The original withdrawal fields remain authoritative if optional
+    // display evidence is unreadable. Authentication still covers the entry.
+    private enum RequiredDecision: Decodable {
         case withdrawn([UUID], verified: Date)
     }
 
@@ -123,15 +129,22 @@ struct PolicyJournal: Sendable {
             data.count <= Self.maximum
         else { throw StorageFailure.corrupt }
         let clear = try permit.decode(data, for: .policy(attempt), in: files.scope)
-        guard let entry = try? JSONDecoder().decode(Entry.self, from: clear) else {
-            throw StorageFailure.corrupt
+        let decoder = JSONDecoder()
+        if let entry = try? decoder.decode(Entry.self, from: clear) { return entry }
+        if case .withdrawn(let ids, let verified) = try? decoder.decode(RequiredDecision.self, from: clear) {
+            return .withdrawn(ids, verified: verified)
         }
-        return entry
+        throw StorageFailure.corrupt
     }
 
     private func seal(_ entry: Entry, for attempt: UUID) throws -> Data {
         let bytes = try permit.encode(JSONEncoder().encode(entry), for: .policy(attempt), in: files.scope)
-        guard bytes.count <= Self.maximum else { throw StorageFailure.tooLarge }
+        guard bytes.count <= Self.maximum else {
+            if case .withdrawn(let ids, let verified, .some) = entry {
+                return try seal(.withdrawn(ids, verified: verified), for: attempt)
+            }
+            throw StorageFailure.tooLarge
+        }
         return bytes
     }
 }

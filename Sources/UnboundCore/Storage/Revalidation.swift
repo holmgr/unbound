@@ -26,9 +26,10 @@ extension StoredDocument {
         switch decision {
         case .checking: break
         case .requiresValidation(let ids): try document.suspendReuse(of: ids)
-        case .withdrawn(let ids, let verified):
+        case .withdrawn(let ids, let verified, let displayed):
             guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
-            _ = try document.withdraw(ids, verified: verified, generation: attempt, scope: scope)
+            _ = try document.withdraw(
+                ids, verified: verified, generation: attempt, scope: scope, displayed: Set(displayed ?? []))
         }
         return document
     }

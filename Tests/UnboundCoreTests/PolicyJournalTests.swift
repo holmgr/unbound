@@ -272,3 +272,86 @@ func cancellationAfterPolicyAuthorizationLeavesARecoverableRestriction(
         await #expect(throws: ReadingError.restricted) { try await p.manager.openSaved(id, from: cold) }
     }
 }
+
+private enum EarlierPolicyDecision: Codable, Equatable {
+    case withdrawn([UUID], verified: Date)
+}
+
+@Test func withdrawalJournalKeepsItsEarlierTargetsAndVerificationDate() throws {
+    let a = UUID()
+    let b = UUID()
+    let now = TestDates().now
+    let previous = EarlierPolicyDecision.withdrawn([a], verified: now)
+    let current = PolicyJournal.Entry.withdrawn([a], verified: now, displayed: [b])
+    let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    let old = try decoder.decode(PolicyJournal.Entry.self, from: encoder.encode(previous))
+    #expect(old == .withdrawn([a], verified: now))
+    #expect(try decoder.decode(EarlierPolicyDecision.self, from: encoder.encode(current)) == previous)
+    #expect(try decoder.decode(PolicyJournal.Entry.self, from: encoder.encode(current)) == current)
+}
+
+@Test(.libraryFixture) @MainActor
+func supplementalMatchesCannotWithdrawOrVerifyOtherRevisions() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let older = p.first.revision
+    let retained = try await p.publish(.inserted)
+    let receipt = try await p.store.storedLink(p.first.id, permit: p.permit)
+    var record = receipt
+    let old = try record.revision(older)
+    let target = UUID()
+    record.revisions[target] = StoredRevision(
+        id: target, title: nil, response: old.response, body: old.body, detached: nil)
+    _ = try record.withdraw([older], verified: p.dates.now, generation: UUID(), scope: .ordinary)
+    let prior = p.dates.now
+    p.dates.advance(60)
+    record.pinned = true
+    let entry = PolicyJournal.Entry.withdrawn(
+        [target], verified: p.dates.now, displayed: [UUID(), target, older, retained, older])
+    let applied = try record.applying(entry, from: UUID(), scope: .ordinary)
+    #expect(applied.onlineMatches == [target, older])
+    #expect(applied.publisher == target && applied.defaultRevision == retained)
+    #expect(applied.revisions[target]?.body == nil)
+    #expect(applied.revisions[target]?.response.policy.verifiedAt == p.dates.now)
+    #expect(applied.revisions[older]?.response.policy.verifiedAt == prior)
+    #expect(applied.pinned && applied.revisions[retained]?.body?.id == receipt.revisions[retained]?.body?.id)
+    #expect(applied.revisions[retained]?.response == receipt.revisions[retained]?.response)
+}
+
+@Test(.libraryFixture) @MainActor
+func invalidOrOversizeMatchesCannotDisplaceAValidWithdrawal() async throws {
+    let p = try await HistoryLibrary()
+    defer { p.close() }
+    let files = ManagedFiles(root: p.space.root, scope: .ordinary)
+    let journal = PolicyJournal(files: files, permit: p.permit)
+    let id = p.first.revision
+    let prior = PolicyJournal.Entry.withdrawn([id], verified: p.dates.now)
+    let malformed = UUID()
+    try journal.reserve(malformed)
+    let entry = try JSONSerialization.data(withJSONObject: [
+        "withdrawn": [
+            "_0": [id.uuidString], "verified": p.dates.now.timeIntervalSinceReferenceDate,
+            "displayed": ["invalid"],
+        ]
+    ])
+    try entry.write(to: files.restrictionPath(malformed))
+    #expect((try? journal.read(malformed)) == prior)
+
+    let corrupt = UUID()
+    try journal.reserve(corrupt)
+    let invalidTarget = try JSONSerialization.data(withJSONObject: [
+        "withdrawn": [
+            "_0": ["invalid"], "verified": p.dates.now.timeIntervalSinceReferenceDate,
+            "displayed": [id.uuidString],
+        ]
+    ])
+    try invalidTarget.write(to: files.restrictionPath(corrupt))
+    #expect(throws: StorageFailure.corrupt) { try journal.read(corrupt) }
+
+    let large = UUID()
+    try journal.reserve(large)
+    let extras = Array(repeating: UUID(), count: 110_000)
+    #expect(journal.restrict(.withdrawn([id], verified: p.dates.now, displayed: extras), for: large))
+    #expect(try journal.read(large) == prior)
+}
