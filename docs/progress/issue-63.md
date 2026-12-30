@@ -1577,3 +1577,29 @@ do
     scripts/test-swift --skip-build --filter 'ConcurrentLocateTests|HistoricalLocateSceneTests|FileResumePublicationTests|FileResumeCancellationTests|RelinkTests' || exit 1
 done
 ```
+
+## 30 December 2026 · R4 passage choices while a page turns
+
+The local regressions found 13 issues after navigation and four each for pending and immediate Original page turns. The linked controls reproduced 12 stale-choice, four immediate-view and five retry issues. The earlier prompt could act on the passage being left or report a publisher change after the reader alone moved.
+
+- `cb27cd6`, `7c0f76a` and `69299c4` associate a local decision with the reviewed position and focus. The integrated steps passed 18, six and eight checks respectively, with seven scenarios each.
+- `cb13161`, `4aaa2f2` and `fda138e` do the same for linked updates and rollback. Retry retires a stale answer but still reports a genuine newer publisher offer. The steps passed 78, 81 and 83 checks respectively, with nine scenarios each.
+- At `fda138e`, 408 related checks, three rounds of 16 and twelve isolated scenarios passed. In offscreen ordinary Light and Dark windows I inspected the eight initial, four pending and fourteen final update previews. The new page replaced the old choices with Later and View Update. An immediate review offered the beginning for the newly visible unmatched passage. Original retained its PDF colors. The separate reader preview passed and I inspected the welcome, reading and two recovery layouts in both appearances. Real keyboard, VoiceOver and desktop timing remain open. No private captures. Logs use `.build/M4/r4-{local-*,link-*,choice-*}.log`.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalReviewTests|UpdateSceneTests|LocalReplacementTests|RememberedReplacementTests|SavedReplacementTests|SavedChangeSceneTests|LocalMonitorTests|LocalProgressTests|LocalBookmarkTests|LocalOpeningTests|ReaderRetentionTests|ReaderWindowTests|ReadingPresentationTests|ReadingWarningTests|ReaderRevisionTests|ReaderBookmarkTests|WindowProgressTests|WindowFindTests|PrivateReaderTests|WindowSessionTests|OpeningNavigationTests|PassageContextTests|PassageTests|RevisionMappingTests|RevisionActivationTests|RevisionChoiceTests|SavedActivationTests|RollbackTests|BookmarkVisitTests|PersonalBookmarkTests|WindowBookmarksTests|LibraryRevisionTests|SavedReviewTests|ReaderReconnectTests|LinkUpdateTests|SavedLinkSceneTests|PreviousVersionsTests|RelativePageTests|ReaderControlsTests|ViewportTests|OriginalReaderTests|ReaderWarningTests|ReaderClosingTests|ReaderRequestTests|ReaderRestorationTests|(Reader(Revision|Recheck|Reconnect|Request|Window|Closing|Restoration|Bookmark|Link)|SupersededLink|Saved(Review|Activation)|ReadingPresentation|Window(Find|Link|Session|Progress)|Revision(Activation|Choice|Mapping)|ValidatedView|Rollback|LinkedRefresh|LibraryRevision|OpeningNavigation|Passage(Context)?|PrivateReader|LocalReview|OriginalReader|Viewport|LinkUpdate|RelativePage)Tests|ConcurrentLocateTests|HistoricalLocateSceneTests|FileResumePublicationTests|FileResumeCancellationTests|SavedReviewTests|ReaderRevisionTests|SavedChangeSceneTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in local-restart bookmarks linked-refresh offline-version cold-restart reader-smoke private-lock policy-restart linked-online linked-storage linked-schedule private-removal
+do
+    .build/debug/unbound-driver run "$scenario" --json || exit 1
+done
+for pass in 1 2 3
+do
+    scripts/test-swift --skip-build --filter 'localReviewUsesTheVisibleOriginalPageForAnImmediateNewReview|localReviewDropsAnImmediateReviewAfterAnotherTurnOrCancellation|localReviewWithholdsChoicesUntilAnOriginalPageTurnSettles|ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages|localReviewWithdrawsPassageChoicesWhenTheReaderNavigatesAwayAndBack|localReviewKeepsChoicesThroughRedrawButRechecksThePassageAfterScrolling|localReviewRechecksAQueuedMatchAfterANewSelectionAtTheSameAnchor|ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearances|readerRevision(RejectsAnOldMatch|KeepsAQuestion|ImmediateView|Retry)|readerPreviousVersionsWithholdTheOldQuestion' || exit 1
+done
+scripts/ui preview reader
+run=$(uuidgen)
+mkdir -p ".build/OrdinaryScene/$run"
+UNBOUND_PREVIEW_RUN="$run" UNBOUND_ORDINARY_PREVIEWS=1 scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ordinarySceneUpdateWithholdsOldMatchesWhileOriginalChangesPages|ordinarySceneUpdateKeepsTheViewportAndOffersExplicitChoicesInBothAppearances'
+```
