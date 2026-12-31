@@ -8,8 +8,8 @@ import UnboundFixtures
 enum Driver {
     static let scenarios = [
         "cold-restart", "lease-restart", "linked-online", "linked-refresh", "linked-schedule",
-        "linked-storage", "local-restart", "offline-version", "passage-resume", "policy-restart",
-        "private-lock", "private-removal", "reader-smoke",
+        "linked-storage", "local-restart", "offline-version", "passage-history", "passage-resume",
+        "policy-restart", "private-lock", "private-removal", "reader-smoke",
     ]
 
     static func main() async {
@@ -74,7 +74,8 @@ enum Driver {
         let protection = WindowProtection(
             session: session, clock: clock, visible: { prompt.visible }, cover: {})
         var run = ScenarioRun(
-            session: session, prompt: prompt, clock: clock, protection: protection, profile: profile,
+            session: session, display: ReadingPresentation(session: session), prompt: prompt, clock: clock,
+            protection: protection, profile: profile,
             links: LinkedScenario(profile: profile, session: session))
         let failure = await run.execute(scenario)
         defer { session.close() }

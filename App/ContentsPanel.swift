@@ -3,6 +3,7 @@ import UnboundCore
 import UnboundRendering
 
 enum ReadingJump: Sendable {
+    case history(@MainActor () async throws -> Void)
     case page(Int)
     case mode(ReadingMode)
 }
@@ -36,6 +37,19 @@ struct NavigationCommands: Commands {
             Divider()
         }
         CommandMenu("Go") {
+            let back = reader?.historyAction(.back)
+            let forward = reader?.historyAction(.forward)
+            Button("Back") {
+                if let back { jump?(.history(back)) }
+            }
+            .keyboardShortcut("[")
+            .disabled(unavailable || back == nil)
+            Button("Forward") {
+                if let forward { jump?(.history(forward)) }
+            }
+            .keyboardShortcut("]")
+            .disabled(unavailable || forward == nil)
+            Divider()
             Button("Previous Page") { pages.turn(.previous) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(unavailable || pages.destination(.previous) == nil)

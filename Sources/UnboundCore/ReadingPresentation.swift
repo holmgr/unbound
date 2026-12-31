@@ -97,14 +97,19 @@ public final class ReadingPresentation: ReadingSurface {
         progress = WindowProgress(session: session)
     }
 
+    private var history = PassageHistory()
     private var preparation: UUID?
     private var queuedReaderExpansion: UUID?
     @ObservationIgnored private var warningSource: ReadingFocus?
     @MainActor final class NavigationInput {
         fileprivate let intent: ProgressIntent
         fileprivate var order: InputOrder?
+        fileprivate let findExcursion: UUID?
 
-        fileprivate init(_ intent: ProgressIntent) { self.intent = intent }
+        fileprivate init(_ intent: ProgressIntent, findExcursion: UUID?) {
+            self.intent = intent
+            self.findExcursion = findExcursion
+        }
     }
 
     private struct UnregisteredInput {
@@ -136,8 +141,8 @@ public final class ReadingPresentation: ReadingSurface {
 
     // A window can disappear or a peer can navigate before extraction finishes.
     // Only the input whose position we accept should order that edit.
-    func captureNavigationInput() -> NavigationInput {
-        let input = NavigationInput(navigationIntent)
+    func captureNavigationInput(findExcursion: UUID? = nil) -> NavigationInput {
+        let input = NavigationInput(navigationIntent, findExcursion: findExcursion)
         if progress.trackingDocument != nil {
             input.order = InputOrder(input.intent, revision: reading?.revision)
         }
@@ -174,6 +179,7 @@ public final class ReadingPresentation: ReadingSurface {
     }
 
     public func clearReading() {
+        history = PassageHistory()
         cancelOriginalPosition()
         unregisteredInputs.removeAll()
         preparation = nil
@@ -236,6 +242,37 @@ public final class ReadingPresentation: ReadingSurface {
 }
 
 extension ReadingPresentation {
+    public func canNavigate(_ direction: HistoryDirection) -> Bool {
+        guard let reading else { return false }
+        return history.destination(direction, from: reading.anchor) != nil
+    }
+
+    public func navigate(_ direction: HistoryDirection) async throws {
+        _ = try session.perform(.inspect)
+        guard let opening = session.installedOpening else { throw ReadingError.empty }
+        let input = captureNavigationInput()
+        let navigation = session.navigation
+        try await finishOriginalPosition()
+        try Task.checkCancellation()
+        try session.requireOpening(opening)
+        guard navigation == session.navigation, let current = reading,
+            let version = session.positionVersion
+        else { throw ReadingError.stale }
+        // Work on a copy until the same opening accepts this exact position.
+        var proposed = history
+        guard let target = proposed.traverse(direction, from: current.anchor) else {
+            throw ReadingError.invalidPosition
+        }
+        let next = try await session.showPage(
+            target.page, at: target, originalSelection: nil,
+            ifCurrent: {
+                self.session.installedOpening == opening && self.session.positionVersion == version
+                    && !self.hasPendingOriginalPosition
+            })
+        history = proposed
+        try await present(next, keeping: retained(for: target.page), input: input)
+    }
+
     public func go(to page: Int, mode: ReadingMode? = nil) async throws {
         let current = try session.perform(.read)
         if mode == .reader && !current.summary.allowsCopy { throw ReadingError.restricted }
@@ -250,6 +287,7 @@ extension ReadingPresentation {
         guard session.navigation == navigation else { throw ReadingError.stale }
         var target = try await session.showPage(page)
         if let mode { target = try session.perform(.mode(mode)) }
+        history.record(from: reading?.anchor, to: target.anchor)
         try await present(target, keeping: retained(for: page), input: input)
     }
 
@@ -594,6 +632,7 @@ extension ReadingPresentation {
 
     func visit(_ match: SearchHit, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         let next = try await session.visit(match, ifCurrent: ifCurrent)
+        history.record(from: reading?.anchor, to: next.anchor, find: input.findExcursion)
         try await present(next, keeping: retained(for: next.anchor.page), input: input, match: match)
     }
 
@@ -604,7 +643,12 @@ extension ReadingPresentation {
 
     public func visit(_ chapter: DocumentChapter) async throws {
         let input = captureNavigationInput()
+        let navigation = session.navigation
+        try await finishOriginalPosition()
+        try Task.checkCancellation()
+        guard session.navigation == navigation else { throw ReadingError.stale }
         let next = try await session.visit(chapter)
+        history.record(from: reading?.anchor, to: next.anchor)
         try await present(next, keeping: retained(for: next.anchor.page), input: input)
     }
 

@@ -12,6 +12,7 @@ public final class ReaderWindow: ReadingSurface {
     public let link: WindowLink
     public let versions: LinkReview
     public let finder: WindowFind
+    public let zoom: WindowZoom
     public let pages: WindowContents
     public let bookmarks: WindowBookmarks
     public var session: WindowSession { display.session }
@@ -213,11 +214,28 @@ public final class ReaderWindow: ReadingSurface {
         versions = LinkReview(link: link, display: display, store: store)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
+        zoom = WindowZoom(session: session)
         pages = WindowContents(display: display, finder: finder)
         bookmarks = WindowBookmarks(display: display, store: store)
         preferences = ReaderPreferences(display: display, defaults: defaults)
         session.bindWindow(self)
         store?.changes.observe(self)
+    }
+
+    public func historyAction(_ direction: HistoryDirection) -> (@MainActor () async throws -> Void)? {
+        guard let opening = session.installedOpening, display.canNavigate(direction) else { return nil }
+        return { [weak self] in
+            guard let self, self.session.installedOpening == opening,
+                self.display.canNavigate(direction), !self.pages.isPresented
+            else { throw ReadingError.stale }
+            self.finder.dismiss()
+            do {
+                try await self.display.navigate(direction)
+            } catch ReadingError.invalidPosition {
+                // An outstanding PDFKit turn can land on the last available entry.
+                throw ReadingError.stale
+            }
+        }
     }
 
     public func setStyle(_ style: ReaderStyle) throws {

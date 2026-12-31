@@ -432,3 +432,43 @@ func originalKeepsTheChosenPageAtTheCenterWhenTheWindowSpansSeveralPages() async
         #expect(reader.pdf.visibleRect.contains(line))
     }
 }
+
+@Test @MainActor
+func originalScaleChangesKeepThePassageUntilTheNextPageTurn() async throws {
+    _ = NSApplication.shared
+    let owner = WindowSession(scope: .ordinary)
+    try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original), mode: .original))
+    let hit = try #require(try await owner.find("the two readings"))
+    let current = try await owner.visit(hit)
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 1180)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    let reader = OriginalReader(frame: frame, owner: owner)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer {
+        owner.close()
+        window.close()
+    }
+    try reader.display(current.revision, at: hit.position, scheme: .dark, selecting: hit.utf16Count)
+    var reports: [SourcePosition] = []
+    reader.onPosition = { reports.append($0) }
+    reader.pdf.autoScales = false
+    for factor in [0.35, 2.5, 1.0] {
+        reader.pdf.scaleFactor = factor
+        reader.layoutSubtreeIfNeeded()
+        await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+        NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
+        #expect(reports.isEmpty)
+        #expect(reader.pageIndex == hit.position.page)
+        let page = try #require(reader.pdf.document?.page(at: hit.position.page))
+        let selection = try #require(reader.pdf.currentSelection)
+        #expect(
+            reader.pdf.visibleRect.intersects(reader.pdf.convert(selection.bounds(for: page), from: page)))
+    }
+    let next = try #require(reader.pdf.document?.page(at: 2))
+    // A panel can change the height in the same event as a real page turn.
+    window.setContentSize(NSSize(width: 480, height: 420))
+    reader.pdf.go(to: next)
+    NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
+    #expect(reports.last?.page == 2)
+}

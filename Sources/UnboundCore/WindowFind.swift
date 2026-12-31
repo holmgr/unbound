@@ -38,6 +38,7 @@ public final class WindowFind: ReadingSurface {
 
     public var isProtected: Bool { display.session.scope == .protected }
     @ObservationIgnored private weak var editor: (any ReadingSurface)?
+    @ObservationIgnored private var excursion = UUID()
     @ObservationIgnored private var last: SearchHit?
     @ObservationIgnored private var request: UUID?
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -84,7 +85,7 @@ public final class WindowFind: ReadingSurface {
         cancel()
         let id = UUID()
         let needle = searchText
-        let input = display.captureNavigationInput()
+        let input = display.captureNavigationInput(findExcursion: excursion)
         let origin = (focus: start, anchor: reading.anchor, version: version)
         let mapping = display.pendingOriginalMapping()
         let navigation = display.session.navigation
@@ -207,6 +208,7 @@ public final class WindowFind: ReadingSurface {
         cancel()
         searchText = ""
         last = nil
+        excursion = UUID()
         focusRequest = nil
         searchState = .ready
         editor?.clearReading()

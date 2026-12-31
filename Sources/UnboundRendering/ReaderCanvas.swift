@@ -16,18 +16,20 @@ extension ReadingPresentation {
 
 public struct ReaderCanvas: View {
     private let display: ReadingPresentation
+    private let zoom: WindowZoom?
     private let dimOriginal: Bool
     private let wantsFocus: Bool
     private let onOriginal: (Int) -> Void
     private let onFailure: () -> Void
 
     public init(
-        display: ReadingPresentation, dimOriginal: Bool, wantsFocus: Bool = true,
+        display: ReadingPresentation, dimOriginal: Bool, zoom: WindowZoom? = nil, wantsFocus: Bool = true,
         onOriginal: @escaping (Int) -> Void,
         onFailure: @escaping () -> Void
     ) {
         self.display = display
         self.dimOriginal = dimOriginal
+        self.zoom = zoom
         self.wantsFocus = wantsFocus
         self.onOriginal = onOriginal
         self.onFailure = onFailure
@@ -48,7 +50,8 @@ public struct ReaderCanvas: View {
                 if current.mode == .original {
                     OriginalSurface(
                         display: display, opening: opening, revision: current.revision, focus: focus,
-                        scheme: scheme, dim: dimOriginal, wantsFocus: wantsFocus, failure: onFailure)
+                        scheme: scheme, zoom: zoom, dim: dimOriginal, wantsFocus: wantsFocus,
+                        failure: onFailure)
                 } else if let slice = display.slice {
                     TextSurface(
                         display: display, opening: opening, slice: slice, focus: focus, style: current.style,
@@ -318,6 +321,7 @@ private struct OriginalSurface: NSViewRepresentable {
     let revision: UUID
     let focus: ReadingFocus
     let scheme: Scheme
+    let zoom: WindowZoom?
     let dim: Bool
     let wantsFocus: Bool
     let failure: () -> Void
@@ -362,6 +366,7 @@ private struct OriginalSurface: NSViewRepresentable {
             if state.focus != focus.id || view.pdf.document == nil {
                 try view.display(
                     revision, at: focus.position, scheme: scheme, selecting: focus.originalSelectionLength)
+                if view.zoomState !== zoom { try zoom?.attach(view) }
                 state.focus = focus.id
             } else if state.scheme != scheme {
                 view.pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
@@ -369,6 +374,7 @@ private struct OriginalSurface: NSViewRepresentable {
             state.scheme = scheme
             view.isDimmed = dim
             state.keyboard.update(wantsFocus, target: view.pdf, display: display, opening: opening)
+            view.pendingPage = { [weak display] in display?.visiblePage }
             view.onPosition = { [weak state, weak view] position in
                 guard view?.isHiddenOrHasHiddenAncestor == false, display.canPresent(opening),
                     let state, let origin = display.focus, state.focus == origin.id

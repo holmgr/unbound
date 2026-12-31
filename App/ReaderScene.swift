@@ -61,7 +61,7 @@ struct ReaderScene: View {
                     Divider()
                 }
                 ReaderCanvas(
-                    display: reader.display, dimOriginal: reader.dimOriginal,
+                    display: reader.display, dimOriginal: reader.dimOriginal, zoom: reader.zoom,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
                         && !reader.pages.isPresented && !isCovered && !appearanceSheet,
                     onOriginal: { page in
@@ -289,6 +289,8 @@ struct ReaderScene: View {
             let current = try reader.session.perform(.inspect)
             guard current.revision == revision else { return }
             switch destination {
+            case .history(let action):
+                try await action()
             case .page(let page):
                 guard (0..<current.summary.pageCount).contains(page) else { return }
                 try await reader.display.go(to: page)

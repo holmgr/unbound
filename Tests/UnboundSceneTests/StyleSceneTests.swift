@@ -48,3 +48,32 @@ func readerPaletteOverridesSurviveReflowAndDimmingLeavesOriginalBytesAndPageInta
     try await scene.settle { !original.isDimmed }
     #expect(reader.problem == nil)
 }
+
+@Test(.hostedScene) @MainActor
+func manualOriginalScaleSurvivesModeAndRevisionChangesOnlyForTheSameDocument() async throws {
+    let scene = OrdinaryScene(dark: false)
+    defer { scene.close() }
+    let reader = scene.reader
+    let bytes = ReferenceManual.pdf(.original)
+    let opened = try await reader.session.open(OpenPDF(data: bytes, mode: .original))
+    try await reader.display.presentCurrent()
+    try await scene.settle { scene.child(PDFView.self)?.document != nil }
+    let pdf = try #require(scene.child(PDFView.self))
+    pdf.autoScales = false
+    pdf.scaleFactor = 2
+    try await reader.display.setMode(.reader)
+    try await scene.settle { scene.child(PDFView.self) == nil }
+    try await reader.display.setMode(.original)
+    try await scene.settle { scene.child(PDFView.self)?.document != nil }
+    #expect(scene.child(PDFView.self)?.scaleFactor == 2)
+    for document in [opened.document, UUID()] {
+        try await reader.session.open(OpenPDF(data: bytes, document: document, mode: .original))
+        try await reader.display.presentCurrent()
+        try await scene.settle { scene.child(PDFView.self)?.document != nil }
+        if document == opened.document {
+            #expect(scene.child(PDFView.self)?.scaleFactor == 2)
+        } else {
+            #expect(scene.child(PDFView.self)?.autoScales == true)
+        }
+    }
+}
