@@ -108,6 +108,14 @@ struct DisplayMatch: Sendable {
         prior?.clearReading()
     }
 
+    /// Once the default pointer commits, an inspection of the old listing
+    /// cannot speak for it, even while the writer is retiring old downloads.
+    nonisolated func withdrawLinkListing(_ document: UUID) {
+        guard let prior = listings.withLock({ $0.removeValue(forKey: document) }) else { return }
+        prior.withdraw()
+        Task { @MainActor in prior.clearReading() }
+    }
+
     // A window can still display A after B becomes the Library default.
     // Only the windows themselves retain these revision-specific observations.
     nonisolated func readingLifetime(
@@ -208,7 +216,7 @@ struct DisplayMatch: Sendable {
         }
     }
 
-    private func notifyLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action?) {
+    func notifyLink(_ document: UUID, in store: LibraryStore, removed: LinkRemoval.Action? = nil) {
         for case let observer as any LibraryObserver in observers.allObjects {
             guard let permit = try? observer.session.permit(),
                 (try? permit.require(store.scope)) != nil
