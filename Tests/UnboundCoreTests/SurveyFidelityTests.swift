@@ -109,4 +109,25 @@ struct SurveyFidelityTests {
             #expect(reading.warning == .graphics)
         }
     }
+
+    @Test func codeAndExerciseBoundariesDisappearDuringParagraphAssembly() async throws {
+        let lines = ["> add(3, 5)", "8", "Try subtracting instead."]
+        func lesson(face: ProofPage.Face) -> ProofPage {
+            var page = ProofPage()
+            // The frame ends between the output and the next exercise.
+            page.content += "66 649 240 47 re S\n"
+            page.line(lines[0], y: 680, face: face)
+            page.line(lines[1], y: 659, face: face)
+            page.line(lines[2], y: 638)
+            return page
+        }
+        let data = SyntheticPDF.render([lesson(face: .code), lesson(face: .serif)])
+        let fixed = try await extract(data, expecting: lines)
+        #expect(fixed.blocks.map(\.kind) == [.code, .body])
+        #expect(fixed.blocks.map(\.text) == ["> add(3, 5)\n8", "Try subtracting instead."])
+        let proportional = try await extract(data, at: 1, expecting: lines)
+        #expect(proportional.blocks.map(\.kind) == [.body])
+        #expect(proportional.blocks.map(\.text) == ["> add(3, 5) 8 Try subtracting instead."])
+        #expect(fixed.warning == .graphics && proportional.warning == .graphics)
+    }
 }
