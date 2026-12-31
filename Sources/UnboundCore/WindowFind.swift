@@ -76,7 +76,7 @@ public final class WindowFind: ReadingSurface {
         cancel()
         let id = UUID()
         let needle = searchText
-        let input = display.captureNavigationInput()
+        let input = display.captureNavigationInput(findExcursion: excursion)
         let origin = (focus: start, anchor: reading.anchor, version: version)
         let mapping = display.pendingOriginalMapping()
         let navigation = display.session.navigation
@@ -121,7 +121,7 @@ public final class WindowFind: ReadingSurface {
                     self.searchState = .noMatches
                     return
                 }
-                try await self.display.visit(match, input: input, excursion: excursion, ifCurrent: isCurrent)
+                try await self.display.visit(match, input: input, ifCurrent: isCurrent)
                 guard self.request == id, self.display.reading?.anchor == match.position else {
                     throw ReadingError.stale
                 }

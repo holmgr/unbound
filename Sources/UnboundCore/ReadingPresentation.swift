@@ -104,8 +104,12 @@ public final class ReadingPresentation: ReadingSurface {
     @MainActor final class NavigationInput {
         fileprivate let intent: ProgressIntent
         fileprivate var order: InputOrder?
+        fileprivate let findExcursion: UUID?
 
-        fileprivate init(_ intent: ProgressIntent) { self.intent = intent }
+        fileprivate init(_ intent: ProgressIntent, findExcursion: UUID?) {
+            self.intent = intent
+            self.findExcursion = findExcursion
+        }
     }
 
     private struct UnregisteredInput {
@@ -137,8 +141,8 @@ public final class ReadingPresentation: ReadingSurface {
 
     // A window can disappear or a peer can navigate before extraction finishes.
     // Only the input whose position we accept should order that edit.
-    func captureNavigationInput() -> NavigationInput {
-        let input = NavigationInput(navigationIntent)
+    func captureNavigationInput(findExcursion: UUID? = nil) -> NavigationInput {
+        let input = NavigationInput(navigationIntent, findExcursion: findExcursion)
         if progress.trackingDocument != nil {
             input.order = InputOrder(input.intent, revision: reading?.revision)
         }
@@ -626,11 +630,9 @@ extension ReadingPresentation {
         try await visit(match, input: captureNavigationInput(), ifCurrent: { true })
     }
 
-    func visit(
-        _ match: SearchHit, input: NavigationInput, excursion: UUID? = nil, ifCurrent: () -> Bool
-    ) async throws {
+    func visit(_ match: SearchHit, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         let next = try await session.visit(match, ifCurrent: ifCurrent)
-        history.record(from: reading?.anchor, to: next.anchor, find: excursion)
+        history.record(from: reading?.anchor, to: next.anchor, find: input.findExcursion)
         try await present(next, keeping: retained(for: next.anchor.page), input: input, match: match)
     }
 
