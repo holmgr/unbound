@@ -312,3 +312,25 @@ do
     python3 "Tests/Checks/$check.py" || exit 1
 done
 ```
+
+## 31 December 2026 · M4 maintainer-run PR pilot
+
+On base `a20fda5`, added an opt-in launcher that runs Standard suite on GitHub's exact test merge in a fresh checkout. A separate check from the private Unbound Local CI app records the actual result. The app is installed on Unbound only with Checks write access and webhooks disabled. Keep GitHub Actions as the required source during the pilot.
+
+`python3 Tests/Checks/local_pr.py` passed four controls for PR eligibility, changed merge parents, stale results and scoped reporting. `python3 scripts/check-markdown.py` and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/test` passed on the pilot tree. On Apple silicon with Xcode 27.3 (27C47), `scripts/check-pr-locally 116` passed 974 selected Swift cases and 26 driver contracts at test merge `03692b79c3042b17fabb987abbbf7a037bc3f04d`. App-authenticated publication and trial merge enforcement are pending. Full verification and release gates are outside this pilot.
+
+## 31 December 2026 · M4 local pilot publication
+
+On pilot base `3502c21`, interrupted the first reporting run after finding that a check on the test merge can change which commit GitHub evaluates for required checks. The interruption exposed a checkout cleanup race. The launcher now waits for Standard suite to stop before releasing the checkout. The pilot posts on the PR head and records the tested merge SHA in the summary and external ID. This retains the current Actions check evaluation. See [GitHub's required-check documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#conflicts-between-head-commit-and-test-merge-commit).
+
+`python3 Tests/Checks/local_pr.py` passed five controls. A process smoke test observed the child handle interruption before the launcher exited. `python3 scripts/check-markdown.py` passed. The app authentication probe returned an installation token covering Unbound only. The credential is stored outside project checkouts.
+
+On [PR #116](https://github.com/holmgr/unbound/pull/116), the reporting invocation of `scripts/check-pr-locally` passed 974 selected Swift cases and 26 driver contracts on Xcode 27.3 (27C47) in 3:33 elapsed. It published a [successful pilot check](https://github.com/holmgr/unbound/runs/163663733050) on PR head `e14e27e70c4d8ee96b41ef813eac5d386b4a5fa3`. The external ID matches tested merge `03692b79c3042b17fabb987abbbf7a037bc3f04d`. The PR rollup showed the pilot passing and the cancelled Actions check, and the PR remained blocked. Protection readback still required only Actions Standard suite, with strict updates and admin enforcement. Trial merge enforcement with the pilot as a required source is pending. No release gate changed.
+
+## 31 December 2026 · M4 required check from hosted or maintainer-run evidence
+
+On `90e22e8`, moved the required Actions **Standard suite** check to Ubuntu. It accepts a hosted pass from the same workflow run or a completed result from Unbound Local CI with the matching PR head and test merge. The hosted macOS job starts in parallel and stays available for forks and offline maintainers. Strict branch updates, the required Actions context and the release lanes retain their existing policy.
+
+An independent review identified partial reruns that could overlook a retained hosted pass, transient API failures and mismatched app setup instructions. The gate now reads the newest hosted job of the same immutable run across attempts, retries API reads and documents the installed app. Local failures require a new passing local result to supersede them when the gate reads them.
+
+`python3 Tests/Checks/standard_gate.py` passed eight focused controls and `python3 Tests/Checks/local_pr.py` passed five. The reviewer rechecked the API data shape and accepted the existing real PR #116 pilot result with the exact head and merge. The local gate read that result from GitHub and returned success. The workflow parsed as YAML, Markdown links passed and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/test` passed 974 selected Swift cases and 26 driver contracts. Live required-check and mergeability evidence remains pending.

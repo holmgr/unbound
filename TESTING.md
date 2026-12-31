@@ -45,7 +45,7 @@ For other states use the focused filters below. Keep protected scenes out of cap
 
 ### CI lanes
 
-Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.yml) runs this exact command as its only job, **Standard suite**, on the merge revision for opened, reopened and synchronized PRs. Superseded runs are cancelled. Local standard runs need neither GitHub access nor the desktop lease. Keep the Mac awake. The standard command uses only checkout-local build products, synthetic inputs and temporary profiles. It never orders a window on screen, launches the app or waits for another checkout.
+Run `scripts/test` from each checkout. The [PR workflow](.github/workflows/mac.yml) runs this exact command as **Hosted Standard suite** on the merge revision for opened, reopened and synchronized PRs. The required **Standard suite** check runs on Linux and accepts the hosted result or a verified maintainer-run result for that merge revision. Superseded runs are cancelled. Local standard runs need neither GitHub access nor the desktop lease. Keep the Mac awake. The standard command uses only checkout-local build products, synthetic inputs and temporary profiles. It never orders a window on screen, launches the app or waits for another checkout.
 
 Only preparation runs in parallel. The harness checks and lint overlap the build sequence, which runs Debug, the SwiftPM driver build and test discovery in order. All three tasks must pass before the single filtered Swift test invocation starts. Driver replay follows a successful Swift run. A failure or interruption stops the remaining work. Run `python3 Tests/Checks/standard.py` to exercise ordering, cancellation, output filtering and result accounting with synthetic commands.
 
@@ -96,12 +96,28 @@ The [shared selection](scripts/ui_groups.py) validates discovered classes and au
 
 [PR #112](https://github.com/holmgr/unbound/pull/112) reduced automatic PR verification to **Standard suite**. The [owner accepted the tradeoff](docs/progress/issue-41.md). Startup, profile isolation, icon and archive failures can reach main. A [startup crash](docs/progress/issue-4.md) previously passed build checks. The change saves one Mac allocation per revision, though Standard can still queue. Run the [required local checks](#requested-native-coverage) for affected changes and all six Full verification lanes before release.
 
-1. On the next ordinary PR confirm only Standard runs automatically and pending Standard blocks merge. Over 20 ordinary runs record first-attempt allocation failures, queue delay, execution time, retries, time to green and escaped regressions in the [issue 41 log](docs/progress/issue-41.md). Count superseded revisions separately. Reassess after the sample or sooner for a serious regression.
+1. On an ordinary PR confirm Standard is the only required check and pending Standard blocks merge. Over 20 ordinary runs record first-attempt allocation failures, queue delay, execution time, retries, time to green and escaped regressions in the [issue 41 log](docs/progress/issue-41.md). Count superseded revisions separately. Reassess after the sample or sooner for a serious regression.
 2. To roll back with owner authorization, restore the app job and matching policy via PR. Verify both jobs pass on the current merge SHA before requiring App verification again. Preserve strict updates, the GitHub Actions binding, admin enforcement, the PR requirement with zero approvals and all other rules. Confirm protection and record final evidence. Never substitute a synthetic result.
 
 Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound/issues/21).
 
 Run `python3 Tests/Checks/standard.py`, `python3 Tests/Checks/nightly.py` and `python3 Tests/Checks/window_tests.py` for suite selection, lane accounting and native inventory controls.
+
+### Maintainer-run PR verification
+
+From a trusted checkout, review the same-repository PR and run `scripts/check-pr-locally PR_NUMBER`. The command fetches GitHub's test merge into a temporary checkout and runs the same `scripts/test` used by Standard suite with Xcode 27.3 (27C47). It checks the merge commit and its two parents before running and discards results if the PR changes. Use `DEVELOPER_DIR` if Xcode is installed outside `/Applications/Xcode.app`. The local command runs only on demand and refuses fork PRs.
+
+To report the result, use the installed private **Unbound Local CI** app (ID `6474543`). It is scoped to `holmgr/unbound` and grants only Checks read and write and the default Metadata read permission. Keep the key outside all project checkouts with file permissions `600`. Rotating the key keeps the app ID. Replacing the app requires a reviewed change to the ID pinned in the gate.
+
+```sh
+scripts/check-pr-locally PR_NUMBER --app-id 6474543 --app-key /path/to/private-key.pem
+```
+
+The reporter opens the key after the suite has exited and posts **Standard suite (local pilot)** on the PR head, with the tested merge SHA in the check details and external ID. The command uploads no logs. The temporary home separates build settings and products. Processes still run as the local user, so run only code and dependencies you trust with access to that account. The check is an assertion by the maintainer's machine. The Ubuntu job retains the **Standard suite** name and GitHub Actions binding. It validates the app ID, head SHA and test-merge SHA before accepting a local pass. A local failure observed by the gate fails the check. Correct the failure or supersede it with a passing local run, then rerun the gate. Fork PRs use hosted verification exclusively.
+
+The gate and hosted job start in parallel. A confirmed local pass can complete the gate while the hosted Mac is still waiting. A hosted pass can complete it when no valid local result is available. If the head or base changes, run the suite again for the new merge revision. If the gate times out, rerun the workflow and submit a fresh result for the current merge when needed.
+
+Run `python3 Tests/Checks/local_pr.py` and `python3 Tests/Checks/standard_gate.py` for the reporter and gate controls.
 
 ### Native desktop coordination
 

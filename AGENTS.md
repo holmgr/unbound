@@ -39,7 +39,7 @@ If the creation tool cannot set labels, apply them immediately afterward. Read b
 
 ## Standard verification
 
-Run `scripts/test` locally and as the sole automatic PR check. It builds Debug without launching it and uses checkout-local products, offscreen Swift tests and the isolated driver. Keep this path free of desktop leases and live input. Follow [CI lanes](TESTING.md#ci-lanes) and the [hosted cutover](TESTING.md#hosted-cutover). Before release, dispatch Full verification manually on main and verify the exact candidate SHA and all six lanes, including every native case and all four audits. Keep personal builds and manual release evidence separate.
+Run `scripts/test` locally and as the sole required automatic PR suite. It builds Debug without launching it and uses checkout-local products, offscreen Swift tests and the isolated driver. Keep this path free of desktop leases and live input. Follow [CI lanes](TESTING.md#ci-lanes) and the [hosted cutover](TESTING.md#hosted-cutover). Before release, dispatch Full verification manually on main and verify the exact candidate SHA and all six lanes, including every native case and all four audits. Keep personal builds and manual release evidence separate.
 
 For user-visible work, try the intended journey and plausible failures, cancellation and recovery. Use the driver, disposable probes and focused previews. Record observations and gaps. Turn confirmed defects into deterministic tests at the lowest reliable level.
 
