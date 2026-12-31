@@ -11,12 +11,11 @@ concurrency:
   group: mac-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-
 jobs:
   test:
-    name: Standard suite
+    name: Hosted Standard suite
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -27,3 +26,22 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "Merge $GITHUB_SHA"
           scripts/test
+
+  required:
+    name: Standard suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 Tests/Checks/standard_gate.py
+          python3 scripts/standard-gate.py
+        env:
+          GH_TOKEN: ${{ github.token }}
