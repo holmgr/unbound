@@ -43,6 +43,7 @@ enum Experiment {
                 try await atlas(CommandLine.arguments[1])
             case ["traverse-text"]: try await traverse(web: false)
             case ["traverse-web"]: try await traverse(web: true)
+            case ["viewport"]: try await viewport()
             case ["timing-text"]: try await latency(web: false)
             case ["timing-web"]: try await latency(web: true)
             case ["protected"]: try await protected(interrupt: false)

@@ -60,3 +60,33 @@ Each of the three lower-ranked S1 candidates affected one family. Their family-w
 Cosmetic issues included fragmented paragraphs, print hyphens, running furniture and visible object placeholders. Detailed notes and scores remain outside Git. Prioritize fidelity and clearer fallback guidance, then investigate navigation limited to destinations within the current PDF. Keep external actions disabled. Defer password entry pending evidence from an appropriate sample. No reserved works were opened. Confirm the findings with a person before filing ranked follow-ups with synthetic reproductions.
 
 `scripts/test` passed with 592 Swift tests and driver replay. Independent review prompted clarification of the reference images, source-text checks, ranking and navigation limits. `python3 scripts/check-markdown.py` and `python3 Tests/Checks/markdown.py` passed. The local worksheet covered all 52 distinct selections. Temporary comparison images were removed.
+
+## Synthetic extraction checks
+
+31 December 2026 · M4 evidence for M1 reading quality · base `e3cbdc6` through `c74733a` · macOS 27.3 (26C62), arm64, Xcode 27.3 (27C47)
+
+Five characterizations reproduce ways the [provisional findings](#provisional-priorities) can arise. They use original, in-memory PDFs outside the scored corpus. They do not establish the causes in the surveyed documents. No survey inputs were opened. The [frozen rules](../testing/survey.md), first results and ranking are unchanged.
+
+The [extraction tests](../../Tests/UnboundCoreTests/SurveyFidelityTests.swift) check `PDFPage.string`, positioned lines, assembled blocks and the mapping of each line start through `ReadingFlow`. A correct source offset can survive a loss of meaning.
+
+- **Callout order** (`071662a`). An instruction drawn above and before the next heading should precede it. PDFKit already returns it after the heading. Reader preserves that inversion and warns about layout.
+- **Label associations** (`071662a`). Two tables have identical cell positions. Painting by row keeps each label beside its value in PDFKit, though Reader joins the rows. Painting by column yields both labels before both values in PDFKit. Reader groups the labels and values separately and offers a layout prompt for the affected page.
+- **Scan quantities** (`43fccc5`). Two copies of the same bitmap render identically in the measured region. One invisible transcription substitutes a letter for a digit and omits the fraction. PDFKit and Reader return each supplied transcription. Both get a graphics warning. The discrepancy was introduced in the synthetic text layer, before extraction. No OCR was run.
+- **Code boundaries** (`855c596`). A frame separates a command and its output from an exercise. Both font variants reach paragraph assembly as three lines. Courier preserves the hard break and separate exercise. Proportional text becomes one body paragraph. Both get a graphics warning.
+- **Mathematical notation** (`c74733a`). In the [typesetting test](../../Tests/UnboundRenderingTests/SurveyNotationTests.swift), a lowered index and a plain digit share the same PDFKit string. Character bounds still distinguish the drop. Reader emits identical attributed strings with no warning, losing the distinction even though the source offsets survive.
+
+### Replay and limits
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'SurveyNotationTests|SurveyFidelityTests|TypesettingTests|SourcePDFTests|ReadingPageTests'
+scripts/test
+python3 scripts/check-markdown.py
+python3 Tests/Checks/markdown.py
+git diff --cached --check
+```
+
+The focused run passed 15 tests, including all five new cases. The first `scripts/test` on `c74733a` (16:21–16:24 CET) passed 644 core and eight scene tests but reported 49 issues across 347 rendering tests. The filter retained 12 `address-in-use waiting port` diagnostics (178–458 µs) from linked-PDF cases, including `LinkedListTests.swift` and `ReaderReconnectTests.swift`. The run overlapped the [#31](issue-31.md) loopback investigation. Shared the observation for correlation. It does not establish a cause for every failure. Driver replay did not run.
+
+Repeating `scripts/test` with the same code and the draft log passed all 999 Swift tests (644 core, 347 rendering, eight scene) and 26 driver contracts. No address conflict was reported on that run. Markdown checks and staged diff checks passed. Self-review found changes limited to these tests and the issue log, with no new dependencies.
+
+These are offscreen observations on one OS build. Recheck the relevant characterization if PDFKit changes or a fix lands. No UI, packaging or app behavior changed, so no native session or archive was required. Human comparisons, final ranking and decisions on follow-ups remain pending. Keep #12 open and leave the reserved survey for the post-fix evaluation.

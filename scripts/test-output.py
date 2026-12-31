@@ -18,9 +18,13 @@ CORPUS = re.compile(
     rb"Corpus [HD][0-9]{2} pages [1-9][0-9]{0,3} passages [0-9]{1,5} warnings [0-9]{1,4} "
     rb"errors (?:manual|[0-9]{1,6}/[0-9]{1,6})")
 REFLOW = re.compile(rb"Reflow [12]x width (?:500|1010) (?:delta|refined) (?:0|[1-9][0-9]{0,5})\.[0-9]{3} pt")
+ORDINAL = rb"(?:[1-9][0-9]?|99\+)"
+COUNT = rb"(?:0|" + ORDINAL + rb")"
 PUBLISHER = re.compile(
     rb"Publisher ([A-Za-z0-9_+]+Tests\.swift):[1-9][0-9]{0,6} address-in-use (?:waiting|failed) "
-    rb"(?:no-path|no-port|port) (?:0|[1-9][0-9]{0,6}) us")
+    rb"(?:no-path|no-port|port) (?:0|[1-9][0-9]{0,6}) us"
+    rb"(?: listener " + ORDINAL + rb" client " + ORDINAL + rb" created " + ORDINAL
+    + rb" admitted " + COUNT + rb" gets " + COUNT + rb")?")
 LOCATION = re.compile(rb"([A-Za-z0-9_+]+\.swift):([0-9]{1,7}:[0-9]{1,7}):")
 SANITIZER = re.compile(rb"(?:WARNING|ERROR|SUMMARY): (AddressSanitizer|ThreadSanitizer|LeakSanitizer):")
 THREAD_KIND = re.compile(
