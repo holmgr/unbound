@@ -166,6 +166,30 @@ final class LocalReadingTests: XCTestCase {
 }
 
 extension LocalReadingTests {
+    func testFindGapOpensOriginalOnlyAfterActivation() throws {
+        let app = try launch("dark", data: FindManual.pdf(withText: true), openGuide: true)
+        guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
+            return XCTFail("Missing Reader")
+        }
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["find.query"]
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("Missing search field") }
+        app.typeText("A second impression")
+        app.typeKey(.return, modifierFlags: [])
+        let status = app.staticTexts["find.status"]
+        guard status.waitForExistence(timeout: 5) else { return XCTFail("Missing Find status") }
+        XCTAssertEqual(status.label, "Find status")
+        XCTAssertEqual(status.value as? String, "No matches · 1 page not fully searchable")
+        let page = app.staticTexts["page.current"]
+        XCTAssertEqual(page.value as? String, "1 of 2")
+        let inspect = app.buttons["find.inspect-original"]
+        XCTAssertEqual(inspect.label, "View page 2 in Original")
+        inspect.click()
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 4))
+        XCTAssertEqual(page.value as? String, "2 of 2")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
     func testKeyboardFindAndWrap() throws {
         let app = try launch("dark", openGuide: true)
         guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {

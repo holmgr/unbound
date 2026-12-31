@@ -33,8 +33,12 @@ if [[ ${UNBOUND_ORDINARY_PREVIEWS:-} == 1 ]]; then
             fi
         done
     else
-        echo image > find-light.png
-        if [[ $MODE != incomplete ]]; then echo image > find-dark.png; fi
+        for name in find find-incomplete find-no-text; do
+            echo image > "$name-light.png"
+            if [[ $MODE != incomplete || $name != find-no-text ]]; then
+                echo image > "$name-dark.png"
+            fi
+        done
     fi
 fi
 if [[ $MODE == failed ]]; then exit 1; fi
@@ -51,6 +55,8 @@ if [[ $MODE == failed ]]; then exit 1; fi
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("find-light.png", first.stdout)
         self.assertIn("find-dark.png", first.stdout)
+        self.assertIn("find-incomplete-light.png", first.stdout)
+        self.assertIn("find-no-text-dark.png", first.stdout)
         self.assertIn("scripts/ui preview find", first.stdout)
         for mode in ("incomplete", "failed"):
             result = self.invoke("preview", "find", mode=mode)

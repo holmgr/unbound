@@ -1,8 +1,29 @@
 import Foundation
 import Testing
-import UnboundCore
 
+@testable import UnboundCore
 @testable import UnboundFixtures
+
+@Test(arguments: [SearchDirection.forward, .backward]) @MainActor
+func aScanAtTheStartingPageContributesCoverageOnlyOnce(direction: SearchDirection) async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    try await owner.open(OpenPDF(data: mixedScanPDF()))
+    let start = try await owner.showPage(1)
+    var steps: [Int] = []
+    let result = try await owner.searchDocument("The first bud opened", direction: direction) { done, total in
+        #expect(total == 3)
+        steps.append(done)
+    }
+    guard case .incomplete(pages: 1, firstPage: 1) = result else {
+        Issue.record("Expected only the image-only page to contribute a gap.")
+        return
+    }
+    #expect(steps == [1, 2, 3])
+    #expect(try owner.perform(.read).anchor == start.anchor)
+    let hit = try #require(try await owner.find("A second impression", direction: direction))
+    #expect(hit.position.page == 2 && hit.wrapped == (direction == .backward))
+}
 
 @Test @MainActor
 func searchReturnsSourcePositionsForReflowedTextAndIgnoresGeneratedReaderLabels() async throws {
@@ -97,7 +118,7 @@ func searchStopsAsSoonAsTheFirstPageMatchesAndPreservesOriginalMode() async thro
     _ = try await owner.open(OpenPDF(data: ScaleManual.text(), mode: .original))
     var scanned = 0
     let hit = try #require(try await owner.find("Station 1", progress: { done, _ in scanned = done }))
-    #expect(scanned <= 1)
+    #expect(scanned == 0)
     #expect(hit.position.page == 0)
     let last = try #require(try await owner.find("Record 2100.", after: hit, direction: .backward))
     #expect(last.position.page == 299)

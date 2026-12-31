@@ -15,7 +15,7 @@ extension FieldEditorTests {
             let reader = ReaderWindow(session: session)
             try await session.unlock()
             let marker = UUID()
-            try await session.open(OpenPDF(data: ReferenceManual.pdf(.original, sentinel: marker)))
+            try await session.open(OpenPDF(data: FindManual.pdf(withText: true, sentinel: marker)))
             try await reader.display.presentCurrent()
             let finder = reader.finder
             try finder.begin()
@@ -43,6 +43,13 @@ extension FieldEditorTests {
             try await host.settle { finder.query == marker.uuidString }
             try await finder.search().value
             #expect(finder.state == .found(page: 0, wrapped: false))
+            editor.insertText(
+                " Missing", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+            try await host.settle { finder.query == marker.uuidString + " Missing" }
+            try await finder.search().value
+            #expect(finder.state == .incomplete(pages: 1, firstPage: 1))
+            try await host.settle { host.element("find.inspect-original") != nil }
+            #expect(host.element("find.status") != nil)
             let positive = !field.stringValue.isEmpty && !editor.string.isEmpty
             #expect(positive)
             if lock { session.lock() } else { finder.dismiss() }
@@ -50,6 +57,10 @@ extension FieldEditorTests {
             #expect(empty)
             #expect(editor.undoManager?.canUndo != true)
             #expect(finder.focus == nil)
+            #expect(finder.pageToInspect == nil)
+            try await host.settle {
+                host.element("find.inspect-original") == nil && host.element("find.status") == nil
+            }
         }
     }
 }
