@@ -47,15 +47,14 @@ def wait_for_result(read, local_endpoint, hosted_endpoint, head, merge, clock, s
             local = check_result(read(local_endpoint, "check_runs"), head, merge)
             if local is not None:
                 return local == "success", "Unbound Local CI"
-        jobs = read(hosted_endpoint, "jobs")
-        hosted = max(
-            (job for job in jobs if job["name"] == HOSTED_JOB),
-            key=lambda job: job["run_attempt"], default=None,
-        )
-        if hosted and hosted["status"] == "completed":
-            passed = hosted["conclusion"] == "success"
-            if passed or local_endpoint is None:
-                return passed, HOSTED_JOB
+        else:
+            jobs = read(hosted_endpoint, "jobs")
+            hosted = max(
+                (job for job in jobs if job["name"] == HOSTED_JOB),
+                key=lambda job: job["run_attempt"], default=None,
+            )
+            if hosted and hosted["status"] == "completed":
+                return hosted["conclusion"] == "success", HOSTED_JOB
         sleep(INTERVAL)
     return False, "Timed out waiting for a verified Standard suite result"
 
@@ -67,12 +66,15 @@ def main():
     head = pull["head"]["sha"]
     merge = os.environ["GITHUB_SHA"]
     local_endpoint = None
-    if (pull["head"].get("repo") or {}).get("full_name") == repository:
+    if pull["base"]["ref"] == "main" and (pull["head"].get("repo") or {}).get("full_name") == repository:
         query = urlencode({"check_name": LOCAL_CHECK, "filter": "all", "per_page": 100})
         local_endpoint = f"repos/{repository}/commits/{head}/check-runs?{query}"
 
     run = os.environ["GITHUB_RUN_ID"]
     hosted_endpoint = f"repos/{repository}/actions/runs/{run}/jobs?filter=all"
+    if local_endpoint:
+        print(f"Run scripts/ci {pull['number']} on the maintainer Mac. "
+              "If this gate fails or expires, rerun it after local success.")
     print(f"Waiting for Standard suite on {merge}.", flush=True)
     passed, source = wait_for_result(
         entries, local_endpoint, hosted_endpoint, head, merge, time.monotonic, time.sleep

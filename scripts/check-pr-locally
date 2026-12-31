@@ -41,12 +41,15 @@ def api(endpoint, token=None, body=None):
         raise RuntimeError("GitHub API is unavailable.") from None
 
 
-def revision(number):
+def revision(number, retries=0):
     pr = api(f"repos/{REPO}/pulls/{number}")
     if pr["state"] != "open" or pr["base"]["ref"] != "main":
         raise RuntimeError("Select an open PR targeting main.")
     if (pr["head"].get("repo") or {}).get("full_name") != REPO:
         raise RuntimeError("Local verification is restricted to Unbound branches.")
+    if pr["mergeable"] is None and retries > 0:
+        time.sleep(2)
+        return revision(number, retries - 1)
     merge = pr.get("merge_commit_sha")
     if not merge or pr["mergeable"] is not True:
         raise RuntimeError("GitHub has no ready test merge for the PR. Try again once it is mergeable.")
@@ -145,7 +148,7 @@ def main():
         parser.error("PR number must be positive.")
     if (args.app_id is None) != (args.app_key is None):
         parser.error("Supply both --app-id and --app-key to report a check.")
-    expected = revision(args.pr)
+    expected = revision(args.pr, retries=5)
     result = verify(args.pr, expected)
     if revision(args.pr) != expected:
         raise RuntimeError("The PR changed during verification. The result was discarded.")
