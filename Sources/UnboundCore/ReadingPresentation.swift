@@ -638,7 +638,9 @@ extension ReadingPresentation {
 
     func inspectFindGap(on page: Int, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         _ = try await session.showPage(page, at: nil, originalSelection: nil, ifCurrent: ifCurrent)
-        try await present(session.perform(.mode(.original)), keeping: nil, input: input)
+        let next = try session.perform(.mode(.original))
+        history.record(from: reading?.anchor, to: next.anchor, find: input.findExcursion)
+        try await present(next, keeping: nil, input: input)
     }
 
     public func visit(_ chapter: DocumentChapter) async throws {

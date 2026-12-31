@@ -156,7 +156,7 @@ public final class WindowFind: ReadingSurface {
         else { throw .stale }
         cancel()
         let id = UUID()
-        let input = display.captureNavigationInput()
+        let input = display.captureNavigationInput(findExcursion: excursion)
         let origin = (focus: start, anchor: reading.anchor, version: version)
         let mapping = display.pendingOriginalMapping()
         let navigation = display.session.navigation

@@ -32,6 +32,39 @@ func findReportsTheMixedScanGapWithoutMovingTheReader() async throws {
     try await find.inspectGap(on: 1).value
     #expect(display.reading?.anchor.page == 1 && display.reading?.mode == .original)
     #expect(find.focus == nil && find.pageToInspect == nil)
+    try await display.navigate(.back)
+    #expect(display.reading?.anchor == opening.anchor && !display.canNavigate(.back))
+}
+
+@Test @MainActor
+func inspectingAFindGapReplacesForwardOnlyWhenTheJumpCommits() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    try await owner.open(OpenPDF(data: mixedScanPDF()))
+    try await display.presentCurrent()
+    let origin = try #require(try await owner.find("garden notebook")).position
+    try await display.follow(origin, from: #require(display.focus))
+    try await display.go(to: 2)
+    try await display.navigate(.back)
+    try find.begin()
+    try find.edit("The first bud opened")
+    try await find.search().value
+    let cancelled = try find.inspectGap(on: 1)
+    find.cancel()
+    await cancelled.value
+    #expect(display.reading?.anchor == origin)
+    #expect(!display.canNavigate(.back) && display.canNavigate(.forward))
+
+    try await find.inspectGap(on: 1).value
+    try #require(display.reading?.anchor.page == 1 && display.reading?.mode == .original)
+    #expect(!display.canNavigate(.forward))
+    try #require(display.canNavigate(.back))
+    try await display.navigate(.back)
+    #expect(display.reading?.anchor == origin && display.reading?.mode == .original)
+    try await display.navigate(.forward)
+    #expect(display.reading?.anchor.page == 1 && !display.canNavigate(.forward))
 }
 
 @Test(arguments: [true, false]) @MainActor
@@ -94,6 +127,7 @@ func scrollingDuringFindGapInspectionKeepsTheNewReaderPosition() async throws {
     }
     await inspection.value
     #expect(display.reading?.anchor == later && display.reading?.mode == .reader)
+    #expect(!display.canNavigate(.back))
     #expect(find.pageToInspect == 1)
 }
 
