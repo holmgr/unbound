@@ -110,6 +110,15 @@ public final class WindowLibrary {
     public var pinnedLinks: [RememberedLink] { listedLinks.filter(\.pinRequested) }
     public var otherLinks: [RememberedLink] { listedLinks.filter { !$0.pinRequested } }
     public var recents: [RecentDocument] { recentDocuments(limit: 4) }
+    public let offlineCheck = LibraryOfflineCheck()
+
+    var offlinePins: [RememberedLink]? {
+        guard loadedLinks, !linkListingFailed, recovery.state != .unavailable,
+            linksTask == nil, !pendingListings.contains(linksTicket),
+            linkRows.allSatisfy(\.lifetime.isCurrent)
+        else { return nil }
+        return pinnedLinks
+    }
 
     func recentDocuments(limit: Int) -> [RecentDocument] {
         let local = listedFiles.prefix(limit).map(RecentDocument.file)
@@ -126,6 +135,9 @@ public final class WindowLibrary {
     private var reusableLinks: [RememberedLink] { needsFreshInspections ? [] : listedLinks }
 
     private func publishLinks(_ items: [RememberedLink]?) {
+        let oldPins = Set(linkRows.lazy.filter(\.pinRequested).map(\.inspection))
+        let newPins = Set((items ?? []).lazy.filter(\.pinRequested).map(\.inspection))
+        if items == nil || oldPins != newPins { offlineCheck.invalidate() }
         needsFreshInspections = false
         linkRows = items ?? []
         linkListingFailed = items == nil
@@ -135,6 +147,7 @@ public final class WindowLibrary {
     @discardableResult
     func reloadLinks() -> Task<Void, Never>? {
         guard let store, let grant = try? session.permit() else { return nil }
+        offlineCheck.invalidate()
         linksTask?.cancel()
         let ticket = UUID()
         linksTicket = ticket
@@ -193,10 +206,22 @@ public final class WindowLibrary {
     public func inspect(_ entry: RememberedLink) async throws -> LibraryItem {
         let grant = try session.permit()
         guard let store, contains(entry) else { throw ReadingError.stale }
+        let item = try await inspectListed(entry, grant: grant, in: store)
+        guard contains(entry) else { throw ReadingError.stale }
+        return item
+    }
+
+    // The batch already owns a snapshot of listed entries. Avoid searching
+    // the whole catalog for each row, and still verify the default and lifetime.
+    func inspectListed(_ entry: RememberedLink, grant: SessionPermit, in store: LibraryStore) async throws
+        -> LibraryItem
+    {
+        guard entry.lifetime.isCurrent, recovery.state != .unavailable else { throw ReadingError.stale }
         let item = try await store.item(entry.id, permit: grant)
         try session.validate(grant)
         try Task.checkCancellation()
-        guard item.revision == entry.revision, contains(entry) else { throw ReadingError.stale }
+        guard item.revision == entry.revision, entry.lifetime.isCurrent, recovery.state != .unavailable
+        else { throw ReadingError.stale }
         return item
     }
 
@@ -290,7 +315,10 @@ public final class WindowLibrary {
         pendingListings.insert(ticket)
         defer { pendingListings.remove(ticket) }
         listing = ticket
-        if !preservingInspections { needsFreshInspections = true }
+        if !preservingInspections {
+            offlineCheck.invalidate()
+            needsFreshInspections = true
+        }
         linksTask?.cancel()
         linksTask = nil
         linksTicket = ticket
@@ -333,6 +361,7 @@ public final class WindowLibrary {
     }
 
     func forgotLink(_ document: UUID) {
+        offlineCheck.invalidate()
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()
@@ -346,6 +375,7 @@ public final class WindowLibrary {
     }
 
     func clear() {
+        offlineCheck.clear()
         loadedFiles = false
         loadedLinks = false
         query = ""
