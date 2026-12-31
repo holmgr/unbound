@@ -360,3 +360,46 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 scripts/test-swift --skip-build --filter 'PublisherCheckTests|SavedUpdateTests|ScheduledPassTests|ReturningPublisherTests|ApprovedLinkTests|ValidatedViewTests|FirstLinkViewTests|NetworkRefreshTests|LinkedOpenTests|WindowLinkTests|OnlineOpeningTests|PolicyRevocationTests|SavedActivationTests|UpdatePreferenceTests|NetworkOpenTests'
 scripts/test-swift --skip-build --filter 'ApprovedLinkTests|FirstLinkViewTests|LinkReviewDeadlineTests|LinkedListTests|NetworkRefreshTests|PrivatePresentationExpiryTests|PublisherCheckTests|ReaderLinkTests|ReaderRecheckTests|ReaderReconnectTests|ReaderRevisionTests|ReaderWithdrawnPublisherTests|RememberedLinkTests|RepublishedWithdrawalTests|ReturningPublisherTests|SavedReviewTests|SupersededLinkTests'
 ```
+
+## 31 December 2026 · M4 · Which scheduled check reached the publisher
+
+Clean baseline `21dd0c1` on Mac14,9 arm64, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). Other worktrees were active. The original filter [above](#29-december-2026--unmodified-baseline) now selected 94 functions. Oldest-first passed alone in 0.302 s. Parallel and serial passed in 21.092 s and 34.350 s. The virtual ages were 86,420 and 86,400 seconds. Both due links ran in order. The first recorded the 404 and the next offered the new revision without switching the default.
+
+A disposable probe timed entry into the library trait, admission and a no-op on the shared store executor just after admission. The isolated test and both selections passed. Each selection sampled 217 library cases. Parallel peak occupancy was 12, serial peak one. Maximum pre-admission waits were 23,136,891 and 27 µs. Maximum store samples were 105,540 and 1,011 µs, respectively. These include scheduling overhead and sample entry only. The longer pre-admission wait happens outside the in-case deadline. The samples cannot exclude a delay during a later commit.
+
+**Failing controls.** In a disposable variant of oldest-first, required the first scheduled client's source to use the seed listener's occupied loopback endpoint. The original assertions failed with seven issues, including [the existing wait signal at line 42](../../Tests/UnboundCoreTests/PublisherRequests.swift). The first check recorded offline. Only the second request arrived and consumed the 404. There were two routes and clients, one admission, no refusal and one GET. Both attempts were recorded. This reproduced a failure chain while leaving the cause of the spontaneous failures open.
+
+- `61f06f5` · The filter initially discarded all three valid synthetic reports. Nine output tests and eleven standard harness tests passed after restricting the new format to known test locations, fixed categories and bounded elapsed microseconds. The filter keeps at most twelve reports per invocation. Unknown files, paths, addresses, markers and malformed times were withheld. Exit 17 survived.
+- `4ba1999` · The library and reader traits now report the first address conflict observed per case, including on a throw. The location identifies the test declaration. `waiting` and `failed` describe the client callback. `port` means the same client's first path exposed a nonzero local port, `no-port` means it did not and `no-path` means no path callback yet. No endpoint value is retained in the report. Elapsed time starts at client creation and saturates at 9,999,999 µs. A report alone cannot attribute a concurrent failure, prove a successful bind or establish port exhaustion.
+- In the paired disposable control, transferred the fixture callbacks to a client bound to the occupied endpoint for either the first or the second check. Both variants failed as intended with 12 issues total. Both recorded one address-in-use wait, a first path with a port and one GET. The reports measured 1,269 and 1,262 µs. Only a first miss failed the intermediate oldest-validator check. The synthetic marker was absent. Removed the injections. The initial Swift build caught an inout capture and a deprecated task-local overload. Strict lint also caught a trailing closure. After correction the focused 40 rendering and 15 core functions and seven scenarios passed.
+- `7b5423b` · A permanent deterministic control stops either route before socket creation, independent of OS port allocation. A deliberately reversed route failed six assertions across two cases. The correct variants check the sole validator and read both outcomes, attempts, verification times and default revisions from a fresh store. All 35 focused functions and linked-schedule passed. The existing oldest-first checks, deadline, slot limits, requests and policy expectations are unchanged.
+
+**Local candidate passed.** On clean `7b5423b`, oldest-first passed alone in 0.296 s. The original filter now ran 95 functions, passing parallel in 32.049 s and serial in 28.463 s. `scripts/test` passed on its first run with 8 scene functions including the four protected checks, 338 rendering, 630 core and 26 driver contracts. Filtered results are in `.build/issue31/candidate-*.log` and `.build/issue31/standard.log`. No spontaneous conflict surfaced. Cumulative review found no change to application targets, dependencies or network behavior.
+
+**Pending.** Keep #31 open. On recurrence, correlate the client observation with the first missed GET and stored outcome before considering any binding change. [#118](https://github.com/holmgr/unbound/pull/118) supersedes the older hosted core requirement. Record the exact test merge and required Standard suite result on the PR after running `scripts/ci PR_NUMBER`. No native or packaging changes. Full Keyboard Access, all four audits and hardware checks remain separate M4 release work. Live VoiceOver trials stay with #56.
+
+Use the following commands at the indicated revisions. The instrumented timing and collision controls were local only. Their archived inputs, filtered outputs and numeric summaries are under `.build/issue31/` (`probe.py`, `summarize.py`, `before.log`, `paired.log`, `swapped.log` and `times-*.txt`).
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection=$(sed -n '9p' docs/progress/issue-31.md | cut -d"'" -f2)
+oldest=scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$oldest"
+scripts/test-swift --skip-build --filter "$selection"
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+python3 Tests/Checks/test_output.py
+python3 Tests/Checks/standard.py
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalPublisherTests|ScheduledPassTests|LinkedListTests|PublisherSocketTests'
+for scenario in policy-restart private-lock private-removal linked-refresh linked-online linked-schedule offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json >/dev/null || exit 1
+done
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ScheduledPassTests|RefreshScheduleTests|PublisherCheckTests|LocalPublisherTests'
+.build/debug/unbound-driver run linked-schedule --json >/dev/null
+scripts/test-swift --skip-build --filter "$oldest"
+scripts/test-swift --skip-build --filter "$selection"
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+scripts/test
+python3 scripts/check-markdown.py
+git diff --cached --check
+```

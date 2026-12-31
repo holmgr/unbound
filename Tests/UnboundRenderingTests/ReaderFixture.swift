@@ -20,7 +20,10 @@ struct ReaderFixture: TestTrait, TestScoping {
     func provideScope(
         for test: Test, testCase: Test.Case?, performing body: @Sendable () async throws -> Void
     ) async throws {
-        try await Self.readers.run(body)
+        let location = test.sourceLocation
+        try await LocalPublisher.observingConflicts(file: location.fileName, line: location.line) {
+            try await Self.readers.run(body)
+        }
     }
 
     private actor Readers {

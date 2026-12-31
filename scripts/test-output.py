@@ -18,6 +18,9 @@ CORPUS = re.compile(
     rb"Corpus [HD][0-9]{2} pages [1-9][0-9]{0,3} passages [0-9]{1,5} warnings [0-9]{1,4} "
     rb"errors (?:manual|[0-9]{1,6}/[0-9]{1,6})")
 REFLOW = re.compile(rb"Reflow [12]x width (?:500|1010) (?:delta|refined) (?:0|[1-9][0-9]{0,5})\.[0-9]{3} pt")
+PUBLISHER = re.compile(
+    rb"Publisher ([A-Za-z0-9_+]+Tests\.swift):[1-9][0-9]{0,6} address-in-use (?:waiting|failed) "
+    rb"(?:no-path|no-port|port) (?:0|[1-9][0-9]{0,6}) us")
 LOCATION = re.compile(rb"([A-Za-z0-9_+]+\.swift):([0-9]{1,7}:[0-9]{1,7}):")
 SANITIZER = re.compile(rb"(?:WARNING|ERROR|SUMMARY): (AddressSanitizer|ThreadSanitizer|LeakSanitizer):")
 THREAD_KIND = re.compile(
@@ -31,6 +34,7 @@ def filter_errors(lines):
     has_tests = False
     malformed = False
     thread_frames = None
+    publisher_reports = 0
     for raw in lines:
         line = raw.rstrip(b"\r\n")
         if summary := SUMMARY.fullmatch(line):
@@ -39,6 +43,10 @@ def filter_errors(lines):
             yield line
         elif CORPUS.fullmatch(line) or REFLOW.fullmatch(line):
             yield line
+        elif conflict := PUBLISHER.fullmatch(line):
+            if publisher_reports < 12 and conflict[1] in SOURCES:
+                publisher_reports += 1
+                yield line
         elif line.startswith(b"Corpus H"):
             malformed = True
         elif match := SANITIZER.search(line):
