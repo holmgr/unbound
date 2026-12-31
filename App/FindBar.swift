@@ -28,13 +28,13 @@ struct FindBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             controls
-            if let page = finder.pageToInspect {
+            if let page = finder.pageToInspect, let focus = finder.focus {
                 HStack(spacing: 10) {
                     if let message { status(message) }
                     Spacer(minLength: 0)
                     let title = Text("View page \(page + 1) in Original")
                     Button {
-                        _ = try? finder.inspectGap(on: page)
+                        _ = try? finder.inspectGap(on: page, from: focus)
                     } label: {
                         title
                     }

@@ -149,9 +149,9 @@ public final class WindowFind: ReadingSurface {
     }
 
     @discardableResult
-    public func inspectGap(on page: Int) throws(ReadingError) -> Task<Void, Never> {
+    public func inspectGap(on page: Int, from focus: UUID) throws(ReadingError) -> Task<Void, Never> {
         let reading = try display.session.perform(.inspect)
-        guard focusRequest != nil, pageToInspect == page, let start = display.focus?.id,
+        guard focusRequest == focus, pageToInspect == page, let start = display.focus?.id,
             let version = display.session.positionVersion
         else { throw .stale }
         cancel()
