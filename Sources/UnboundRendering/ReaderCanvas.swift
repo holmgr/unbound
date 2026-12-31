@@ -369,6 +369,7 @@ private struct OriginalSurface: NSViewRepresentable {
             state.scheme = scheme
             view.isDimmed = dim
             state.keyboard.update(wantsFocus, target: view.pdf, display: display, opening: opening)
+            view.pendingPage = { [weak display] in display?.visiblePage }
             view.onPosition = { [weak state, weak view] position in
                 guard view?.isHiddenOrHasHiddenAncestor == false, display.canPresent(opening),
                     let state, let origin = display.focus, state.focus == origin.id

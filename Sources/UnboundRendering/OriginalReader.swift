@@ -11,6 +11,10 @@ public final class OriginalReader: NSView, ReadingSurface {
     private var aligning = false
     private var lastSelection: (page: Int, range: NSRange)?
     private var lastCenter: Int?
+    private var alignedScale: CGFloat?
+    private var settling: UUID?
+    private var alignedPage: Int?
+    var pendingPage: (() -> Int?)?
     var onPosition: ((SourcePosition) -> Void)?
     var onSelection: ((SourcePosition) -> Void)?
 
@@ -28,7 +32,14 @@ public final class OriginalReader: NSView, ReadingSurface {
         pending(self)
     }
 
+    // When the entire document fits, even scrolling to an end page cannot
+    // put it at the center. Keep the requested page until the center moves.
     public var pageIndex: Int? {
+        guard let center = centerPage else { return nil }
+        return center == lastCenter ? alignedPage ?? center : center
+    }
+
+    private var centerPage: Int? {
         guard pdf.presentedReading != nil, let doc = pdf.document,
             let page = pdf.page(for: CGPoint(x: pdf.bounds.midX, y: pdf.bounds.midY), nearest: true)
         else { return nil }
@@ -69,6 +80,8 @@ public final class OriginalReader: NSView, ReadingSurface {
         NotificationCenter.default.addObserver(
             self, selector: #selector(observePage), name: .PDFViewPageChanged, object: pdf)
         NotificationCenter.default.addObserver(
+            self, selector: #selector(observeScale), name: .PDFViewScaleChanged, object: pdf)
+        NotificationCenter.default.addObserver(
             self, selector: #selector(observeSelection), name: .PDFViewSelectionChanged, object: pdf)
     }
 
@@ -99,6 +112,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         try owner.bind(self, to: revision)
         // Installing the document and a Find match can both notify observers.
         // Neither is a second choice of passage.
+        settling = nil
         aligning = true
         defer { aligning = false }
         pdf.backgroundColor = NSColor(readerRGB: scheme == .dark ? 0x151619 : 0xE9E9EB)
@@ -122,6 +136,10 @@ public final class OriginalReader: NSView, ReadingSurface {
         pdf.currentSelection = selection
         pdf.isHidden = false
         setAccessibilityElement(true)
+        try align(page, at: position)
+    }
+
+    private func align(_ page: PDFPage, at position: SourcePosition) throws {
         pdf.layoutSubtreeIfNeeded()
         guard let surface = pdf.documentView else { throw PDFReadError.invalid }
         let bounds = page.bounds(for: pdf.displayBox)
@@ -155,16 +173,53 @@ public final class OriginalReader: NSView, ReadingSurface {
             x = rect.midX - visible.width / 2
         }
         if x.isFinite && y.isFinite { surface.scroll(NSPoint(x: x, y: y)) }
-        lastCenter = pageIndex
+        lastCenter = centerPage
+        alignedPage = position.page
+        alignedScale = pdf.scaleFactor
+    }
+
+    public override func resizeSubviews(withOldSize oldSize: NSSize) {
+        let wasAligning = aligning
+        aligning = true
+        super.resizeSubviews(withOldSize: oldSize)
+        aligning = wasAligning
+        if !wasAligning { settleLayout() }
+    }
+
+    @objc private func observeScale() {
+        guard !aligning, pdf.scaleFactor != alignedScale else { return }
+        settleLayout()
+    }
+
+    // PDFKit can deliver a new center both before its scale notification
+    // and after the setter returns. Never set a scale from a layout callback.
+    private func settleLayout() {
+        guard let current = pdf.presentedReading, current.mode == .original else { return }
+        let id = UUID()
+        settling = id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.settling == id else { return }
+            defer { self.settling = nil }
+            guard let current = self.pdf.presentedReading, current.mode == .original else { return }
+            let index = self.pendingPage?() ?? current.anchor.page
+            guard let page = self.pdf.document?.page(at: index) else { return }
+            let position =
+                index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0)
+            self.aligning = true
+            defer { self.aligning = false }
+            try? self.align(page, at: position)
+        }
     }
 
     @objc private func observePage() {
-        guard !aligning, !isHiddenOrHasHiddenAncestor, let onPosition, let current = pdf.presentedReading,
-            current.mode == .original, let index = pageIndex
+        guard !aligning, settling == nil, pdf.scaleFactor == alignedScale,
+            !isHiddenOrHasHiddenAncestor, let onPosition, let current = pdf.presentedReading,
+            current.mode == .original, let index = centerPage
         else { return }
         // A redraw can repeat the center while a page or selection is mapping.
         // Only a new center should supersede the pending position.
         guard lastCenter != index else { return }
+        alignedPage = nil
         lastCenter = index
         // A quick return to the same page also cancels a queued page change.
         onPosition(index == current.anchor.page ? current.anchor : SourcePosition(page: index, offset: 0))
@@ -208,6 +263,10 @@ public final class OriginalReader: NSView, ReadingSurface {
 
     public func clearReading() {
         whenSized = nil
+        settling = nil
+        alignedScale = nil
+        alignedPage = nil
+        pendingPage = nil
         onPosition = nil
         onSelection = nil
         lastSelection = nil
