@@ -146,7 +146,11 @@ public final class OriginalReader: NSView, ReadingSurface {
         let bounds = page.bounds(for: pdf.displayBox)
         var target = bounds
         var context = pdf.pageBreakMargins.top
-        if position.offset > 0, position.offset < page.numberOfCharacters,
+        // A page jump and a match on the first character both use offset zero.
+        // Only the latter should scroll past artwork above the first line.
+        let selected =
+            lastSelection?.page == position.page && lastSelection?.range.location == position.offset
+        if position.offset > 0 || selected, position.offset < page.numberOfCharacters,
             let selection = page.selection(for: NSRange(location: position.offset, length: 1))
         {
             let rect = selection.bounds(for: page)

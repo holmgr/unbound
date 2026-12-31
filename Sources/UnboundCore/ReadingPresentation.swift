@@ -242,9 +242,13 @@ public final class ReadingPresentation: ReadingSurface {
 }
 
 extension ReadingPresentation {
+    private var historyOrigin: PassageHistory.Entry? {
+        reading.map { PassageHistory.Entry($0.anchor, match: focus?.match) }
+    }
+
     public func canNavigate(_ direction: HistoryDirection) -> Bool {
-        guard let reading else { return false }
-        return history.destination(direction, from: reading.anchor) != nil
+        guard let historyOrigin else { return false }
+        return history.destination(direction, from: historyOrigin) != nil
     }
 
     public func navigate(_ direction: HistoryDirection) async throws {
@@ -255,14 +259,15 @@ extension ReadingPresentation {
         try await finishOriginalPosition()
         try Task.checkCancellation()
         try session.requireOpening(opening)
-        guard navigation == session.navigation, let current = reading,
+        guard navigation == session.navigation, let current = historyOrigin,
             let version = session.positionVersion
         else { throw ReadingError.stale }
         // Work on a copy until the same opening accepts this exact position.
         var proposed = history
-        guard let target = proposed.traverse(direction, from: current.anchor) else {
+        guard let entry = proposed.traverse(direction, from: current) else {
             throw ReadingError.invalidPosition
         }
+        let target = entry.position
         let next = try await session.showPage(
             target.page, at: target, originalSelection: nil,
             ifCurrent: {
@@ -270,7 +275,7 @@ extension ReadingPresentation {
                     && !self.hasPendingOriginalPosition
             })
         history = proposed
-        try await present(next, keeping: retained(for: target.page), input: input)
+        try await present(next, keeping: retained(for: target.page), input: input, match: entry.match)
     }
 
     public func go(to page: Int, mode: ReadingMode? = nil) async throws {
@@ -287,7 +292,7 @@ extension ReadingPresentation {
         guard session.navigation == navigation else { throw ReadingError.stale }
         var target = try await session.showPage(page)
         if let mode { target = try session.perform(.mode(mode)) }
-        history.record(from: reading?.anchor, to: target.anchor)
+        history.record(from: historyOrigin, to: .init(target.anchor))
         try await present(target, keeping: retained(for: page), input: input)
     }
 
@@ -632,13 +637,15 @@ extension ReadingPresentation {
 
     func visit(_ match: SearchHit, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         let next = try await session.visit(match, ifCurrent: ifCurrent)
-        history.record(from: reading?.anchor, to: next.anchor, find: input.findExcursion)
+        history.record(from: historyOrigin, to: .init(next.anchor, match: match), find: input.findExcursion)
         try await present(next, keeping: retained(for: next.anchor.page), input: input, match: match)
     }
 
     func inspectFindGap(on page: Int, input: NavigationInput, ifCurrent: () -> Bool) async throws {
         _ = try await session.showPage(page, at: nil, originalSelection: nil, ifCurrent: ifCurrent)
-        try await present(session.perform(.mode(.original)), keeping: nil, input: input)
+        let next = try session.perform(.mode(.original))
+        history.record(from: historyOrigin, to: .init(next.anchor), find: input.findExcursion)
+        try await present(next, keeping: nil, input: input)
     }
 
     public func visit(_ chapter: DocumentChapter) async throws {
@@ -648,7 +655,7 @@ extension ReadingPresentation {
         try Task.checkCancellation()
         guard session.navigation == navigation else { throw ReadingError.stale }
         let next = try await session.visit(chapter)
-        history.record(from: reading?.anchor, to: next.anchor)
+        history.record(from: historyOrigin, to: .init(next.anchor))
         try await present(next, keeping: retained(for: next.anchor.page), input: input)
     }
 

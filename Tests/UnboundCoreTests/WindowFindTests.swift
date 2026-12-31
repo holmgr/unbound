@@ -13,25 +13,60 @@ func findReportsTheMixedScanGapWithoutMovingTheReader() async throws {
     let opening = try await owner.open(OpenPDF(data: mixedScanPDF()))
     try await display.presentCurrent()
     try find.begin()
+    let focusID = try #require(find.focus)
     try find.edit("The first bud opened")
     try await find.search().value
     #expect(find.state == .incomplete(pages: 1, firstPage: 1))
     #expect(find.pageToInspect == 1)
     #expect(display.reading?.anchor == opening.anchor)
-    let cancelled = try find.inspectGap(on: 1)
+    let cancelled = try find.inspectGap(on: 1, from: focusID)
     try find.edit("A second impression")
     await cancelled.value
     #expect(find.state == .ready && find.pageToInspect == nil)
     #expect(display.reading?.anchor == opening.anchor && display.reading?.mode == .reader)
-    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 1) }
+    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 1, from: focusID) }
     try await find.search().value
     #expect(find.state == .found(page: 2, wrapped: false))
     try find.edit("The first bud opened")
     try await find.search(.backward).value
     #expect(display.reading?.anchor.page == 2)
-    try await find.inspectGap(on: 1).value
+    try await find.inspectGap(on: 1, from: focusID).value
     #expect(display.reading?.anchor.page == 1 && display.reading?.mode == .original)
     #expect(find.focus == nil && find.pageToInspect == nil)
+    try await display.navigate(.back)
+    #expect(display.reading?.anchor == opening.anchor && !display.canNavigate(.back))
+}
+
+@Test @MainActor
+func inspectingAFindGapReplacesForwardOnlyWhenTheJumpCommits() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    try await owner.open(OpenPDF(data: mixedScanPDF()))
+    try await display.presentCurrent()
+    let origin = try #require(try await owner.find("garden notebook")).position
+    try await display.follow(origin, from: #require(display.focus))
+    try await display.go(to: 2)
+    try await display.navigate(.back)
+    try find.begin()
+    let focusID = try #require(find.focus)
+    try find.edit("The first bud opened")
+    try await find.search().value
+    let cancelled = try find.inspectGap(on: 1, from: focusID)
+    find.cancel()
+    await cancelled.value
+    #expect(display.reading?.anchor == origin)
+    #expect(!display.canNavigate(.back) && display.canNavigate(.forward))
+
+    try await find.inspectGap(on: 1, from: focusID).value
+    try #require(display.reading?.anchor.page == 1 && display.reading?.mode == .original)
+    #expect(!display.canNavigate(.forward))
+    try #require(display.canNavigate(.back))
+    try await display.navigate(.back)
+    #expect(display.reading?.anchor == origin && display.reading?.mode == .original)
+    try await display.navigate(.forward)
+    #expect(display.reading?.anchor.page == 1 && !display.canNavigate(.forward))
 }
 
 @Test(arguments: [true, false]) @MainActor
@@ -44,23 +79,52 @@ func findClearsAnUnsearchableDocumentAndItsInspectionOnLockOrReplacement(lock: B
     let start = try await owner.open(OpenPDF(data: FindManual.pdf(withText: false)))
     try await display.presentCurrent()
     try find.begin()
+    let focusID = try #require(find.focus)
     try find.edit("A second impression")
     try await find.search().value
     #expect(find.state == .noSearchableText(firstPage: 0))
     #expect(display.reading?.anchor == start.anchor)
     if lock {
-        let inspection = try find.inspectGap(on: 0)
+        let inspection = try find.inspectGap(on: 0, from: focusID)
         owner.lock()
         await inspection.value
         #expect(display.reading == nil)
-        #expect(throws: ReadingError.locked) { try find.inspectGap(on: 0) }
+        #expect(throws: ReadingError.locked) { try find.inspectGap(on: 0, from: focusID) }
     }
     if lock { try await owner.unlock() }
     let fresh = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
     try await display.presentCurrent()
     #expect(find.focus == nil && find.query.isEmpty && find.state == .ready && find.pageToInspect == nil)
     #expect(display.reading?.anchor == fresh.anchor && display.reading?.mode == .reader)
-    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 0) }
+    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 0, from: focusID) }
+}
+
+@Test @MainActor
+func anOldFindActionCannotInspectAnotherPrivateOpeningWithTheSameGap() async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    func openAndSearch() async throws {
+        try await owner.unlock()
+        try await owner.open(OpenPDF(data: FindManual.pdf(withText: true)))
+        try await display.presentCurrent()
+        try find.begin()
+        try find.edit("A second impression")
+        try await find.search().value
+        try #require(find.pageToInspect == 1)
+    }
+
+    try await openAndSearch()
+    let focusID = try #require(find.focus)
+    let inspect = { try find.inspectGap(on: 1, from: focusID) }
+    owner.lock()
+    try await openAndSearch()
+    #expect(throws: ReadingError.stale) { try inspect() }
+    try #require(display.reading?.mode == .reader)
+    let current = try #require(find.focus)
+    try await find.inspectGap(on: 1, from: current).value
+    #expect(display.reading?.mode == .original)
 }
 
 @Test @MainActor
@@ -78,12 +142,13 @@ func scrollingDuringFindGapInspectionKeepsTheNewReaderPosition() async throws {
     try find.edit("A second impression")
     try await find.search().value
     try #require(find.pageToInspect == 1)
+    let focusID = try #require(find.focus)
     let inspection: Task<Void, Never>
     do {
         SourcePDF.workQueue.suspend()
         defer { SourcePDF.workQueue.resume() }
         let navigation = owner.navigation
-        inspection = try find.inspectGap(on: 1)
+        inspection = try find.inspectGap(on: 1, from: focusID)
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while owner.navigation == navigation {
             try #require(ContinuousClock.now < deadline)
@@ -94,6 +159,7 @@ func scrollingDuringFindGapInspectionKeepsTheNewReaderPosition() async throws {
     }
     await inspection.value
     #expect(display.reading?.anchor == later && display.reading?.mode == .reader)
+    #expect(!display.canNavigate(.back))
     #expect(find.pageToInspect == 1)
 }
 

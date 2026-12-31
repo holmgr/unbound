@@ -434,6 +434,67 @@ func originalKeepsTheChosenPageAtTheCenterWhenTheWindowSpansSeveralPages() async
 }
 
 @Test @MainActor
+func originalZoomKeepsAFindMatchAtCharacterZeroVisible() async throws {
+    _ = NSApplication.shared
+    var cover = ProofPage()
+    cover.line("Harbor lights", y: 200)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    try await owner.open(OpenPDF(data: SyntheticPDF.render([ProofPage(), cover]), mode: .original))
+    try await display.presentCurrent()
+    let hit = try #require(try await owner.find("Harbor"))
+    try #require(hit.position.page == 1 && hit.position.offset == 0)
+    try await display.visit(hit)
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 420)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    let reader = OriginalReader(frame: frame, owner: owner)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer { window.close() }
+    func showFocus() throws {
+        let current = try #require(display.reading)
+        let focus = try #require(display.focus)
+        try reader.display(
+            current.revision, at: focus.position, scheme: .light, selecting: focus.originalSelectionLength)
+    }
+    try showFocus()
+    let page = try #require(reader.pdf.document?.page(at: 1))
+    let match = try #require(reader.pdf.currentSelection)
+    func matchIsVisible() -> Bool {
+        reader.pdf.visibleRect.intersects(reader.pdf.convert(match.bounds(for: page), from: page))
+    }
+    #expect(matchIsVisible())
+    reader.restoreScale(2.5)
+    await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+    #expect(matchIsVisible())
+    try await display.navigate(.back)
+    try showFocus()
+    try await display.navigate(.forward)
+    try showFocus()
+    #expect(matchIsVisible())
+    try await display.go(to: 1)
+    try showFocus()
+    #expect(!matchIsVisible())
+    // Both destinations use the same PDF offset. Back must restore the
+    // visible line, and Forward must restore the top of the page.
+    try await display.navigate(.back)
+    try showFocus()
+    #expect(display.reading?.anchor == hit.position && matchIsVisible())
+    try await display.navigate(.forward)
+    try showFocus()
+    #expect(!matchIsVisible())
+    try await display.go(to: 0)
+    try await display.navigate(.back)
+    try #require(display.canNavigate(.forward))
+    try await display.visit(hit)
+    #expect(!display.canNavigate(.forward))
+    try await display.navigate(.back)
+    try showFocus()
+    #expect(display.reading?.anchor == hit.position && !matchIsVisible())
+}
+
+@Test @MainActor
 func originalScaleChangesKeepThePassageUntilTheNextPageTurn() async throws {
     _ = NSApplication.shared
     let owner = WindowSession(scope: .ordinary)

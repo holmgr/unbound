@@ -35,6 +35,7 @@ class StandardChecks(unittest.TestCase):
             "privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState",
             "privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock",
             "privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock",
+            "privateFindWithholdsRetainedAccessibilityDetailsBeforeTheIdleAlarm",
             "privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits",
         ):
             with self.subTest(name=name):

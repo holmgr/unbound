@@ -13,6 +13,7 @@ swift run unbound-driver list --json
 swift run unbound-driver schema --json
 swift run unbound-driver run reader-smoke --json
 swift run unbound-driver run private-lock --json
+swift run unbound-driver run passage-history --json
 swift run unbound-driver run passage-resume --json
 swift run unbound-driver run local-restart --json
 swift run unbound-driver run cold-restart --json

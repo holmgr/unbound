@@ -335,3 +335,54 @@ func libraryOfflineCheckWithholdsACompletedReportBeforeTheProtectedIdleAlarm() a
     #expect(retained.item == nil && retained.entry.title == nil && retained.entry.host == nil)
     #expect(fixture.server.requests.count == 1)
 }
+
+@Test(
+    .readerFixture,
+    arguments: [
+        (LocalPublisher.Reply(404), CheckFailure.notFound),
+        (.init(200, headers: ["Content-Length": "100000"], body: Data("%PDF-1.7".utf8)), .interrupted),
+        (.init(200, headers: ["Content-Type": "text/html"], body: Data("login".utf8)), .invalidPDF),
+    ])
+@MainActor
+func libraryOfflineCheckKeepsTheVerifiedPinThroughPublisherFailureAndRetry(
+    reply: LocalPublisher.Reply, failure: CheckFailure
+) async throws {
+    let fixture = try await SavedReader([reply, .init(304)], policy: "public")
+    defer { fixture.close() }
+    let start = Date(timeIntervalSince1970: 1_798_015_320)
+    fixture.clock.withLock { $0 = start }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let store = try #require(reader.library.store)
+    _ = try await store.pin(saved.document, enabled: true, permit: reader.session.permit())
+    await reader.restoreWindow(fixture.window)?.value
+    await reader.link.inspect()?.value
+    try #require(reader.link.item?.isPinned == true && fixture.server.requests.count == 1)
+
+    fixture.clock.withLock { $0 = start.addingTimeInterval(60) }
+    try await #require(reader.link.check()).value
+    #expect(reader.link.failure == failure && reader.link.canCheck)
+    #expect(reader.link.item?.verifiedAt == start)
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    let check = reader.library.offlineCheck
+    try await #require(check.start(in: reader.library)).value
+    let item = try #require(check.results.first?.item)
+    #expect(item.isPinned && item.reuse == .offline && item.revision == saved.revision)
+    #expect(item.lastFailure == failure && item.verifiedAt == start)
+    #expect(fixture.server.requests.count == 2)
+    try #require(reader.dismissLibrary(token))
+    #expect(
+        reader.display.reading?.revision == saved.revision && reader.display.reading?.anchor == saved.anchor)
+
+    let retry = start.addingTimeInterval(120)
+    fixture.clock.withLock { $0 = retry }
+    try await #require(reader.link.check()).value
+    #expect(reader.link.failure == nil && reader.link.item?.verifiedAt == retry)
+    #expect(
+        reader.display.reading?.revision == saved.revision && reader.display.reading?.anchor == saved.anchor)
+    #expect(fixture.server.requests.count == 3)
+    #expect(fixture.server.requests.dropFirst().allSatisfy { $0.fields["if-none-match"] == "\"a\"" })
+}

@@ -15,6 +15,7 @@ SCENES = (
     "privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState",
     "privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock",
     "privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock",
+    "privateFindWithholdsRetainedAccessibilityDetailsBeforeTheIdleAlarm",
     "privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits",
 )
 MODULES = ("UnboundCoreTests", "UnboundRenderingTests")

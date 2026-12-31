@@ -10,7 +10,9 @@ extension View {
     ) -> some View {
         if let reader, reader.session.scope == .protected {
             accessibilityHidden(true).overlay {
-                PrivateStatusValue(identifier: identifier, isPublisher: publisher != nil) { [weak reader] in
+                PrivateStatusValue(
+                    identifier: identifier, name: publisher == nil ? nil : String(localized: "Publisher")
+                ) { [weak reader] in
                     guard let reader else { return nil }
                     return read(reader)
                 }
@@ -25,9 +27,9 @@ extension View {
     }
 }
 
-private struct PrivateStatusValue: NSViewRepresentable {
+struct PrivateStatusValue: NSViewRepresentable {
     let identifier: String
-    let isPublisher: Bool
+    let name: String?
     let read: @MainActor () -> String?
 
     final class Label: NSView {
@@ -46,7 +48,7 @@ private struct PrivateStatusValue: NSViewRepresentable {
         label.setAccessibilityElement(true)
         label.setAccessibilityRole(.staticText)
         label.setAccessibilityIdentifier(identifier)
-        if isPublisher { label.setAccessibilityLabel(String(localized: "Publisher")) }
+        if let name { label.setAccessibilityLabel(name) }
         label.read = read
         return label
     }
