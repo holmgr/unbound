@@ -43,6 +43,12 @@ Run `scripts/test` locally and as the sole required automatic PR suite. It build
 
 For user-visible work, try the intended journey and plausible failures, cancellation and recovery. Use the driver, disposable probes and focused previews. Record observations and gaps. Turn confirmed defects into deterministic tests at the lowest reliable level.
 
+### PR delivery
+
+After opening, reopening or updating a trusted same-repository PR targeting main, run `scripts/ci PR_NUMBER` on the maintainer Mac immediately, before waiting for checks. Repeat after every push or branch update. Review the changes and dependencies first since the suite runs as the local user. Never run fork code locally. GitHub hosts the fork suite.
+
+Confirm the required **Standard suite** passes on the current merge revision. If the Mac or key is unavailable, report verification pending. If the gate failed or timed out, [rerun the gate after local success](TESTING.md#maintainer-run-pr-verification). Never publish a substitute result. These steps do not authorize a push or merge.
+
 ## Fast UI feedback
 
 Start with the smallest relevant driver scenario or filtered `scripts/test-swift` check. For view edits use [focused scenes](TESTING.md#focused-scenes) by default. Run `scripts/ui preview find`, `open-url`, `reader` or `library` and inspect the new ordinary images in both appearances. Use `scripts/ui test <scene>` for assertions alone. Keep private checks capture-free.

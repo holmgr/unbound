@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# != 1 || ! $1 =~ ^[1-9][0-9]*$ ]]; then
+    echo "usage: scripts/ci PR_NUMBER" >&2
+    exit 2
+fi
+key="$HOME/.config/unbound-local-ci/app.pem"
+if [[ ! -f "$key" || ! -r "$key" ]]; then
+    echo "Unbound Local CI requires a readable key at $key" >&2
+    exit 1
+fi
+exec "$(dirname "$0")/check-pr-locally" "$1" --app-id 6474543 --app-key "$key"

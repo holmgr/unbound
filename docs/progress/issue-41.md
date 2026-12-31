@@ -334,3 +334,9 @@ On `90e22e8`, moved the required Actions **Standard suite** check to Ubuntu. It 
 An independent review identified partial reruns that could overlook a retained hosted pass, transient API failures and mismatched app setup instructions. The gate now reads the newest hosted job of the same immutable run across attempts, retries API reads and documents the installed app. Local failures require a new passing local result to supersede them when the gate reads them.
 
 `python3 Tests/Checks/standard_gate.py` passed eight focused controls and `python3 Tests/Checks/local_pr.py` passed five. The reviewer rechecked the API data shape and accepted the existing real PR #116 pilot result with the exact head and merge. The local gate read that result from GitHub and returned success. The workflow parsed as YAML, Markdown links passed and `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/test` passed 974 selected Swift cases and 26 driver contracts. Live required-check and mergeability evidence remains pending.
+
+## 31 December 2026 · M4 agent-driven local PR checks
+
+Starting from main `83619ac`, switch trusted same-repository PRs targeting main to `scripts/ci PR_NUMBER` during agent delivery. The owner accepts same-user execution for this hobby project. Keep the existing App, exact merge validation and required Ubuntu check. This avoids duplicate hosted Mac runs without adding a persistent runner. Forks and other base branches remain hosted because the reporter refuses them. Browser-only updates need a manual invocation. Full verification remains manual before release.
+
+Local Xcode 27.3 (27C47) `scripts/test` passed 974 Swift cases and 26 driver contracts. The launcher and gate controls passed 17 tests including missing key, rejected arguments, delayed merge readiness, changed revision, wrong publisher, hosted-only fork routing and local-only main routing. GitHub rollout and live check acceptance remain pending.
