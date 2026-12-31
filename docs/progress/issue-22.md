@@ -49,3 +49,7 @@ Prepared against `cb45159` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47). `
 ## 30 December 2026 · Scope change for manual verification
 
 On `00f10c9` the owner retired reader-created bookmarks. The earlier bookmark-only row and the bookmark clauses of the removal row no longer describe the reader. Use the [current VoiceOver checks](../testing/library-rehearsal.md#check-the-candidate-separately) for automatic passage resume, Library failure, removal, cancellation and lock. Check the original file, saved position and other open windows after each relevant operation. These checks and the remaining hardware, interaction and signing requirements are pending. No human result is inferred from offscreen controls.
+
+## 30 December 2026 · Live VoiceOver deferral
+
+The owner deferred the live VoiceOver rows to [#56](https://github.com/holmgr/unbound/issues/56). Keep this issue open for the remaining hardware, signing, protected behavior, Full Keyboard Access, appearance and participant checks. Verify Library resume, recovery, removal and private lock with the applicable keyboard, native and capture-free checks.

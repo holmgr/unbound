@@ -2488,3 +2488,43 @@ On the clean application revision `7644fcb9703f774191b4b691437121942ae1945f` wit
 [Native coverage](issue-5.md#30-december-2026--integrated-mac-accessibility-checks) passed all 33 ordinary cases and four accessibility audits with `scripts/verify ui all`. The app renewed file access, resumed in Light and Dark, kept the last page after closing the window and quitting, and required a new decision when the PDF changed again.
 
 Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Run Standard on the PR merge revision. Repeat all six Full verification lanes and the four audits on the eventual main candidate. The [manual setup and engineering checks](#30-december-2026--integrated-mac-checkpoint) still apply.
+
+## 30 December 2026 · M4 verification scope
+
+The owner deferred live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56) while stabilizing the reader. Keeping them in the M4 checklist would postpone the release decision for the deferred usability work. Keep Full Keyboard Access, accessible controls, capture-free protected accessibility-state checks and all four automated accessibility audits. [#22](https://github.com/holmgr/unbound/issues/22) still blocks the decision for the remaining hardware, signing and participant evidence. The decision remains on hold.
+
+## 30 December 2026 · Initial verification on main
+
+**HOLD.** Started verification on clean main at `a20fda5e4f3edde3d0eb61ef5483df07f6d24f15` on Mac14,9, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). The application, tests and verification scripts match the pre-merge checkpoint at `7644fcb`. Use the latest candidate revision for the final matrix.
+
+| Check | Result |
+| --- | --- |
+| `scripts/verify core` | Passed all 1,218 Swift tests, 26 driver contracts and harness checks. |
+| `scripts/verify app` | Passed Debug, DevRelease, UITest and raster builds, the isolated 15-second UITest launch, and local archive signature, capability and exclusion inspection. No Release launch. |
+| Headless rehearsal | All 13 named scenarios passed. Discovery and schema returned version 1. The expected timeout exited 1 at step 2, seed 38, and the emitted replay matched. All four fixture generator controls passed. |
+| `scripts/verify ui all` | Pending, exit 75. The session lacked an awake, unlocked console with an active display. No native case or audit ran. |
+| `scripts/verify tls` | Pending, exit 2. The isolated fixture certificate and key were unavailable. |
+
+Local logs are under `.build/M4/rc-a20fda5-*.log`. The rehearsal used synthetic profiles and injected authentication. Optimized and sanitizer lanes, hosted Full verification, attended release journeys, reference performance, provisioned signing and upgrade, and independent release review remain pending. The ad hoc archive check provides local packaging evidence.
+
+## 30 December 2026 · Native verification on the unlocked desktop
+
+Replayed the native lane on clean main at `a20fda5e4f3edde3d0eb61ef5483df07f6d24f15` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47), with an awake, unlocked console and an active display. The isolated UITest app survived the 15-second launch check. The ordinary stage reported 32 passes, one failure and zero skips. All four automated accessibility audits passed in their separate stage. Overall exit was 65. The passing cases include renewing file access, remembering and resuming in Light and Dark, quitting after closing a window, and deferring and explicitly accepting a replacement.
+
+`LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting` exceeded XCTest's 60-second allowance during the final reopen after changing the sort order. The full run and a focused rerun both reached this step at about 60 seconds and both exited 65. The reports identify a test execution timeout. Neither report identifies a failed reader assertion. Keep the native lane and the M4 decision open.
+
+```sh
+scripts/verify ui all
+scripts/verify ui LibraryTests/testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting
+```
+
+Local result bundles are under `.build/WindowTests/Runs/tmpj5ou8gy2/` and `.build/WindowTests/Runs/tmpk8fa8_4k/`. Logs are `.build/M4/rc-a20fda5-ui-unlocked.log` and `.build/M4/rc-a20fda5-ui-keyboard-focused.log`. No test or timeout configuration changed during this replay.
+
+## 30 December 2026 · Library keyboard test within the time budget
+
+At `dcb9f9e5d26672b7141bf4779c9a0712100899d6`, the test checks immediately for existing elements before using the same bounded waits for asynchronous transitions. The full keyboard journey, assertions and 60-second allowance are unchanged. The earlier full and isolated runs both reproduced the timeout on main.
+
+- The focused UI replay passed in 41.341 seconds. Full local `scripts/verify ui all` exited 0 with 33 ordinary cases and all four automated accessibility audits passed. The keyboard-return case took 42.822 seconds in the full run. The isolated UITest launch check passed.
+- `scripts/test` exited 1. The eight Standard scenes passed. The rendering and core selections reported 140 and 156 issues respectively, including linked-PDF failures. The suite stopped before the complete driver contract. A narrow comparison covering `LinkedListTests`, `DirectTransferChoiceTests`, and the two scheduled and queued cases reproduced failures on both the fix and unchanged main `a20fda5`. Both controls reported address-in-use waits before publisher admission and missing initial GETs. Those observations match categories tracked in [#31](https://github.com/holmgr/unbound/issues/31) without establishing a cause for the wider failure.
+
+Local fix logs are under `.build/M4/keyboard-appearance-*.log` in the fix checkout. The unchanged-main publisher control is `.build/M4/a20fda5-keyboard-fix-publisher-control.log` in the main checkout. Native verification passed locally at the fix revision. The broader M4 decision remains on hold.

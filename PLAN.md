@@ -63,7 +63,7 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 - Observe first-time readers opening a URL, going offline, accepting an update and recovering from failure. Repair friction, retest and complete the release checks in [TESTING.md](TESTING.md).
 - Integrate the supplied [Unbound icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.
 
-**Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify automatic resume, accessibility, offline status and recovery on the signed build.
+**Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify automatic resume, accessibility, offline status and recovery on the signed build. Defer live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, protected accessibility-state checks and all four automated audits remain release requirements.
 
 ### Personal use during development
 

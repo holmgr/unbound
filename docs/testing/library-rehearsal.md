@@ -1,5 +1,7 @@
 # Rehearse a missing Library source with VoiceOver
 
+[Live VoiceOver trials](https://github.com/holmgr/unbound/issues/56) are deferred for M4. The automated accessibility audits and Full Keyboard Access checks remain in the release matrix.
+
 Use this optional Debug host for [issue 56](https://github.com/holmgr/unbound/issues/56). It runs the real Reader scene and Library actions in one ordinary window. Library controls appear inline. The host omits the app toolbar, Open commands and drop targets. The [signed reader checks](app.md#saved-documents-and-library-changes), [release journeys](rehearsal.md) and [M4 gates](../../PROGRESS.md#reader-release-candidate) remain separate.
 
 ## Check the setup offscreen

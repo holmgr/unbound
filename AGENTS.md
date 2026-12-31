@@ -1,6 +1,6 @@
 # Unbound agent instructions
 
-These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change.
+These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change. For M4, defer live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, accessible controls, protected accessibility-state checks and all four automated audits remain required.
 
 Build a native macOS PDF reader for local files and linked public HTTPS PDFs. Optimize for comfortable reading, reliable offline reopening and safe automatic updates. Readers control when they change revisions. Restore progress automatically for saved documents. Keep reader-created bookmarks out of scope. EPUB export is optional and secondary. Never route reading through an EPUB conversion or require library import.
 
