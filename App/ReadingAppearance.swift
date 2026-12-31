@@ -214,17 +214,32 @@ struct ReadingAppearanceCommands: Commands {
                 appearanceSheet?.wrappedValue = true
             }
             .disabled(reading == nil || appearanceSheet == nil || reader?.pages.isPresented == true)
-            Button("Larger Text") { reader?.resizeText(by: 1) }
-                .keyboardShortcut("=")
-                .disabled((size ?? 38) >= 38)
-            Button("Smaller Text") { reader?.resizeText(by: -1) }
-                .keyboardShortcut("-")
-                .disabled((size ?? 13) <= 13)
-            Button("Default Text Size") {
-                if let size { reader?.resizeText(by: ReaderStyle().pointSize - size) }
+            if reading?.mode == .original {
+                Button("Zoom In") { reader?.zoom.perform(.zoomIn) }
+                    .keyboardShortcut("=")
+                    .disabled(reader?.zoom.canPerform(.zoomIn) != true)
+                Button("Zoom Out") { reader?.zoom.perform(.zoomOut) }
+                    .keyboardShortcut("-")
+                    .disabled(reader?.zoom.canPerform(.zoomOut) != true)
+                Button("Actual Size") { reader?.zoom.perform(.actualSize) }
+                    .keyboardShortcut("0")
+                    .disabled(reader?.zoom.canPerform(.actualSize) != true)
+                Button("Zoom to Fit") { reader?.zoom.perform(.fit) }
+                    .keyboardShortcut("9")
+                    .disabled(reader?.zoom.canPerform(.fit) != true)
+            } else {
+                Button("Larger Text") { reader?.resizeText(by: 1) }
+                    .keyboardShortcut("=")
+                    .disabled((size ?? 38) >= 38)
+                Button("Smaller Text") { reader?.resizeText(by: -1) }
+                    .keyboardShortcut("-")
+                    .disabled((size ?? 13) <= 13)
+                Button("Default Text Size") {
+                    if let size { reader?.resizeText(by: ReaderStyle().pointSize - size) }
+                }
+                .keyboardShortcut("0")
+                .disabled(size == nil || size == ReaderStyle().pointSize)
             }
-            .keyboardShortcut("0")
-            .disabled(size == nil || size == ReaderStyle().pointSize)
             Toggle("Dim Original Pages", isOn: reader?.dimming ?? .constant(false))
                 .disabled(reading?.mode != .original)
         }

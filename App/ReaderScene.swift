@@ -61,7 +61,7 @@ struct ReaderScene: View {
                     Divider()
                 }
                 ReaderCanvas(
-                    display: reader.display, dimOriginal: reader.dimOriginal,
+                    display: reader.display, dimOriginal: reader.dimOriginal, zoom: reader.zoom,
                     wantsFocus: reader.finder.focus == nil && reader.problem == nil && !showingAppearance
                         && !reader.pages.isPresented && !isCovered && !appearanceSheet,
                     onOriginal: { page in

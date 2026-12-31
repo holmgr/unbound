@@ -14,6 +14,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     private var alignedScale: CGFloat?
     private var settling: UUID?
     private var alignedPage: Int?
+    weak var zoomState: WindowZoom?
     var pendingPage: (() -> Int?)?
     var onPosition: ((SourcePosition) -> Void)?
     var onSelection: ((SourcePosition) -> Void)?
@@ -178,6 +179,40 @@ public final class OriginalReader: NSView, ReadingSurface {
         alignedScale = pdf.scaleFactor
     }
 
+    func canZoom(_ command: ZoomCommand) -> Bool {
+        guard pdf.presentedReading?.mode == .original, !isHiddenOrHasHiddenAncestor else { return false }
+        switch command {
+        case .zoomIn: return pdf.canZoomIn
+        case .zoomOut: return pdf.canZoomOut
+        case .actualSize: return pdf.autoScales || pdf.scaleFactor != 1
+        case .fit: return !pdf.autoScales
+        }
+    }
+
+    func zoom(_ command: ZoomCommand) {
+        guard !aligning, canZoom(command) else { return }
+        aligning = true
+        pdf.autoScales = command == .fit
+        switch command {
+        case .zoomIn: pdf.zoomIn(nil)
+        case .zoomOut: pdf.zoomOut(nil)
+        case .actualSize: pdf.scaleFactor = 1
+        case .fit: break
+        }
+        aligning = false
+        zoomState?.update(self)
+        settleLayout()
+    }
+
+    func restoreScale(_ factor: CGFloat) {
+        guard !aligning else { return }
+        aligning = true
+        pdf.autoScales = false
+        pdf.scaleFactor = factor
+        aligning = false
+        settleLayout()
+    }
+
     public override func resizeSubviews(withOldSize oldSize: NSSize) {
         let wasAligning = aligning
         aligning = true
@@ -187,7 +222,9 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     @objc private func observeScale() {
-        guard !aligning, pdf.scaleFactor != alignedScale else { return }
+        guard !aligning, pdf.presentedReading?.mode == .original else { return }
+        zoomState?.update(self)
+        guard pdf.scaleFactor != alignedScale else { return }
         settleLayout()
     }
 
@@ -208,6 +245,7 @@ public final class OriginalReader: NSView, ReadingSurface {
             self.aligning = true
             defer { self.aligning = false }
             try? self.align(page, at: position)
+            self.zoomState?.update(self)
         }
     }
 
@@ -266,6 +304,7 @@ public final class OriginalReader: NSView, ReadingSurface {
         settling = nil
         alignedScale = nil
         alignedPage = nil
+        zoomState = nil
         pendingPage = nil
         onPosition = nil
         onSelection = nil

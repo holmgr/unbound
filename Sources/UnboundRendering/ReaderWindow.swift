@@ -12,6 +12,7 @@ public final class ReaderWindow: ReadingSurface {
     public let link: WindowLink
     public let versions: LinkReview
     public let finder: WindowFind
+    public let zoom: WindowZoom
     public let pages: WindowContents
     public let bookmarks: WindowBookmarks
     public var session: WindowSession { display.session }
@@ -211,6 +212,7 @@ public final class ReaderWindow: ReadingSurface {
         versions = LinkReview(link: link, display: display, store: store)
         changes = LocalReview(session: session, files: files)
         finder = WindowFind(display: display)
+        zoom = WindowZoom(session: session)
         pages = WindowContents(display: display, finder: finder)
         bookmarks = WindowBookmarks(display: display, store: store)
         preferences = ReaderPreferences(display: display, defaults: defaults)

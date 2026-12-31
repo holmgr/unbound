@@ -298,3 +298,42 @@ extension LocalReadingTests {
         expectPage(2)
     }
 }
+
+extension LocalReadingTests {
+    func testOriginalZoomShortcutsFollowTheFocusedMode() throws {
+        let app = try launch("dark", openGuide: true)
+        let text = app.textViews["reader.passage"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        app.typeKey(.downArrow, modifierFlags: [.command, .option])
+        let page = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 5))
+        let view = app.menuBars.menuBarItems["View"]
+        func check(_ title: String, enabled: Bool, line: UInt = #line) {
+            view.click()
+            let item = view.menuItems[title]
+            XCTAssertTrue(item.exists, line: line)
+            if item.exists { XCTAssertEqual(item.isEnabled, enabled, line: line) }
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(page.exists, line: line)
+        }
+        check("Zoom to Fit", enabled: false)
+        app.typeKey("=", modifierFlags: .command)
+        check("Zoom to Fit", enabled: true)
+        app.typeKey("0", modifierFlags: .command)
+        check("Actual Size", enabled: false)
+        app.typeKey("-", modifierFlags: .command)
+        check("Actual Size", enabled: true)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        check("Larger Text", enabled: true)
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5))
+        check("Zoom to Fit", enabled: true)
+        app.typeKey("9", modifierFlags: .command)
+        check("Zoom to Fit", enabled: false)
+    }
+}

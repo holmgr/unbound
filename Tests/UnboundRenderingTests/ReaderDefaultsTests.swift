@@ -1,9 +1,11 @@
+import AppKit
 import CryptoKit
 import Foundation
 import Testing
 import UnboundCore
 import UnboundFixtures
-import UnboundRendering
+
+@testable import UnboundRendering
 
 @MainActor
 private final class Owner: SessionAuthenticating {
@@ -118,4 +120,43 @@ func readerLockDropsFailedFileGrantsAndPendingRequestsEvenWithoutAVisiblePage() 
     owner.lock()
     #expect(!reader.dimOriginal && reader.problem == nil && !reader.canRetry)
     #expect(reader.display.reading == nil)
+}
+
+@Test(.readerFixture) @MainActor
+func originalZoomStaysOutOfDefaultsAndIsRevokedWithItsWindow() async throws {
+    _ = NSApplication.shared
+    let domain = "com.holmgr.Unbound.Test." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let first = ReaderWindow(session: WindowSession(scope: .ordinary), defaults: defaults)
+    let second = ReaderWindow(
+        session: WindowSession(scope: .protected, authenticator: Owner()), defaults: defaults)
+    defer {
+        first.close()
+        second.close()
+    }
+    let request = OpenPDF(data: ReferenceManual.pdf(.original), mode: .original)
+    func mount(_ window: ReaderWindow) async throws -> OriginalReader {
+        let current = try await window.session.open(request)
+        try await window.display.presentCurrent()
+        let view = OriginalReader(frame: NSRect(x: 0, y: 0, width: 820, height: 610), owner: window.session)
+        try view.display(current.revision, at: current.anchor, scheme: .light)
+        try window.zoom.attach(view)
+        return view
+    }
+    let ordinary = try await mount(first)
+    first.zoom.perform(.actualSize)
+    try await second.session.unlock()
+    let old = try await mount(second)
+    #expect(old.pdf.autoScales)
+    second.zoom.perform(.zoomIn)
+    #expect(!old.pdf.autoScales && ordinary.pdf.scaleFactor == 1)
+    second.session.lock()
+    #expect(!second.zoom.canPerform(.fit))
+    try await second.session.unlock()
+    let fresh = try await mount(second)
+    old.zoom(.zoomOut)
+    #expect(fresh.pdf.autoScales)
+    #expect(ordinary.pdf.scaleFactor == 1 && first.zoom.canPerform(.fit))
+    #expect(defaults.persistentDomain(forName: domain)?.isEmpty != false)
 }
