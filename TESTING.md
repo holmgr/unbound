@@ -36,7 +36,7 @@ Both modes accept all five names. `test` suppresses file export. `preview` print
 
 | Scene | Ordinary images in Light and Dark |
 | --- | --- |
-| find | Narrow search, two images |
+| find | Narrow search, incomplete coverage and no searchable text, six images |
 | open-url | Welcome, blank address, publisher preview and increased contrast, eight images |
 | reader | Welcome, reading, failed open and narrow recovery, eight images |
 | library | Continue Reading and Library at 480, 880 and 1200 points, compact recovery and keyboard return with and without the toolbar, twenty images |
