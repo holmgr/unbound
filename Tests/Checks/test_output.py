@@ -50,6 +50,21 @@ class DiagnosticChecks(unittest.TestCase):
         self.assertEqual(result.returncode, 17)
         self.assertEqual(result.stdout, (wait + failure + early * 10 + summary).encode())
 
+    def test_publisher_snapshot_accepts_only_complete_bounded_counts(self):
+        prefix = "Publisher ScheduledPassTests.swift:30 address-in-use waiting port 315 us"
+        snapshot = prefix + " listener 2 client 1 created 3 admitted 1 gets 0\n"
+        overflow = prefix + " listener 99+ client 99+ created 99+ admitted 99+ gets 99+\n"
+        invalid = "".join(snapshot.replace(old, new) for old, new in (
+            ("listener 2", "listener 0"), ("client 1", "client 01"),
+            ("created 3", "created 0"), ("admitted 1", "admitted -1"),
+            ("gets 0", "gets 100"), ("gets 0", "gets 127.0.0.1"),
+            ("gets 0", "gets 65000"), (" gets 0", ""), ("gets 0", "gets PRIVATE-SENTINEL"),
+            ("gets 0", "gets 0 https://PRIVATE-SENTINEL")))
+        summary = "✘ Test run with 2 tests in 0 suites failed after 0.095 seconds with 1 issue.\n"
+        result = self.simulate(invalid + overflow + snapshot * 20 + summary, 17)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout, (overflow + snapshot * 11 + summary).encode())
+
     def test_compiler_and_sanitizer_keep_actionable_signals(self):
         result = self.simulate(
             "/PRIVATE-SENTINEL/UnboundCore/Local/LocalFiles.swift:15:4: error: PRIVATE-SENTINEL\n"
