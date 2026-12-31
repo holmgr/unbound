@@ -289,6 +289,8 @@ struct ReaderScene: View {
             let current = try reader.session.perform(.inspect)
             guard current.revision == revision else { return }
             switch destination {
+            case .history(let action):
+                try await action()
             case .page(let page):
                 guard (0..<current.summary.pageCount).contains(page) else { return }
                 try await reader.display.go(to: page)

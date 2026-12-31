@@ -337,3 +337,35 @@ extension LocalReadingTests {
         check("Zoom to Fit", enabled: false)
     }
 }
+
+extension LocalReadingTests {
+    func testKeyboardBackAndForwardAfterFind() throws {
+        let app = try launch("light", openGuide: true)
+        let text = app.textViews["reader.passage"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        func expectPage(_ index: Int, line: UInt = #line) {
+            let item = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "\(index) of 4"))
+            XCTAssertTrue(item.firstMatch.waitForExistence(timeout: 5), "Expected \(index)", line: line)
+        }
+        let menu = app.menuBars.menuBarItems["Go"]
+        menu.click()
+        XCTAssertFalse(menu.menuItems["Back"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Forward"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["find.query"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("station log")
+        app.typeKey(.return, modifierFlags: [])
+        expectPage(4)
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        expectPage(1)
+        app.typeKey("]", modifierFlags: .command)
+        expectPage(4)
+        // Command-Up only scrolls the passage if the reader regained keyboard focus.
+        app.typeKey(.upArrow, modifierFlags: .command)
+        expectPage(1)
+    }
+}

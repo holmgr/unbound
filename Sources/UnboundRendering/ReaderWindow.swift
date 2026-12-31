@@ -220,6 +220,22 @@ public final class ReaderWindow: ReadingSurface {
         store?.changes.observe(self)
     }
 
+    public func historyAction(_ direction: HistoryDirection) -> (@MainActor () async throws -> Void)? {
+        guard let opening = session.installedOpening, display.canNavigate(direction) else { return nil }
+        return { [weak self] in
+            guard let self, self.session.installedOpening == opening,
+                self.display.canNavigate(direction), !self.pages.isPresented
+            else { throw ReadingError.stale }
+            self.finder.dismiss()
+            do {
+                try await self.display.navigate(direction)
+            } catch ReadingError.invalidPosition {
+                // An outstanding PDFKit turn can land on the last available entry.
+                throw ReadingError.stale
+            }
+        }
+    }
+
     public func setStyle(_ style: ReaderStyle) throws {
         try preferences.setStyle(style)
     }
