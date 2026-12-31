@@ -94,10 +94,11 @@ The [shared selection](scripts/ui_groups.py) validates discovered classes and au
 
 ### Hosted cutover
 
-[PR #112](https://github.com/holmgr/unbound/pull/112) reduced automatic PR verification to **Standard suite**. The [owner accepted the tradeoff](docs/progress/issue-41.md). Startup, profile isolation, icon and archive failures can reach main. A [startup crash](docs/progress/issue-4.md) previously passed build checks. The change saves one Mac allocation per revision, though Standard can still queue. Run the [required local checks](#requested-native-coverage) for affected changes and all six Full verification lanes before release.
+[PR #112](https://github.com/holmgr/unbound/pull/112) reduced automatic PR verification to **Standard suite**. The [owner accepted the tradeoff](docs/progress/issue-41.md). Startup, profile isolation, icon and archive failures can reach main. A [startup crash](docs/progress/issue-4.md) previously passed build checks. Run the [required local checks](#requested-native-coverage) for affected changes and all six Full verification lanes before release.
 
-1. On an ordinary PR confirm Standard is the only required check and pending Standard blocks merge. Over 20 ordinary runs record first-attempt allocation failures, queue delay, execution time, retries, time to green and escaped regressions in the [issue 41 log](docs/progress/issue-41.md). Count superseded revisions separately. Reassess after the sample or sooner for a serious regression.
-2. To roll back with owner authorization, restore the app job and matching policy via PR. Verify both jobs pass on the current merge SHA before requiring App verification again. Preserve strict updates, the GitHub Actions binding, admin enforcement, the PR requirement with zero approvals and all other rules. Confirm protection and record final evidence. Never substitute a synthetic result.
+[PR #118](https://github.com/holmgr/unbound/pull/118) moved routine verification for Unbound branches targeting main to the maintainer Mac. The [hosted-run study](https://github.com/holmgr/unbound/issues/114) is retired. Confirm the required **Standard suite** gate accepts the result for the current merge revision before merging. See [local verification and recovery](#maintainer-run-pr-verification).
+
+To roll back with owner authorization, restore the app job and matching policy via PR. Verify both jobs pass on the current merge SHA before requiring App verification again. Preserve strict updates, the GitHub Actions binding, admin enforcement, the PR requirement with zero approvals and all other rules. Confirm protection and record final evidence. Never substitute a synthetic result.
 
 Keep fork approval and read-only workflow permissions. Use only pinned checkout with no persisted credentials and no repository secrets. Never run fork code on personal machines. See [issue 21](https://github.com/holmgr/unbound/issues/21).
 
