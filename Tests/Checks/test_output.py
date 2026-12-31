@@ -36,6 +36,20 @@ class DiagnosticChecks(unittest.TestCase):
         self.assertIn(b"LocalReviewTests.swift:180:21", result.stdout)
         self.assertIn(b"failed after 0.095 seconds with 12 issues", result.stdout)
 
+    def test_publisher_conflicts_keep_only_known_locations_categories_and_bounded_times(self):
+        wait = "Publisher ScheduledPassTests.swift:30 address-in-use waiting no-port 123 us\n"
+        failure = "Publisher ReaderLinkTests.swift:41 address-in-use failed port 9999999 us\n"
+        early = "Publisher ReaderLinkTests.swift:41 address-in-use waiting no-path 0 us\n"
+        invalid = "".join(wait.replace(old, new) for old, new in (
+            ("ScheduledPassTests", "UnknownTests"), ("ScheduledPassTests", "/PRIVATE-SENTINEL/Test"),
+            ("30", "12345678"), ("waiting", "PRIVATE-SENTINEL"), ("no-port", "127.0.0.1"),
+            ("123 us", "123 us PRIVATE-SENTINEL"), ("123 us", "12345678 us"),
+            ("123 us", "-1 us"), ("123 us", "1.5 us")))
+        summary = "✘ Test run with 2 tests in 0 suites failed after 0.095 seconds with 1 issue.\n"
+        result = self.simulate(invalid + wait + failure + early * 20 + summary, 17)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout, (wait + failure + early * 10 + summary).encode())
+
     def test_compiler_and_sanitizer_keep_actionable_signals(self):
         result = self.simulate(
             "/PRIVATE-SENTINEL/UnboundCore/Local/LocalFiles.swift:15:4: error: PRIVATE-SENTINEL\n"
