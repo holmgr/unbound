@@ -324,11 +324,55 @@ private final class LinkWriteGate: Sendable {
     }
 
     @MainActor func lockWriter(_ p: ListProfile) async throws {
+        try await whilePaused(p) {
+            p.reader.session.lock()
+            try #require(p.reader.session.isLocked && p.reader.display.reading == nil)
+        }
+    }
+
+    @MainActor func whilePaused(_ p: ListProfile, _ check: () throws -> Void) async throws {
         defer { resume.signal() }
         try await p.waitForList { waiting.withLock { $0 } }
-        p.reader.session.lock()
-        try #require(p.reader.session.isLocked && p.reader.display.reading == nil)
+        try check()
     }
+}
+
+@Test(.readerFixture) @MainActor
+func libraryOfflineCheckWithdrawsThePriorDefaultAtActivationCommit() async throws {
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(
+        .ordinary, policy: "max-age=120, must-revalidate",
+        additionalReplies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.inserted))
+        ],
+        checkpoint: { if $0 == .committedActivation { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = p.reader.session
+    let original = try writer.perform(.inspect).revision
+    _ = try await p.client.check(id, permit: writer.permit())
+    let update = try #require(try await writer.revisionChoices(in: p.store).first)
+    try #require(
+        try await writer.activate(update, in: p.store, resolution: .beginning) == .displayed(update.id))
+    _ = try await p.store.pin(id, enabled: true, permit: writer.permit())
+    let rollback = try #require(try await writer.revisionChoices(in: p.store).first { $0.id == original })
+    await p.welcome.checkLibrary()
+    let check = p.welcome.library.offlineCheck
+    await check.start(in: p.welcome.library)?.value
+    let prior = try #require(check.results.first)
+    try #require(prior.item?.revision == update.id && prior.item?.reuse == .offline)
+    gate.armed.withLock { $0 = true }
+    let activation = Task { try await writer.activate(rollback, in: p.store, resolution: .beginning) }
+    try await gate.whilePaused(p) {
+        #expect(check.phase == .outdated && check.results.isEmpty && prior.item == nil)
+    }
+    #expect(try await activation.value == .displayed(original))
+    try await p.waitForList { p.welcome.library.pinnedLinks.first?.revision == original }
+    await check.start(in: p.welcome.library)?.value
+    let current = try #require(check.results.first?.item)
+    #expect(current.revision == original)
+    if case .offlineUntil = current.reuse {} else { Issue.record("Expected a time-limited default.") }
+    #expect(p.server.requests.count == 2)
 }
 
 @Test(.readerFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
