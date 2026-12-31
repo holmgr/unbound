@@ -403,3 +403,80 @@ scripts/test
 python3 scripts/check-markdown.py
 git diff --cached --check
 ```
+
+## 31 December 2026 · M4 · Listener turnover and conflict timing
+
+The unmodified Swift baseline was `e3cbdc6`, including [#121](https://github.com/holmgr/unbound/pull/121), on Mac14,9 arm64, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). Other worktrees were active. Each build and test held the shared batch lock. Oldest-first passed in 0.362 s. The original filter now selected 95 functions and passed in parallel in 25.914 s and serially in 26.222 s. No conflict report. The later filter edit did not change these Swift products. The check still requires the three seed GETs, ages of 86,420 and 86,400 seconds, ordered validators, both attempts, the first 404 and the second candidate with unchanged default.
+
+At `7a81fd0`, the prior output filter dropped every valid extended report in a new failing control. All ten filter checks and eleven standard harness checks passed after allowing an optional, complete group of five bounded counters. The twelve-report limit and failing exit status survived. Unknown files, endpoint values, paths, synthetic query markers and incomplete counts were withheld. This step alone does not emit any new evidence. The next check is whether a delayed callback can be distinguished from the latest client and the final GET count.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection=$(sed -n '9p' docs/progress/issue-31.md | cut -d"'" -f2)
+oldest=scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$oldest"
+scripts/test-swift --skip-build --filter "$selection"
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+python3 Tests/Checks/test_output.py
+python3 Tests/Checks/standard.py
+```
+
+### Unforced conflict under concentrated loopback traffic
+
+**Failed control.** The third completed probe on the baseline Swift code reproduced missing GETs with system-selected ports. There was no binding override, dropped route, injected socket error or retry. A disposable Swift test ran twelve concurrent workers through `PublisherHTTP`, each issuing 96 sequential synthetic requests per group. Every attempt expected a 404 within the existing three-second timeout. Each worker used one listener at a time, replacing it after 3 or 24 requests in the fixed group order below. The listener still admitted up to eight connections. No database or virtual clock was involved.
+
+| Group | GETs planned per listener | Listeners | First paths | Address conflicts | Admissions | GETs and expected 404s | Refused |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 384 | 1,152 | 0 | 1,152 | 1,152 | 0 |
+| 2 | 24 | 48 | 1,152 | 0 | 1,152 | 1,152 | 0 |
+| 3 | 24 | 48 | 1,152 | 277 | 875 | 875 | 0 |
+| 4 | 3 | 384 | 1,152 | 360 | 792 | 792 | 0 |
+
+The first reported client waited with `EADDRINUSE` 1,370 µs after creation, with a port on the initial path. The probe counted each client's first decisive state. Across 4,608 attempts, 637 waits or failures with that error matched the shortfall in admissions, GETs and 404 outcomes. All other clients reached ready. A single fixture endpoint ends establishment on waiting, before sending a GET. This isolates a failure before any store commit. A test failure elsewhere still needs its own evidence.
+
+The probe compared only its own loopback ports in memory. At the decisive callback, 505 conflicts had a client and listener port pair seen earlier in that invocation and 132 had a previously seen reversed pair. These comparisons include earlier failed callbacks. Successful clients also reported 1,113 repeated pairs and 173 reversed pairs. In group 1 all 768 subsequent clients initially reported the preceding ready client's port and then reported a different port at readiness. A port in the first path is therefore weak evidence of a current bind. Repeated path values alone cannot establish socket reuse or exhaustion.
+
+Two earlier completed probes in this checkout each passed all 4,608 attempts. The first tracked observed ports through readiness. The second compared the first path with the path at readiness. Its 864 first requests showed no initial port and its 3,744 subsequent requests all changed port by readiness. The third added a comparison with the previous ready observation. Two development builds failed on Swift captures before running a test and were corrected. The probes add observation overhead and have no washout interval or independent control of other host traffic.
+
+**Overlap matters.** At approximately 16:21 CET the [#63](issue-63.md) baseline on `e3cbdc6` and [#12](issue-12.md) on `c74733a` each reported twelve filtered address-in-use waits, the output limit. The respective owners reported 21 core and 49 rendering issues. The concentrated probe may have contributed to contention across worktrees. It was stopped after this comparison and the owners were notified. The two identical middle groups had different outcomes. Neither listener lifetime alone nor any specific OS mechanism is established. Do not run concentrated traffic on a shared verification host. Any further load comparison needs an isolated Mac with a separate normal-volume control.
+
+The disposable invocation was `scripts/test-swift -Xswiftc -warnings-as-errors --filter publisherCadenceComparison` with the corresponding local `CadenceTests.swift` in the core test target. Ignored `.build/issue31/{initial,ready,recurrence}/` holds the three probe variants and four count-only JSON summaries per variant. Filtered results use `turnover*.log`. The probe is excluded from the repository and standard suite.
+
+### Snapshot at the client callback
+
+In `2e83034`, the first conflict report adds listener creation order within the case, client creation order on that listener, and totals for created clients, admitted connections and GETs on that listener at the callback. Counters saturate at `99+`. The listener lock protects each snapshot. A released listener leaves the earlier compact report intact. These counts cannot pair arbitrary overlapping admissions with clients. In oldest-first, listener one seeds the library and listener two handles the two ordered checks. Compare the client number and GET count with the intermediate validator and the saved outcomes.
+
+A deterministic callback control failed at the missing snapshot before the implementation. A second client completed a real 404 before client one's synthetic failure callback. A third completed another 404 afterward. The snapshot retained listener two, client one, two creations, one admission and one GET. The separate detached callback test retained only the first conflict through a throw. These calibrate the report independently of the unforced traffic observation.
+
+Strict formatting, 41 rendering and 17 core checks and seven scenarios passed. The baseline commands above passed again on the candidate Swift code, oldest-first in 0.230 s, parallel in 26.541 s and serial in 31.078 s. Logs under `.build/issue31/` use `baseline-*.log`, `red.log`, `focused.log` and `candidate-*.log`.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter publisherConflictKeepsTheOriginalClientAndCountsAtTheCallback
+xcrun swift-format lint --strict Sources/UnboundFixtures/LocalPublisher.swift Tests/UnboundCoreTests/LocalPublisherTests.swift
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalPublisherTests|PublisherSocketTests|ScheduledPassTests|LinkedListTests'
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for scenario in policy-restart private-lock private-removal linked-refresh linked-online linked-schedule offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json >/dev/null || exit 1
+done
+```
+
+### Comparing path reports with the admitted peer
+
+An ordinary-volume follow-up on `2e83034` compared both client observations with the listener's actual peer in oldest-first. The three seed requests and two scheduled requests are sequential on their respective listeners. The disposable observer kept up to three observations per listener in memory and wrote anonymous equality counts only for this test. It also sampled entry into the shared serial library executor during the scheduled pass, using an empty actor method at intervals of at least 5 ms, capped at 64 samples. These latencies include scheduling overhead and do not measure each commit.
+
+| Execution | Result | Executor samples | Longest sample |
+| --- | --- | ---: | ---: |
+| Oldest-first alone | 1 passed in 0.283 s | 7 | 12,737 µs |
+| Original selection in parallel | 95 passed in 29.788 s | 15 | 109,598 µs |
+| Original selection serially | 95 passed in 27.833 s | 7 | 9,997 µs |
+
+All three runs had the same counts. For each listener, the first client had no nonzero port on its first path. The next clients' first paths matched the preceding admitted peer in all nine comparisons across the three runs. **Zero of 15 first paths matched the current peer. All 15 ready paths did.** Thus the `port` category from #121 does not establish that the waiting client bound that port. No failed client has an admitted peer for this comparison. The samples neither explain all previous failures nor exclude a separate storage delay.
+
+The local `python3 .build/issue31/oldest.py` applied this observation to the baseline commands above on the candidate and restored the sources afterward. See `.build/issue31/sample-*.{log,json}`. Verified `git diff --exit-code HEAD -- Sources Tests` before the standard run. No probe, endpoint data, fault injection or change to transport, retries, deadlines, request expectations, policy or parallelism ships.
+
+### Local verification and disposition
+
+**Passed locally.** On `2e83034` plus this evidence file, `scripts/test` passed on the first attempt. The Debug build stayed offscreen. All 995 Swift functions passed (8 scenes including the four protected checks, 346 rendering and 641 core), followed by 26 driver contracts. No conflict report. Filtered results are in `.build/issue31/standard.log`. Cumulative review found no application, dependency, packaging, selection or workflow changes. Native checks are outside these fixture diagnostics. Release checks remain with #63 and live VoiceOver with #56.
+
+**Keep #31 open.** The failure occurred under overlapping load without forcing an address. The specific cause and its relationship to each historical miss remain unresolved. Preserve the client snapshot and first missing GET on the next ordinary recurrence. Use an isolated host for further turnover comparisons before considering any binding change. Record the test merge SHA and required Standard suite outcome on the PR after `scripts/ci PR_NUMBER`.

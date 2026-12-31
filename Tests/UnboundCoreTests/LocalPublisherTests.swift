@@ -159,6 +159,41 @@ import UnboundFixtures
     #expect(reports.count == 1)
     let report = try #require(reports.first)
     let redacted = report.wholeMatch(
-        of: /Publisher LocalPublisherTests\.swift:1 address-in-use waiting no-path [0-9]{1,7} us/)
+        of:
+            /Publisher LocalPublisherTests\.swift:1 address-in-use waiting no-path [0-9]{1,7} us listener 1 client 2 created 2 admitted 0 gets 0/
+    )
     #expect(redacted != nil)
+}
+
+@Test func publisherConflictKeepsTheOriginalClientAndCountsAtTheCallback() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    var reports: [String] = []
+    func collect(_ report: String) { reports.append(report) }
+    try await LocalPublisher.observingConflicts(
+        file: "LocalPublisherTests.swift", line: 2, report: collect
+    ) {
+        let seed = try await LocalPublisher.start([])
+        defer { seed.stop() }
+        let server = try await LocalPublisher.start([.init(404), .init(404)])
+        defer { server.stop() }
+        let grant = SessionPermit()
+        let socket = try await server.route.socket(for: source, automatic: false, permit: grant)
+        let first = socket.make(try #require(socket.endpoints.first))
+        defer { first.forceCancel() }
+        let update = try #require(first.stateUpdateHandler)
+        update(.preparing)
+        let http = PublisherHTTP(route: server.route, timeout: 3)
+        await #expect(throws: TransportFailure.notFound) {
+            try await http.transfer(from: source, permit: grant)
+        }
+        // Client two has delivered a GET before client one's decisive callback.
+        update(.failed(.posix(.EADDRINUSE)))
+        await #expect(throws: TransportFailure.notFound) {
+            try await http.transfer(from: source, permit: grant)
+        }
+        #expect(server.activity.created == 3 && server.activity.received == 2)
+    }
+    #expect(reports.count == 1)
+    let report = try #require(reports.first)
+    #expect(report.hasSuffix("listener 2 client 1 created 2 admitted 1 gets 1"))
 }
