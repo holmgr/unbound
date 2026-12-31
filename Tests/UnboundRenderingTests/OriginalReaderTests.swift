@@ -476,6 +476,22 @@ func originalZoomKeepsAFindMatchAtCharacterZeroVisible() async throws {
     try await display.go(to: 1)
     try showFocus()
     #expect(!matchIsVisible())
+    // Both destinations use the same PDF offset. Back must restore the
+    // visible line, and Forward must restore the top of the page.
+    try await display.navigate(.back)
+    try showFocus()
+    #expect(display.reading?.anchor == hit.position && matchIsVisible())
+    try await display.navigate(.forward)
+    try showFocus()
+    #expect(!matchIsVisible())
+    try await display.go(to: 0)
+    try await display.navigate(.back)
+    try #require(display.canNavigate(.forward))
+    try await display.visit(hit)
+    #expect(!display.canNavigate(.forward))
+    try await display.navigate(.back)
+    try showFocus()
+    #expect(display.reading?.anchor == hit.position && !matchIsVisible())
 }
 
 @Test @MainActor

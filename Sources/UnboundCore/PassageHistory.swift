@@ -17,22 +17,26 @@ struct PassageHistory {
             self.position = position
             self.match = match?.position == position ? match : nil
         }
+
+        func sameDestination(as other: Entry) -> Bool {
+            position == other.position && (position.offset != 0 || (match == nil) == (other.match == nil))
+        }
     }
 
     private var past: [Entry] = []
     private var future: [Entry] = []
     private var excursion: UUID?
 
-    func destination(_ direction: HistoryDirection, from current: SourcePosition) -> Entry? {
+    func destination(_ direction: HistoryDirection, from current: Entry) -> Entry? {
         // Scrolling can put the reader back on the top entry.
-        (direction == .back ? past : future).last { $0.position != current }
+        (direction == .back ? past : future).last { !$0.sameDestination(as: current) }
     }
 
-    mutating func record(from origin: Entry?, to target: SourcePosition, find: UUID? = nil) {
-        guard let origin, origin.position != target else { return }
+    mutating func record(from origin: Entry?, to target: Entry, find: UUID? = nil) {
+        guard let origin, !origin.sameDestination(as: target) else { return }
         future.removeAll()
         if find == nil || excursion != find {
-            if past.last?.position == origin.position { past.removeLast() }
+            if past.last?.sameDestination(as: origin) == true { past.removeLast() }
             past.append(origin)
             if past.count > 100 { past.removeFirst() }
         }
@@ -40,15 +44,15 @@ struct PassageHistory {
     }
 
     mutating func traverse(_ direction: HistoryDirection, from current: Entry) -> Entry? {
-        guard let target = destination(direction, from: current.position) else { return nil }
+        guard let target = destination(direction, from: current) else { return nil }
         excursion = nil
         switch direction {
         case .back:
-            while past.last?.position == current.position { past.removeLast() }
+            while past.last?.sameDestination(as: current) == true { past.removeLast() }
             past.removeLast()
             future.append(current)
         case .forward:
-            while future.last?.position == current.position { future.removeLast() }
+            while future.last?.sameDestination(as: current) == true { future.removeLast() }
             future.removeLast()
             past.append(current)
         }

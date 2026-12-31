@@ -178,14 +178,14 @@ func passageHistoryEvictsTheOldestPositionsAndSkipsTheCurrentPassage() {
     for page in 0..<120 {
         history.record(
             from: .init(SourcePosition(page: page, offset: 10)),
-            to: SourcePosition(page: page + 1, offset: 10))
+            to: .init(SourcePosition(page: page + 1, offset: 10)))
     }
     var cursor = SourcePosition(page: 119, offset: 10)
     for page in (20...118).reversed() {
         let target = SourcePosition(page: page, offset: 10)
-        #expect(history.destination(.back, from: cursor)?.position == target)
+        #expect(history.destination(.back, from: .init(cursor))?.position == target)
         #expect(history.traverse(.back, from: .init(cursor))?.position == target)
         cursor = target
     }
-    #expect(history.destination(.back, from: cursor) == nil)
+    #expect(history.destination(.back, from: .init(cursor)) == nil)
 }
