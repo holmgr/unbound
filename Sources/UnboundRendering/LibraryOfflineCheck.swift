@@ -48,6 +48,14 @@ public final class LibraryOfflineCheck {
         clear()
         guard let grant = try? library.session.permit() else { return nil }
         self.grant = grant
+        return scan(in: library, grant: grant, beforeInspection: beforeInspection)
+    }
+
+    @discardableResult
+    private func scan(
+        in library: WindowLibrary, grant: SessionPermit,
+        beforeInspection: (@MainActor (Int) async -> Void)? = nil
+    ) -> Task<Void, Never>? {
         let pins: [RememberedLink]
         switch library.offlinePins {
         case .pending:
@@ -117,7 +125,9 @@ public final class LibraryOfflineCheck {
     func listingFinished(in library: WindowLibrary) {
         guard state == .listingPending, let grant, (try? library.session.validate(grant)) != nil
         else { return }
-        start(in: library)
+        // A Cancel control mounted while the list loads still belongs to
+        // this check after its first inspection begins.
+        scan(in: library, grant: grant)
     }
 
     private func watch(_ deadline: Date, in store: LibraryStore, request token: UUID) {

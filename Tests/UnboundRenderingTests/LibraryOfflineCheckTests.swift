@@ -291,6 +291,7 @@ func libraryOfflineCheckCanWaitForARefreshingLinkedListing(cancel: Bool) async t
     var events = pause.arrival.stream.makeAsyncIterator()
     _ = await events.next()
     #expect(reader.startOfflineCheck(from: token) && library.offlineCheck.phase == .listingPending)
+    let request = try #require(library.offlineCheck.presentationID)
     if cancel { #expect(reader.closeOfflineCheck(from: token)) }
     pause.release()
     await listing.value
@@ -302,6 +303,7 @@ func libraryOfflineCheckCanWaitForARefreshingLinkedListing(cancel: Bool) async t
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(16))
         }
+        #expect(library.offlineCheck.presentationID == request)
         #expect(library.offlineCheck.results.first?.id == saved.document)
     }
     #expect(fixture.server.requests.count == 1)
