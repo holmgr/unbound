@@ -68,4 +68,45 @@ struct SurveyFidelityTests {
         let prompt = try #require(ReadingFlow(pages: [columns]).items.first)
         #expect(prompt.warning == .complexLayout && prompt.page == 1)
     }
+
+    @Test func identicalScanPixelsCanYieldConflictingQuantities() async throws {
+        func canvas() throws -> CGContext {
+            let surface = try #require(
+                CGContext(
+                    data: nil, width: 400, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            surface.setFillColor(gray: 1, alpha: 1)
+            surface.fill(CGRect(x: 0, y: 0, width: 400, height: 80))
+            surface.setFillColor(gray: 0, alpha: 1)
+            return surface
+        }
+
+        // Simulate an existing transcription layer. No recognition runs in this test.
+        let bitmap = try canvas()
+        QuartzPages.draw("Cut 7 1/2 cm", on: bitmap, x: 20, y: 25, size: 30)
+        let image = try #require(bitmap.makeImage())
+        let layers = ["Cut 7 1/2 cm", "Cut T cm"]
+        let data = try QuartzPages.render(count: layers.count) { context, index in
+            context.draw(image, in: CGRect(x: 72, y: 500, width: 400, height: 80))
+            context.setTextDrawingMode(.invisible)
+            QuartzPages.draw(layers[index], on: context, x: 92, y: 525, size: 30)
+        }
+
+        let pdf = try #require(PDFDocument(data: data))
+        func pixels(_ index: Int) throws -> Data {
+            let page = try #require(pdf.page(at: index)?.pageRef)
+            let surface = try canvas()
+            surface.translateBy(x: -72, y: -500)
+            surface.drawPDFPage(page)
+            return try Data(bytes: #require(surface.data), count: surface.bytesPerRow * surface.height)
+        }
+        let ink = try pixels(0)
+        #expect(ink.contains { $0 < 128 })
+        #expect(try pixels(1) == ink)
+        for (index, layer) in layers.enumerated() {
+            let reading = try await extract(data, at: index, expecting: [layer])
+            #expect(reading.blocks.map(\.text) == [layer])
+            #expect(reading.warning == .graphics)
+        }
+    }
 }
