@@ -32,8 +32,14 @@ struct FindBar: View {
                 HStack(spacing: 10) {
                     if let message { status(message) }
                     Spacer(minLength: 0)
-                    Button("View page \(page + 1) in Original") { _ = try? finder.inspectGap(on: page) }
-                        .accessibilityIdentifier("find.inspect-original")
+                    let title = Text("View page \(page + 1) in Original")
+                    Button {
+                        _ = try? finder.inspectGap(on: page)
+                    } label: {
+                        title
+                    }
+                    .accessibilityLabel(finder.isProtected ? Text("View in Original") : title)
+                    .accessibilityIdentifier("find.inspect-original")
                 }
             }
         }
@@ -47,6 +53,7 @@ struct FindBar: View {
         HStack(spacing: 10) {
             if finder.isProtected {
                 PrivateFindField(finder: finder)
+                    .id(finder.focus)
                     .frame(minWidth: 130)
             } else {
                 TextField(
@@ -106,19 +113,41 @@ struct FindBar: View {
         }
     }
 
-    private func status(_ message: LocalizedStringKey) -> some View {
-        Text(message)
+    @ViewBuilder private func status(_ message: LocalizedStringResource) -> some View {
+        let text = Text(message)
             .font(.callout)
             .monospacedDigit()
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("Find status")
-            .accessibilityValue(Text(message))
-            .accessibilityIdentifier("find.status")
+        if finder.isProtected {
+            // Keep page details out of the retained button label. Read them
+            // with the status only while this Find session is authorized.
+            let focus = finder.focus
+            text.accessibilityHidden(true).overlay {
+                PrivateStatusValue(identifier: "find.status", name: String(localized: "Find status")) {
+                    [weak finder] in
+                    guard let finder, let focus, finder.focus == focus,
+                        let current = Self.message(for: finder.state)
+                    else { return nil }
+                    let value = String(localized: current)
+                    if let page = finder.pageToInspect {
+                        return value + " · " + String(localized: "Page \(page + 1)")
+                    }
+                    return value
+                }
+            }
+            .id(focus)
+        } else {
+            text.accessibilityLabel("Find status")
+                .accessibilityValue(Text(message))
+                .accessibilityIdentifier("find.status")
+        }
     }
 
-    private var message: LocalizedStringKey? {
-        switch finder.state {
+    private var message: LocalizedStringResource? { Self.message(for: finder.state) }
+
+    private static func message(for state: WindowFind.State) -> LocalizedStringResource? {
+        switch state {
         case .ready: nil
         case .searching(let count, let total): "\(count) of \(total) pages"
         case .found(let index, let wrapped):
