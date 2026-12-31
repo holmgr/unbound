@@ -124,3 +124,41 @@ import UnboundFixtures
     #expect(publisher.requests.last?.fields["if-none-match"] == "\"a\"")
     #expect(throws: LinkFailure.nonpublic) { try publisher.route.checkPeer("8.8.8.8") }
 }
+
+@Test func publisherConflictFollowsTheCreatingCaseAcrossCallbacksAndThrows() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test?marker=PRIVATE-SENTINEL")
+    var reports: [String] = []
+    func collect(_ report: String) { reports.append(report) }
+    do {
+        try await LocalPublisher.observingConflicts(
+            file: "LocalPublisherTests.swift", line: 1, report: collect
+        ) {
+            let server = try await LocalPublisher.start([])
+            defer { server.stop() }
+            // The connection factory and Network callbacks may run outside the test task.
+            try await Task.detached {
+                let socket = try await server.route.socket(
+                    for: source, automatic: false, permit: SessionPermit())
+                let endpoint = try #require(socket.endpoints.first)
+                for state in [
+                    NWConnection.State.ready, .waiting(.posix(.EADDRINUSE)),
+                    .failed(.posix(.EADDRINUSE)),
+                ] {
+                    let client = socket.make(endpoint)
+                    defer { client.forceCancel() }
+                    let advance = try #require(client.stateUpdateHandler)
+                    advance(.preparing)
+                    advance(state)
+                    advance(.cancelled)
+                }
+            }.value
+            throw TransportFailure.offline
+        }
+        Issue.record("Lost the test failure")
+    } catch TransportFailure.offline {}
+    #expect(reports.count == 1)
+    let report = try #require(reports.first)
+    let redacted = report.wholeMatch(
+        of: /Publisher LocalPublisherTests\.swift:1 address-in-use waiting no-path [0-9]{1,7} us/)
+    #expect(redacted != nil)
+}

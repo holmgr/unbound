@@ -5,6 +5,99 @@ import UnboundFixtures
 @testable import UnboundCore
 
 @Test @MainActor
+func findReportsTheMixedScanGapWithoutMovingTheReader() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    let opening = try await owner.open(OpenPDF(data: mixedScanPDF()))
+    try await display.presentCurrent()
+    try find.begin()
+    try find.edit("The first bud opened")
+    try await find.search().value
+    #expect(find.state == .incomplete(pages: 1, firstPage: 1))
+    #expect(find.pageToInspect == 1)
+    #expect(display.reading?.anchor == opening.anchor)
+    let cancelled = try find.inspectGap(on: 1)
+    try find.edit("A second impression")
+    await cancelled.value
+    #expect(find.state == .ready && find.pageToInspect == nil)
+    #expect(display.reading?.anchor == opening.anchor && display.reading?.mode == .reader)
+    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 1) }
+    try await find.search().value
+    #expect(find.state == .found(page: 2, wrapped: false))
+    try find.edit("The first bud opened")
+    try await find.search(.backward).value
+    #expect(display.reading?.anchor.page == 2)
+    try await find.inspectGap(on: 1).value
+    #expect(display.reading?.anchor.page == 1 && display.reading?.mode == .original)
+    #expect(find.focus == nil && find.pageToInspect == nil)
+}
+
+@Test(arguments: [true, false]) @MainActor
+func findClearsAnUnsearchableDocumentAndItsInspectionOnLockOrReplacement(lock: Bool) async throws {
+    let owner = WindowSession(scope: .protected, authenticator: StorageOwner())
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    try await owner.unlock()
+    let start = try await owner.open(OpenPDF(data: FindManual.pdf(withText: false)))
+    try await display.presentCurrent()
+    try find.begin()
+    try find.edit("A second impression")
+    try await find.search().value
+    #expect(find.state == .noSearchableText(firstPage: 0))
+    #expect(display.reading?.anchor == start.anchor)
+    if lock {
+        let inspection = try find.inspectGap(on: 0)
+        owner.lock()
+        await inspection.value
+        #expect(display.reading == nil)
+        #expect(throws: ReadingError.locked) { try find.inspectGap(on: 0) }
+    }
+    if lock { try await owner.unlock() }
+    let fresh = try await owner.open(OpenPDF(data: ReferenceManual.pdf(.original)))
+    try await display.presentCurrent()
+    #expect(find.focus == nil && find.query.isEmpty && find.state == .ready && find.pageToInspect == nil)
+    #expect(display.reading?.anchor == fresh.anchor && display.reading?.mode == .reader)
+    #expect(throws: ReadingError.stale) { try find.inspectGap(on: 0) }
+}
+
+@Test @MainActor
+func scrollingDuringFindGapInspectionKeepsTheNewReaderPosition() async throws {
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let display = ReadingPresentation(session: owner)
+    let find = WindowFind(display: display)
+    let opened = try await owner.open(OpenPDF(data: FindManual.pdf(withText: true)))
+    try await display.presentCurrent()
+    let origin = try #require(display.focus)
+    let later = try #require(opened.page.blocks.last?.id)
+    try #require(later != origin.position)
+    try find.begin()
+    try find.edit("A second impression")
+    try await find.search().value
+    try #require(find.pageToInspect == 1)
+    let inspection: Task<Void, Never>
+    do {
+        SourcePDF.workQueue.suspend()
+        defer { SourcePDF.workQueue.resume() }
+        let navigation = owner.navigation
+        inspection = try find.inspectGap(on: 1)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while owner.navigation == navigation {
+            try #require(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        _ = try display.observeReaderViewport(later, from: origin)
+        try #require(display.reading?.anchor == later)
+    }
+    await inspection.value
+    #expect(display.reading?.anchor == later && display.reading?.mode == .reader)
+    #expect(find.pageToInspect == 1)
+}
+
+@Test @MainActor
 func findUsesTheCurrentAnchorAndReportsDirectionWrappingAndNoMatches() async throws {
     let owner = WindowSession(scope: .ordinary)
     defer { owner.close() }

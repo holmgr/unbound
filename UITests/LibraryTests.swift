@@ -243,6 +243,37 @@ final class LibraryTests: XCTestCase {
         }
     }
 
+    func testOfflineAvailabilityShowsEmptyPinsAndReturnsToLibrary() throws {
+        for mode in ["light", "dark"] {
+            let directory = try ordinaryFolder([:])
+            let app = XCUIApplication()
+            app.launchArguments = ["-appearance", mode, "-ApplePersistenceIgnoreState", "YES"]
+            app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+            defer { if app.state != .notRunning { app.terminate() } }
+            app.launch()
+            guard app.buttons["welcome.open"].waitForExistence(timeout: 6) else {
+                return XCTFail("No welcome view")
+            }
+            app.typeKey("l", modifierFlags: [.command, .option])
+            let check = app.buttons["library.checkOffline"]
+            guard check.waitForExistence(timeout: 5) else { return XCTFail("Missing offline check") }
+            app.searchFields["library.search"].click()
+            for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
+            app.typeKey(.space, modifierFlags: [])
+            let empty = app.staticTexts["offline.message"]
+            guard empty.waitForExistence(timeout: 5) else { return XCTFail("Missing empty pin state") }
+            XCTAssertEqual(empty.label, "No Pinned PDFs")
+            XCTAssertTrue(app.buttons["offline.back"].exists)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(check.waitForExistence(timeout: 5))
+            app.typeKey(.space, modifierFlags: [])
+            XCTAssertTrue(empty.waitForExistence(timeout: 5))
+            app.typeKey(.escape, modifierFlags: [])
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 5))
+        }
+    }
+
     func testFileMenuReopensTheRememberedDocumentAfterRelaunch() throws {
         let name = "Harbor tables.pdf"
         let directory = try ordinaryFolder([name: ReferenceManual.pdf(.original)])

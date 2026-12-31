@@ -174,9 +174,15 @@ struct ScenarioRun {
             try await display.presentCurrent()
             try await display.visit(match)
         case .findAbsent:
-            guard try await session.find("Ferry timetable on the moon") == nil else {
-                throw ReadingError.invalidPosition
-            }
+            let display = ReadingPresentation(session: session)
+            try await display.presentCurrent()
+            let anchor = try session.perform(.inspect).anchor
+            let finder = WindowFind(display: display)
+            try finder.begin()
+            try finder.edit("Ferry timetable on the moon")
+            try await finder.search().value
+            guard finder.state == .noMatches, try session.perform(.inspect).anchor == anchor
+            else { throw ReadingError.invalidPosition }
         case .selectPassage:
             let page: ReadingSnapshot
             do {

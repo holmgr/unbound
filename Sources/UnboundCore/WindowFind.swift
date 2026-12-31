@@ -7,6 +7,9 @@ public final class WindowFind: ReadingSurface {
         case ready
         case searching(checked: Int, total: Int)
         case found(page: Int, wrapped: Bool)
+        case incomplete(pages: Int, firstPage: Int)
+        case noSearchableText(firstPage: Int)
+        case inspectionUnavailable(page: Int)
         case noMatches, tooLong, unavailable
     }
 
@@ -18,6 +21,12 @@ public final class WindowFind: ReadingSurface {
     public var focus: UUID? { display.session.canPresentMetadata ? focusRequest : nil }
     public var query: String { display.session.canPresentMetadata ? searchText : "" }
     public var state: State { display.session.canPresentMetadata ? searchState : .ready }
+    public var pageToInspect: Int? {
+        switch state {
+        case .incomplete(_, let page), .noSearchableText(let page), .inspectionUnavailable(let page): page
+        default: nil
+        }
+    }
     public var isSearching: Bool {
         if case .searching = state { return true }
         return false
@@ -84,26 +93,20 @@ public final class WindowFind: ReadingSurface {
         searchState = .searching(checked: 0, total: reading.summary.pageCount)
         let task = Task { [weak self] in
             guard let self, self.request == id else { return }
-            defer {
-                if self.request == id {
-                    self.request = nil
-                    self.job = nil
-                }
-            }
+            defer { self.finish(id) }
             do {
                 let position = try await mapping?() ?? origin
                 try Task.checkCancellation()
                 let isCurrent = {
-                    self.request == id && !self.display.hasPendingOriginalPosition
-                        && self.display.focus?.id == position.focus
-                        && self.display.reading?.anchor == position.anchor
-                        && self.display.session.positionVersion == position.version
+                    self.isCurrent(position, for: id)
                 }
                 guard self.display.session.navigation == navigation, isCurrent() else {
                     throw ReadingError.stale
                 }
                 let prior = self.last?.position == position.anchor ? self.last : nil
-                let match = try await self.display.session.find(needle, after: prior, direction: direction) {
+                let result = try await self.display.session.searchDocument(
+                    needle, after: prior, direction: direction
+                ) {
                     [weak self] checked, total in
                     guard let self, self.request == id else { return }
                     if checked.isMultiple(of: max(1, total / 20)) {
@@ -116,17 +119,24 @@ public final class WindowFind: ReadingSurface {
                 guard self.display.session.navigation == navigation, isCurrent() else {
                     throw ReadingError.stale
                 }
-                guard let match else {
+                switch result {
+                case .hit(let match):
+                    try await self.display.visit(match, input: input, ifCurrent: isCurrent)
+                    guard self.request == id, self.display.reading?.anchor == match.position else {
+                        throw ReadingError.stale
+                    }
+                    self.last = match
+                    self.searchState = .found(page: match.position.page, wrapped: match.wrapped)
+                case .noMatches:
                     self.last = nil
                     self.searchState = .noMatches
-                    return
+                case .incomplete(let pages, let firstPage):
+                    self.last = nil
+                    self.searchState = .incomplete(pages: pages, firstPage: firstPage)
+                case .noSearchableText(let firstPage):
+                    self.last = nil
+                    self.searchState = .noSearchableText(firstPage: firstPage)
                 }
-                try await self.display.visit(match, input: input, ifCurrent: isCurrent)
-                guard self.request == id, self.display.reading?.anchor == match.position else {
-                    throw ReadingError.stale
-                }
-                self.last = match
-                self.searchState = .found(page: match.position.page, wrapped: match.wrapped)
             } catch {
                 guard self.request == id else { return }
                 self.searchState =
@@ -136,6 +146,55 @@ public final class WindowFind: ReadingSurface {
         }
         job = task
         return task
+    }
+
+    @discardableResult
+    public func inspectGap(on page: Int) throws(ReadingError) -> Task<Void, Never> {
+        let reading = try display.session.perform(.inspect)
+        guard focusRequest != nil, pageToInspect == page, let start = display.focus?.id,
+            let version = display.session.positionVersion
+        else { throw .stale }
+        cancel()
+        let id = UUID()
+        let input = display.captureNavigationInput()
+        let origin = (focus: start, anchor: reading.anchor, version: version)
+        let mapping = display.pendingOriginalMapping()
+        let navigation = display.session.navigation
+        request = id
+        let task = Task { [weak self] in
+            guard let self, self.request == id else { return }
+            defer { self.finish(id) }
+            do {
+                let position = try await mapping?() ?? origin
+                try Task.checkCancellation()
+                let isCurrent = { self.isCurrent(position, for: id) }
+                guard self.display.session.navigation == navigation, isCurrent() else {
+                    throw ReadingError.stale
+                }
+                try await self.display.inspectFindGap(on: page, input: input, ifCurrent: isCurrent)
+                guard self.request == id else { return }
+                self.dismiss()
+            } catch {
+                guard self.request == id, !(error is CancellationError), (error as? ReadingError) != .stale
+                else { return }
+                self.searchState = .inspectionUnavailable(page: page)
+            }
+        }
+        job = task
+        return task
+    }
+
+    private func isCurrent(_ position: ReadingPresentation.OriginalPosition, for id: UUID) -> Bool {
+        request == id && !display.hasPendingOriginalPosition
+            && display.focus?.id == position.focus
+            && display.reading?.anchor == position.anchor
+            && display.session.positionVersion == position.version
+    }
+
+    private func finish(_ id: UUID) {
+        guard request == id else { return }
+        request = nil
+        job = nil
     }
 
     public func cancel() {

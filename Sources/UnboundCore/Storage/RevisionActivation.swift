@@ -200,7 +200,7 @@ extension LibraryStore {
         let result = Result {
             try writeActivation(change, edit: edit) { committed = true }
         }
-        if committed { await changes.changedLink(edit.document, in: self) }
+        if committed { await changes.notifyLink(edit.document, in: self) }
         try result.get()
     }
 
@@ -218,6 +218,7 @@ extension LibraryStore {
         defer { if !clean { needsCleanup() } }
         func committed() {
             didCommit()
+            changes.withdrawLinkListing(edit.document)
             clean = retired.remove(in: files, changes: changes) {
                 checkpoint(.committedActivation)
             }

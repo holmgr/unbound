@@ -107,7 +107,9 @@ public final class ReaderWindow: ReadingSurface {
         display.isFocused = isFocused
     }
 
-    private var libraryPanel: UUID?
+    private var libraryPanel: UUID? {
+        didSet { if libraryPanel == nil { library.offlineCheck.clear() } }
+    }
     public var libraryID: UUID? {
         guard let libraryPanel, session.canPresentMetadata else { return nil }
         return libraryPanel
