@@ -16,6 +16,12 @@ Run `scripts/render-lab benchmark` while the Mac is idle. Two separate Release s
 
 Run `scripts/render-lab traverse` in an idle session. Separate Release sandbox processes traverse all 300 pages in Light and Dark. Each trial draws 15 new pages, sends a page-down command to the document view, then selects a phrase on the last page of the section. Each action must produce a legible bitmap and the last two must change the sampled ink mask. No images are saved. The shared search and source mapping run before the clock starts. The 19th of 20 ordered samples per action includes offscreen drawing and pixel checks. WebKit searches for the phrase again in its own view. TextKit reveals the shared match by source position. Screen compositing, continuous scroll hitches, real keyboard delivery and VoiceOver still need on-screen evaluation.
 
+### Progressive viewport
+
+Run `scripts/render-lab viewport` on an idle Mac. The optimized sandbox lab draws the native Reader on the middle page of each 15-page section in Light and Dark. On the first draw it scrolls into the text. The shared progressive reader then delivers three and seven pages around that page. The lab checks the session anchor, the visible source position and the ink on all three draws. It measures the same character's vertical distance from the top of the visible text before and after each expansion. Only the initial draw requests a scroll.
+
+Require all 20 sections and both expansions per appearance. A changed visible position fails even if the line height stays the same. A shift of three points or more fails the [existing reflow tolerance](../../Tests/UnboundRenderingTests/ViewportTests.swift). Inspect smaller shifts too. This offscreen check cannot establish what happens between draws or during continuous input. Check visible scrolling with Instruments on the signed candidate separately.
+
 ## Cached read memory
 
 Run `scripts/render-lab read-memory`. A separate setup process writes a disposable [100 MiB atlas](../fixtures.md#performance-inputs) and eligible ordinary cache entry. A fresh Release process checks the opening page and graphics warning on 20 consecutive cached opens. Reject a high-water mark equivalent to two uncompressed bodies (200 MiB) and any group of five closes with a median footprint of 100 MB or more. This isolates storage and extraction from the display views. Compare with the full 1 GB process and renderer gate separately.
