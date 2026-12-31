@@ -1,9 +1,10 @@
 """Verify local PR selection and reporting without contacting GitHub."""
 from pathlib import Path
 import runpy
+import signal
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,10 +40,21 @@ class LocalPRChecks(unittest.TestCase):
         with patch.dict(self.runner, git=lambda *args: next(results)):
             with patch.object(self.runner["subprocess"], "check_output",
                               return_value=self.runner["EXPECTED_XCODE"]):
-                with patch.object(self.runner["subprocess"], "run") as test:
+                with patch.dict(self.runner, run_suite=MagicMock()):
+                    test = self.runner["run_suite"]
                     with self.assertRaisesRegex(RuntimeError, "changed before checkout"):
                         self.runner["verify"](1, ("merge", "base", "head"))
                     test.assert_not_called()
+
+    def test_interrupt_stops_the_suite_before_releasing_the_checkout(self):
+        suite = MagicMock()
+        suite.__enter__.return_value = suite
+        suite.wait.side_effect = [KeyboardInterrupt, 130]
+        with patch.object(self.runner["subprocess"], "Popen", return_value=suite):
+            with self.assertRaises(KeyboardInterrupt):
+                self.runner["run_suite"](Path("checkout"), {})
+        suite.send_signal.assert_called_once_with(signal.SIGINT)
+        self.assertEqual(suite.wait.call_args_list, [call(), call(timeout=15)])
 
     def test_changed_merge_discards_result_before_reporting(self):
         revisions = iter([("merge", "base", "head"), ("new", "base", "new-head")])
@@ -64,7 +76,7 @@ class LocalPRChecks(unittest.TestCase):
 
                 with patch.dict(self.runner, api=api):
                     with patch.object(self.runner["subprocess"], "check_output", return_value=b"signature"):
-                        self.runner["report"](1, "merge", result, 4, Path("key"))
+                        self.runner["report"](1, "merge", "head", result, 4, Path("key"))
 
                 self.assertEqual(calls[1][0], "app/installations/7/access_tokens")
                 self.assertEqual(calls[1][2], {
@@ -73,7 +85,9 @@ class LocalPRChecks(unittest.TestCase):
                 endpoint, token, check = calls[2]
                 self.assertEqual((endpoint, token), ("repos/holmgr/unbound/check-runs", "test-token"))
                 self.assertEqual(check["name"], "Standard suite (local pilot)")
-                self.assertEqual(check["head_sha"], "merge")
+                self.assertEqual(check["head_sha"], "head")
+                self.assertEqual(check["external_id"], "merge")
+                self.assertIn("merge", check["output"]["summary"])
                 self.assertEqual(check["conclusion"], conclusion)
 
 

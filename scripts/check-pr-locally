@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,20 @@ def git(directory, env, *args):
     ).strip()
 
 
+def run_suite(checkout, env):
+    with subprocess.Popen(["./scripts/test"], cwd=checkout, env=env, start_new_session=True) as suite:
+        try:
+            return suite.wait()
+        except KeyboardInterrupt:
+            suite.send_signal(signal.SIGINT)
+            try:
+                suite.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(suite.pid, signal.SIGKILL)
+                suite.wait()
+            raise
+
+
 def verify(number, expected):
     merge, base, head = expected
     with tempfile.TemporaryDirectory(prefix="unbound-pr-") as directory:
@@ -87,14 +102,14 @@ def verify(number, expected):
             raise RuntimeError("The PR changed before checkout. Run again for the current merge.")
         git(checkout, env, "checkout", "--quiet", "--detach", merge)
         print(f"Running Standard suite for PR #{number} at {merge}", flush=True)
-        return subprocess.run(["./scripts/test"], cwd=checkout, env=env, check=False).returncode
+        return run_suite(checkout, env)
 
 
 def b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
 
-def report(number, merge, result, app_id, key):
+def report(number, merge, head, result, app_id, key):
     now = int(time.time())
     claims = json.dumps({"iss": app_id, "iat": now - 60, "exp": now + 480}).encode()
     message = b".".join((b64(b'{"alg":"RS256","typ":"JWT"}'), b64(claims)))
@@ -109,7 +124,8 @@ def report(number, merge, result, app_id, key):
     })
     return api(f"repos/{REPO}/check-runs", access["token"], {
         "name": "Standard suite (local pilot)",
-        "head_sha": merge,
+        "head_sha": head,
+        "external_id": merge,
         "status": "completed",
         "conclusion": "success" if result == 0 else "failure",
         "output": {
@@ -134,7 +150,8 @@ def main():
     if revision(args.pr) != expected:
         raise RuntimeError("The PR changed during verification. The result was discarded.")
     if args.app_id is not None:
-        check = report(args.pr, expected[0], result, args.app_id, args.app_key.expanduser())
+        merge, _, head = expected
+        check = report(args.pr, merge, head, result, args.app_id, args.app_key.expanduser())
         print(f"GitHub check #{check['id']} reported for {expected[0]}.")
     else:
         print(f"Local Standard suite exited {result} for {expected[0]}.")
