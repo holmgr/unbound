@@ -434,6 +434,37 @@ func originalKeepsTheChosenPageAtTheCenterWhenTheWindowSpansSeveralPages() async
 }
 
 @Test @MainActor
+func originalZoomKeepsAFindMatchAtCharacterZeroVisible() async throws {
+    _ = NSApplication.shared
+    var cover = ProofPage()
+    cover.line("Harbor lights", y: 200)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    try await owner.open(OpenPDF(data: SyntheticPDF.render([cover]), mode: .original))
+    let hit = try #require(try await owner.find("Harbor"))
+    try #require(hit.position.offset == 0)
+    let current = try await owner.visit(hit)
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 420)
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    let reader = OriginalReader(frame: frame, owner: owner)
+    window.isReleasedWhenClosed = false
+    window.contentView = reader
+    defer { window.close() }
+    try reader.display(current.revision, at: hit.position, scheme: .light, selecting: hit.originalCount)
+    let page = try #require(reader.pdf.document?.page(at: 0))
+    let match = try #require(reader.pdf.currentSelection)
+    func matchIsVisible() -> Bool {
+        reader.pdf.visibleRect.intersects(reader.pdf.convert(match.bounds(for: page), from: page))
+    }
+    #expect(matchIsVisible())
+    reader.restoreScale(2.5)
+    await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+    #expect(matchIsVisible())
+    try reader.display(current.revision, at: hit.position, scheme: .light)
+    #expect(!matchIsVisible())
+}
+
+@Test @MainActor
 func originalScaleChangesKeepThePassageUntilTheNextPageTurn() async throws {
     _ = NSApplication.shared
     let owner = WindowSession(scope: .ordinary)
