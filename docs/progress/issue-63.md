@@ -2528,3 +2528,37 @@ At `dcb9f9e5d26672b7141bf4779c9a0712100899d6`, the test checks immediately for e
 - `scripts/test` exited 1. The eight Standard scenes passed. The rendering and core selections reported 140 and 156 issues respectively, including linked-PDF failures. The suite stopped before the complete driver contract. A narrow comparison covering `LinkedListTests`, `DirectTransferChoiceTests`, and the two scheduled and queued cases reproduced failures on both the fix and unchanged main `a20fda5`. Both controls reported address-in-use waits before publisher admission and missing initial GETs. Those observations match categories tracked in [#31](https://github.com/holmgr/unbound/issues/31) without establishing a cause for the wider failure.
 
 Local fix logs are under `.build/M4/keyboard-appearance-*.log` in the fix checkout. The unchanged-main publisher control is `.build/M4/a20fda5-keyboard-fix-publisher-control.log` in the main checkout. Native verification passed locally at the fix revision. The broader M4 decision remains on hold.
+
+## 31 December 2026 · M4 integration after PRs #120–123
+
+**HOLD [#63](https://github.com/holmgr/unbound/issues/63).** Started from clean main at `e3cbdc6cd133d2e4b33205f49f9914fd7d39dbfd`. This includes the [publisher diagnostics](issue-31.md), [Find coverage](issue-34.md), [offline report](issue-37.md), [zoom](issue-13.md) and [navigation history](issue-36.md). GitHub lists [#38](issue-38.md) as closed and [#22](issue-22.md) as an open blocker. The [#114 study](issue-41.md) was retired. No milestone or release gate changed.
+
+Mac14,9, M2 Pro, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). `xcodebuild -checkFirstLaunchStatus` exited 0. Used the shared batch lock for builds and tests, the repository desktop lease for UI, temporary profiles and synthetic input only. No private captures. Local filtered test summaries are under `.build/M4/`.
+
+**Baseline failure.** `scripts/test` exited 1. Eight scenes and 346 rendering tests passed. The 640 core tests reported 21 issues. The driver stage did not run. The filter reached its 12-report limit for address-in-use waits with a port. Affected locations included RevisionLeaseTests, SavedActivationTests, PublisherWithdrawalTests, WindowLinkTests, OnlineOpeningTests, DirectTransferChoiceTests, PublisherCheckTests and ScheduledPassTests. PublisherRequests also reported missing admissions and a missing update preparation GET. This overlapped the [#31](issue-31.md) loopback probe around 16:21 CET. Shared the observation with that investigation. Overlap alone cannot establish cause. Kept the original deadlines and admission checks. See `standard.log`.
+
+### Findings and focused verification
+
+An independent read-only review of `21dd0c1..e3cbdc6` found two navigation problems and recommended a protected accessibility probe. Follow-up review covered the fixes and identified the immediate reopen and Forward cases. All reproductions below used the merged app and fixture code.
+
+- `2ccc79f` · Opening the scan from Find left Back unavailable and an earlier Forward branch intact. Both assertions failed. Record only the committed inspection, grouping it with matches in the same Find session. The cancellation and superseded viewport cases leave history alone. Five scene and 20 core tests passed.
+- `7307cdb` and `ba04e07` · A first-character match low on a page was outside the visible PDF bounds initially and at 2.5×. The first fix aligned to the selected character. The reviewer's Forward case reproduced the hidden match after a round trip. Retain the match range only for the corresponding anchor in this opening's in-memory history. No text or query is stored. The extended selection passed 35 tests.
+- `e827c87` · Before the idle alarm, retained Find elements still answered with search status, page number, query and individual characters. Guarding the field alone missed AppKit's cell. Replacing the cell after initialization lost keyboard focus. Let AppKit initialize the guarded cell and read status only for the current authorized Find. A separate failing dismissal and immediate reopening check led to a new field identity per focus. The broader check passed 46 tests before the identity fix. All four focused tests passed after it. Inspected six ordinary Light and Dark images from `scripts/ui preview find` under `.build/OrdinaryScene/86c29b67-519f-4cec-9de0-76b1eb457751/`. The wrapped match, both unavailable-text messages and the Original action fit at minimum width.
+- `1cbda54` · The Standard selection control initially rejected the new protected case. All 11 controls passed after requiring it. `a765c15` adds three independent failure trials for the offline report and retry. The parameterized test and linked driver scenarios passed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowFindTests|PassageHistoryTests|PassageReturnTests|FindViewportTests|FindSceneTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'PassageHistoryTests|WindowFindTests|OriginalReaderTests|PassageReturnTests|FindViewportTests|ReaderCanvasTests'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateFind|privateOfflineAvailability|FieldEditorTests|PrivatePresentationExpiryTests|PrivateReaderTests|privateLifecycle|PrivateLinkStatus'
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'privateFind|keyboardFindTakesTheFieldEditor|ordinarySceneFindNavigates'
+python3 Tests/Checks/standard.py
+scripts/test-swift -Xswiftc -warnings-as-errors --filter libraryOfflineCheckKeepsTheVerifiedPin
+swift build -Xswiftc -warnings-as-errors --product unbound-driver
+for name in reader-smoke passage-history private-lock linked-refresh cold-restart passage-resume
+do
+    .build/debug/unbound-driver run "$name" --json >/dev/null || exit 1
+done
+```
+
+At `a765c151e3a51230db3155468f9eb3100a3a52ee`, `scripts/test` passed 9 scenes, 348 rendering and 641 core tests, 20 Python controls and 26 driver contracts without an address report. See `candidate-standard.log`. `python3 Tests/Checks/rehearsal.py` passed four controls. `scripts/verify app` passed Debug, DevRelease, UITest, 15-second isolated launch, fallback icon build, local Release archive inspection and all 17 profile, launch and archive controls. Release was never launched. See `fixtures.log` and `packaging.log`. `scripts/verify ui all` at baseline, during fixes and on this revision returned 75 before any native case or audit. The display preflight required an awake, unlocked console with an active display. No occlusion assessment or audit marker. `scripts/verify tls` returned 2 at baseline and here because the isolated certificate and key were unavailable.
