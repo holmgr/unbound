@@ -2562,3 +2562,78 @@ done
 ```
 
 At `a765c151e3a51230db3155468f9eb3100a3a52ee`, `scripts/test` passed 9 scenes, 348 rendering and 641 core tests, 20 Python controls and 26 driver contracts without an address report. See `candidate-standard.log`. `python3 Tests/Checks/rehearsal.py` passed four controls. `scripts/verify app` passed Debug, DevRelease, UITest, 15-second isolated launch, fallback icon build, local Release archive inspection and all 17 profile, launch and archive controls. Release was never launched. See `fixtures.log` and `packaging.log`. `scripts/verify ui all` at baseline, during fixes and on this revision returned 75 before any native case or audit. The display preflight required an awake, unlocked console with an active display. No occlusion assessment or audit marker. `scripts/verify tls` returned 2 at baseline and here because the isolated certificate and key were unavailable.
+
+## 31 December 2026 · Integrated retest and M4 decision
+
+**HOLD.** Tested clean `0854465013010e0ff2a22cec1785affe3d6a2934` after the last two fixes on the Mac and toolchain above. The local ad hoc archive was version 0.1, build 1. Provisioned installation, first-time participants and hosted Full verification remain pending.
+
+### Independent review and retests
+
+A second independent review through `a765c15` found two defects. The reviewer rechecked both fixes at `0854465` by inspection with no further findings. Local retests follow.
+
+- `716221d` · The first-character match and the page top shared an offset. Back, Forward and replacing the Forward branch failed three assertions. Distinguish those destinations when recording and traversing history. The 35-test reader selection above passed. See `same-red.log` and `same.log`.
+- `0854465` · After locking, unlocking and starting another Find, an old inspection action could open a matching page number. Reproduced one failure. Bind the action to the original Find focus and reject a stale request. Three scenes and 21 core tests passed. After each fix, `reader-smoke`, `passage-history` and `private-lock` also passed. See `late-red.log` and `late.log`.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter originalZoomKeepsAFindMatch
+scripts/test-swift -Xswiftc -warnings-as-errors --filter anOldFindAction
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'WindowFindTests|privateFind|ordinarySceneFindNavigates|PassageHistoryTests|FindViewportTests'
+```
+
+### Six synthetic rehearsals
+
+The [rehearsal commands](../testing/rehearsal.md) and full core lane used fresh fixture profiles. The table combines driver, rendering and offscreen scene evidence. Participant understanding of edition and readiness, wrong turns and unassisted recovery remain unmeasured.
+
+| Trial | Passed locally on this revision | Still pending |
+| --- | --- | --- |
+| 1 · Local | `reader-smoke`, `local-restart` and `passage-history`. The graphics warning test went from the page 2 match to Original on page 3 and returned to the exact visible selection and focus. Also exercised the match on page 3 in Dark. | Finder and keyboard operation, typography, gauge colors and physical zoom in the installed app. |
+| 2 · Offline | `linked-refresh`, `cold-restart` and `passage-resume` covered pinning, restart after interrupted writes, stored bytes and position in Reader and Original. The Library report inspected the pin without another request. | Recognize readiness, quit the signed app, disconnect the isolated device and reopen in both views. |
+| 3 · Updates | `linked-refresh`, `offline-version`, `passage-resume` and revision tests covered Later, per-window choice and rollback. Inserting a page moved offset 334 from page 2 to 3. Duplicate text yielded two choices and missing text required a decision. | Two live windows on controlled HTTPS, cancellation and participant choice for each edition. |
+| 4 · Failed checks | Separate pinned trials for 404, interrupted PDF and HTML login retained the failure, verification date, offline eligibility, revision and passage. Conditional retry returned 304 and renewed verification at +120 seconds. Also exercised Cancel and Retry at minimum width. | Controlled HTTPS failures and unassisted recovery. The baseline address conflicts remain relevant to [#31](issue-31.md). |
+| 5 · Private | `private-lock`, `private-removal`, ten simulated deactivations with two cancelled prompts, retained accessibility reads before alarm delivery and stale actions after reopening. Injected authentication, no captures. | Dark on hardware, next-frame cover, real prompts, offline resume, accessibility and removal on a disposable account. |
+| 6 · Terminal | Discovery and schema v1, all 14 scenarios exited 0. The supplied 12 ms failure and its emitted replay both exited 1 with identical JSON, `timeout` at step 2 and seed 38. See `journey.log`. | Fresh worker on the eventual main revision and first-time operator observation. |
+
+Inspected the ordinary Light and Dark previews from `scripts/ui preview find` and `scripts/ui preview reader`. All six Find images matched the previously inspected set byte for byte. The eight Reader images showed legible reading and recovery controls, including narrow windows. Local runs under `.build/OrdinaryScene/` were `ec82100b-03a1-4c93-b460-ae17cc7f8f25` and `a062082c-38dc-4ba1-ba10-0b08d54a31d0` respectively.
+
+### Local verification on the same revision
+
+Ran the six commands individually with the shared batch lock per command. Packaging overlapped offscreen checks. The repository desktop lease guarded launch and UI. Logs under `.build/M4/` use the lane names, with exit codes in `final-app.log` and `final-swift.log`.
+
+| Command | Result |
+| --- | --- |
+| `scripts/verify core` | Passed in 393 s, strict lint and build, 60 Python controls, 1,247 Swift tests (253 scenes, 349 rendering, 642 core and 3 renderer comparisons), 26 driver contracts. |
+| `scripts/verify app` | Passed in 243 s, all 17 controls, Debug, DevRelease, isolated UITest launch, raster fallback and local Release archive inspection. No Release launch. |
+| `scripts/verify ui all` | Pending. Initial and repeat preflight exited 75. No awake, unlocked console with active display. No case started and occlusion could not be assessed. See `ui.log` and `native-retry.log`. |
+| `scripts/verify release` | Passed in 457 s, all 1,247 Swift tests and 26 optimized driver contracts. Ordinary reader smoke reported zero leaks. |
+| `scripts/verify address` | Passed in 464 s, 1,247 Swift tests. |
+| `scripts/verify thread` | Passed in 495 s, 1,247 Swift tests. |
+
+`scripts/verify ui accessibility` also exited 75 before any marker. Both Welcome audits, Open URL and Library with Continue Reading remain pending. See `audits.log`. `scripts/verify tls` exited 2 before testing because the isolated certificate and key were unavailable. See `tls.log`.
+
+The four H01–H05 reports in `.build/Quality/` matched byte for byte. H01 and H02 had zero errors in 46 and 68 checks respectively. H03–H05 require manual scoring. H04 and H05 each recorded one warning. These are synthetic fixtures. Public survey holdouts stayed sealed.
+
+### Standard and the repeated publisher failures
+
+At 17:16–17:18 CET `scripts/test` exited 1. Nine scenes passed. Rendering reported 108 issues across 348 tests and core 158 across 642. Driver contracts did not run. Rendering exhausted the single 12-report limit with `address-in-use waiting port` at 158–485 µs. This left no capacity for core reports. `PublisherRequests.swift` recorded missing admissions with address waits and missing initial GETs. Two failures pointed to the new pinned trial declaration. See `test.log`.
+
+The [#31 investigation](https://github.com/holmgr/unbound/pull/126) confirmed its probe ended at 16:21 CET and the checkout was idle during this recurrence. The performance lab reported no loopback traffic in its preceding measurement. The first path's port cannot establish a successful bind or identify the cause of each failure. Kept the transport, deadlines, retries, admission assertions and parallelism unchanged.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'libraryOfflineCheckKeepsTheVerifiedPin|PrivatePresentationExpiryTests|LinkUpdateActionsTests|SupersededLinkTests|ReaderRevisionTests|SavedReviewTests|ReaderReconnectTests|ReaderRetryConsentTests|PolicyRevocationTests|PublisherCheckTests'
+scripts/test-swift --skip-build --filter libraryOfflineCheckKeepsTheVerifiedPin
+scripts/test
+```
+
+The broader publisher filter failed with 97 issues in 98 rendering tests, 112 issues in 25 core tests and 12 more address reports. Three reports pointed to the pinned trial declaration. The isolated pinned test then passed all variants. See `publisher-retest.log` and `pin-recheck.log`. The unchanged Standard rerun at 17:19–17:22 CET passed nine scenes and 642 core tests. Rendering still reported 71 issues and another 12 address waits. See `standard-retest.log`. A separate [#127](https://github.com/holmgr/unbound/pull/127) Standard run reported similar waits during the overlapping retests.
+
+After the other run finished, repeated `scripts/test` unchanged at 17:26–17:28 CET on clean `0854465`. Passed 20 Python controls, 999 Swift tests (9 scenes, 348 rendering, 642 core) and 26 driver contracts without an address report. See `standard-separated.log`. This pass does not resolve the failures or establish that overlapping runs caused them.
+
+### Release gates and next revision
+
+The [M0–M4 tracker](../../PROGRESS.md) remains current. [#22](https://github.com/holmgr/unbound/issues/22) remains an open blocker. Only live VoiceOver is deferred to [#56](https://github.com/holmgr/unbound/issues/56).
+
+- **M0–M1.** Archive and synthetic corpus checks leave installed icon, protected rendering and storage, [human fidelity](issue-12.md), progressive rendering and reference memory pending. On a 32 GB Mac, [#124](https://github.com/holmgr/unbound/issues/124) reported rising median memory after close across groups of five on the second local TextKit run and both local WebKit runs. A low peak does not clear the growth gate. Diagnose with Instruments and repeat on the reference 16 GB Mac, including protected and signed runs. Renderer decision 005 remains open.
+- **M2–M3.** Retest automatic passage resume, system file grants, authentication, Keychain and private removal on hardware. Finish controlled HTTPS and signed offline trials, including changed revisions, rollback and the [publisher reliability investigation](issue-31.md).
+- **M4.** Require the [owner trials](issue-22.md) on macOS 14 and current macOS, signed installation, Gatekeeper and upgrade, first-time participants, real Finder and Safari drops, Full Keyboard Access, accessible controls, Increase Contrast, Reduce Motion and appearance transitions. Complete [native and audit coverage](issue-5.md) and obtain independent release review on the final candidate.
+
+Run Standard on the PR merge revision. After any later merge, including extraction, publisher fixtures or performance work, identify the new main SHA and repeat Standard, all six lanes, all four audits and the six journeys. Recheck affected corpus, memory, HTTPS, hardware and participant results against that SHA. Hosted Full verification on that exact main revision still requires a separately authorized dispatch. No hosted dispatch, distribution or release decision change here.
