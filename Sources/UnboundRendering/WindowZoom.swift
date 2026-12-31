@@ -19,7 +19,8 @@ public final class WindowZoom: ReadingSurface {
     init(session: WindowSession) { self.session = session }
 
     public func canPerform(_ command: ZoomCommand) -> Bool {
-        available.contains(command) && surface?.canZoom(command) == true
+        guard let surface, !surface.isHiddenOrHasHiddenAncestor else { return false }
+        return available.contains(command) && surface.canZoom(command)
     }
 
     public func perform(_ command: ZoomCommand) {

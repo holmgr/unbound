@@ -466,6 +466,8 @@ func originalScaleChangesKeepThePassageUntilTheNextPageTurn() async throws {
             reader.pdf.visibleRect.intersects(reader.pdf.convert(selection.bounds(for: page), from: page)))
     }
     let next = try #require(reader.pdf.document?.page(at: 2))
+    // A panel can change the height in the same event as a real page turn.
+    window.setContentSize(NSSize(width: 480, height: 420))
     reader.pdf.go(to: next)
     NotificationCenter.default.post(name: .PDFViewPageChanged, object: reader.pdf)
     #expect(reports.last?.page == 2)

@@ -180,7 +180,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     func canZoom(_ command: ZoomCommand) -> Bool {
-        guard pdf.presentedReading?.mode == .original, !isHiddenOrHasHiddenAncestor else { return false }
+        guard pdf.presentedReading?.mode == .original else { return false }
         switch command {
         case .zoomIn: return pdf.canZoomIn
         case .zoomOut: return pdf.canZoomOut
@@ -190,7 +190,7 @@ public final class OriginalReader: NSView, ReadingSurface {
     }
 
     func zoom(_ command: ZoomCommand) {
-        guard !aligning, canZoom(command) else { return }
+        guard !aligning, !isHiddenOrHasHiddenAncestor, canZoom(command) else { return }
         aligning = true
         pdf.autoScales = command == .fit
         switch command {
@@ -218,7 +218,14 @@ public final class OriginalReader: NSView, ReadingSurface {
         aligning = true
         super.resizeSubviews(withOldSize: oldSize)
         aligning = wasAligning
-        if !wasAligning { settleLayout() }
+        guard !wasAligning, settling == nil else { return }
+        // Opening or closing a panel can resize the canvas between two page
+        // turns in one event. Only a scale change needs a deferred alignment.
+        guard let current = pdf.presentedReading, current.mode == .original else { return }
+        guard pdf.scaleFactor == alignedScale else { return settleLayout() }
+        lastCenter = centerPage
+        alignedPage = pendingPage?() ?? current.anchor.page
+        zoomState?.update(self)
     }
 
     @objc private func observeScale() {

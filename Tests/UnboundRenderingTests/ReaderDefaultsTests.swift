@@ -146,6 +146,12 @@ func originalZoomStaysOutOfDefaultsAndIsRevokedWithItsWindow() async throws {
     }
     let ordinary = try await mount(first)
     first.zoom.perform(.actualSize)
+    ordinary.isHidden = true
+    ordinary.setFrameSize(NSSize(width: 720, height: 600))
+    await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+    #expect(!first.zoom.canPerform(.fit))
+    ordinary.isHidden = false
+    #expect(first.zoom.canPerform(.fit))
     try await second.session.unlock()
     let old = try await mount(second)
     #expect(old.pdf.autoScales)
