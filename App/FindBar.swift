@@ -26,6 +26,24 @@ struct FindBar: View {
     @FocusState private var active: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            controls
+            if let page = finder.pageToInspect {
+                HStack(spacing: 10) {
+                    if let message { status(message) }
+                    Spacer(minLength: 0)
+                    Button("View page \(page + 1) in Original") { _ = try? finder.inspectGap(on: page) }
+                        .accessibilityIdentifier("find.inspect-original")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .defaultFocus($active, true, priority: .userInitiated)
+        .onExitCommand { finder.dismiss() }
+    }
+
+    private var controls: some View {
         HStack(spacing: 10) {
             if finder.isProtected {
                 PrivateFindField(finder: finder)
@@ -56,16 +74,7 @@ struct FindBar: View {
                 .onSubmit { _ = try? finder.search() }
             }
 
-            if let message {
-                Text(message)
-                    .font(.callout)
-                    .monospacedDigit()
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Find status")
-                    .accessibilityValue(Text(message))
-                    .accessibilityIdentifier("find.status")
-            }
+            if finder.pageToInspect == nil, let message { status(message) }
 
             if finder.isSearching {
                 ProgressView().controlSize(.small).accessibilityLabel("Searching")
@@ -95,10 +104,17 @@ struct FindBar: View {
             Button("Done") { finder.dismiss() }
                 .accessibilityIdentifier("find.done")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .defaultFocus($active, true, priority: .userInitiated)
-        .onExitCommand { finder.dismiss() }
+    }
+
+    private func status(_ message: LocalizedStringKey) -> some View {
+        Text(message)
+            .font(.callout)
+            .monospacedDigit()
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Find status")
+            .accessibilityValue(Text(message))
+            .accessibilityIdentifier("find.status")
     }
 
     private var message: LocalizedStringKey? {
@@ -108,6 +124,12 @@ struct FindBar: View {
         case .found(let index, let wrapped):
             wrapped ? "Wrapped to page \(index + 1)" : "Page \(index + 1)"
         case .noMatches: "No matches"
+        case .incomplete(let pages, _):
+            pages == 1
+                ? "No matches · 1 page not fully searchable"
+                : "No matches · \(pages) pages not fully searchable"
+        case .noSearchableText: "No searchable text"
+        case .inspectionUnavailable: "Couldn’t open Original"
         case .tooLong: "Try a shorter phrase"
         case .unavailable: "Search unavailable"
         }
