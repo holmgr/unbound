@@ -1,0 +1,71 @@
+import PDFKit
+import Testing
+import UnboundCore
+
+@testable import UnboundFixtures
+
+// Characterizations for issue 12, outside the scored corpus. The observed orders
+// and joins are evidence of current limitations, not desired reading behavior.
+@MainActor
+struct SurveyFidelityTests {
+    private func extract(
+        _ data: Data, at index: Int = 0, expecting lines: [String]
+    ) async throws -> ReadingPage {
+        let pdf = try #require(PDFDocument(data: data))
+        let page = try #require(pdf.page(at: index))
+        let raw = try #require(page.string)
+        #expect(raw == lines.joined(separator: "\n"))
+
+        let owner = WindowSession(scope: .ordinary)
+        defer { owner.close() }
+        let source = try SourcePDF(data: data, permit: owner.permit())
+        let positioned = try await source.page(at: index)
+        #expect(positioned.lines.map(\.text) == lines)
+        let reading = try await source.readingPage(at: index)
+        let flow = ReadingFlow(pages: [reading])
+        for line in positioned.lines {
+            let start = SourcePosition(page: index, offset: line.range.location)
+            let offset = try #require(flow.offset(for: start))
+            #expect(flow.position(at: offset) == start)
+            #expect((flow.text as NSString).substring(from: offset).hasPrefix(line.text))
+        }
+        return reading
+    }
+
+    @Test func sideInstructionFollowsTheNextHeadingInPDFKit() async throws {
+        var page = ProofPage()
+        page.line("Open the inlet.", y: 680)
+        page.line("Before draining, stop the pump.", y: 655, x: 330, size: 11)
+        page.line("Drain the tank", y: 615, size: 19, face: .heading)
+
+        // The instruction precedes the heading both on paper and in the content stream.
+        let order = ["Open the inlet.", "Drain the tank", "Before draining, stop the pump."]
+        let reading = try await extract(SyntheticPDF.render([page]), expecting: order)
+        try #require(reading.blocks.map(\.text) == order)
+        let heading = try #require(reading.blocks[1].fragments.first)
+        let instruction = try #require(reading.blocks[2].fragments.first)
+        #expect(instruction.bounds.minY > heading.bounds.maxY)
+        #expect(reading.warning == .complexLayout)
+    }
+
+    @Test func identicalRowsLoseLabelValuePairsInColumnOrder() async throws {
+        // Only the drawing order differs. The two values belong to the labels on their left.
+        func table(byRow: Bool) -> ProofPage {
+            var page = ProofPage()
+            page.line("Amber", y: 650)
+            if byRow { page.line("47 m", y: 650, x: 300) }
+            page.line("Indigo", y: 630)
+            if !byRow { page.line("47 m", y: 650, x: 300) }
+            page.line("18 m", y: 630, x: 300)
+            return page
+        }
+        let data = SyntheticPDF.render([table(byRow: true), table(byRow: false)])
+        let rows = try await extract(data, expecting: ["Amber 47 m", "Indigo 18 m"])
+        #expect(rows.blocks.map(\.text) == ["Amber 47 m Indigo 18 m"])
+        let columns = try await extract(data, at: 1, expecting: ["Amber", "Indigo", "47 m", "18 m"])
+        #expect(columns.blocks.map(\.text) == ["Amber Indigo", "47 m 18 m"])
+        #expect(columns.warning == .complexLayout)
+        let prompt = try #require(ReadingFlow(pages: [columns]).items.first)
+        #expect(prompt.warning == .complexLayout && prompt.page == 1)
+    }
+}
