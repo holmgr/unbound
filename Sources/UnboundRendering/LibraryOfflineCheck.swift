@@ -7,7 +7,7 @@ import UnboundCore
 @MainActor @Observable
 public final class LibraryOfflineCheck {
     public enum Phase: Equatable {
-        case idle
+        case idle, listingPending
         case checking(checked: Int, total: Int)
         case finished, noPins, listingUnavailable, outdated
     }
@@ -48,10 +48,18 @@ public final class LibraryOfflineCheck {
         clear()
         guard let grant = try? library.session.permit() else { return nil }
         self.grant = grant
-        guard let pins = library.offlinePins, let store = library.store else {
+        let pins: [RememberedLink]
+        switch library.offlinePins {
+        case .pending:
+            state = .listingPending
+            return nil
+        case .unavailable:
             state = .listingUnavailable
             return nil
+        case .listed(let entries):
+            pins = entries
         }
+        guard let store = library.store else { return nil }
         guard !pins.isEmpty else {
             state = .noPins
             return nil
@@ -106,6 +114,12 @@ public final class LibraryOfflineCheck {
         request == token && !Task.isCancelled && (try? library.session.validate(grant)) != nil
     }
 
+    func listingFinished(in library: WindowLibrary) {
+        guard state == .listingPending, let grant, (try? library.session.validate(grant)) != nil
+        else { return }
+        start(in: library)
+    }
+
     private func watch(_ deadline: Date, in store: LibraryStore, request token: UUID) {
         expiry = Task { [weak self] in
             // Bound the sleep even when publisher headers advertise a distant date.
@@ -125,7 +139,7 @@ public final class LibraryOfflineCheck {
         case .checking, .finished, .noPins:
             reset()
             state = .outdated
-        case .idle, .listingUnavailable, .outdated: break
+        case .idle, .listingPending, .listingUnavailable, .outdated: break
         }
     }
 

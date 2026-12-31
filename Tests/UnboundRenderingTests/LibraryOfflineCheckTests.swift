@@ -270,6 +270,43 @@ func libraryOfflineCheckDistinguishesFailedListingsFromAnEmptyPinList() async th
     #expect(fixture.server.requests.count == 1)
 }
 
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func libraryOfflineCheckCanWaitForARefreshingLinkedListing(cancel: Bool) async throws {
+    let fixture = try await SavedReader([], policy: "public")
+    defer { fixture.close() }
+    let saved = try await fixture.save()
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    let library = reader.library
+    let store = try #require(library.store)
+    _ = try await store.pin(saved.document, enabled: true, permit: reader.session.permit())
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let token = try #require(reader.libraryID)
+    let pause = OfflinePause()
+    let listing = Task {
+        await library.loadRecentFiles { await pause.suspend() }
+    }
+    defer { pause.release() }
+    var events = pause.arrival.stream.makeAsyncIterator()
+    _ = await events.next()
+    #expect(reader.startOfflineCheck(from: token) && library.offlineCheck.phase == .listingPending)
+    if cancel { #expect(reader.closeOfflineCheck(from: token)) }
+    pause.release()
+    await listing.value
+    if cancel {
+        #expect(library.offlineCheck.phase == .idle)
+    } else {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while library.offlineCheck.phase != .finished {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        #expect(library.offlineCheck.results.first?.id == saved.document)
+    }
+    #expect(fixture.server.requests.count == 1)
+}
+
 @Test(.readerFixture) @MainActor
 func libraryOfflineCheckWithholdsACompletedReportBeforeTheProtectedIdleAlarm() async throws {
     let fixture = try await SavedReader([], scope: .protected, policy: "max-age=3600")

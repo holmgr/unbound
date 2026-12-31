@@ -112,12 +112,20 @@ public final class WindowLibrary {
     public var recents: [RecentDocument] { recentDocuments(limit: 4) }
     public let offlineCheck = LibraryOfflineCheck()
 
-    var offlinePins: [RememberedLink]? {
-        guard loadedLinks, !linkListingFailed, recovery.state != .unavailable,
-            linksTask == nil, !pendingListings.contains(linksTicket),
-            linkRows.allSatisfy(\.lifetime.isCurrent)
-        else { return nil }
-        return pinnedLinks
+    enum OfflinePins {
+        case pending, unavailable
+        case listed([RememberedLink])
+    }
+
+    var offlinePins: OfflinePins {
+        guard recovery.state != .unavailable else { return .unavailable }
+        if linksTask != nil || pendingListings.contains(linksTicket)
+            || !linkRows.allSatisfy(\.lifetime.isCurrent)
+        {
+            return .pending
+        }
+        guard loadedLinks, !linkListingFailed else { return .unavailable }
+        return .listed(pinnedLinks)
     }
 
     func recentDocuments(limit: Int) -> [RecentDocument] {
@@ -153,7 +161,12 @@ public final class WindowLibrary {
         linksTicket = ticket
         let previous = reusableLinks
         let work = Task { [weak self] in
-            defer { if self?.linksTicket == ticket { self?.linksTask = nil } }
+            defer {
+                if let self, self.linksTicket == ticket {
+                    self.linksTask = nil
+                    self.offlineCheck.listingFinished(in: self)
+                }
+            }
             do {
                 let items = try await store.linkedItems(permit: grant, preservingInspectionsOf: previous)
                 guard !Task.isCancelled, let self, self.linksTicket == ticket else { return }
@@ -313,7 +326,10 @@ public final class WindowLibrary {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
         pendingListings.insert(ticket)
-        defer { pendingListings.remove(ticket) }
+        defer {
+            pendingListings.remove(ticket)
+            if linksTicket == ticket { offlineCheck.listingFinished(in: self) }
+        }
         listing = ticket
         if !preservingInspections {
             offlineCheck.invalidate()
