@@ -15,6 +15,8 @@
     {"command": "findPassage", "expect": {"atPassage": true}},
     {"command": "prepareReader", "expect": {"atPassage": true}},
     {"command": "lock"},
+    {"command": "back", "expect": {"error": "locked"}},
+    {"command": "forward", "expect": {"error": "locked"}},
     {"command": "visitChapter", "expect": {"error": "locked"}},
     {"command": "prepareReader", "expect": {"error": "locked"}},
     {"command": "findPassage", "expect": {"error": "locked"}},

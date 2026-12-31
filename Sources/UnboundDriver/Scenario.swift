@@ -15,6 +15,7 @@ enum Operation: String, CaseIterable, Codable {
     case limitToUsage, standardLimit, checkOverLimit
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink, checkOnline, openOnline, manualUpdates, automaticUpdates, runSchedule
+    case back, forward
     case prepareReader, selectPassage, visitChapter, findPassage, findAbsent, dark, larger, original, reader
 }
 

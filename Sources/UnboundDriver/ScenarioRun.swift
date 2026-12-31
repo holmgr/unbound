@@ -21,6 +21,7 @@ final class ScriptedAuth: SessionAuthenticating {
 @MainActor
 struct ScenarioRun {
     let session: WindowSession
+    let display: ReadingPresentation
     let prompt: ScriptedAuth
     let clock: FixtureWindowClock
     let protection: WindowProtection?
@@ -154,18 +155,24 @@ struct ScenarioRun {
             }
             let target = max(0, start.anchor.page - 3)..<min(start.summary.pageCount, start.anchor.page + 4)
             guard seen == target else { throw ReadingError.invalidPosition }
+        case .back, .forward:
+            try await display.presentCurrent()
+            try await display.navigate(operation == .back ? .back : .forward)
         case .visitChapter:
             let contents = try await session.contents()
             guard let chapter = contents.chapters.first(where: { $0.title == "A second observation" })
             else { throw ReadingError.invalidPosition }
-            let next = try await session.visit(chapter)
+            try await display.presentCurrent()
+            try await display.visit(chapter)
+            let next = try session.perform(.read)
             guard next.page.blocks.first(where: { $0.text == chapter.title })?.id == next.anchor
             else { throw ReadingError.invalidPosition }
         case .findPassage:
             let phrase = "Compare the two readings before you leave."
             guard let match = try await session.find(phrase), match.utf16Count == phrase.utf16.count
             else { throw ReadingError.invalidPosition }
-            try await session.visit(match)
+            try await display.presentCurrent()
+            try await display.visit(match)
         case .findAbsent:
             guard try await session.find("Ferry timetable on the moon") == nil else {
                 throw ReadingError.invalidPosition
