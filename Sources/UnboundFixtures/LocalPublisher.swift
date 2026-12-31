@@ -32,8 +32,18 @@ package struct FixtureRoute: PublisherRoute {
         case withoutPort = "no-port"
         case port
     }
-    fileprivate let conflict: OSAllocatedUnfairLock<String?>?
-    fileprivate let observe: @Sendable (Event) -> Void
+    fileprivate struct ConflictLog: Sendable {
+        var listeners = 0
+        var first: String?
+    }
+    fileprivate typealias Counts = (created: Int, admitted: Int, received: Int)
+    fileprivate let conflict: OSAllocatedUnfairLock<ConflictLog>?
+    fileprivate let listenerNumber: Int
+    fileprivate let observe: @Sendable (Event) -> Counts?
+
+    private static func bounded(_ count: Int) -> String {
+        count >= 99 ? "99+" : String(count)
+    }
 
     package func destination(for source: PublisherURL) async throws -> URL {
         guard var parts = URLComponents(url: source.url, resolvingAgainstBaseURL: false) else {
@@ -50,11 +60,11 @@ package struct FixtureRoute: PublisherRoute {
     package func socket(for source: PublisherURL, automatic: Bool, permit: SessionPermit) async throws
         -> PublisherSocket
     {
-        observe(.routed)
+        _ = observe(.routed)
         let endpoint = NWEndpoint.hostPort(
             host: .ipv4(.loopback), port: NWEndpoint.Port(integerLiteral: port))
         return PublisherSocket(endpoints: [endpoint]) {
-            observe(.created)
+            let clientNumber = observe(.created)?.created
             let created = ContinuousClock.now
             let connection = NWConnection(to: $0, using: .tcp)
             // The permit can expire between construction and start. Count only
@@ -71,23 +81,33 @@ package struct FixtureRoute: PublisherRoute {
                     }
                     return true
                 }
-                if first { observe(.firstPath(unsatisfied: path.status == .unsatisfied)) }
+                if first { _ = observe(.firstPath(unsatisfied: path.status == .unsatisfied)) }
             }
             // Waiting already ends establishment. Later cancellation must not erase it.
-            connection.stateUpdateHandler = { [observe, conflict] state in
+            connection.stateUpdateHandler = { [observe, conflict, listenerNumber] state in
                 guard let next = ClientState(state) else { return }
                 pending.withLock { pending in
                     if let prior = pending.client, prior != .preparing || next == .preparing { return }
-                    observe(.client(next, wasPreparing: pending.client == .preparing))
+                    let counts = observe(.client(next, wasPreparing: pending.client == .preparing))
                     pending.client = next
                     guard next == .waitingAddressInUse || next == .failedAddressInUse else { return }
                     let elapsed = created.duration(to: .now).components
-                    conflict?.withLock { [path = pending.path] first in
-                        guard first == nil else { return }
+                    conflict?.withLock { [path = pending.path] log in
+                        guard log.first == nil else { return }
                         let us = min(
                             9_999_999, elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000)
                         let state = next == .waitingAddressInUse ? "waiting" : "failed"
-                        first = "address-in-use \(state) \(path.rawValue) \(us) us"
+                        var event = "address-in-use \(state) \(path.rawValue) \(us) us"
+                        // Callback order can differ from creation order. Keep the listener's
+                        // counts at this event, before a later request can mask a miss.
+                        if let clientNumber, let counts {
+                            event +=
+                                " listener \(Self.bounded(listenerNumber)) client \(Self.bounded(clientNumber))"
+                            event +=
+                                " created \(Self.bounded(counts.created)) admitted \(Self.bounded(counts.admitted))"
+                            event += " gets \(Self.bounded(counts.received))"
+                        }
+                        log.first = event
                     }
                 }
             }
@@ -102,20 +122,21 @@ package struct FixtureRoute: PublisherRoute {
 package final class LocalPublisher: Sendable {
     // Capture at listener creation. Network callbacks and detached transfers
     // need not inherit the case's task locals. Never print on the socket queue.
-    @TaskLocal private static var currentConflict: OSAllocatedUnfairLock<String?>?
+    @TaskLocal private static var currentConflict: OSAllocatedUnfairLock<FixtureRoute.ConflictLog>?
     private let conflict = LocalPublisher.currentConflict
+    private let listenerNumber: Int
 
     package static func observingConflicts(
         file: String, line: Int, report: (String) -> Void = { print($0) },
         _ body: @Sendable () async throws -> Void
     ) async throws {
-        let first = OSAllocatedUnfairLock(initialState: String?.none)
+        let log = OSAllocatedUnfairLock(initialState: FixtureRoute.ConflictLog())
         defer {
-            if let event = first.withLock({ $0 }) {
+            if let event = log.withLock({ $0.first }) {
                 report("Publisher \(file):\(line) \(event)")
             }
         }
-        try await $currentConflict.withValue(first) { try await body() }
+        try await $currentConflict.withValue(log) { try await body() }
     }
 
     package struct Reply: Sendable {
@@ -164,12 +185,18 @@ package final class LocalPublisher: Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters)
         self.replies = replies
+        listenerNumber =
+            conflict?.withLock {
+                $0.listeners += 1
+                return $0.listeners
+            } ?? 0
     }
 
     package var requests: [Request] { state.withLock { $0.requests } }
     package var activity: Activity { state.withLock { $0.activity } }
     package var route: FixtureRoute {
-        FixtureRoute(port: listener.port?.rawValue ?? 0, conflict: conflict) { [weak self] event in
+        FixtureRoute(port: listener.port?.rawValue ?? 0, conflict: conflict, listenerNumber: listenerNumber) {
+            [weak self] event in
             self?.state.withLock {
                 switch event {
                 case .routed: $0.activity.routed += 1
@@ -181,6 +208,7 @@ package final class LocalPublisher: Sendable {
                     if wasPreparing { $0.activity.clients[.preparing, default: 0] -= 1 }
                     $0.activity.clients[next, default: 0] += 1
                 }
+                return ($0.activity.created, $0.activity.admitted, $0.activity.received)
             }
         }
     }
