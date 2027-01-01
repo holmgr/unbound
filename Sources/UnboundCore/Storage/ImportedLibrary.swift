@@ -10,6 +10,7 @@ package struct ImportedLibrary: Sendable {
     }
 
     let support: URL
+    private static let schema = "CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT"
     private let live = "UnboundLibrary.noindex"
     private let preparing = "UnboundLibrary.setup.noindex"
 
@@ -141,7 +142,9 @@ package struct ImportedLibrary: Sendable {
             guard let resolved = realpath(folder.path, nil) else { throw Self.ioFailure() }
             defer { free(resolved) }
             let path = String(cString: resolved) + "/" + file
-            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW | (create ? SQLITE_OPEN_CREATE : 0)
+            // Reject foreign stores without checkpointing their WAL on close.
+            let access = create ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY
+            let flags = access | SQLITE_OPEN_NOFOLLOW
             var connection: OpaquePointer?
             defer { if let connection { sqlite3_close(connection) } }
             try check(sqlite3_open_v2(path, &connection, flags, nil))
@@ -156,7 +159,7 @@ package struct ImportedLibrary: Sendable {
                         BEGIN IMMEDIATE;
                         PRAGMA application_id=1430408265;
                         PRAGMA user_version=1;
-                        CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT;
+                        \(Self.schema);
                         INSERT INTO library VALUES ('\(instance.uuidString)');
                         COMMIT;
                         """, nil, nil, nil))
@@ -164,7 +167,10 @@ package struct ImportedLibrary: Sendable {
                 guard fsync(fd) == 0 else { throw Self.ioFailure() }
             }
             guard try value(db, "PRAGMA application_id") == "1430408265",
-                try value(db, "PRAGMA user_version") == "1"
+                try value(db, "PRAGMA user_version") == "1",
+                try value(db, "SELECT count(*) FROM sqlite_schema WHERE sql IS NOT NULL") == "1",
+                try value(db, "SELECT sql FROM sqlite_schema WHERE type='table' AND name='library'")
+                    == Self.schema
             else { throw StorageFailure.incompatible }
             guard try value(db, "PRAGMA quick_check") == "ok",
                 try value(db, "SELECT instance FROM library") == instance.uuidString

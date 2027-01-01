@@ -103,3 +103,31 @@ extension ImportedLibraryTests {
         #expect(throws: StorageFailure.notFound) { try library.open() }
     }
 }
+
+extension ImportedLibraryTests {
+    @Test(.libraryFixture, arguments: ["PRAGMA user_version=127", "CREATE TABLE unexpected (n INTEGER)"])
+    func rejectUnknownCatalogWithoutCheckpointingItsWAL(_ change: String) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let folder = space.root.appending(path: "UnboundLibrary.noindex/Ordinary.noindex")
+        let main = folder.appending(component: "catalog.sqlite")
+        let wal = folder.appending(component: "catalog.sqlite-wal")
+        let shm = folder.appending(component: "catalog.sqlite-shm")
+        var db: OpaquePointer?
+        try #require(sqlite3_open_v2(main.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        try #require(sqlite3_exec(db, change, nil, nil, nil) == SQLITE_OK)
+        // Capture the on-disk state before the final close can checkpoint.
+        let original = try Data(contentsOf: main)
+        let committed = try Data(contentsOf: wal)
+        sqlite3_close(db)
+        try #require(!committed.isEmpty)
+        if FileManager.default.fileExists(atPath: shm.path) { try FileManager.default.removeItem(at: shm) }
+        try original.write(to: main, options: .atomic)
+        try committed.write(to: wal, options: .atomic)
+        #expect(throws: StorageFailure.incompatible) { try library.open() }
+        #expect(try Data(contentsOf: main) == original)
+        #expect(try Data(contentsOf: wal) == committed)
+    }
+}
