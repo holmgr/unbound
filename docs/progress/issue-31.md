@@ -537,3 +537,11 @@ scripts/test-swift -Xswiftc -warnings-as-errors --filter publisherClientsRequire
 ```
 
 Repeated the focused command, strict formatting and seven driver scenarios above. All passed, including 41 rendering and 18 core tests (`bind-focused.log`). The investigation still needs the original selection, Standard and evidence on a future PR merge revision.
+
+### Local verification of explicit binding
+
+**Passed.** On the Swift tree committed as `f0c3ffb`, repeated the three selection commands under [Concurrent loopback source ports](#1-january-2027--m4--concurrent-loopback-source-ports). Oldest-first passed in 0.180 s, 95 parallel in 18.107 s and 95 serial in 22.574 s. As on the failed candidate, Standard ran between parallel and serial. On clean `f0c3ffb`, `scripts/test` passed on its first run with 21 Python checks, the offscreen Debug build, 9 scenes, 349 rendering, 648 core and 26 driver contracts. No address report. See `bind-{oldest,parallel,standard,serial}.log`.
+
+**Inconclusive control.** To separate first contact from the binding choice, `swift .build/issue31/order.swift` ran a paced comparison on 160 fresh listeners with two clients each, at most ten listeners per second. Alternated which client went first in blocks of A B B A. All 80 first and 80 second connections per setting reached ready. Every first path initially lacked a port for the first client and reported one for the second (`order.log`). This control did not encounter the failing condition in either arm. A clean suite alone cannot establish that the binding change eliminates intermittent conflicts.
+
+**Disposition.** The serial failure locates the first missed scheduled GET at client establishment. Explicit loopback binding is a fixture-only mitigation with a deterministic configuration and real transfer check. The underlying OS allocation behavior remains unresolved. Keep #31 open for an independent comparison during a recurrence and the required Standard suite on the exact PR merge revision after `scripts/ci PR_NUMBER`. No push, PR or hosted run here. Cumulative review from `49d5d59` found only the fixture client, its test and this log. Desktop, hardware, packaging and release verification remain separate under #63.
