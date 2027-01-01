@@ -320,6 +320,11 @@ public final class WindowSession {
         guard pendingOpen == ticket.id else { throw ReadingError.stale }
     }
 
+    func beginRestoration() throws -> OpenTicket {
+        guard content == nil, pendingOpen == nil, installing == nil else { throw ReadingError.stale }
+        return try beginOpen()
+    }
+
     public func beginOpen() throws(ReadingError) -> OpenTicket {
         _ = try permit()
         guard !committingRevision else { throw .stale }
@@ -391,6 +396,7 @@ public final class WindowSession {
         pendingOpen = nil
         stopPending = nil
         installing = ticket.id
+        defer { if installing == ticket.id { installing = nil } }
         let source = SourcePDF(data: request.data, permit: grant)
         let summary = try await source.inspect()
         try validate(grant)

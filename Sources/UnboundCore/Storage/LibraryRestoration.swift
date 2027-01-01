@@ -26,12 +26,12 @@ extension WindowSession {
     func restoreLibraryWindow(
         _ handle: String, load: (UUID, SessionPermit) async throws -> LibraryRestoration
     ) async throws -> ReadingSnapshot {
-        guard Self.libraryWindowID(from: handle) == id, installedOpening == nil else {
+        guard Self.libraryWindowID(from: handle) == id else {
             throw ReadingError.stale
         }
         try Task.checkCancellation()
         let grant = try permit()
-        let ticket = try beginOpen()
+        let ticket = try beginRestoration()
         do {
             let saved = try await load(id, grant)
             try validate(grant)

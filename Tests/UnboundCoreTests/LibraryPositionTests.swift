@@ -214,3 +214,21 @@ extension LibraryPositionTests {
         #expect(history.windows[second.id]?.passage.position == latest.anchor)
     }
 }
+
+extension LibraryPositionTests {
+    @Test(.libraryFixture)
+    func lateRestorationCannotCancelAnExplicitOpen() async throws {
+        let session = WindowSession(scope: .ordinary)
+        defer { session.close() }
+        let ticket = try session.beginOpen()
+        await #expect(throws: ReadingError.stale) {
+            try await session.restoreLibraryWindow(session.libraryWindowHandle) { _, _ in
+                Issue.record("Looked up a stale restoration")
+                throw StorageFailure.notFound
+            }
+        }
+        let pdf = OpenPDF(data: ReferenceManual.pdf(.original))
+        let reading = try await session.open(pdf, ticket: ticket)
+        #expect(reading.document == pdf.document)
+    }
+}
