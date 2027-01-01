@@ -4,6 +4,8 @@
 
 ## Library-first transition
 
+Verify the [frozen design](docs/library-first-plan.md#frozen-mac-design) in both appearances and window sizes. Test selection through filtering and sidebar toggles, keyboard menus, continuous reading, progress fade, passage restoration, appearance changes, inline batch cancellation and retry. Exercise ordinary import followed by both authenticated moves and interruption. Never capture Private. Earlier Continue Reading cases below cover the current build only.
+
 The [six journeys](docs/testing/rehearsal.md) define the target. Commands, counts and selectors below describe the current checkout. Retain regression coverage for earlier workflows while they remain. Update the driver, Standard scenes, fixture data, native inventory, audit groups and expected markers alongside each changed view. Replace Welcome and its hover audit with empty Library and Import hover. Retain URL entry and populated Library for four audits. Record missing new journeys as pending.
 
 Use only disposable installations to test the [one-time fresh start](docs/library-first-plan.md#start-with-a-fresh-library). Verify old storage, keys and restoration remain isolated, including removal from either build. Test clean installation and signed app upgrade. A later restart of the new store must preserve every acknowledged import.
