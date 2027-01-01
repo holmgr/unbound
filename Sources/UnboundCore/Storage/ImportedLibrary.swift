@@ -12,14 +12,16 @@ package struct ImportedLibrary: Sendable {
     let support: URL
     private static let schema = "CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT"
     private let live = "UnboundLibrary.noindex"
+    private let snapshotStage = "UnboundLibrary.snapshot.noindex"
     private let preparing = "UnboundLibrary.setup.noindex"
 
     package func create(beforePublish: (UUID) throws -> Void = { _ in }) throws -> UUID {
         try Task.checkCancellation()
-        return try directory(support) { parent in
-            var info = stat()
-            guard fstatat(parent, live, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
-                throw StorageFailure.conflict
+        return try directory(support, exclusive: true) { parent in
+            for name in [live, snapshotStage] {
+                var info = stat()
+                guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
+                else { throw StorageFailure.conflict }
             }
             let fresh = mkdirat(parent, preparing, 0o700) == 0
             guard fresh || errno == EEXIST else { throw Self.ioFailure() }
@@ -88,8 +90,8 @@ package struct ImportedLibrary: Sendable {
     }
 
     private func installSnapshot(_ source: OpaquePointer, instance: UUID) throws {
-        let staging = "UnboundLibrary.snapshot.noindex"
-        try directory(support) { parent in
+        let staging = snapshotStage
+        try directory(support, exclusive: true) { parent in
             for name in [live, preparing] {
                 var info = stat()
                 guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
@@ -177,11 +179,14 @@ package struct ImportedLibrary: Sendable {
             }
             // Only a never-published empty database can be initialized. A sidecar may
             // contain committed state even when the main file is empty.
-            let create = preparing && empty && names.isSubset(of: [file])
+            var create = preparing && empty && names.isSubset(of: [file])
             guard create || !empty else { throw StorageFailure.corrupt }
             guard let resolved = realpath(folder.path, nil) else { throw Self.ioFailure() }
             defer { free(resolved) }
             let path = String(cString: resolved) + "/" + file
+            if preparing && !empty && snapshot == nil {
+                create = try uncommittedSetup(at: path)
+            }
             // Reject foreign stores without checkpointing their WAL on close.
             let access = create ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY
             let flags = access | SQLITE_OPEN_NOFOLLOW
@@ -226,6 +231,22 @@ package struct ImportedLibrary: Sendable {
             try verify(fd, at: folder)
             try inspect(db)
         }
+    }
+
+    /// WAL mode can leave a one-page SQLite header before the first transaction
+    /// commits. Inspect it read-only and never use this path for a published store.
+    private func uncommittedSetup(at path: String) throws -> Bool {
+        var connection: OpaquePointer?
+        defer { if let connection { sqlite3_close(connection) } }
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW
+        try check(sqlite3_open_v2(path, &connection, flags, nil))
+        guard let db = connection else { throw StorageFailure.unavailable }
+        return try value(db, "PRAGMA application_id") == "0"
+            && value(db, "PRAGMA user_version") == "0"
+            && value(db, "PRAGMA journal_mode") == "wal"
+            && value(db, "PRAGMA page_count") == "1"
+            && value(db, "SELECT count(*) FROM sqlite_schema") == "0"
+            && value(db, "PRAGMA quick_check") == "ok"
     }
 
     private func value(_ db: OpaquePointer, _ query: String) throws -> String {

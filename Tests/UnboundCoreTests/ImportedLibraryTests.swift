@@ -199,3 +199,44 @@ extension ImportedLibraryTests {
         #expect(try recovered.open() == instance)
     }
 }
+
+extension ImportedLibraryTests {
+    @Test(.libraryFixture, arguments: [false, true])
+    func recoverOnlyUncommittedSetupSchema(unknown: Bool) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let stage = space.root.appending(component: "UnboundLibrary.setup.noindex")
+        let instance = UUID()
+        let marker = stage.appending(component: "instance." + instance.uuidString)
+        let ordinary = stage.appending(component: "Ordinary.noindex")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: ordinary, withIntermediateDirectories: false)
+        let path = ordinary.appending(component: "catalog.sqlite")
+        var db: OpaquePointer?
+        try #require(sqlite3_open(path.path, &db) == SQLITE_OK)
+        let change = unknown ? "CREATE TABLE other(n);" : "BEGIN; CREATE TABLE library (instance TEXT);"
+        try #require(sqlite3_exec(db, "PRAGMA journal_mode=WAL;" + change, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(db)
+        let library = ImportedLibrary(support: space.root)
+        if unknown {
+            #expect(throws: StorageFailure.incompatible) { try library.create() }
+            #expect(throws: StorageFailure.notFound) { try library.open() }
+        } else {
+            #expect(try library.create() == instance)
+            #expect(try library.open() == instance)
+        }
+    }
+
+    @Test(.libraryFixture)
+    func interruptedSnapshotBlocksNewSetup() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let partial = space.root.appending(component: "UnboundLibrary.snapshot.noindex")
+        try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: false)
+        #expect(throws: StorageFailure.conflict) { try ImportedLibrary(support: space.root).create() }
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: space.root.path) == [
+                partial.lastPathComponent
+            ])
+    }
+}
