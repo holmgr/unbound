@@ -1,8 +1,9 @@
 import Foundation
 import PDFKit
 import Testing
-import UnboundCore
 import UnboundFixtures
+
+@testable import UnboundCore
 
 @MainActor
 private func limitedPDF(locked: Bool) throws -> Data {
@@ -53,4 +54,51 @@ func surveyHonorsPasswordAndCopyRestrictions() async throws {
     #expect(report.pages == 4 && report.warnings == [.restricted: 4])
     #expect(report.source == 0 && report.mapped == 0 && report.blocks.isEmpty)
     #expect(report.hyphens == 0)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [200, 304]) @MainActor
+func aNoCopyEditionCanMatchAWithdrawalWithoutExtractingText(scope: Protection, status: Int) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    let bytes = try limitedPDF(locked: false)
+    let link = try PublisherURL("https://manuals.example.com/limited")
+    let pending = try await p.store.startLink(link, response: p.dates.response("public"), permit: p.permit)
+    try await p.store.append(bytes, to: pending.ticket)
+    let original = try await p.store.finishLink(pending).item
+    try await p.reader.openSaved(original.id, from: p.store)
+    let reading = try await p.reader.showPage(2)
+    try #require(!reading.summary.allowsCopy && reading.page.warning == .restricted)
+    let first = try await p.store.prepareRefresh(original.id, permit: p.permit)
+    defer { first.activity.finish() }
+    _ = try await p.store.validateFixture(first, dates: p.dates, headers: ["Cache-Control": "no-store"])
+
+    p.dates.advance(60)
+    let restored = try await p.store.prepareRefresh(original.id, permit: p.permit)
+    defer { restored.activity.finish() }
+    let transfer = try await p.store.startResponse(restored, response: p.dates.response("public"))
+    try await p.store.append(bytes, to: transfer.ticket)
+    guard case .candidate(let next) = try await p.store.finishResponse(transfer) else {
+        Issue.record("The new download needs an independent revision")
+        return
+    }
+
+    p.dates.advance(60)
+    let check = try await p.store.prepareRefresh(original.id, permit: p.permit)
+    defer { check.activity.finish() }
+    if status == 304 {
+        _ = try await p.store.validateFixture(check, dates: p.dates, headers: ["Cache-Control": "no-store"])
+    } else {
+        _ = try await p.store.finishOnlineCheck(check, response: p.dates.response("no-store"), bytes: bytes)
+    }
+    let record = try await p.store.storedLink(original.id, permit: p.permit)
+    #expect(record.onlineMatches == [next, original.revision])
+    #expect(record.defaultRevision == original.revision && record.publisher == next)
+    #expect(!record.hasOnlineUpdate(for: original.revision))
+    #expect(
+        record.revisions.values.allSatisfy {
+            $0.body == nil && $0.detached == nil && $0.title == nil && !$0.response.policy.allowsStorage
+        })
+    let view = try p.reader.perform(.read)
+    #expect(view.anchor == reading.anchor && view.mode == .original && view.page.blocks.isEmpty)
+    #expect(throws: ReadingError.restricted) { try p.reader.perform(.copy) }
 }

@@ -40,7 +40,44 @@ struct FieldEditorTests {
             find.dismiss()
             try await scene.settle { native.frame.height == height }
             #expect(display.reading?.anchor == match)
+            try await checkCoverage(in: scene, withText: true)
+            try await checkCoverage(in: scene, withText: false)
         }
+    }
+
+    private func checkCoverage(in scene: OrdinaryScene, withText: Bool) async throws {
+        let display = scene.reader.display
+        let find = scene.reader.finder
+        let opening = try await display.session.open(
+            OpenPDF(data: FindManual.pdf(withText: withText), mode: .reader))
+        try await display.presentCurrent()
+        try find.begin()
+        try await scene.settle { (scene.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let field = try #require(scene.window.firstResponder as? NSTextView)
+        field.insertText("A second impression", replacementRange: NSRange(location: 0, length: 0))
+        try await scene.settle { find.query == "A second impression" }
+        try await find.search().value
+        try await scene.settle { scene.element("find.inspect-original") != nil }
+        #expect(display.reading?.anchor == opening.anchor)
+        #expect(scene.window.firstResponder === field)
+        let status = try #require(scene.element("find.status"))
+        let value: Any? = status.accessibilityValue?()
+        #expect(status.accessibilityLabel?() == "Find status")
+        #expect(
+            value as? String == (withText ? "No matches · 1 page not fully searchable" : "No searchable text")
+        )
+        let inspect = try #require(scene.element("find.inspect-original"))
+        #expect(inspect.accessibilityRole?() == .button)
+        let page = withText ? 1 : 0
+        #expect(inspect.accessibilityLabel?() == "View page \(page + 1) in Original")
+        let available = scene.window.convertToScreen(scene.view.convert(scene.view.bounds, to: nil))
+        for element in [status, inspect] {
+            #expect(available.contains(try #require(element.accessibilityFrame?())))
+        }
+        try scene.snapshot(withText ? "find-incomplete" : "find-no-text")
+        #expect(inspect.accessibilityPerformPress?() == true)
+        try await scene.settle { scene.child(OriginalReader.self)?.pageIndex == page && find.focus == nil }
+        #expect(display.reading?.mode == .original)
     }
 
     @Test(.hostedScene)

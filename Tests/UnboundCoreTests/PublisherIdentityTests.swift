@@ -106,21 +106,21 @@ func firstTargetUsesTheSavedIdentityAndTheCurrentDownloadDecision(scope: Protect
     let id = p.first.id
     let source = try await p.store.storedLink(id, permit: p.permit).source
     let peer = LibraryStore(root: p.space.root, scope: scope)
-    guard case .saved(let first, let original) = try await peer.firstTarget(source, permit: p.permit) else {
+    guard case .saved(let first) = try await peer.firstTarget(source, permit: p.permit) else {
         Issue.record("Expected an existing registration")
         return
     }
-    #expect(first == id && original == id)
+    #expect(first.id == id && first.generation == id && first.revision == p.first.revision)
     try await peer.confirmFirstTarget(source, winner: id, permit: p.permit)
     p.reader.close()
     let entry = try #require(try await p.store.linkedItems(permit: p.permit).first)
     try await p.manager.confirmRemoval(p.manager.reviewRemoval(.download, of: entry, in: p.store))
-    guard case .saved(let saved, let current) = try await peer.firstTarget(source, permit: p.permit) else {
+    guard case .saved(let saved) = try await peer.firstTarget(source, permit: p.permit) else {
         Issue.record("The entry should outlive the download")
         return
     }
-    #expect(saved == id && current != original)
-    #expect(try await peer.downloadGeneration(id, permit: p.permit) == current)
+    #expect(saved.id == id && saved.generation != first.generation && saved.revision == first.revision)
+    #expect(try await peer.downloadGeneration(id, permit: p.permit) == saved.generation)
     await #expect(throws: ReadingError.stale) {
         try await peer.confirmFirstTarget(source, winner: id, permit: p.permit)
     }

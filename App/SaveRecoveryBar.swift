@@ -14,7 +14,7 @@ struct SaveRecoveryBar: View {
                     .accessibilityHidden(true)
                 switch recovery.state {
                 case .interrupted, .acknowledging:
-                    Text("Saving may have been interrupted. Check your position and bookmarks.")
+                    Text("Saving may have been interrupted. Check your reading position.")
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("save.interrupted")
                     Spacer(minLength: 0)
@@ -28,7 +28,7 @@ struct SaveRecoveryBar: View {
                             .accessibilityValue("Dismissing")
                     }
                 case .unavailable:
-                    Text("Couldn’t check your saved positions and bookmarks. You can still open a local PDF.")
+                    Text("Couldn’t check your saved reading positions. You can still open a local PDF.")
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("save.unavailable")
                     Spacer(minLength: 0)

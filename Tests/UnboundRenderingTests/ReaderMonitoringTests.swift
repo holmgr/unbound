@@ -57,7 +57,7 @@ private func openedFileIsMonitoredWhenPreparationIsInterrupted(action: Interrupt
 private func openedLinkIsInspectedWhenPreparationIsInterrupted(action: Interruption) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ScaleManual.text())
     ])
     defer { server.stop() }
@@ -74,4 +74,57 @@ private func openedLinkIsInspectedWhenPreparationIsInterrupted(action: Interrupt
     await reader.link.inspect()?.value
     #expect(reader.link.status == .ready && reader.link.canCheck)
     #expect(await reader.finishWrites())
+}
+
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected], ["no-store", "no-cache"]) @MainActor
+func savedUpdateWithdrawsOfflineReviewBeforePublisherNotification(scope: Protection, policy: String)
+    async throws
+{
+    let fixture = try await SavedReader(
+        [
+            .init(200, headers: ["ETag": "\"b\""], body: ReferenceManual.pdf(.inserted)),
+            .init(304, headers: ["Cache-Control": policy]),
+        ], scope: scope)
+    defer { fixture.close() }
+    let original = try await fixture.save(check: true)
+    let reader = try await fixture.cold()
+    defer { reader.close() }
+    try await #require(reader.restoreWindow(fixture.window)).value
+    let offer = try #require(reader.savedUpdate)
+    try #require(reader.savedChange == .available && offer.reuse == .offline && !offer.isPreviousVersion)
+    try #require(reader.display.reading == nil && fixture.server.requests.count == 2)
+
+    let peer = try await fixture.manager()
+    defer { peer.close() }
+    let store = try #require(reader.library.store)
+    let client = LinkedLibrary(store: store, route: fixture.server.route)
+    let attempt = try await store.prepareRefresh(original.document, permit: peer.permit())
+    defer { attempt.activity.finish() }
+    try #require(attempt.publisher == offer.id && reader.savedUpdate?.reuse == .offline)
+    // Stop after the matching policy commits, before check() notifies the restored window.
+    let delivery = try await client.request(attempt, conditional: true, automatic: false, progress: { _ in })
+    try #require(delivery.result == (policy == "no-store" ? .onlineOnly : .unchanged))
+    let advertisedOffline =
+        reader.savedChange == .available && reader.savedUpdate?.id == offer.id
+        && reader.savedUpdate?.reuse == .offline
+    #expect(!advertisedOffline)
+    #expect(reader.problem == nil && reader.retry() == nil)
+    #expect(reader.postponeSavedUpdate(offer) == nil)
+    let retained = reader.acceptSavedUpdate(offer)
+    #expect(retained == nil)
+    await retained?.value
+    #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+    #expect(reader.display.reading == nil && fixture.server.requests.count == 3)
+
+    try await #require(reader.reinspectSavedAvailability()).value
+    if policy == "no-store" {
+        #expect(reader.savedUpdate == nil && reader.savedChange == nil)
+        #expect(reader.savedOnline?.document == original.document)
+    } else {
+        #expect(reader.savedUpdate?.id == offer.id && reader.savedUpdate?.reuse == .connectionRequired)
+        #expect(reader.savedChange == .available && reader.savedOnline == nil)
+    }
+    #expect(reader.acceptSavedUpdate(offer) == nil && reader.display.reading == nil)
+    #expect(fixture.server.activity.routed == 3)
+    #expect(fixture.server.requests.map { $0.fields["if-none-match"] } == [nil, "\"a\"", "\"b\""])
 }

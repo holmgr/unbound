@@ -35,40 +35,48 @@ extension LinkedLibrary {
     func download(
         _ source: PublisherURL, permit: SessionPermit, ticket: OpenTicket, updates: UpdatePreference,
         slot: PublisherChecks.ViewSlot? = nil, reviewIn window: UUID? = nil,
+        approval: LinkApproval? = nil,
+        identified: (@MainActor @Sendable (PublisherRegistration) -> Void)? = nil,
         progress: @escaping @Sendable (TransferProgress) async -> Void
     ) async throws -> (OpenPDF, LibraryItem?) {
         try permit.require(store.scope)
         try Task.checkCancellation()
         let first: FirstOpen
-        switch try await store.firstTarget(source, permit: permit) {
-        case .saved(let id, let generation):
+        switch try await store.firstTarget(source, permit: permit, approval: approval) {
+        case .saved(let saved):
+            let id = saved.id
+            let generation = saved.generation
             if let slot {
+                await identified?(saved)
                 return (
                     try await explicitOpen(
                         id, permit: permit, ticket: ticket, slot: slot, generation: generation,
-                        reviewIn: window,
-                        progress: progress),
+                        expecting: saved.revision, reviewIn: window, progress: progress),
                     nil
                 )
             }
             // The direct transfer command explicitly requests a publisher
-            // response, even for an offline-ready link. Keep its saved ID.
+            // response, even for an offline-ready link. Keep its saved edition.
             let validation = try await validateView(
-                id, permit: permit, ticket: ticket, generation: generation, progress: progress)
-            let opening = try await store.reopen(id, permit: permit, validation: validation)
+                id, permit: permit, ticket: ticket,
+                intent: .transfer(revision: saved.revision, restoring: nil),
+                generation: generation, progress: progress)
+            let opening = try await store.reopen(
+                id, permit: permit, validation: validation, generation: generation, expecting: saved.revision)
             return (opening, try await store.item(id, permit: permit))
         case .new(let registration): first = registration
         }
         defer { first.finish() }
         await progress(.connecting)
         let winner = try await first.enter()
-        try await store.confirmFirstTarget(source, winner: winner, permit: permit)
+        if let winner { await identified?(winner) }
+        try await store.confirmFirstTarget(source, winner: winner?.id, permit: permit)
         if let winner {
             guard let slot else { throw StorageFailure.conflict }
             return (
                 try await explicitOpen(
-                    winner, permit: permit, ticket: ticket, slot: slot, generation: winner, reviewIn: window,
-                    progress: progress
+                    winner.id, permit: permit, ticket: ticket, slot: slot, generation: winner.generation,
+                    expecting: winner.revision, reviewIn: window, progress: progress
                 ), nil
             )
         }
@@ -82,6 +90,7 @@ extension LinkedLibrary {
             switch try await sink.finish() {
             case .stored(let link):
                 let installed = try await store.finishLink(link)
+                await identified?(.init(newDocument: installed.item.id, revision: installed.item.revision))
                 var opening = installed.opening
                 opening.origin = .linked
                 opening.firstView = FirstLinkView(

@@ -54,7 +54,7 @@ struct PublisherCheckButton: View {
     var body: some View {
         let link = reader.link
         HStack(spacing: 8) {
-            if link.isChecking {
+            if link.publisherCheckInProgress {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
                     Text("Checking…")
@@ -62,9 +62,11 @@ struct PublisherCheckButton: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Checking for changes")
                 .accessibilityIdentifier("link.checking")
-                Button("Cancel") { link.cancelCheck() }
-                    .accessibilityLabel("Cancel Check")
-                    .accessibilityIdentifier("link.cancelCheck")
+                if link.isChecking {
+                    Button("Cancel") { link.cancelCheck() }
+                        .accessibilityLabel("Cancel Check")
+                        .accessibilityIdentifier("link.cancelCheck")
+                }
             } else if let failure = link.failure, link.canCheck {
                 Text(verbatim: failure.summary)
                     .fixedSize(horizontal: false, vertical: true)

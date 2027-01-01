@@ -87,6 +87,11 @@ final class LibraryTests: XCTestCase {
     }
 
     func testLibraryKeyboardReturnFollowsTheDocumentAcrossReadingAndSorting() throws {
+        func appears(_ element: XCUIElement, within timeout: TimeInterval) -> Bool {
+            // XCTest's wait polls even when the previous interaction already exposed the element.
+            element.exists || element.waitForExistence(timeout: timeout)
+        }
+
         let east = "B Station East.pdf"
         let west = "A Station West.pdf"
         let directory = try ordinaryFolder([
@@ -98,21 +103,21 @@ final class LibraryTests: XCTestCase {
         defer { if app.state != .notRunning { app.terminate() } }
         for name in [east, west] {
             app.open(directory.appending(component: name))
-            guard app.buttons["file.remember"].waitForExistence(timeout: 8) else {
+            guard appears(app.buttons["file.remember"], within: 8) else {
                 return XCTFail("No retention control")
             }
             app.typeKey("s", modifierFlags: .command)
-            guard app.buttons["Remember PDF"].waitForExistence(timeout: 4) else {
+            guard appears(app.buttons["Remember PDF"], within: 4) else {
                 return XCTFail("Missing consent")
             }
             app.typeKey(.return, modifierFlags: [])
-            guard app.buttons["file.saved"].waitForExistence(timeout: 6) else {
+            guard appears(app.buttons["file.saved"], within: 6) else {
                 return XCTFail("PDF not saved")
             }
             app.terminate()
         }
         app.launch()
-        guard app.buttons["resume.all"].waitForExistence(timeout: 6) else {
+        guard appears(app.buttons["resume.all"], within: 6) else {
             return XCTFail("No recent PDFs")
         }
         let local = app.buttons["library.filter.local"]
@@ -130,37 +135,43 @@ final class LibraryTests: XCTestCase {
         let passage = app.windows[east].textViews["reader.passage"]
 
         app.typeKey("l", modifierFlags: [.command, .option])
-        guard local.waitForExistence(timeout: 5) else { return XCTFail("Missing source filters") }
+        guard appears(local, within: 5) else { return XCTFail("Missing source filters") }
         // Start on Done, then visit search and all four source filters.
         for _ in 0..<5 { app.typeKey(.tab, modifierFlags: []) }
         app.typeKey(" ", modifierFlags: [])
         XCTAssertTrue(local.isSelected)
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
-        guard app.menuItems["Title"].waitForExistence(timeout: 4) else {
+        let title = app.menuItems["Title"]
+        guard appears(title, within: 4) else {
             return XCTFail("Could not operate the sort menu from the keyboard")
         }
         app.typeKey(.escape, modifierFlags: [])
-        app.typeKey(.tab, modifierFlags: [.shift])
-        for _ in 0..<4 { app.typeKey(.tab, modifierFlags: [.shift]) }
+        guard title.waitForNonExistence(timeout: 4) else {
+            return XCTFail("Escape did not dismiss the sort menu")
+        }
+        // Return through the four filters to Search once native menu tracking ends.
+        for _ in 0..<5 { app.typeKey(.tab, modifierFlags: [.shift]) }
         app.typeText("station")
-        XCTAssertEqual(search.value as? String, "station")
-        guard second.waitForExistence(timeout: 5), second.label == east else {
+        guard search.value as? String == "station" else {
+            return XCTFail("Keyboard input did not reach Search after dismissing Sort")
+        }
+        guard appears(second, within: 5), second.label == east else {
             return XCTFail("Missing older station result")
         }
         app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(selectedRow(0).waitForExistence(timeout: 3))
+        XCTAssertTrue(appears(selectedRow(0), within: 3))
         app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(selectedRow(1).waitForExistence(timeout: 3))
+        XCTAssertTrue(appears(selectedRow(1), within: 3))
         app.typeKey(.return, modifierFlags: [])
-        guard passage.waitForExistence(timeout: 6) else { return XCTFail("Wrong keyboard result") }
+        guard appears(passage, within: 6) else { return XCTFail("Wrong keyboard result") }
         app.typeKey(.downArrow, modifierFlags: [.command, .option])
-        guard page.waitForExistence(timeout: 5) else { return XCTFail("No second page") }
+        guard appears(page, within: 5) else { return XCTFail("No second page") }
         app.typeKey("l", modifierFlags: [.command, .option])
         let moved = app.buttons.matching(
             NSPredicate(format: "identifier == %@ AND label == %@", "library.open.0", east)
         ).firstMatch
-        guard moved.waitForExistence(timeout: 6) else { return XCTFail("Reading order did not change") }
+        guard appears(moved, within: 6) else { return XCTFail("Reading order did not change") }
         XCTAssertEqual(app.windows.count, 1)
         XCTAssertTrue(local.isSelected)
         XCTAssertEqual(search.value as? String, "station")
@@ -168,33 +179,33 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(app.textViews["reader.passage"].exists)
         XCTAssertFalse(passage.exists)
         let selected = selectedRow(0)
-        XCTAssertTrue(selected.waitForExistence(timeout: 4))
+        XCTAssertTrue(appears(selected, within: 4))
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
         let cancel = app.buttons["forget.cancel"]
-        guard cancel.waitForExistence(timeout: 5) else { return XCTFail("No confirmation") }
+        guard appears(cancel, within: 5) else { return XCTFail("No confirmation") }
         XCTAssertEqual(app.staticTexts["forget.name"].value as? String, east)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 4))
-        XCTAssertTrue(selected.waitForExistence(timeout: 4))
+        XCTAssertTrue(appears(selected, within: 4))
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(passage.waitForExistence(timeout: 6))
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(appears(passage, within: 6))
+        XCTAssertTrue(appears(page, within: 5))
 
         app.typeKey("l", modifierFlags: [.command, .option])
-        guard sort.waitForExistence(timeout: 5) else { return XCTFail("Missing sort menu") }
+        guard appears(sort, within: 5) else { return XCTFail("Missing sort menu") }
         sort.click()
         app.menuItems["Title"].click()
         XCTAssertGreaterThan(first.frame.midY, second.frame.midY)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        XCTAssertTrue(appears(passage, within: 5))
         app.typeKey("l", modifierFlags: [.command, .option])
-        guard second.waitForExistence(timeout: 5) else { return XCTFail("Lost Library") }
+        guard appears(second, within: 5) else { return XCTFail("Lost Library") }
         XCTAssertGreaterThan(first.frame.midY, second.frame.midY)
         XCTAssertEqual(search.value as? String, "station")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(passage.waitForExistence(timeout: 6))
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(appears(passage, within: 6))
+        XCTAssertTrue(appears(page, within: 5))
     }
 
     func testEmptyLibraryExplainsHowToSaveInBothAppearances() throws {
@@ -229,6 +240,37 @@ final class LibraryTests: XCTestCase {
             XCTAssertTrue(app.textFields["link.address"].waitForExistence(timeout: 4))
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 4))
+        }
+    }
+
+    func testOfflineAvailabilityShowsEmptyPinsAndReturnsToLibrary() throws {
+        for mode in ["light", "dark"] {
+            let directory = try ordinaryFolder([:])
+            let app = XCUIApplication()
+            app.launchArguments = ["-appearance", mode, "-ApplePersistenceIgnoreState", "YES"]
+            app.launchEnvironment["UNBOUND_ORDINARY_FOLDER"] = directory.path
+            defer { if app.state != .notRunning { app.terminate() } }
+            app.launch()
+            guard app.buttons["welcome.open"].waitForExistence(timeout: 6) else {
+                return XCTFail("No welcome view")
+            }
+            app.typeKey("l", modifierFlags: [.command, .option])
+            let check = app.buttons["library.checkOffline"]
+            guard check.waitForExistence(timeout: 5) else { return XCTFail("Missing offline check") }
+            app.searchFields["library.search"].click()
+            for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
+            app.typeKey(.space, modifierFlags: [])
+            let empty = app.staticTexts["offline.message"]
+            guard empty.waitForExistence(timeout: 5) else { return XCTFail("Missing empty pin state") }
+            XCTAssertEqual(empty.label, "No Pinned PDFs")
+            XCTAssertTrue(app.buttons["offline.back"].exists)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(check.waitForExistence(timeout: 5))
+            app.typeKey(.space, modifierFlags: [])
+            XCTAssertTrue(empty.waitForExistence(timeout: 5))
+            app.typeKey(.escape, modifierFlags: [])
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.buttons["welcome.open"].waitForExistence(timeout: 5))
         }
     }
 

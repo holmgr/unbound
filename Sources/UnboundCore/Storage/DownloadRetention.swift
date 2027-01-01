@@ -55,12 +55,18 @@ extension StoredDocument {
 
 struct RetiredDownloads {
     fileprivate var selected = [UUID: [PriorDownload]]()
+    fileprivate var emptied = Set<UUID>()
     fileprivate var holds = [RevisionLease]()
     var documents: Set<UUID> { Set(selected.keys) }
 
     /// The catalog already points away from these exact objects. No access
     /// to protected contents or additional decisions occur after commit.
-    func remove(in files: ManagedFiles) -> Bool {
+    func remove(in files: ManagedFiles, changes: LibraryChanges, beforeCleanup: () -> Void = {}) -> Bool {
+        for (document, items) in selected {
+            changes.retiredDownloads(
+                Set(items.map(\.revision)), in: document, lastCopy: emptied.contains(document))
+        }
+        beforeCleanup()
         var complete = true
         for items in selected.values {
             for item in items {
@@ -123,6 +129,9 @@ extension CatalogDatabase {
                 }
                 record.revisions[item.revision]?.detachDownload()
             }
+            if !record.revisions.values.contains(where: { $0.body != nil }) {
+                result.emptied.insert(id)
+            }
             try save(record)
         }
         return result
@@ -142,9 +151,9 @@ extension LibraryStore {
         var retired = RetiredDownloads()
         var clean = true
         var committed = false
-        let finish = { [files] in
+        let finish = { [files, changes] in
             committed = true
-            clean = retired.remove(in: files)
+            clean = retired.remove(in: files, changes: changes)
         }
         do {
             // Invalidate the startup check before any observer can open another window.

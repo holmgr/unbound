@@ -25,11 +25,12 @@ func hostedCanvasDisplaysTheCurrentReadingInEitherModeAndClearsOnClose() async t
     window.isReleasedWhenClosed = false
     defer { window.close() }
     let owner = WindowSession(scope: .ordinary)
-    let display = ReadingPresentation(session: owner)
+    let controller = ReaderWindow(session: owner)
+    let display = controller.display
     var failures = 0
     var requestedPage: Int?
     let view = ReaderCanvas(
-        display: display, dimOriginal: false, onOriginal: { requestedPage = $0 },
+        display: display, dimOriginal: false, zoom: controller.zoom, onOriginal: { requestedPage = $0 },
         onFailure: { failures += 1 })
     let host = NSHostingView(rootView: view.preferredColorScheme(.dark))
     host.frame = frame
@@ -79,7 +80,42 @@ func hostedCanvasDisplaysTheCurrentReadingInEitherModeAndClearsOnClose() async t
     let original = try #require(child(of: OriginalReader.self, in: host))
     #expect(original.pageIndex == 2)
     #expect(reader.text.string.isEmpty)
+    let zoom = controller.zoom
+    #expect(!zoom.canPerform(.fit))
+    zoom.perform(.actualSize)
+    #expect(!original.pdf.autoScales && original.pdf.scaleFactor == 1)
+    #expect(!zoom.canPerform(.actualSize))
+    zoom.perform(.zoomIn)
+    let enlarged = original.pdf.scaleFactor
+    #expect(enlarged > 1)
+    try await display.visit(hit)
+    try await settle { original.pageIndex == hit.position.page && original.pdf.currentSelection != nil }
+    #expect(original.pdf.scaleFactor == enlarged)
+    let focus = try #require(display.focus)
+    window.setContentSize(NSSize(width: 480, height: 1180))
+    try await settle { original.bounds.width == 480 }
+    #expect(original.pdf.scaleFactor == enlarged)
+    zoom.perform(.zoomOut)
+    #expect(original.pdf.scaleFactor < enlarged)
+    zoom.perform(.fit)
+    #expect(original.pdf.autoScales)
+    let fit = original.pdf.scaleFactor
+    window.setContentSize(frame.size)
+    try await settle { original.pdf.scaleFactor > fit }
+    for command in [ZoomCommand.zoomOut, .zoomIn] {
+        original.pdf.autoScales = false
+        original.pdf.scaleFactor =
+            command == .zoomOut ? original.pdf.minScaleFactor * 1.05 : original.pdf.maxScaleFactor * 0.95
+        try #require(zoom.canPerform(command))
+        zoom.perform(command)
+        #expect(!zoom.canPerform(command))
+        await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+        #expect(original.pageIndex == hit.position.page)
+        #expect(display.focus?.id == focus.id && display.reading?.anchor == hit.position)
+        #expect(!display.hasPendingOriginalPosition)
+    }
     owner.close()
+    #expect(!ZoomCommand.allCases.contains(where: { zoom.canPerform($0) }))
     #expect(original.pageIndex == nil)
     #expect(failures == 0)
 }

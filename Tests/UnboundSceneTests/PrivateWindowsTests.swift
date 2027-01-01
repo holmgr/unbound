@@ -110,6 +110,58 @@ func privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState() as
 }
 
 @Test @MainActor
+func privateWindowsEnforceIdleBeforeAnAppUpdateWithoutExtendingEitherDeadline() async throws {
+    let desktop = Desktop()
+    let (a, surface, first) = try await desktop.create()
+    let (b, other, second) = try await desktop.create()
+    let sheet = NSPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 150, height: 90), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    sheet.isReleasedWhenClosed = false
+    defer {
+        sheet.close()
+        a.close()
+        b.close()
+    }
+    let bar = NSToolbar(identifier: UUID().uuidString)
+    a.toolbar = bar
+    bar.isVisible = true
+    a.beginSheet(sheet, completionHandler: nil)
+    let undo = try #require(a.undoManager)
+    undo.registerUndo(withTarget: a) { _ in }
+    let grant = try first.session.permit()
+    let peer = try second.session.permit()
+
+    desktop.clock.advance(.seconds(299), deliver: false)
+    desktop.windows.activity(in: b)
+    desktop.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(first.state == .unlocked && second.state == .unlocked)
+    try #require(a.contentView?.isHidden == false && bar.isVisible && undo.canUndo)
+    try #require(sheet.sheetParent === a && sheet.contentView?.isHidden == false)
+    try grant.check()
+
+    desktop.clock.advance(.seconds(1), deliver: false)
+    try #require(first.state == .unlocked && a.contentView?.isHidden == false)
+    desktop.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(first.state == .locked() && first.session.isLocked)
+    #expect(a.contentView?.isHidden == true && !bar.isVisible && !undo.canUndo)
+    #expect(sheet.contentView?.isHidden == true && !sheet.isVisible)
+    #expect(throws: ReadingError.stale) { try grant.check() }
+    #expect(second.state == .unlocked && b.contentView?.isHidden == false)
+    try peer.check()
+
+    desktop.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    surface.showGate()
+    #expect(a.contentView?.isHidden == false && bar.isVisible)
+    await first.unlock()?.value
+    try #require(first.state == .unlocked)
+    desktop.clock.advance(.seconds(299), deliver: false)
+    desktop.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(second.state == .locked() && other.window?.contentView?.isHidden == true)
+    #expect(first.state == .unlocked && a.contentView?.isHidden == false)
+}
+
+@Test @MainActor
 func privateWindowsCountInputOnlyInsideTheOwningWindowAndItsSheet() async throws {
     let desktop = Desktop()
     let (a, surface, first) = try await desktop.create()

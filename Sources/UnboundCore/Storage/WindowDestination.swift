@@ -37,7 +37,7 @@ extension CatalogDatabase {
     /// PDF can update its history but cannot redirect this scene.
     func follow(_ edit: ProgressEdit) throws {
         let prior = try window(edit.window)
-        let order = edit.record.order
+        let order = edit.outgoingOrder ?? edit.record.order
         guard order.follows(prior?.order, by: \.windowOrder) else { return }
         let destination: WindowDestination = edit.file == nil ? .linked(edit.document) : .local(edit.document)
         let record = WindowRecord(id: edit.window, order: order, destination: destination)

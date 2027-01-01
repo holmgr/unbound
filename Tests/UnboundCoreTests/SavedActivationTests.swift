@@ -17,6 +17,8 @@ func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: Str
     ])
     defer { server.stop() }
     let setup = WindowSession(scope: .ordinary)
+    var arrivals = PublisherRequests(server)
+    defer { arrivals.expectAtLeast(1) }
     let opened = try await setup.openLink(
         PublisherURL("https://manuals.example.com/current"),
         using: LinkedLibrary(store: store, route: server.route)
@@ -35,6 +37,7 @@ func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: Str
     let client = LinkedLibrary(store: cold, route: server.route)
     let reader = WindowSession(scope: .ordinary, id: setup.id)
     defer { reader.close() }
+    defer { arrivals.expectAtLeast(2) }
     await #expect(throws: ReadingError.stale) {
         try await reader.openValidated(id, using: client, restoring: true)
     }
@@ -47,6 +50,7 @@ func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: Str
     await #expect(throws: ReadingError.restricted) {
         try await reader.acceptSavedUpdate(review, resolution: .samePage)
     }
+    defer { arrivals.expectAtLeast(3) }
     #expect(
         try await reader.acceptSavedUpdate(review, using: client, resolution: .samePage)
             == .displayed(review.id))
@@ -66,6 +70,7 @@ func savedActivationValidatesOnlyTheConsentAndKeepsTheOldCoordinates(policy: Str
     let fresh = WindowSession(scope: .ordinary)
     defer { fresh.close() }
     await #expect(throws: ReadingError.restricted) { try await fresh.openSaved(id, from: cold) }
+    defer { arrivals.expectAtLeast(4) }
     let validated = try await fresh.openValidated(id, using: client)
     #expect(
         validated.revision == review.id && validated.anchor == reading.anchor && validated.mode == .original)

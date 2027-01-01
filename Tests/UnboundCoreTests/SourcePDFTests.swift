@@ -116,7 +116,7 @@ func surveyCountsWarningsAndBlockKindsAcrossTheManual() async throws {
     #expect(mixed.warnings == [.noText: 1, .complexLayout: 1])
     var counts = SurveyMetrics()
     let dense = PositionedPage(index: 0, bounds: .zero, lines: [], warning: .tooDense)
-    counts.add(dense.assemble(neighborFirstLine: nil))
+    counts.add(dense.assemble())
     #expect(counts.warnings == [.tooDense: 1])
 }
 

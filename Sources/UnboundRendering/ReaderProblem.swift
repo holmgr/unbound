@@ -3,6 +3,7 @@ import UnboundCore
 public enum ReaderProblem: Equatable, Sendable {
     case missing, permission, invalid, tooLarge, password, changed, unavailable, display, drop
     case retention, progress, bookmark, linkSettings, differentFile, webLocation, paste, previousVersion
+    case savedAccessChanged
     case publisher(PublisherProblem)
 }
 

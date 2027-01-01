@@ -8,8 +8,9 @@ import UnboundFixtures
 enum ColdRestart {
     static let operations: [Operation] =
         [
-            .recoverCommit, .recoverStage, .recoverRename, .recoverJournal, .recoverWithdrawal, .recoverPurge,
-            .recoverLocal, .recoverBookmarks, .recoverOfflineVersion,
+            .recoverCommit, .recoverStage, .recoverRename, .recoverCheck, .recoverJournal, .recoverWithdrawal,
+            .recoverPurge,
+            .recoverLocal, .recoverPassage, .recoverOfflineVersion,
             .recoverLease,
         ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
@@ -33,16 +34,16 @@ enum ColdRestart {
             try FileManager.default.removeItem(at: root)
             return
         }
-        if operation == .recoverLocal || operation == .recoverBookmarks {
+        if operation == .recoverLocal || operation == .recoverPassage {
             if operation == .recoverLocal {
                 try await LocalRestart.inspect(profile, session: session)
             } else {
-                try await BookmarkRestart.inspect(profile, session: session)
+                try await PassageRestart.inspect(profile, session: session)
             }
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
-        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation)
+        if [.recoverCheck, .recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation)
             || PrivateRemovalRestart.operations.contains(operation)
         {
             try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
@@ -116,13 +117,13 @@ enum ColdRestart {
         if operation == .recoverOfflineVersion {
             return try await OfflineVersionRestart.worker(phase, profile: profile)
         }
-        if operation == .recoverBookmarks {
-            return try await BookmarkRestart.worker(phase, profile: profile)
+        if operation == .recoverPassage {
+            return try await PassageRestart.worker(phase, profile: profile)
         }
         if operation == .recoverLocal {
             return try await LocalRestart.worker(phase, profile: profile)
         }
-        if [.recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation) {
+        if [.recoverCheck, .recoverJournal, .recoverWithdrawal, .recoverPurge].contains(operation) {
             return try await PolicyRestart.worker(operation, phase: phase, profile: profile)
         }
         let store = LibraryStore(root: profile, scope: .ordinary, now: { instant })

@@ -34,12 +34,14 @@ def inspect(app):
         b"unbounddriver", b"unbound-driver", b"unboundfixtures", b"loopbacktransport",
         b"scriptedauth", b"xctest", b"testcertificate", b"private-lock.json",
         b"fixturecredential", b"fixtureroute", b"localpublisher", b"https_fixture",
+        b"bookmarks.json", b"bookmarkrestart", b"offline-version.json", b"offlineversionrestart",
+        b"passage-history.json", b"passage-resume.json", b"passagerestart",
         b"cold-restart.json", b"coldrestart", b"networktrial", b"scriptedtransport",
         b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
         b"linked-refresh.json", b"linked-schedule.json", b"linked-online.json", b"linkedscenario", b"reader-smoke.json",
         b"linked-storage.json", b"lease-restart.json", b"leaserestart",
         b"private-removal.json", b"privateremovalrestart", b"removalfixtureowner",
-        b"review.webloc",
+        b"review.webloc", b"unbound_driver_profile_fd",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",
     )
     for item in contents.rglob("*"):

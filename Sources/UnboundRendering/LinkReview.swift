@@ -6,19 +6,33 @@ import UnboundCore
 public final class LinkReview: ReadingSurface {
     public enum Problem: Equatable { case superseded, unavailable }
 
-    public private(set) var problem: Problem?
-    public var isDeferring: Bool { deferral != nil }
+    private var reportedProblem: Problem?
+    public private(set) var problem: Problem? {
+        get {
+            guard let reportedProblem, session.canPresentMetadata else { return nil }
+            return reportedProblem
+        }
+        set { reportedProblem = newValue }
+    }
+    public var isDeferring: Bool { deferral != nil && session.canPresentMetadata }
     private var deferral: UUID?
     private var unsaved: RevisionChoice?
-    var hasPendingWrites: Bool { isDeferring || unsaved != nil }
+    // A hidden Later operation still has to finish or be cancelled on lock.
+    var hasPendingWrites: Bool { deferral != nil || unsaved != nil }
     @ObservationIgnored private var saving: Task<Void, Never>?
     public var update: RevisionChoice? { link.choices.first { $0.action == .viewUpdate } }
 
-    private var review: (id: UUID, focus: UUID, anchor: SourcePosition, target: UUID?)?
+    private var review: (id: UUID, focus: ReviewFocus, anchor: SourcePosition, target: UUID?)?
+
+    // PDFKit can show another page before extraction publishes its anchor.
+    // A cancelled turn leaves the old question valid at the same focus.
+    func isAt(_ position: SourcePosition, focus: ReviewFocus) -> Bool {
+        !display.hasPendingOriginalPosition && display.reviewFocus == focus
+            && display.reading?.anchor == position
+    }
 
     public var previousID: UUID? {
-        guard let review, display.focus?.id == review.focus, display.reading?.anchor == review.anchor
-        else { return nil }
+        guard let review, isAt(review.anchor, focus: review.focus) else { return nil }
         return review.id
     }
 
@@ -36,9 +50,15 @@ public final class LinkReview: ReadingSurface {
         return decision?.match
     }
 
+    var canBeginPrevious: Bool {
+        guard !display.hasPendingOriginalPosition, previousID == nil, !hasPendingWrites,
+            let choice = previous.first
+        else { return false }
+        return isCurrent(choice)
+    }
+
     func beginPrevious() -> UUID? {
-        guard previousID == nil, !hasPendingWrites, let choice = previous.first, isCurrent(choice),
-            let focus = display.focus?.id, let page = display.reading,
+        guard canBeginPrevious, let focus = display.reviewFocus, let page = display.reading,
             (try? session.bind(self, to: page.revision)) != nil
         else { return nil }
         decision = nil
@@ -79,20 +99,32 @@ public final class LinkReview: ReadingSurface {
         return .revision(choice, resolution, review.anchor, review.focus)
     }
 
-    private var decision: (target: UUID, focus: UUID, position: SourcePosition, match: PassageMatch)?
+    private var decision: (target: UUID, focus: ReviewFocus, position: SourcePosition, match: PassageMatch)?
 
     /// Validation may renew the inspection of the same revision. Navigation
     /// invalidates the question, even if the user later returns to that page.
     public var match: PassageMatch? {
-        guard let decision, decision.target == update?.id,
-            decision.position == display.reading?.anchor, decision.focus == display.focus?.id
+        guard let decision, decision.target == update?.id, isAt(decision.position, focus: decision.focus)
         else { return nil }
         return decision.match
     }
 
+    // A cached inspection can present several questions, even on one visit.
+    // A pending Original turn can hide a question without retiring the visit.
+    fileprivate struct Presentation: Hashable {
+        let inspection: UUID
+        let id: UUID
+        let answering: Bool
+    }
+
+    private var presentationID = UUID()
+    fileprivate func presentation(for choice: RevisionChoice) -> Presentation {
+        Presentation(inspection: choice.inspection, id: presentationID, answering: match != nil)
+    }
+
     func request(_ choice: RevisionChoice, resolution: RevisionResolution) -> ReaderRequest? {
         guard previousID == nil, choice.action == .viewUpdate, isCurrent(choice), !hasPendingWrites,
-            let position = display.reading?.anchor, let focus = display.focus?.id,
+            let position = display.reading?.anchor, let focus = display.reviewFocus,
             let revision = display.reading?.revision, (try? session.bind(self, to: revision)) != nil
         else { return nil }
         switch (resolution, match) {
@@ -101,11 +133,25 @@ public final class LinkReview: ReadingSurface {
         case (.match(let point), .missing(let section)) where section == point: break
         default: return nil
         }
+        // Cancellation can bring the same choices back before the next redraw.
+        presentationID = UUID()
         problem = nil
         return .revision(choice, resolution, position, focus)
     }
 
-    func choose(_ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: UUID) {
+    // View Update is already available on the visible page while Original
+    // is mapping it. Only a fresh request can wait for that new anchor.
+    func pendingUpdate(for request: ReaderRequest?) -> (choice: RevisionChoice, page: Int, focus: UUID)? {
+        guard case .revision(let choice, .automatic, _, let focus) = request, choice.action == .viewUpdate,
+            display.hasPendingOriginalPosition, let page = display.visiblePage
+        else { return nil }
+        return (choice, page, focus.id)
+    }
+
+    func choose(
+        _ match: PassageMatch, for choice: RevisionChoice, position: SourcePosition, focus: ReviewFocus
+    ) {
+        presentationID = UUID()
         decision = (choice.id, focus, position, match)
         if choice.action == .rollback { review = (UUID(), focus, position, choice.id) }
     }
@@ -130,8 +176,9 @@ public final class LinkReview: ReadingSurface {
     }
 
     func isCurrent(_ choice: RevisionChoice) -> Bool {
-        guard !isDeferring, !link.isChecking, !link.isSavingSetting, link.status == .ready,
-            (try? session.permit()) != nil
+        // Previous Versions also asks during presentation. Leave revocation to commands.
+        guard deferral == nil, !link.isChecking, !link.isSavingSetting, link.status == .ready,
+            session.canPresentMetadata
         else { return false }
         return link.choices.contains { $0.inspection == choice.inspection }
     }
@@ -150,7 +197,7 @@ public final class LinkReview: ReadingSurface {
     }
 
     private func saveDeferral(_ choice: RevisionChoice) -> Task<Void, Never>? {
-        guard !isDeferring, let store,
+        guard deferral == nil, let store,
             let grant = try? session.permit(), let revision = display.reading?.revision,
             (try? session.bind(self, to: revision)) != nil
         else { return nil }
@@ -195,5 +242,47 @@ public final class LinkReview: ReadingSurface {
         saving?.cancel()
         saving = nil
         problem = nil
+    }
+}
+
+extension ReaderWindow {
+    public func linkUpdateActions(for choice: RevisionChoice) -> LinkUpdateActions {
+        let grant = isOpening || problem != nil ? nil : session.presentationPermit
+        return LinkUpdateActions(
+            owner: self, choice: choice, grant: grant, presentation: versions.presentation(for: choice))
+    }
+
+    @MainActor public struct LinkUpdateActions {
+        fileprivate weak var owner: ReaderWindow?
+        fileprivate let choice: RevisionChoice
+        fileprivate let grant: SessionPermit?
+        fileprivate let presentation: LinkReview.Presentation
+
+        public var decisionID: some Hashable { grant == nil ? nil : presentation }
+
+        private var current: ReaderWindow? {
+            guard let owner, let grant, owner.libraryID == nil, owner.linkDraft == nil,
+                owner.bookmarks.id == nil, owner.versions.previousID == nil, owner.savedChange == nil,
+                !owner.isRemembering, !owner.needsLinkRetry, let update = owner.versions.update
+            else { return nil }
+            let actions = owner.linkUpdateActions(for: update)
+            guard actions.grant === grant, actions.presentation == presentation else { return nil }
+            return owner
+        }
+
+        public func later() { current?.versions.later(choice) }
+        public func keepReading() { current?.versions.keepReading(choice) }
+
+        // View Update is a direct command to review the current passage again.
+        // A displayed button may submit only the answer it offered.
+        @discardableResult
+        public func accept(_ resolution: RevisionResolution = .automatic) -> Task<Void, Never>? {
+            guard let current else { return nil }
+            switch (current.versions.match, resolution) {
+            case (nil, .automatic), (.exact, .automatic), (.some, .beginning), (.some, .match):
+                return current.acceptUpdate(choice, resolution: resolution)
+            default: return nil
+            }
+        }
     }
 }

@@ -28,7 +28,7 @@ import os
         additionalReplies: [LocalPublisher.Reply] = [],
         checkpoint: @escaping @Sendable (StorageCheckpoint) -> Void = { _ in }
     ) async throws {
-        server = try await LocalPublisher.start(
+        server = try await ReaderFixture.publisher(
             Array(
                 repeating: .init(
                     200, headers: ["Cache-Control": policy], body: ReferenceManual.pdf(.original)),
@@ -45,8 +45,19 @@ import os
         clock.withLock { $0.addTimeInterval(60) }
         let draft = try #require(reader.enterLink("https://manuals.example.com/current?v=\(index)"))
         try draft.choose(.manualOnly)
+        // Each link is new, but a failed open can leave the previous document displayed.
+        let before = server.activity
         await reader.submitLink(draft)?.value
         #expect(await reader.finishWrites())
+        let after = server.activity
+        if after.received == before.received {
+            let priorWaits = before.clients[.waitingAddressInUse, default: 0]
+            if after.clients[.waitingAddressInUse, default: 0] > priorWaits {
+                Issue.record("Missing link GET with an address-in-use wait observed")
+            } else {
+                Issue.record("Missing link GET without an address-in-use wait observed")
+            }
+        }
         return try #require(reader.display.reading?.document)
     }
 
@@ -298,6 +309,521 @@ func linkedListRechecksTheVisibleDownloadAndRecoversAfterCatalogFailure() async 
     await p.welcome.loadRecentFiles()
     #expect(!list.linksUnavailable && list.linkedItems.first?.id == first)
     #expect(p.server.requests.count == 1)
+}
+
+/// Stop only the requested write, after the peer has inspected its own row.
+private final class LinkWriteGate: Sendable {
+    let armed = OSAllocatedUnfairLock(initialState: false)
+    private let waiting = OSAllocatedUnfairLock(initialState: false)
+    private let resume = DispatchSemaphore(value: 0)
+
+    func pause() {
+        guard armed.withLock({ $0 }) else { return }
+        waiting.withLock { $0 = true }
+        #expect(resume.wait(timeout: .now() + 6) == .success)
+    }
+
+    @MainActor func lockWriter(_ p: ListProfile) async throws {
+        try await whilePaused(p) {
+            p.reader.session.lock()
+            try #require(p.reader.session.isLocked && p.reader.display.reading == nil)
+        }
+    }
+
+    @MainActor func whilePaused(_ p: ListProfile, _ check: () throws -> Void) async throws {
+        defer { resume.signal() }
+        try await p.waitForList { waiting.withLock { $0 } }
+        try check()
+    }
+}
+
+@Test(.readerFixture) @MainActor
+func libraryOfflineCheckWithdrawsThePriorDefaultAtActivationCommit() async throws {
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(
+        .ordinary, policy: "max-age=120, must-revalidate",
+        additionalReplies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.inserted))
+        ],
+        checkpoint: { if $0 == .committedActivation { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = p.reader.session
+    let original = try writer.perform(.inspect).revision
+    _ = try await p.client.check(id, permit: writer.permit())
+    let update = try #require(try await writer.revisionChoices(in: p.store).first)
+    try #require(
+        try await writer.activate(update, in: p.store, resolution: .beginning) == .displayed(update.id))
+    _ = try await p.store.pin(id, enabled: true, permit: writer.permit())
+    let rollback = try #require(try await writer.revisionChoices(in: p.store).first { $0.id == original })
+    await p.welcome.checkLibrary()
+    let check = p.welcome.library.offlineCheck
+    await check.start(in: p.welcome.library)?.value
+    let prior = try #require(check.results.first)
+    try #require(prior.item?.revision == update.id && prior.item?.reuse == .offline)
+    gate.armed.withLock { $0 = true }
+    let activation = Task { try await writer.activate(rollback, in: p.store, resolution: .beginning) }
+    try await gate.whilePaused(p) {
+        #expect(check.phase == .outdated && check.results.isEmpty && prior.item == nil)
+    }
+    #expect(try await activation.value == .displayed(original))
+    try await p.waitForList { p.welcome.library.pinnedLinks.first?.revision == original }
+    await check.start(in: p.welcome.library)?.value
+    let current = try #require(check.results.first?.item)
+    #expect(current.revision == original)
+    if case .offlineUntil = current.reuse {} else { Issue.record("Expected a time-limited default.") }
+    #expect(p.server.requests.count == 2)
+}
+
+@Test(.readerFixture, arguments: [StorageCheckpoint.willCommitActivation, .committedActivation])
+@MainActor
+func linkedListFollowsARollbackWhenTheWriterLocksAtCommit(stop: StorageCheckpoint) async throws {
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(
+        .protected, policy: "max-age=120, must-revalidate",
+        additionalReplies: [
+            .init(200, headers: ["Cache-Control": "public"], body: ReferenceManual.pdf(.inserted))
+        ],
+        checkpoint: { if $0 == stop { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = p.reader.session
+    let original = try writer.perform(.inspect).revision
+    _ = try await p.client.check(id, permit: writer.permit())
+    let update = try #require(try await writer.revisionChoices(in: p.store).first)
+    try #require(
+        try await writer.activate(update, in: p.store, resolution: .beginning) == .displayed(update.id))
+    _ = try await p.store.pin(id, enabled: true, permit: writer.permit())
+    let rollback = try #require(try await writer.revisionChoices(in: p.store).first { $0.id == original })
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let entry = try #require(list.pinnedLinks.first)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(entry), in: list)
+    try #require(row.item?.isPinned == true && row.item?.revision == update.id && row.item?.reuse == .offline)
+    gate.armed.withLock { $0 = true }
+    let activation = Task { try await writer.activate(rollback, in: p.store, resolution: .beginning) }
+    try await gate.lockWriter(p)
+    await #expect(throws: ReadingError.stale) { try await activation.value }
+    let committed = stop == .committedActivation
+    p.clock.withLock { $0.addTimeInterval(120) }
+    let current = try await p.store.item(id, permit: p.welcome.session.permit())
+    try #require(current.revision == (committed ? original : update.id))
+    try #require(current.reuse == (committed ? .connectionRequired : .offline))
+    #expect(list.contains(entry) == !committed)
+    #expect((row.item == nil) == committed)
+    #expect((row.preview == nil) == committed)
+    if committed {
+        try await p.waitForList { list.pinnedLinks.first?.revision == original }
+        let fresh = try #require(list.pinnedLinks.first)
+        await row.inspectVisible(.link(fresh), in: list)
+        #expect(row.item?.pinRequested == true && row.item?.isPinned == false)
+        #expect(row.item?.reuse == .connectionRequired && row.preview == nil)
+    }
+    #expect(p.server.requests.count == 2)
+}
+
+@Test(
+    .readerFixture, arguments: [StorageCheckpoint.willCommitLinkSetting, .committedLinkSetting],
+    [false, true])
+@MainActor
+func linkedListFollowsOnlyCommittedSettingsAfterTheWriterLocks(stop: StorageCheckpoint, unpin: Bool)
+    async throws
+{
+    let gate = LinkWriteGate()
+    let p = try await ListProfile(.protected, checkpoint: { if $0 == stop { gate.pause() } })
+    defer { p.close() }
+    let id = try await p.link(0)
+    let writer = try p.reader.session.permit()
+    _ = try await p.store.pin(id, enabled: true, permit: writer)
+    try await p.store.setUpdates(.automatic, for: id, permit: writer)
+    try await p.welcome.session.unlock()
+    await p.welcome.checkLibrary()
+    let list = p.welcome.library
+    let entry = try #require(list.pinnedLinks.first)
+    let row = LibraryDownload()
+    await row.inspectVisible(.link(entry), in: list)
+    let saved = try #require(row.item)
+    try #require(saved.isPinned && saved.updates == .automatic)
+    gate.armed.withLock { $0 = true }
+    let writing = Task {
+        if unpin {
+            _ = try await p.store.pin(id, enabled: false, permit: writer, expecting: saved)
+        } else {
+            try await p.store.setUpdates(.manualOnly, for: id, permit: writer)
+        }
+    }
+    try await gate.lockWriter(p)
+    await #expect(throws: ReadingError.stale) { try await writing.value }
+    let committed = stop == .committedLinkSetting
+    let current = try await p.store.item(id, permit: p.welcome.session.permit())
+    try #require(current.isPinned == !(committed && unpin))
+    try #require(current.updates == (committed && !unpin ? .manualOnly : .automatic))
+    #expect(list.contains(entry) == !committed)
+    #expect((row.item == nil) == committed)
+    if committed {
+        try await p.waitForList {
+            guard let fresh = list.linkedItems.first else { return false }
+            return fresh.pinRequested == current.pinRequested && fresh.updates == current.updates
+        }
+        #expect(list.pinnedLinks.isEmpty == unpin)
+    }
+    #expect(p.server.requests.count == 1)
+}
+
+/// Install an already received synthetic response without creating a publisher or opening a reader.
+@MainActor private struct DownloadProfile {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let date = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_744_170_000))
+    let store: LibraryStore
+
+    init(_ scope: Protection) {
+        store = LibraryStore(root: root, scope: scope, now: { [date] in date.withLock { $0 } })
+    }
+
+    func pin(_ policy: String, using session: WindowSession) async throws {
+        let grant = try session.permit()
+        let source = try PublisherURL("https://manuals.example.com/current")
+        let now = date.withLock { $0 }
+        let response = Representation(
+            effective: source, headers: ["Cache-Control": policy], requested: now, received: now)
+        let transfer = try await store.startLink(
+            source, response: response, permit: grant, updates: .manualOnly)
+        try await store.append(ReferenceManual.pdf(.original), to: transfer.ticket)
+        let id = try await store.finishLink(transfer).item.id
+        _ = try await store.pin(id, enabled: true, permit: grant)
+    }
+
+    func library(for session: WindowSession) async -> WindowLibrary {
+        let recovery = WindowRecovery(session: session, store: store)
+        let list = WindowLibrary(session: session, store: store, recovery: recovery)
+        await list.loadRecentFiles()
+        return list
+    }
+
+    func wait(until ready: () -> Bool, at location: SourceLocation = #_sourceLocation) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(3))
+        while !ready() {
+            try #require(ContinuousClock.now < end, sourceLocation: location)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+}
+
+@Test(.readerFixture) @MainActor
+func privateLibraryWithholdsRowsAndBrowsingBeforeTheIdleAlarm() async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let owner = ListOwner()
+    let peer = WindowSession(scope: .protected, authenticator: owner)
+    defer { peer.close() }
+    try await peer.unlock()
+    try await profile.pin("public", using: peer)
+    let file = profile.root.appending(component: "Chart.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let files = LocalFiles()
+    try await peer.openFile(file, using: files)
+    try await peer.rememberLocal(in: profile.store, using: files)
+    let other = await profile.library(for: peer)
+
+    let clock = FixtureWindowClock()
+    let session = WindowSession(scope: .protected, authenticator: owner)
+    let reader = ReaderWindow(session: session, store: profile.store)
+    defer { reader.close() }
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let grant = try session.permit()
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let list = reader.library
+    let local = try #require(list.localItems.first)
+    let link = try #require(list.pinnedLinks.first)
+    try #require(reader.browse(.filter(.pinned), from: panel))
+    try #require(reader.browse(.search("manuals"), from: panel))
+    try #require(reader.browse(.sort(.title), from: panel))
+    try #require(reader.browse(.select(link.id), from: panel))
+    let rows = list.results
+
+    // A view can still hold individual row values after the list disappears.
+    func retainedDetailsAreHidden() -> Bool {
+        let checked: Date? = link.lastChecked
+        let schedule: UpdatePreference? = link.updates
+        return checked == nil && schedule == nil && !link.pinRequested
+            && RecentDocument.link(link).lastRead == .distantPast
+            && RecentDocument.file(local).lastRead == .distantPast
+    }
+
+    // Hold a complete listing across expiry and reauthentication.
+    try await list.loadRecentFiles {
+        clock.advance(.seconds(299), deliver: false)
+        try #require(list.count(.all) == 2 && list.count(.pinned) == 1 && list.recents.count == 2)
+        try #require(list.contains(local) && list.contains(link) && list.selected(in: rows) == link.id)
+        try #require(list.query == "manuals" && list.source == .pinned && list.order == .title)
+        try #require(local.lastRead != .distantPast && link.lastRead != .distantPast)
+        try #require(link.lastChecked == profile.date.withLock { $0 })
+        try #require(link.updates == .manualOnly && link.pinRequested)
+
+        // Read every surface before a command or the alarm can clear the window.
+        clock.advance(.seconds(1), deliver: false)
+        let hiddenFiles = list.localItems.isEmpty
+        let hiddenLinks = list.linkedItems.isEmpty
+        let hiddenRecents = list.recents.isEmpty
+        let hiddenResults = list.results.isEmpty
+        let hiddenPins = list.pinnedLinks.isEmpty
+        let hiddenQuery = list.query.isEmpty
+        let hiddenSource = list.source == .all
+        let hiddenOrder = list.order == .lastRead
+        let hiddenSelection = !list.hasSelection
+        let noSelectedRow = list.selected(in: rows) == nil
+        let hiddenCounts = LibrarySource.allCases.allSatisfy { list.count($0) == 0 }
+        let rejectedFile = !list.contains(local)
+        let rejectedLink = !list.contains(link)
+        let hiddenDetails = retainedDetailsAreHidden()
+        let expired = (try? grant.check()) == nil
+        try #require(expired && protection.state == .unlocked)
+        #expect(hiddenFiles)
+        #expect(hiddenLinks)
+        #expect(hiddenRecents)
+        #expect(hiddenResults)
+        #expect(hiddenPins)
+        #expect(hiddenQuery)
+        #expect(hiddenSource)
+        #expect(hiddenOrder)
+        #expect(hiddenSelection)
+        #expect(noSelectedRow)
+        #expect(hiddenCounts)
+        #expect(rejectedFile)
+        #expect(rejectedLink)
+        #expect(hiddenDetails)
+        #expect(other.count(.all) == 2 && other.pinnedLinks.count == 1)
+
+        #expect(!reader.browse(.next, from: panel))
+        let denied = (try? session.perform(.read)) == nil
+        #expect(denied)
+        try #require(protection.state == .locked())
+        await protection.unlock()?.value
+    }
+    try #require(protection.state == .unlocked)
+    #expect(list.isLoading && list.recents.isEmpty && list.count(.all) == nil)
+    #expect(list.query.isEmpty && list.source == .all && list.order == .lastRead && !list.hasSelection)
+    await reader.checkLibrary()
+    reader.showLibrary()
+    #expect(!reader.browse(.search("stale"), from: panel))
+    #expect(list.query.isEmpty && list.results.count == 2 && list.count(.pinned) == 1)
+    #expect(!list.contains(link) && !list.contains(local))
+    #expect(retainedDetailsAreHidden())
+    #expect(list.pinnedLinks.first?.updates == .manualOnly)
+    #expect(list.localItems.first?.lastRead == profile.date.withLock { $0 })
+}
+
+@Test(.readerFixture) @MainActor
+func privateLibraryCannotReviveBrowsingWhenItOutlivesTheReader() async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: .protected, authenticator: ListOwner())
+    defer { session.close() }
+    try await session.unlock()
+    try await profile.pin("public", using: session)
+    let list: WindowLibrary
+    let manage: LibraryManagement
+    weak var owner: ReaderWindow?
+    do {
+        let reader = ReaderWindow(session: session, store: profile.store)
+        owner = reader
+        await reader.checkLibrary()
+        reader.showLibrary()
+        let token = try #require(reader.libraryID)
+        list = reader.library
+        manage = reader.management
+        let row = try #require(list.pinnedLinks.first)
+        try #require(reader.browse(.search("manuals"), from: token))
+        try #require(reader.browse(.select(row.id), from: token))
+        try #require(reader.manageLink(row, from: token) != nil)
+    }
+    try #require(owner == nil && list.hasSelection && manage.entry != nil)
+    session.lock()
+    // A view that reads just the hidden count must observe the next listing.
+    let updated = OSAllocatedUnfairLock(initialState: false)
+    let count = withObservationTracking {
+        list.count(.pinned)
+    } onChange: {
+        updated.withLock { $0 = true }
+    }
+    #expect(count == 0)
+    try await session.unlock()
+    let hiddenQuery = list.query.isEmpty
+    let hiddenRows = list.recents.isEmpty
+    #expect(hiddenQuery)
+    #expect(hiddenRows)
+    #expect(!list.hasSelection)
+    #expect(manage.id == nil && manage.entry == nil)
+    await list.loadRecentFiles()
+    #expect(list.query.isEmpty && !list.hasSelection && list.pinnedLinks.count == 1)
+    #expect(list.count(.pinned) == 1)
+    #expect(updated.withLock { $0 })
+}
+
+// Each getter must be safe as the first read after expiry, even if a read triggers cleanup.
+private enum DownloadRead: CaseIterable, Sendable {
+    case status, visibleStatus, preview
+
+    @MainActor func inspect(_ row: LibraryDownload, _ entry: RememberedLink, in list: WindowLibrary) async {
+        if self == .status {
+            await row.inspect(entry, in: list)
+        } else {
+            await row.inspectVisible(.link(entry), in: list)
+        }
+    }
+
+    @MainActor func cachedValues(_ row: LibraryDownload) -> (LibraryItem?, Bool) {
+        if self == .preview {
+            let hasPreview = row.preview != nil
+            return (row.item, hasPreview)
+        }
+        return (row.item, row.preview != nil)
+    }
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases) @MainActor
+private func linkedListHidesCachedDownloadsBeforeTheIdleAlarm(_ read: DownloadRead) async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let owner = ListOwner()
+    let clock = FixtureWindowClock()
+    let idle = WindowSession(scope: .protected, authenticator: owner)
+    let active = WindowSession(scope: .protected, authenticator: owner)
+    defer {
+        idle.close()
+        active.close()
+    }
+    let first = WindowProtection(session: idle, clock: clock, visible: { true }, cover: {})
+    let second = WindowProtection(session: active, clock: clock, visible: { true }, cover: {})
+    let sleeping = try #require(first)
+    let awake = try #require(second)
+    await sleeping.unlock()?.value
+    await awake.unlock()?.value
+    try await profile.pin("public", using: idle)
+    let list = await profile.library(for: idle)
+    let other = await profile.library(for: active)
+    let entry = try #require(list.pinnedLinks.first)
+    let peer = try #require(other.pinnedLinks.first)
+    let row = LibraryDownload()
+    let control = LibraryDownload()
+    await read.inspect(row, entry, in: list)
+    await control.inspectVisible(.link(peer), in: other)
+    try await profile.wait { clock.count == 2 }
+    clock.advance(.seconds(299), deliver: false)
+    awake.recordActivity()
+    try #require(row.item?.isPinned == true && row.item?.title != nil && row.item?.host != nil)
+    let cover = row.preview
+    try #require((cover?.image != nil) == (read != .status))
+    try #require(control.item?.id == entry.id && control.preview?.image != nil)
+
+    clock.advance(.seconds(1), deliver: false)
+    try #require(sleeping.state == .unlocked && awake.state == .unlocked)
+    let (cached, exposedPreview) = read.cachedValues(row)
+    let exposedStatus = cached != nil
+    let exposedTitle = cached?.title != nil
+    let exposedHost = cached?.host != nil
+    #expect(!exposedPreview)
+    #expect(!exposedStatus)
+    #expect(!exposedTitle)
+    #expect(!exposedHost)
+    #expect(cover?.image == nil && cover?.pageCount == nil)
+    #expect(entry.title == nil && entry.host == nil && !row.failed)
+    #expect(control.item?.isPinned == true && control.item?.title != nil && control.item?.host != nil)
+    #expect(control.preview?.image != nil && control.preview?.pageCount == 4)
+
+    clock.advance(.zero)
+    try await profile.wait { sleeping.state == .locked() && clock.count == 1 }
+    #expect(row.item == nil && row.preview == nil && !row.failed)
+    #expect(awake.state == .unlocked && control.item?.isPinned == true && control.preview?.image != nil)
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases, [Protection.ordinary, .protected]) @MainActor
+private func linkedListWithdrawsExpiredDownloadsBeforeTheRowTimer(_ read: DownloadRead, scope: Protection)
+    async throws
+{
+    try await checkDownloadTimer(read, scope: scope, mustRevalidate: true)
+}
+
+@Test(.readerFixture, arguments: DownloadRead.allCases) @MainActor
+private func linkedListKeepsReusableStaleDownloadsOffline(_ read: DownloadRead) async throws {
+    try await checkDownloadTimer(read, scope: .ordinary, mustRevalidate: false)
+}
+
+@MainActor private func checkDownloadTimer(_ read: DownloadRead, scope: Protection, mustRevalidate: Bool)
+    async throws
+{
+    let profile = DownloadProfile(scope)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: scope, authenticator: ListOwner())
+    defer { session.close() }
+    if scope == .protected { try await session.unlock() }
+    try await profile.pin(mustRevalidate ? "max-age=120, must-revalidate" : "max-age=120", using: session)
+    let list = await profile.library(for: session)
+    let entry = try #require(list.pinnedLinks.first)
+    let timer = FixtureWindowClock()
+    let row = LibraryDownload { seconds in
+        try await timer.sleep(until: timer.now.advanced(by: .seconds(seconds)))
+    }
+    await read.inspect(row, entry, in: list)
+    try await profile.wait { timer.count == 1 }
+    let deadline = profile.date.withLock { $0.addingTimeInterval(120) }
+    profile.date.withLock { $0.addTimeInterval(119) }
+    timer.advance(.seconds(119), deliver: false)
+    let before = try #require(row.item)
+    let cover = row.preview
+    try #require(before.isFresh && before.isPinned && before.pinRequested)
+    try #require(before.reuse == (mustRevalidate ? .offlineUntil(deadline) : .offline))
+    try #require((cover?.image != nil) == (read != .status))
+
+    // A wall clock correction can invalidate freshness before the monotonic timer fires.
+    profile.date.withLock { $0.addTimeInterval(-120) }
+    let (earlier, previousPreview) = read.cachedValues(row)
+    if mustRevalidate {
+        #expect(earlier?.canPin != true && !previousPreview)
+    } else {
+        #expect(earlier?.canPin == true && earlier?.isFresh == false)
+    }
+    profile.date.withLock { $0.addTimeInterval(120) }
+    #expect(row.item?.isFresh == true && row.item?.inspection == before.inspection)
+
+    profile.date.withLock { $0.addTimeInterval(1) }
+    timer.advance(.seconds(1), deliver: false)
+    let (cached, hasPreview) = read.cachedValues(row)
+    if mustRevalidate {
+        // The row may withhold status while it waits for the scheduled reinspection.
+        if let cached {
+            #expect(cached.reuse == .connectionRequired)
+            #expect(cached.pinRequested && !cached.isPinned)
+            #expect(!cached.canPin && !cached.isFresh)
+        }
+        #expect(!hasPreview)
+        #expect(cover?.image == nil && cover?.pageCount == nil)
+    } else {
+        #expect(cached?.reuse == .offline && cached?.isPinned == true && cached?.pinRequested == true)
+        #expect(cached?.isFresh == false && cached?.freshUntil == nil)
+        #expect(hasPreview == (read != .status))
+        #expect((cover?.image != nil) == (read != .status))
+    }
+    #expect(entry.pinRequested && !row.failed)
+
+    timer.advance(.zero)
+    try await profile.wait {
+        guard let current = row.item else { return false }
+        return timer.count == 0 && current.inspection != before.inspection
+    }
+    let refreshed = try #require(row.item)
+    #expect(refreshed.id == entry.id && refreshed.revision == entry.revision && !row.failed)
+    #expect(!refreshed.isFresh && refreshed.pinRequested && refreshed.isPinned == !mustRevalidate)
+    #expect(refreshed.reuse == (mustRevalidate ? .connectionRequired : .offline))
+    #expect(refreshed.canPin == !mustRevalidate)
+    #expect((row.preview != nil) == (!mustRevalidate && read != .status))
+    #expect((row.preview?.image != nil) == (!mustRevalidate && read != .status))
 }
 
 @Test(.readerFixture) @MainActor
@@ -682,6 +1208,86 @@ func linkedListInvalidatesAReusedDownloadRowAndHandlesDiskErrors() async throws 
     status.clearReading()
     #expect(status.item == nil && !status.failed)
     #expect(p.server.requests.count == 1)
+}
+
+private enum ManageStage: CaseIterable, Sendable {
+    case reviewing, confirming, changed, removing
+}
+
+@Test(.readerFixture, arguments: ManageStage.allCases) @MainActor
+private func privateLibraryWithholdsManagementBeforeTheIdleAlarm(_ stage: ManageStage) async throws {
+    let profile = DownloadProfile(.protected)
+    defer { try? FileManager.default.removeItem(at: profile.root) }
+    let session = WindowSession(scope: .protected, authenticator: ListOwner())
+    defer { session.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    try await profile.pin("public", using: session)
+    let reader = ReaderWindow(session: session, store: profile.store)
+    await reader.checkLibrary()
+    reader.showLibrary()
+    let panel = try #require(reader.libraryID)
+    let entry = try #require(reader.library.pinnedLinks.first)
+    let token = try #require(reader.manageLink(entry, from: panel))
+    let manage = reader.management
+    clock.advance(.seconds(299), deliver: false)
+    try #require(manage.id == token && manage.entry?.pinRequested == true)
+    try #require(manage.entry?.lastChecked != nil && manage.entry?.updates == .manualOnly)
+
+    // Keep queued work on the main actor until after the synchronous checks.
+    let review = try #require(manage.review(.download, from: token))
+    var removal: Task<Void, Never>?
+    if stage != .reviewing { await review.value }
+    let question = manage.prompt?.id
+    switch stage {
+    case .reviewing: try #require(manage.isReviewing)
+    case .confirming: try #require(question != nil && manage.prompt?.downloadCount == 1)
+    case .changed:
+        manage.changed(entry.id, removed: nil)
+        try #require(manage.problem == .changed)
+    case .removing:
+        let id = try #require(question)
+        removal = manage.confirm(id)
+        try #require(removal != nil && manage.isRemoving)
+    }
+
+    clock.advance(.seconds(1), deliver: false)
+    let hiddenEntry = manage.entry == nil
+    let hiddenPanel = manage.id == nil
+    let hiddenQuestion = manage.prompt == nil
+    let hiddenProblem = manage.problem == nil
+    let reviewing = manage.isReviewing
+    let removing = manage.isRemoving
+    try #require(!session.canPresentMetadata && protection.state == .unlocked)
+    #expect(hiddenEntry)
+    #expect(hiddenPanel)
+    #expect(hiddenQuestion)
+    #expect(hiddenProblem)
+    #expect(!reviewing)
+    #expect(!removing)
+
+    if stage == .removing {
+        // The queued command still has to run its authorization check.
+        #expect(reader.hasPendingWrites)
+        try #require(await reader.finishWrites())
+        try #require(protection.state == .locked())
+        #expect(!reader.hasPendingWrites)
+    } else {
+        #expect(!manage.back(token))
+        if let question { #expect(!manage.cancel(question)) }
+        protection.lock()
+    }
+    await protection.unlock()?.value
+    await review.value
+    await removal?.value
+    await reader.checkLibrary()
+    #expect(manage.id == nil && manage.entry == nil && manage.prompt == nil && manage.problem == nil)
+    #expect(!manage.isReviewing && !manage.isRemoving)
+    #expect(reader.library.pinnedLinks.first?.hasDownloads == true)
+    #expect(!manage.back(token) && manage.review(.link, from: token) == nil)
+    if let question { #expect(manage.confirm(question) == nil) }
 }
 
 @Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
@@ -1255,7 +1861,7 @@ func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     #expect(reader.openDocument(chosen, from: token) == nil)
     if removeReturnedDocument {
         #expect(list.results.map(\.id) == [ids[1], ids[3], ids[2], ids[0]])
-        try await p.reader.session.forgetLocal(ids[1], in: p.store)
+        try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(ids[1], in: p.store))
         try await p.waitForList { list.results.count == 3 }
         #expect(list.selected(in: list.results) == ids[3])
         #expect(reader.libraryID == fresh && p.server.requests.isEmpty)
@@ -1263,12 +1869,12 @@ func librarySelectionFollowsIdentityAndNearestSurvivingMatchAcrossPresentations(
     }
     #expect(reader.browse(.select(ids[3]), from: fresh))
     #expect(reader.dismissLibrary(fresh))
-    try await p.reader.session.forgetLocal(ids[3], in: p.store)
+    try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(ids[3], in: p.store))
     reader.showLibrary()
     try await p.waitForList { list.results.count == 3 }
     #expect(list.selected(in: list.results) == ids[2])
     for id in [ids[2], ids[1], ids[0]] {
-        try await p.reader.session.forgetLocal(id, in: p.store)
+        try await p.reader.session.confirmRemoval(p.reader.session.reviewLocalRemoval(id, in: p.store))
     }
     try await p.waitForList { list.results.isEmpty }
     #expect(list.hasSelection && list.selected(in: list.results) == nil)

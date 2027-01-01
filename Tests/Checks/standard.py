@@ -1,4 +1,6 @@
 """Exercise the standard runner without starting real builds or reader fixtures."""
+import contextlib
+import io
 import os
 from pathlib import Path
 import runpy
@@ -28,20 +30,63 @@ class StandardChecks(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.runner["expected"](partial)
 
-    def test_discovery_cannot_silently_skip_and_does_not_forward_output(self):
-        with tempfile.TemporaryDirectory() as work:
-            fake = Path(work) / "driver.py"
-            for result, status, passed in [("OK", 0, True), ("OK (skipped=1)", 0, False),
-                                            ("", 0, False), ("OK", 1, False)]:
-                report = f"Ran 1 test in 0.1s\n\n{result}" if result else ""
-                fake.write_text(f"import sys\nprint('PRIVATE-SENTINEL')\nprint({report!r}, file=sys.stderr)\n"
-                                f"sys.exit({status})\n")
-                if passed:
-                    self.runner["discovery"]([sys.executable, fake])
-                else:
+    def test_lock_checks_are_selected_and_must_all_be_present(self):
+        for name in (
+            "privateWindowsCoverTheCorrectWindowsSynchronouslyAndDiscardNativeState",
+            "privateReaderClearsUnrememberedTextSearchAndRecentNamesOnLock",
+            "privateFindErasesTheAppKitControlAndEditorOnDismissalOrLock",
+            "privateFindWithholdsRetainedAccessibilityDetailsBeforeTheIdleAlarm",
+            "privateLibraryClearsTheNativeSearchImmediatelyAndRejectsLateEdits",
+        ):
+            with self.subTest(name=name):
+                case = f"UnboundSceneTests.Group/{name}()"
+                self.assertRegex(case, self.runner["SELECT"])
+                with self.assertRaises(SystemExit):
+                    self.runner["expected"]([item for item in self.inventory if item != case])
+
+    def test_complete_contract_rejects_empty_skipped_and_failed_runs(self):
+        # Exercise the actual runner with an isolated module containing synthetic contracts.
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.object(sys, "argv", ["contract.py", "unused"]):
+            complete = runpy.run_path(str(ROOT / "Tests/Driver/contract.py"))["complete"]
+
+        class Pair(unittest.TestCase):
+            def test_discovery_and_locked_access(self):
+                pass
+
+            def test_restart(self):
+                print("PRIVATE-SENTINEL")
+                print("PRIVATE-SENTINEL", file=sys.stderr)
+
+        class Skipped(Pair):
+            def test_restart(self):
+                self.skipTest("PRIVATE-SENTINEL")
+
+        class Failed(Pair):
+            def test_restart(self):
+                super().test_restart()
+                self.fail("PRIVATE-SENTINEL")
+
+        class NoDiscovery(unittest.TestCase):
+            def test_restart(self):
+                pass
+
+        class DiscoveryOnly(unittest.TestCase):
+            def test_discovery_and_locked_access(self):
+                pass
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            required = {"test_discovery_and_locked_access", "test_restart"}
+            module = SimpleNamespace(DriverContract=Pair, Additional=NoDiscovery)
+            self.assertEqual(complete(module, required), 3)
+            for suite in (unittest.TestCase, NoDiscovery, DiscoveryOnly, Skipped, Failed):
+                with self.subTest(suite=suite):
                     with self.assertRaises(SystemExit) as failure:
-                        self.runner["discovery"]([sys.executable, fake])
+                        complete(SimpleNamespace(DriverContract=suite), required)
                     self.assertNotIn("PRIVATE-SENTINEL", str(failure.exception))
+        self.assertNotIn("PRIVATE-SENTINEL", output.getvalue())
 
     def test_incomplete_or_failed_modules_and_interruption_fail_closed(self):
         check = self.runner["check_results"]
@@ -66,16 +111,17 @@ class StandardSchedule(unittest.TestCase):
         for name in (".xcode-version", "scripts/test", "scripts/verify", "scripts/standard.py"):
             shutil.copy(ROOT / name, root / name)
         self.env = dict(os.environ, PATH=work.name + ":" + os.environ["PATH"])
-        for name in ("scripts/check-markdown.py", "Tests/Checks/pr_ui.py", "Tests/Checks/standard.py",
+        for name in ("scripts/check-markdown.py", "Tests/Checks/standard.py",
                      "Tests/Checks/test_output.py"):
             (root / name).write_text("from pathlib import Path\nPath(Path(__file__).name + '.done').touch()\n")
         (root / "Tests/Driver/contract.py").write_text("""
 import sys
 from pathlib import Path
 assert Path('testing').exists()
+assert sys.argv[1:] == ['.build/debug/unbound-driver', '--complete']
 Path('replay').touch()
 print('PRIVATE-SENTINEL')
-print('Ran 1 test in 0.1s\\n\\nOK', file=sys.stderr)
+print('Driver contracts passed: 2', file=sys.stderr)
 """)
         scenes = runpy.run_path(str(ROOT / "scripts/standard.py"))["SCENES"]
         inventory = "\n".join(f"UnboundSceneTests.Group/{name}()" for name in scenes)
@@ -105,11 +151,11 @@ UnboundRenderingTests.newCase()
 {inventory}
 EOF
 """)
-        self.stub("scripts/test-swift", """
-for marker in listed compiled lint-done check-markdown.py.done pr_ui.py.done standard.py.done test_output.py.done
+        self.stub("scripts/test-swift", f"""
+for marker in listed compiled lint-done check-markdown.py.done standard.py.done test_output.py.done
 do test -f "$marker"; done
 touch testing
-for n in 1 1 4; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
+for n in 1 1 {len(scenes)}; do echo "✔ Test run with $n tests in 0 suites passed after 0.1 seconds."; done
 """)
 
     def stub(self, name, body):
@@ -153,6 +199,13 @@ await_file() {
                 return
             time.sleep(0.02)
         self.fail("Synthetic worker survived the standard runner")
+
+    def test_driver_without_positive_completion_fails_the_suite(self):
+        for report in ("", "Driver contracts passed: 0", "Ran 1 test in 0.1s", "OK (skipped=1)"):
+            with self.subTest(report=report):
+                (self.root / "Tests/Driver/contract.py").write_text(
+                    f"import sys\nprint('PRIVATE-SENTINEL')\nprint({report!r}, file=sys.stderr)\n")
+                self.assertNotEqual(self.run_suite().returncode, 0)
 
     def test_driver_failure_fails_the_suite(self):
         with (self.root / "Tests/Driver/contract.py").open("a") as script:

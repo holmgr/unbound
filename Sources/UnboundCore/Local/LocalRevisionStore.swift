@@ -13,12 +13,13 @@ extension LibraryStore {
         let id = saved.revisions.first(where: { $0.value == digest })?.key ?? UUID()
         return LocalReplacement(
             id: id, context: context, digest: digest, basis: .displayed(opening),
+            lifetime: changes.lifetime(for: saved.id),
             access: LocalAccess(store: self, generation: saved.access))
     }
 
     /// The new bookmark, mapped anchor, default revision and accepting window
     /// form a single commit. Other windows continue to own their snapshots.
-    func acceptFile(_ change: LocalChange, request: OpenPDF, edit: ProgressEdit) throws {
+    func acceptFile(_ change: LocalChange, request: OpenPDF, edit: ProgressEdit) throws -> UUID {
         let offer = change.offer
         let context = offer.context
         guard let access = request.remembered, access.store === self,
@@ -27,8 +28,12 @@ extension LibraryStore {
             edit.permit === context.permit, edit.window == context.window, edit.document == context.document,
             edit.intent == .focusedNavigation, edit.record.revision == offer.id, file.digest == offer.digest
         else { throw ReadingError.stale }
-        let committed = { [checkpoint] in checkpoint(.committedActivation) }
-        try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) { db in
+        let committed = { [self] in
+            changes.replacedLocal(edit.document, in: self, from: edit.permit)
+            checkpoint(.committedActivation)
+        }
+        return try CatalogDatabase.transaction(files, .write, permit: edit.permit, didCommit: committed) {
+            db in
             var latest = try db.local(edit.document)
             guard latest.access == access.generation, latest.pathKey == StoredFile.key(for: source.url),
                 latest.revisions[context.displayed] != nil,
@@ -47,6 +52,8 @@ extension LibraryStore {
             try db.save(latest)
             try db.follow(edit)
             checkpoint(.willCommitActivation)
+            try change.cancellation.check(permit: edit.permit)
+            return latest.access
         }
     }
 }

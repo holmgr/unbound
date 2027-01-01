@@ -30,9 +30,13 @@ struct PrivateReader: View {
     let restoration: Binding<String?>
     @State private var removed = false
 
+    private var canShowReader: Bool {
+        reading.protection.state == .unlocked && reading.reader.display.canPresentContent
+    }
+
     var body: some View {
         ZStack {
-            if reading.protection.state == .unlocked, windows.removal.step(for: reading.protection) == nil {
+            if canShowReader, windows.removal.step(for: reading.protection) == nil {
                 ReaderScene(reader: reading.reader)
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
                         event in
@@ -68,7 +72,7 @@ struct PrivateReader: View {
             }
         }
         .onChange(of: reading.protection.state, initial: true) {
-            guard reading.protection.state == .unlocked, let value = restoration.wrappedValue else { return }
+            guard canShowReader, let value = restoration.wrappedValue else { return }
             if let id = UUID(uuidString: value), id == reading.protection.session.id {
                 reading.reader.restoreWindow(id)
             } else {
@@ -76,9 +80,7 @@ struct PrivateReader: View {
             }
         }
         .task(id: reading.protection.state) {
-            guard reading.protection.state == .unlocked,
-                let grant = try? reading.reader.session.permit()
-            else { return }
+            guard canShowReader, let grant = try? reading.reader.session.permit() else { return }
             await Task.yield()
             guard !Task.isCancelled, (try? reading.reader.session.validate(grant)) != nil else { return }
             windows.afterUnlock?(grant)

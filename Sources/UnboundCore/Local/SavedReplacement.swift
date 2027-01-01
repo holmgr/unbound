@@ -8,7 +8,7 @@ extension StoredFile {
         return record
     }
 
-    /// Check once before mapping and again inside the accepting transaction.
+    /// Check before mapping, before showing choices and inside the accepting transaction.
     /// A more recent reading position requires a new decision too.
     func previousReading(for offer: LocalReplacement) throws -> ReadingRecord {
         guard case .saved(_, let restoring, let expected) = offer.basis,
@@ -32,27 +32,58 @@ extension StoredFile {
     }
 }
 
+extension LibraryStore {
+    /// Capture the listing lifetime in the same store turn as the lookup.
+    /// Forgetting or relinking before the window learns the ID invalidates it.
+    func replacementSource(
+        _ document: UUID?, file: URL?, permit: SessionPermit, expecting generation: UUID? = nil
+    ) throws
+        -> (StoredFile, ListingLifetime)?
+    {
+        let saved: StoredFile
+        if let document {
+            saved = try localFile(document, permit: permit)
+        } else if let file, let known = try localFile(at: file, permit: permit) {
+            saved = known
+        } else {
+            return nil
+        }
+        if let generation, saved.access != generation { throw ReadingError.stale }
+        if let file, StoredFile.key(for: file) != saved.pathKey { return nil }
+        return (saved, changes.lifetime(for: saved.id))
+    }
+}
+
 extension WindowSession {
     /// A different path is a relink, which requires the original digest. Only
     /// the remembered location can suggest an update on its own.
     public func reviewSavedChange(
         _ document: UUID? = nil, choosing file: URL? = nil, in store: LibraryStore,
-        using files: LocalFiles, restoring: Bool = false
+        using files: LocalFiles, restoring: Bool = false, identified: @MainActor (UUID) -> Void = { _ in }
+    ) async throws -> LocalReplacement? {
+        try await reviewSavedChange(
+            document, choosing: file, in: store, using: files, restoring: restoring, expecting: nil
+        ) { identified($0.document) }
+    }
+
+    package func reviewSavedChange(
+        _ document: UUID?, choosing file: URL?, in store: LibraryStore, using files: LocalFiles,
+        restoring: Bool, expecting generation: UUID?, identified: @MainActor (SavedFileMatch) -> Void
     ) async throws -> LocalReplacement? {
         let grant = try permit()
         try grant.require(store.scope)
         let ticket = try beginOpen()
         let window = id
+        let source = try await duringOpen(ticket) {
+            try await store.replacementSource(document, file: file, permit: grant, expecting: generation)
+        }
+        try validate(grant)
+        try requirePending(ticket)
+        try Task.checkCancellation()
+        guard let (saved, lifetime) = source else { return nil }
+        guard lifetime.isCurrent else { throw ReadingError.stale }
+        identified(SavedFileMatch(saved))
         let proposal = try await duringOpen(ticket) { () async throws -> LocalReplacement? in
-            let saved: StoredFile
-            if let document {
-                saved = try await store.localFile(document, permit: grant)
-            } else if let file, let known = try await store.localFile(at: file, permit: grant) {
-                saved = known
-            } else {
-                return nil
-            }
-            if let file, StoredFile.key(for: file) != saved.pathKey { return nil }
             let previous = try saved.savedReading(for: restoring ? window : nil)
             let snapshot = try await saved.readCandidate(file, using: files, permit: grant)
             let digest = snapshot.source.digest
@@ -66,11 +97,13 @@ extension WindowSession {
                 id: saved.revisions.first(where: { $0.value == digest })?.key ?? UUID(),
                 context: context, digest: digest,
                 basis: .saved(ticket: ticket, restoring: restoring, order: previous.order),
+                lifetime: lifetime,
                 access: LocalAccess(store: store, generation: saved.access))
         }
         try validate(grant)
         try requirePending(ticket)
         try Task.checkCancellation()
+        guard lifetime.isCurrent else { throw ReadingError.stale }
         return proposal
     }
 
@@ -81,7 +114,7 @@ extension WindowSession {
     ) async throws -> RevisionResult {
         let grant = offer.context.permit
         try validate(grant)
-        guard offer.context.window == id, case .saved(let ticket, _, _) = offer.basis,
+        guard offer.isCurrent, offer.context.window == id, case .saved(let ticket, _, _) = offer.basis,
             var access = offer.access
         else { throw ReadingError.stale }
         try requirePending(ticket)
@@ -98,16 +131,24 @@ extension WindowSession {
         try requirePending(ticket)
         try validate(grant)
         let mapped = try await duringOpen(ticket) {
-            try await RevisionTarget.resolve(
+            let result = try await RevisionTarget.resolve(
                 previous.passage, in: snapshot.bytes, permit: grant, resolution: resolution, prior: nil
             ) {
                 try grant.check()
                 try Task.checkCancellation()
             }
+            // A question returns without entering the accepting transaction.
+            // The read or mapping may have outlasted the selected file or passage.
+            if case .needsChoice = result {
+                let latest = try await store.localFile(offer.document, permit: grant)
+                _ = try latest.previousReading(for: offer)
+            }
+            return result
         }
         try requirePending(ticket)
         try validate(grant)
         try Task.checkCancellation()
+        guard offer.isCurrent else { throw ReadingError.stale }
         switch mapped {
         case .needsChoice(let choices): return .needsChoice(choices)
         case .position(let position):

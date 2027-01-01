@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct TransferTicket: Sendable {
     let id: UUID
@@ -11,8 +12,11 @@ package enum StorageCheckpoint: Sendable {
     case queuedPreview, willReadPreview, didDrawPreview
     case renamedPrivateLibrary, deletedPrivateKey, deletedPrivateEntry
     case willCommitBookmarks, committedBookmarks
+    case willCommitFileRegistration, willConfirmFileRegistration, committedFileRegistration
+    case committedFileResume
     case willCommitUpgrade
     case willCommitActivation, committedActivation
+    case willCommitLinkSetting, committedLinkSetting
     case willCommitRemoval, committedRemoval
     case authorizedRestriction
     case journaledWithdrawal, recordedOnlinePolicy, removedRevokedBody
@@ -31,18 +35,20 @@ public actor LibraryStore {
     let beforePrivateSync: @Sendable () throws -> Void
     let checkpoint: @Sendable (StorageCheckpoint) -> Void
     let files: ManagedFiles
-    private var checkedStartup = false
+    // The store actor serializes recovery. Synchronize the shared flag explicitly
+    // across executor threads without holding a lock during catalog or file I/O.
+    private let checkedStartup = OSAllocatedUnfairLock(initialState: false)
 
     func needsCleanup() {
-        checkedStartup = false
+        checkedStartup.withLock { $0 = false }
     }
 
     func prepareForReading(permit: SessionPermit) throws {
         try permit.require(scope)
-        guard !checkedStartup else { return }
+        guard !checkedStartup.withLock({ $0 }) else { return }
         do {
             _ = try recover(permit: permit)
-            checkedStartup = true
+            checkedStartup.withLock { $0 = true }
         } catch StorageFailure.conflict {
             // A simultaneous transfer owns the folder. Read the notices now
             // and try orphan collection at the next authorized opportunity.

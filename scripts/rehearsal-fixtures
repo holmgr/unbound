@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+if [[ $# -gt 1 || ( $# -eq 1 && ${1:-} != --performance ) ]]; then
+    echo "usage: scripts/rehearsal-fixtures [--performance]" >&2
+    exit 2
+fi
+
+CDPATH= cd "$(dirname "$0")/../Sources/UnboundFixtures"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+umask 077
+tmp=${TMPDIR:-/tmp}
+directory=$(mktemp -d "${tmp%/}/unbound-rehearsal.XXXXXXXX")
+trap 'rm -rf -- "$directory"' EXIT
+
+# The Swift interpreter can leave its scratch directory behind.
+scratch="$directory/.swift"
+mkdir "$scratch"
+export TMPDIR="$scratch"
+
+# Interpret only the synthetic PDF sources, without building the app or driver.
+sources=(SyntheticPDF.swift ReferenceManual.swift ScaleManual.swift)
+cat "${sources[@]}" - <<'SWIFT' | xcrun swift -swift-version 6 -warnings-as-errors - "$directory" "$@"
+let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+func write(_ bytes: Data, _ name: String) throws {
+    try bytes.write(to: directory.appendingPathComponent(name + ".pdf"), options: .withoutOverwriting)
+}
+
+do {
+    for revision in [ReferenceManual.original, .inserted, .duplicated, .deleted] {
+        try write(ReferenceManual.pdf(revision), revision.rawValue)
+    }
+    if CommandLine.arguments.last == "--performance" {
+        try write(ScaleManual.text(), "text")
+        try write(ScaleManual.illustrated(), "illustrated")
+    }
+} catch {
+    FileHandle.standardError.write(Data("Could not write rehearsal PDFs.\n".utf8))
+    exit(1)
+}
+SWIFT
+rm -rf -- "$scratch"
+printf '%s\n' "$directory"
+trap - EXIT

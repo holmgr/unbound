@@ -26,9 +26,10 @@ extension StoredDocument {
         switch decision {
         case .checking: break
         case .requiresValidation(let ids): try document.suspendReuse(of: ids)
-        case .withdrawn(let ids, let verified):
+        case .withdrawn(let ids, let verified, let displayed):
             guard !ids.isEmpty, Set(ids).count == ids.count else { throw StorageFailure.corrupt }
-            _ = try document.withdraw(ids, verified: verified, generation: attempt, scope: scope)
+            _ = try document.withdraw(
+                ids, verified: verified, generation: attempt, scope: scope, displayed: Set(displayed ?? []))
         }
         return document
     }
@@ -59,7 +60,7 @@ extension CatalogDatabase {
     /// cannot remove offline rights from a different prior representation.
     func saveRevalidation(
         _ record: StoredDocument, matching copies: [StoredRevision], for attempt: RefreshAttempt,
-        checkpoint: (StorageCheckpoint) -> Void
+        changes: LibraryChanges, checkpoint: (StorageCheckpoint) -> Void
     ) throws {
         let limited = try copies.compactMap { copy -> UUID? in
             let policy = try record.revision(copy.id).response.policy
@@ -69,6 +70,7 @@ extension CatalogDatabase {
             guard record.policyReservation == attempt.id, record.refreshID == nil else {
                 throw ReadingError.stale
             }
+            changes.restrictReuse(of: limited, in: record)
             _ = policies.restrict(.requiresValidation(limited), for: attempt.id, checkpoint: checkpoint)
         }
         try save(record)
@@ -121,7 +123,8 @@ extension LibraryStore {
             record.refreshID = nil
             record.validatedBy = attempt.id
             record.lastFailure = nil
-            try db.saveRevalidation(record, matching: copies, for: attempt, checkpoint: checkpoint)
+            try db.saveRevalidation(
+                record, matching: copies, for: attempt, changes: changes, checkpoint: checkpoint)
             return .unchanged
         }
     }

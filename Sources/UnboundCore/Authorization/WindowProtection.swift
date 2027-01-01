@@ -2,13 +2,31 @@ import Foundation
 import Observation
 import os
 
+/// Resolve the clock before taking a policy sample. Reading the resolved
+/// source must not call out to the clock provider again.
+package enum WindowTimeSource: Sendable {
+    case continuous
+    case synchronized(OSAllocatedUnfairLock<ContinuousClock.Instant>)
+
+    func instant(at continuous: ContinuousClock.Instant) -> ContinuousClock.Instant {
+        switch self {
+        case .continuous: continuous
+        case .synchronized(let time): time.withLock { $0 }
+        }
+    }
+}
+
 package protocol WindowClock: Sendable {
-    var now: ContinuousClock.Instant { get }
+    var source: WindowTimeSource { get }
     @MainActor func sleep(until deadline: ContinuousClock.Instant) async throws
 }
 
+extension WindowClock {
+    package var now: ContinuousClock.Instant { source.instant(at: .now) }
+}
+
 private struct SystemWindowClock: WindowClock {
-    var now: ContinuousClock.Instant { ContinuousClock.now }
+    let source = WindowTimeSource.continuous
     func sleep(until deadline: ContinuousClock.Instant) async throws {
         try await ContinuousClock().sleep(until: deadline)
     }
@@ -26,11 +44,24 @@ final class WindowDeadline: Sendable {
     }
 
     var due: ContinuousClock.Instant { end.withLock { $0 } }
-    var expired: Bool { end.withLock { clock.now >= $0 } }
+    /// Keep a live deadline. Activity can extend it during the policy read.
+    struct Check: Sendable {
+        fileprivate let source: WindowTimeSource
+        fileprivate let end: OSAllocatedUnfairLock<ContinuousClock.Instant>
+
+        func expired(at instant: ContinuousClock.Instant) -> Bool {
+            let now = source.instant(at: instant)
+            return end.withLock { now >= $0 }
+        }
+    }
+
+    var check: Check { Check(source: clock.source, end: end) }
+    var expired: Bool { check.expired(at: .now) }
 
     func extendIfActive() -> Bool {
-        end.withLock { until in
-            let now = clock.now
+        let source = clock.source
+        return end.withLock { until in
+            let now = source.instant(at: .now)
             guard now < until else { return false }
             until = now.advanced(by: Self.timeout)
             return true

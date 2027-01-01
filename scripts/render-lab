@@ -240,6 +240,27 @@ def traverse(binary):
                   f"   page down {page/1000:7.2f}   find {find/1000:7.2f}", flush=True)
 
 
+def viewport(binary):
+    trial = subprocess.run([binary, "viewport"], capture_output=True, timeout=180)
+    records = trial.stdout.splitlines()
+    samples = [row for row in records if row.startswith(b"LAB:viewport:")]
+    for code in ("setup", "snapshot", "native", "scroll"):
+        if f"LAB:failure:{code}".encode() in records:
+            raise SystemExit(f"Viewport failed {code} after {len(samples)} sections")
+    require(trial.returncode == 0 and b"LAB:sandboxed" in records and b"LAB:expanded" in records
+            and len(samples) == 40, f"Incomplete viewport trial ({len(samples)} samples)")
+    rows = iter(samples)
+    for scheme in ("light", "dark"):
+        shifts = []
+        for page in range(7, 300, 15):
+            prefix = f"LAB:viewport:{scheme}:{page}:".encode()
+            match = re.fullmatch(prefix + rb"([0-9]{1,9}):([0-9]{1,9})", next(rows))
+            require(match, "Missing or malformed viewport sample")
+            shifts.extend(map(int, match.groups()))
+        print(f"text {scheme:>5} n=20 expansions=40 max line shift {max(shifts)/1000:.3f} pt")
+        require(max(shifts) < 3000, "Visible line moved by at least three points")
+
+
 def atlas(binary, rendering=False):
     identifier = str(uuid.uuid4()).encode() + b"\n"
 
@@ -289,8 +310,9 @@ if __name__ == "__main__":
         sys.exit(0)
     os.chdir(ROOT)
     actions = {"ordinary": ordinary, "protected": protected, "storage": storage, "network": network,
-               "benchmark": benchmark, "traverse": traverse, "read-memory": atlas, "memory": memory}
-    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|read-memory|memory|survey <folder> [--reserved]")
+               "benchmark": benchmark, "traverse": traverse, "viewport": viewport,
+               "read-memory": atlas, "memory": memory}
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|viewport|read-memory|memory|survey <folder> [--reserved]")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
         actions[sys.argv[1]](build(Path(root), serve=sys.argv[1] == "network"))

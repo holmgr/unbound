@@ -4,6 +4,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @testable import UnboundViews
 
@@ -64,7 +65,7 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         let text: Any? = explanation.accessibilityValue?()
         let detail = try #require(text as? String)
         #expect(detail.contains("manually") && detail.contains("place") && !detail.contains("private="))
-        #expect(detail.contains("Keep the link, bookmarks") && detail.contains("connection"))
+        #expect(detail.contains("Keep the link and your place") && detail.contains("connection"))
         let confirmation = try scene.snapshot("link-remove-download")
         try scene.checkInk(
             in: #require(explanation.accessibilityFrame?()), against: confirmation, excludingLeading: 0,
@@ -90,11 +91,86 @@ func ordinarySceneLinkManagementSeparatesRemovalFromForgettingAndKeepsActionsAcc
         try await scene.settle { scene.element("remove.confirm") != nil }
         #expect(scene.element("remove.confirm")?.accessibilityLabel?() == "Forget Link")
         let warning: String? = scene.element("remove.explanation")?.accessibilityValue?()
-        #expect(warning?.contains("bookmarks") == true && warning?.contains("delete") == true)
+        #expect(warning?.contains("saved reading positions") == true)
+        #expect(warning?.contains("bookmarks") == false && warning?.contains("delete") == true)
         try scene.snapshot("link-forget")
         try await scene.chooseManagement("remove.confirm")
         try await scene.settle { scene.element("library.empty") != nil }
         #expect(fixture.server.requests.count == 1)
+    }
+}
+
+@Test(.hostedScene) @MainActor
+func ordinarySceneLibraryAndReaderRecognizeAnotherWindowsLivePublisherCheck() async throws {
+    for dark in [false, true] {
+        let fixture = try await PublisherScene(
+            dark: dark,
+            replies: [
+                .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original)),
+                .init(304, headers: ["Cache-Control": "max-age=300"]),
+            ])
+        defer { fixture.close() }
+        try await fixture.open()
+        fixture.reader.checkFocus { true }
+        try await fixture.reader.display.go(to: 1)
+        #expect(await fixture.reader.finishWrites())
+        let reading = try #require(fixture.reader.display.reading)
+        let verified = fixture.now.formatted(date: .numeric, time: .shortened)
+        fixture.clock.withLock { $0.addTimeInterval(3600) }
+        let permit = try fixture.reader.session.permit()
+        let connecting = OSAllocatedUnfairLock(initialState: false)
+        let gate = AsyncStream<Void>.makeStream()
+        let check = Task {
+            try await fixture.client.check(reading.document, permit: permit) { progress in
+                guard progress == .connecting else { return }
+                connecting.withLock { $0 = true }
+                for await _ in gate.stream { break }
+            }
+        }
+        defer {
+            gate.continuation.finish()
+            check.cancel()
+        }
+        try await fixture.scene.settle { connecting.withLock { $0 } }
+        let scene = OrdinaryScene(dark: dark, width: 480, height: 420, client: fixture.client)
+        defer { scene.close() }
+        try await scene.settle { scene.documentValue("resume.link.0")?.contains("Page 2 of 4") == true }
+        let resume = try #require(scene.documentValue("resume.link.0"))
+        #expect(resume.contains("Offline copy") && resume.contains(verified))
+        #expect(resume.contains("Checking for changes") && !resume.contains("failed"))
+        try scene.snapshot("continue-live-check")
+        scene.reader.showLibrary()
+        try await scene.settle { scene.libraryValue("library.link.0")?.contains("Page 2 of 4") == true }
+        let row = try #require(scene.libraryValue("library.link.0"))
+        #expect(row.contains("Checking for changes") && !row.contains("failed"))
+        #expect(row.contains("Offline copy") && row.contains(verified))
+        try scene.snapshot("library-live-check")
+        try await scene.chooseManagement("library.link.0.manage")
+        try await scene.settle { scene.documentValue("manage.offline")?.contains(verified) == true }
+        #expect(scene.documentValue("manage.checking") == "Checking for changes")
+        #expect(scene.element("manage.lastFailure") == nil)
+        try scene.checkVisibleButtons(["manage.back", "manage.forget", "manage.download"])
+        try scene.snapshot("manage-live-check")
+        try await scene.chooseManagement("manage.back")
+        try await scene.chooseManagement("library.link.0")
+        try await scene.settle {
+            scene.reader.link.item?.isCheckingPublisher == true && scene.element("link.checking") != nil
+        }
+        #expect(scene.reader.display.reading?.anchor == reading.anchor && !scene.reader.canCheckForChanges)
+        #expect(scene.element("link.checking")?.accessibilityRole?() == .staticText)
+        #expect(scene.documentValue("link.checking") == "Checking for changes")
+        #expect(scene.element("link.cancelCheck") == nil && scene.element("link.check") == nil)
+        #expect(scene.element("link.failure") == nil && scene.element("link.tryAgain") == nil)
+        #expect(fixture.server.requests.count == 1)
+        try scene.snapshot("reader-live-check")
+        gate.continuation.finish()
+        #expect(try await check.value == .unchanged)
+        try await scene.settle { scene.element("link.check") != nil }
+        #expect(scene.element("link.checking") == nil && scene.reader.link.failure == nil)
+        #expect(scene.reader.link.item?.publisherVerifiedAt == fixture.now)
+        #expect(
+            scene.reader.display.reading?.revision == reading.revision && fixture.server.requests.count == 2)
+        #expect(await scene.reader.finishWrites())
     }
 }
 

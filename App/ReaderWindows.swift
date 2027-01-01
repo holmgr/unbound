@@ -74,7 +74,7 @@ import UnboundRendering
         let alert = NSAlert()
         alert.messageText = "Couldn’t finish saving"
         alert.informativeText =
-            "Check available storage and try again. Closing without saving may lose your latest position or bookmark changes."
+            "Check available storage and try again. Closing without saving may lose your latest reading position."
         alert.addButton(withTitle: "Try Again")
         alert.addButton(withTitle: "Close Without Saving").hasDestructiveAction = true
         return alert.runModal() == .alertFirstButtonReturn

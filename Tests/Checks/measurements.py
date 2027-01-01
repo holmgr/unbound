@@ -206,6 +206,36 @@ class TraversalChecks(unittest.TestCase):
         self.assertEqual(traversal(rows), {"light": (19, 98, 114), "dark": (19, 98, 114)})
 
 
+class ViewportChecks(unittest.TestCase):
+    def test_requires_both_expansions_and_rejects_even_one_jump(self):
+        lab = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts" / "render-lab"))
+        rows = [f"LAB:viewport:{scheme}:{page}:0:500"
+                for scheme in ("light", "dark") for page in range(7, 300, 15)]
+        with tempfile.TemporaryDirectory() as work:
+            worker = Path(work) / "trial"
+
+            def run(records, status=0):
+                output = "\n".join(["LAB:sandboxed", *records, "LAB:expanded"])
+                worker.write_text(f"#!/bin/sh\ncat <<'END'\n{output}\nEND\nexit {status}\n")
+                worker.chmod(0o700)
+                with redirect_stdout(StringIO()) as summary:
+                    lab["viewport"](worker)
+                return summary.getvalue()
+
+            self.assertIn("0.500", run(rows))
+            for bad in [rows[:-1], rows + rows[:1], rows[1:] + rows[:1],
+                        [rows[0].removesuffix(":500")] + rows[1:]]:
+                with self.assertRaises(SystemExit):
+                    run(bad)
+            with self.assertRaisesRegex(SystemExit, "failed scroll"):
+                run(rows + ["LAB:failure:scroll"])
+            for shift in ["3000:0", "0:3000"]:
+                with self.assertRaisesRegex(SystemExit, "moved"):
+                    run([f"LAB:viewport:light:7:{shift}"] + rows[1:])
+            with self.assertRaises(SystemExit):
+                run(rows, status=1)
+
+
 class DisplayTrialChecks(unittest.TestCase):
     def run_lab(self, *, growing=None, stopped=None):
         self.modes = []

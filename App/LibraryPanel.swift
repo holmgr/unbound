@@ -12,12 +12,14 @@ struct LibraryPanel: View {
     enum Focus: Hashable {
         case done, list, search
         case filter(LibrarySource)
-        case sort, retry, reset, openPDF, openURL
+        case sort, retry, reset, openPDF, openURL, offline
         case action(UUID)
     }
     @FocusState private var focus: Focus?
+    @State private var sortTarget = LibrarySortMenu.Target()
     @AccessibilityFocusState private var heading: Bool
     @State private var countRequest: UUID?
+    @State private var returningFromOffline = false
 
     private var library: WindowLibrary { reader.library }
     private var secondary: Color { contrast == .increased ? .primary : .librarySecondary }
@@ -30,12 +32,27 @@ struct LibraryPanel: View {
     }
 
     var body: some View {
+        content
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification))
+        { _ in reader.invalidateOfflineCheck(from: token) }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) {
+                _ in reader.invalidateOfflineCheck(from: token)
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         if let selection = reader.management.id {
             LibraryLinkPanel(
                 management: reader.management, token: selection, library: library,
                 usage: reader.storage.usage)
         } else if let selection = reader.storage.id {
             LibraryStoragePanel(storage: reader.storage, token: selection)
+        } else if let report = library.offlineCheck.presentationID {
+            LibraryOfflinePanel(reader: reader, token: token, reportID: report) {
+                guard library.offlineCheck.presentationID == report else { return }
+                guard reader.closeOfflineCheck(from: token) else { return }
+                returningFromOffline = true
+            }
         } else {
             listing
         }
@@ -56,6 +73,10 @@ struct LibraryPanel: View {
                         .padding(.horizontal, inset)
                     if unavailable {
                         failure
+                        offlineButton
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(8)
+                            .padding(.horizontal, inset - 8)
                     } else if library.isLoading {
                         ProgressView("Loading saved PDFs…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -69,11 +90,13 @@ struct LibraryPanel: View {
             }
             // AppKit can encode Shift-Tab as NSBackTabCharacter.
             .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { key in
-                guard key.modifiers.isEmpty || key.modifiers == [.shift], let focus, focus != .search else {
+                guard key.modifiers.isEmpty || key.modifiers == [.shift],
+                    let current = sortTarget.isFocused ? .sort : focus, current != .search
+                else {
                     return .ignored
                 }
                 let back = key.modifiers.contains(.shift) || key.key.character == "\u{19}"
-                return moveFocus(from: focus, sidebar: sidebar, back: back) ? .handled : .ignored
+                return moveFocus(from: current, sidebar: sidebar, back: back) ? .handled : .ignored
             }
         }
         .background(.background)
@@ -95,6 +118,11 @@ struct LibraryPanel: View {
             }
         }
         .onAppear {
+            if returningFromOffline {
+                focus = .offline
+                returningFromOffline = false
+                return
+            }
             guard !library.hasSelection || unavailable else { return }
             heading = true
             if !toolbar { focus = .done }
@@ -122,15 +150,27 @@ struct LibraryPanel: View {
                 if let id = library.selected(in: rows) { stops.append(.action(id)) }
             }
         }
+        if !library.isLoading { stops.append(.offline) }
         guard let index = stops.firstIndex(of: current) else { return false }
         let next = index + (back ? -1 : 1)
         guard stops.indices.contains(next) else { return false }
+        // SwiftUI can defer or skip the native pop-up. Deliver the next key to it immediately.
+        if stops[next] == .sort { return sortTarget.focus() }
         focus = stops[next]
         return true
     }
 
     private func focusResults() {
         focus = library.results.isEmpty ? .search : .list
+    }
+
+    private var offlineButton: some View {
+        LibraryRecoveryButton(
+            title: "Check Offline Availability…", focus: $focus, target: .offline
+        ) {
+            reader.startOfflineCheck(from: token)
+        }
+        .accessibilityIdentifier("library.checkOffline")
     }
 
     @ViewBuilder private func results(_ rows: [RecentDocument], compact: Bool, inset: CGFloat) -> some View {
@@ -147,10 +187,16 @@ struct LibraryPanel: View {
                 documents(rows, compact: compact)
                     .padding(.horizontal, inset - 8)
             }
-            if !rows.isEmpty || library.count(.all) != 0 {
+        }
+        HStack(spacing: 12) {
+            if !rows.isEmpty || !incomplete && library.count(.all) != 0 {
                 footer(count: rows.count, compact: compact, incomplete: incomplete)
             }
+            Spacer(minLength: 0)
+            offlineButton
         }
+        .frame(minHeight: compact ? 40 : 46)
+        .padding(.horizontal, inset)
     }
 
     private var storage: some View {
@@ -203,7 +249,9 @@ struct LibraryPanel: View {
                         LibraryFilters(reader: reader, token: token, sidebar: false, focus: $focus)
                         Spacer(minLength: 6)
                     }
-                    LibrarySortMenu(reader: reader, token: token, focus: $focus)
+                    LibrarySortMenu(reader: reader, token: token, target: sortTarget) { back in
+                        moveFocus(from: .sort, sidebar: sidebar, back: back)
+                    }
                     if sidebar {
                         Spacer(minLength: 6)
                         HStack(spacing: 16) {
@@ -273,7 +321,7 @@ struct LibraryPanel: View {
                     // Let the toolbar and table join the window before directing focus.
                     await Task.yield()
                     guard !Task.isCancelled, reader.libraryID == token,
-                        selection.wrappedValue != nil
+                        selection.wrappedValue != nil, focus != .offline
                     else { return }
                     focus = .list
                 }

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "openManual"},
+    {"command": "back", "expect": {"error": "invalidPosition"}},
+    {"command": "findPassage", "expect": {"atPassage": true}},
+    {"command": "visitChapter", "expect": {"atPassage": false}},
+    {"command": "larger"},
+    {"command": "back", "expect": {"atPassage": true, "pointSize": 21}},
+    {"command": "original"},
+    {"command": "forward", "expect": {"atPassage": false, "mode": "original"}},
+    {"command": "back", "expect": {"atPassage": true, "mode": "original"}},
+    {"command": "findAbsent"},
+    {"command": "forward", "expect": {"atPassage": false, "mode": "original"}},
+    {"command": "openManual"},
+    {"command": "back", "expect": {"error": "invalidPosition"}}
+  ]
+}

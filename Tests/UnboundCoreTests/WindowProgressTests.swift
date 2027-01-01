@@ -272,3 +272,58 @@ func windowProgressStopsOnANoStoreDowngradeWithoutBlockingTheNextOpen() async th
     let next = try await session.open(OpenPDF(data: ReferenceManual.pdf(.inserted)))
     #expect(next.document != first.id)
 }
+
+private enum DelayedProgress: CaseIterable { case passive, navigation, savedNavigation, preference }
+
+@Test(.libraryFixture, arguments: DelayedProgress.allCases) @MainActor
+private func windowProgressPreservesTheLastFocusedChoiceWhileCoalescingWindowChanges(
+    _ change: DelayedProgress
+) async throws {
+    let source = try ScratchSpace()
+    defer { try? source.remove() }
+    let file = source.root.appending(component: "Gauge.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let store = LibraryStore(root: source.root.appending(component: "library"), scope: .ordinary)
+    let owner = WindowSession(scope: .ordinary)
+    defer { owner.close() }
+    let files = LocalFiles()
+    let progress = WindowProgress(session: owner)
+    let opened = try await owner.openFile(file, using: files)
+    let document = try await owner.rememberLocal(in: store, using: files)
+    try progress.begin(in: store)
+    let text = try #require(try await owner.find("upward arrow")).position
+    let other = try #require(try await owner.find("in your notebook")).position
+    try await owner.showPage(text.page, at: text)
+    let first = try owner.perform(.read)
+    try #require(text.page == other.page && text != other)
+    let delayed = InputOrder(.focusedNavigation)
+    progress.note(.focusedNavigation)
+    if change == .savedNavigation { try #require(await progress.flush() == .saved) }
+    let earlierStyle = InputOrder(.focusedPreferences)
+    var preferred = first.style
+    preferred.pointSize = 23
+    try owner.perform(.style(preferred))
+    progress.note(.focusedPreferences)
+
+    // Complete this whole burst before the save worker starts. The last
+    // observed position belongs in this window, even when it arrived late.
+    let last = change == .preference ? text : other
+    try owner.perform(.move(revision: opened.revision, to: last))
+    switch change {
+    case .navigation, .savedNavigation: progress.note(.focusedNavigation, order: delayed)
+    case .passive: progress.note(.restoreWindow)
+    case .preference: break
+    }
+    var final = preferred
+    final.pointSize = 27
+    try owner.perform(.style(final))
+    progress.note(.focusedPreferences, order: change == .preference ? earlierStyle : nil)
+    try #require(await progress.flush() == .saved)
+    let cold = LibraryStore(root: store.root, scope: .ordinary)
+    let saved = try await cold.localFile(document, permit: owner.permit())
+    let shared = try #require(saved.history.focused[opened.revision])
+    let restored = try #require(saved.history.windows[owner.id])
+    #expect(shared.passage.position == text && shared.style == preferred)
+    #expect(restored.passage.position == last && restored.style == final)
+    #expect(try await owner.destination(in: cold) == .local(document))
+}

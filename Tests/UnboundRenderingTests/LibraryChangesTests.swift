@@ -49,7 +49,7 @@ func readerLibraryChangesRefreshOtherReadersAndClearForgottenRetriesAndChoices()
     await welcome.reopenLocal(document).value
     #expect(welcome.savedChange == .available && welcome.canRetry)
     let stale = Task { try? await peer.refreshFiles() }
-    try await reader.session.forgetLocal(document, in: store)
+    try await reader.session.confirmRemoval(reader.session.reviewLocalRemoval(document, in: store))
     await stale.value
     #expect(reader.localItems.isEmpty && welcome.localItems.isEmpty && peer.localItems.isEmpty)
     #expect(reader.display.reading == nil && peer.display.reading == nil)
@@ -90,7 +90,7 @@ func readerLibraryKeepsFirstAndRelinkedListingsWhenAPeerForgetsAnotherFile(relin
     reader.showLibrary()
     try await library.loadRecentFiles {
         if !relink { try #require(library.isLoading && library.results.isEmpty) }
-        try await writer.session.forgetLocal(removed, in: store)
+        try await writer.session.confirmRemoval(writer.session.reviewLocalRemoval(removed, in: store))
         if !relink { #expect(library.count(.local) == nil) }
     }
     #expect(!library.isLoading && !library.filesUnavailable)
@@ -133,7 +133,7 @@ func readerLibraryNeverPublishesSavedMetadataAcrossRemovalOrReauthorization() as
     try #require(reader.browse(.select(removed.id), from: token))
 
     try await library.loadRecentFiles {
-        try await writer.session.forgetLocal(removed.id, in: store)
+        try await writer.session.confirmRemoval(writer.session.reviewLocalRemoval(removed.id, in: store))
         #expect(library.results.map(\.id) == [remaining.id])
     }
     #expect(library.results.map(\.id) == [remaining.id] && library.count(.local) == 1)
@@ -190,7 +190,7 @@ func readerLibraryChangesDoNotCrossAnAuthorizationBoundaryOrReviveALockedList() 
     await peer.loadRecentFiles()
     try await listed(saved, by: peer)
     peer.session.lock()
-    try await owner.session.forgetLocal(saved, in: store)
+    try await owner.session.confirmRemoval(owner.session.reviewLocalRemoval(saved, in: store))
     let cleared = owner.localItems.isEmpty && peer.localItems.isEmpty && peer.session.isLocked
     #expect(cleared)
     #expect(ordinary.localItems.count == 1 && ordinary.display.reading != nil)

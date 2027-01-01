@@ -175,6 +175,7 @@ private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
             .init(304, headers: ["Cache-Control": directive]),
         ])
         defer { server.stop() }
+        var arrivals = PublisherRequests(server)
         let client = LinkedLibrary(store: p.store, route: server.route)
         if obstacle == .sharedAndFull {
             try await p.store.setCatalogPressure(true)
@@ -184,6 +185,13 @@ private func aBusyPolicyRecordCannotDiscardARestrictionWhenFinishingACheck(
         } else {
             let result = try? await client.check(pending, automatic: false, progress: { _ in })
             #expect(result == (directive == "no-store" ? .onlineOnly : .unchanged))
+        }
+        arrivals.expectAtLeast(2)
+        // This listener serves only the initial GET and its redirect, in order.
+        switch server.activity.received {
+        case 0: Issue.record("Missing initial policy check GET")
+        case 1: Issue.record("Missing redirected policy check GET")
+        default: break
         }
         #expect(server.requests.count == 2 && server.requests.last?.fields["if-none-match"] == "\"v1\"")
         #expect(try p.reader.perform(.read).revision == p.first.revision)

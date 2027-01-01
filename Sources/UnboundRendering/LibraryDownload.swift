@@ -6,11 +6,26 @@ import UnboundCore
 /// observation when SwiftUI reuses a list cell or the window locks.
 @MainActor @Observable
 public final class LibraryDownload: ReadingSurface {
-    public private(set) var failed = false
-    public var item: LibraryItem? { lifetime?.isCurrent == true ? checkedItem : nil }
-    public var preview: LibraryPreview? { lifetime?.isCurrent == true ? artwork : nil }
-    private var lifetime: ListingLifetime?
-    private var checkedItem: LibraryItem?
+    // A queued or failed inspection has no checked item to enforce its grant.
+    private struct Inspection {
+        let id: UUID
+        let grant: SessionPermit
+        var failed = false
+    }
+
+    private var current: Inspection?
+    private var visibleInspection: Inspection? {
+        guard let current, (try? current.grant.check()) != nil else { return nil }
+        return current
+    }
+    public var inspection: UUID? { visibleInspection?.id }
+    public var failed: Bool { visibleInspection?.failed == true }
+    public var item: LibraryItem? {
+        guard let checkedItem else { return nil }
+        return checkedItem.entry.visibleStatus(checkedItem.value)
+    }
+    public var preview: LibraryPreview? { artwork?.allowed == true ? artwork : nil }
+    private var checkedItem: (entry: RememberedLink, value: LibraryItem)?
     private var artwork: LibraryPreview?
     private let wait: @Sendable (TimeInterval) async throws -> Void
 
@@ -22,26 +37,43 @@ public final class LibraryDownload: ReadingSurface {
         self.wait = wait
     }
 
-    public private(set) var inspection: UUID?
     @ObservationIgnored private var request = UUID()
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    public func inspectVisible(_ document: RecentDocument, in library: WindowLibrary) async {
-        clearReading()
+    private func begin(_ document: RecentDocument, in library: WindowLibrary)
+        -> (SessionPermit, LibraryStore)?
+    {
         guard let grant = try? library.session.permit(), let store = library.store, !Task.isCancelled
-        else { return }
+        else { return nil }
+        // A task retained across unlock must not cancel the replacement row.
+        switch document {
+        case .link(let entry):
+            guard library.contains(entry) else {
+                // An explicit reload can retire this inspection within the same grant.
+                if current?.grant === grant, current?.id == entry.inspection { clearReading() }
+                return nil
+            }
+        case .file(let entry):
+            guard library.contains(entry) else { return nil }
+        }
+        clearReading()
         library.session.bindWindow(self)
+        current = Inspection(id: document.inspection, grant: grant)
+        return (grant, store)
+    }
+
+    public func inspectVisible(_ document: RecentDocument, in library: WindowLibrary) async {
+        guard let (grant, store) = begin(document, in: library) else { return }
         let token = request
-        lifetime = document.lifetime
-        inspection = document.inspection
         let task = library.schedulePreview(for: document) { [weak self, weak library] in
             guard let self, self.request == token, let library,
                 (try? library.session.validate(grant)) != nil
             else { return }
             switch document {
             case .link(let entry):
-                await self.load(entry, in: library, withPreview: true)
+                guard library.contains(entry) else { return }
+                await self.load(entry, in: library, store: store, grant: grant, withPreview: true)
             case .file(let entry):
                 guard library.contains(entry) else { return }
                 let result = try? await library.session.preview(entry, in: store)
@@ -61,18 +93,16 @@ public final class LibraryDownload: ReadingSurface {
     }
 
     public func inspect(_ entry: RememberedLink, in library: WindowLibrary) async {
-        clearReading()
-        await load(entry, in: library, withPreview: false)
+        guard let (grant, store) = begin(.link(entry), in: library) else { return }
+        await load(entry, in: library, store: store, grant: grant, withPreview: false)
     }
 
-    private func load(_ entry: RememberedLink, in library: WindowLibrary, withPreview: Bool) async {
-        guard let grant = try? library.session.permit(), let store = library.store,
-            library.contains(entry), !Task.isCancelled
-        else { return }
-        library.session.bindWindow(self)
+    private func load(
+        _ entry: RememberedLink, in library: WindowLibrary, store: LibraryStore, grant: SessionPermit,
+        withPreview: Bool
+    ) async {
+        guard !Task.isCancelled else { return }
         let token = request
-        lifetime = entry.lifetime
-        inspection = entry.inspection
         do {
             let checked: LibraryItem
             let artwork: LibraryPreview?
@@ -85,7 +115,7 @@ public final class LibraryDownload: ReadingSurface {
             guard request == token, !Task.isCancelled, library.contains(entry),
                 (try? library.session.validate(grant)) != nil
             else { return }
-            checkedItem = checked
+            checkedItem = (entry, checked)
             self.artwork = artwork
             guard let deadline = checked.freshUntil else { return }
             let delay = store.delayUntilRefresh(deadline)
@@ -105,7 +135,7 @@ public final class LibraryDownload: ReadingSurface {
             guard request == token, !Task.isCancelled,
                 (try? library.session.validate(grant)) != nil, library.contains(entry)
             else { return }
-            failed = true
+            current?.failed = true
         }
     }
 
@@ -115,11 +145,9 @@ public final class LibraryDownload: ReadingSurface {
         work = nil
         expiry?.cancel()
         expiry = nil
-        inspection = nil
-        lifetime = nil
+        current = nil
         checkedItem = nil
         artwork = nil
-        failed = false
     }
 
     isolated deinit {

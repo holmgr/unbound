@@ -5,7 +5,7 @@ import os
 @MainActor package final class FixtureWindowClock: WindowClock {
     package init() {}
     private let time = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
-    package nonisolated var now: ContinuousClock.Instant { time.withLock { $0 } }
+    package nonisolated var source: WindowTimeSource { .synchronized(time) }
     private var alarms: [UUID: (ContinuousClock.Instant, AsyncStream<Void>.Continuation)] = [:]
     package var count: Int { alarms.count }
 

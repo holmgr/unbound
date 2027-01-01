@@ -4,6 +4,7 @@ import Testing
 import UnboundCore
 import UnboundFixtures
 import UnboundRendering
+import os
 
 @Test(.hostedScene) @MainActor
 func scrollingIntoNewPagesKeepsTheVisibleLineAndPreparesMoreText() async throws {
@@ -44,8 +45,8 @@ func scrollingIntoNewPagesKeepsTheVisibleLineAndPreparesMoreText() async throws 
     #expect(display.reading?.anchor == passage)
 }
 
-@Test(.hostedScene) @MainActor
-func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader(immediate: Bool) async throws {
     let scene = OrdinaryScene(dark: false)
     defer { scene.close() }
     let display = scene.reader.display
@@ -55,12 +56,99 @@ func manualPDFKitNavigationFollowsTheChosenPageBackIntoReader() async throws {
     let pdf = try #require(scene.child(PDFView.self))
     let diagram = try #require(pdf.document?.page(at: 2))
     pdf.go(to: diagram)
-    try await scene.settle { display.reading?.anchor.page == 2 }
+    if !immediate { try await scene.settle { display.reading?.anchor.page == 2 } }
     #expect(display.reading?.mode == .original)
     try await display.setMode(.reader)
-    try await scene.settle { scene.child(NativeReader.self)?.selectionStart?.page == 2 }
+    try await scene.settle { scene.child(NativeReader.self)?.selectionStart != nil }
+    #expect(scene.child(NativeReader.self)?.selectionStart?.page == 2)
     #expect(display.reading?.anchor.page == 2)
     #expect(scene.reader.problem == nil)
+}
+
+enum ReservedMove: CaseIterable {
+    case readerSelection, originalPage, originalSelection
+}
+
+@Test(.hostedScene, arguments: ReservedMove.allCases) @MainActor
+func nativeMovementDuringForgetCannotLeaveTheWindowAheadOfItsSavedPosition(move: ReservedMove)
+    async throws
+{
+    let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(component: "Tides.pdf")
+    try ReferenceManual.pdf(.original).write(to: file)
+    let gate = DispatchSemaphore(value: 0)
+    let reserved = OSAllocatedUnfairLock(initialState: false)
+    let store = LibraryStore(
+        root: directory.appending(component: "store"), scope: .ordinary, now: { Date() },
+        checkpoint: { step in
+            if step == .willCommitRemoval {
+                reserved.withLock { $0 = true }
+                _ = gate.wait(timeout: .now() + 6)
+            }
+        })
+    let scene = OrdinaryScene(dark: move == .originalPage, store: store)
+    defer { scene.close() }
+    let reader = scene.reader
+    await reader.openFile(file).value
+    await reader.remember()?.value
+    let document = try #require(reader.rememberedDocument)
+    let match = try #require(try await reader.session.find("the two readings"))
+    try await reader.display.visit(match)
+    let original = move != .readerSelection
+    if original { try await reader.display.setMode(.original) }
+    func atMatch() -> Bool {
+        if original {
+            return scene.child(OriginalReader.self)?.pageIndex == match.position.page
+                && scene.child(PDFView.self)?.currentSelection?.string == "the two readings"
+        }
+        return scene.child(NativeReader.self)?.selectionStart == match.position
+    }
+    try await scene.settle { atMatch() }
+    try #require(await reader.finishWrites())
+    let manager = WindowSession(scope: .ordinary)
+    defer { manager.close() }
+    let review = try await manager.reviewLocalRemoval(document, in: store)
+    let removal = Task { try await manager.confirmRemoval(review) }
+    defer {
+        removal.cancel()
+        gate.signal()
+    }
+    try await scene.settle { reserved.withLock { $0 } }
+    func navigate() throws {
+        switch move {
+        case .readerSelection:
+            let text = try #require(scene.child(NSTextView.self))
+            let range = (text.string as NSString).range(of: "upward arrow")
+            try #require(range.location != NSNotFound)
+            text.setSelectedRange(range)
+        case .originalSelection:
+            let pdf = try #require(scene.child(PDFView.self))
+            let page = try #require(pdf.currentPage)
+            let range = (try #require(page.string) as NSString).range(of: "upward arrow")
+            try #require(range.location != NSNotFound)
+            let selection = try #require(page.selection(for: range))
+            pdf.currentSelection = selection
+        case .originalPage:
+            let pdf = try #require(scene.child(PDFView.self))
+            pdf.go(to: try #require(pdf.document?.page(at: 2)))
+        }
+    }
+    try navigate()
+    try #require(!atMatch())
+    try await scene.settle { atMatch() }
+    removal.cancel()
+    gate.signal()
+    await #expect(throws: CancellationError.self) { try await removal.value }
+    #expect(
+        reader.display.reading?.anchor == match.position
+            && reader.display.focus?.selectionLength == match.utf16Count)
+    #expect(atMatch() && reader.problem == nil && !reader.hasPendingWrites)
+    try navigate()
+    try await scene.settle { reader.display.reading?.anchor != match.position }
+    #expect(await reader.finishWrites())
+    #expect(reader.display.reading?.document == document && reader.problem == nil)
 }
 
 @Test(.hostedScene) @MainActor

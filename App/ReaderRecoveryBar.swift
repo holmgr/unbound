@@ -14,6 +14,7 @@ struct ReaderRecoveryBar: View {
     }
 
     var body: some View {
+        let actions = reader.recoveryActions
         HStack(spacing: missingFile == nil ? 12 : 8) {
             Image(systemName: "exclamationmark.triangle")
                 .imageScale(.large)
@@ -25,9 +26,13 @@ struct ReaderRecoveryBar: View {
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .accessibilityLabel("Publisher")
-                        .accessibilityValue(Text(verbatim: host))
-                        .accessibilityIdentifier("open.publisher")
+                        .statusAccessibility("open.publisher", in: reader, publisher: host) {
+                            [decision = actions.decisionID] window in
+                            guard window.recoveryActions.decisionID == decision, window.savedChange == nil,
+                                window.libraryID == nil, window.linkDraft == nil
+                            else { return nil }
+                            return window.reconnectHost
+                        }
                 }
                 if let name = missingFile {
                     ViewThatFits(in: .horizontal) {
@@ -52,37 +57,37 @@ struct ReaderRecoveryBar: View {
             }
             Spacer(minLength: 4)
             if let offer = reader.savedOnline {
-                publisherAction("Open Online") { reader.acceptOnline(offer) }
+                publisherAction("Open Online") { actions.current?.acceptOnline(offer) }
                     .focused(focus, equals: .recovery)
                     .accessibilityHint("Fetch a new copy. This version won’t be saved on this Mac.")
                     .accessibilityIdentifier("open.online")
             } else if let document = reader.relinkTarget {
-                Button("Locate PDF…") { reader.choosePDF(relinking: document) }
+                Button("Locate PDF…") { actions.current?.choosePDF(relinking: document) }
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.relink")
-                Button("Try Again") { reader.retry() }
+                Button("Try Again") { actions.retry() }
                     .accessibilityIdentifier("open.retry")
             } else if reader.canRetry {
                 if problem == .missing || problem == .permission {
-                    Button("Open PDF…", action: reader.choosePDF)
+                    Button("Open PDF…") { actions.current?.choosePDF() }
                         .accessibilityIdentifier("open.choose")
                 }
                 if let storage = reader.openingStorageAction {
-                    Button("Storage…", action: storage)
+                    Button("Storage…") { if actions.current != nil { storage() } }
                         .accessibilityLabel("Download Storage…")
                         .accessibilityIdentifier("open.storage")
                 }
                 let reconnect = reader.reconnectHost != nil && problem == .publisher(.restricted)
-                publisherAction(reconnect ? "Reconnect" : "Try Again") { reader.retry() }
+                publisherAction(reconnect ? "Reconnect" : "Try Again") { actions.retry() }
                     .accessibilityLabel(reconnect ? "Reconnect" : "Try Again")
                     .focused(focus, equals: .recovery)
                     .accessibilityIdentifier("open.retry")
             } else {
-                Button("Open PDF…", action: reader.choosePDF)
+                Button("Open PDF…") { actions.current?.choosePDF() }
                     .focused(focus, equals: .recovery)
             }
             Button {
-                reader.dismissProblem()
+                actions.current?.dismissProblem()
             } label: {
                 Label("Dismiss", systemImage: "xmark")
                     .frame(width: 23, height: 24)
@@ -91,6 +96,15 @@ struct ReaderRecoveryBar: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .accessibilityIdentifier("open.dismiss")
+        }
+        // A retained accessibility button must not inherit a new decision
+        // when a peer change leaves the same explanation on screen.
+        .id(actions.decisionID)
+        // Let SwiftUI release the old focus target before restoring Try Again.
+        .task(id: actions.decisionID) { [wasFocused = focus.wrappedValue == .recovery] in
+            guard wasFocused else { return }
+            await Task.yield()
+            if !Task.isCancelled && reader.canRetry { focus.wrappedValue = .recovery }
         }
         .padding(.horizontal, missingFile == nil ? 18 : 14)
         .padding(.vertical, missingFile == nil ? 14 : 11)

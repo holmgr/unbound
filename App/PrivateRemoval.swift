@@ -7,13 +7,33 @@ import UnboundCore
 final class PrivateRemovalPanel {
     enum Step: Equatable { case confirm, working, failed, incomplete, checking, unavailable }
     private var owner: WindowProtection?
-    private var step: Step?
+    private var step: Step? {
+        didSet { decision = UUID() }
+    }
+    fileprivate private(set) var decision = UUID()
     private var grant: SessionPermit?
     private(set) var completion = UUID()
 
     func step(for window: WindowProtection) -> Step? {
         if owner == nil, case .locked = window.state { return step }
+        if step == .confirm, let grant, (try? grant.check()) == nil { return nil }
         return owner === window ? step : nil
+    }
+
+    func dismissUnlockedQuestion(_ window: WindowProtection) {
+        guard step == .confirm, grant != nil else { return }
+        dismiss(window)
+    }
+
+    // The same window can ask again before SwiftUI replaces the old buttons.
+    func action(
+        for window: WindowProtection, step expected: Step, _ perform: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+        let id = decision
+        return {
+            guard self.decision == id, self.step(for: window) == expected else { return }
+            perform()
+        }
     }
 
     func canAsk(_ window: WindowProtection) -> Bool {
@@ -130,7 +150,7 @@ struct PrivateRemovalView: View {
             case .confirm:
                 title("Remove Private Library?")
                 Text(
-                    "This permanently removes all private downloads, links, bookmarks, reading positions and the encryption key from this Mac. All private windows will lock."
+                    "This permanently removes all private downloads, links, saved data and the encryption key from this Mac. All private windows will lock."
                 )
                 .accessibilityIdentifier("private.remove.scope")
                 Text(
@@ -141,8 +161,11 @@ struct PrivateRemovalView: View {
                 HStack {
                     Spacer()
                     cancel
-                    Button("Remove Private Library", role: .destructive) { panel.confirm(protection) }
-                        .accessibilityIdentifier("private.remove.confirm")
+                    Button(
+                        "Remove Private Library", role: .destructive,
+                        action: panel.action(for: protection, step: step) { panel.confirm(protection) }
+                    )
+                    .accessibilityIdentifier("private.remove.confirm")
                 }
             case .failed, .incomplete, .unavailable:
                 title(step == .unavailable ? "Couldn’t Check Private Library" : "Removal Incomplete")
@@ -159,9 +182,12 @@ struct PrivateRemovalView: View {
                 HStack {
                     Spacer()
                     if step == .failed { cancel }
-                    Button("Try Again") { panel.retry(reading) }
-                        .keyboardShortcut(step == .failed ? nil : .defaultAction)
-                        .accessibilityIdentifier("private.remove.retry")
+                    Button(
+                        "Try Again",
+                        action: panel.action(for: protection, step: step) { panel.retry(reading) }
+                    )
+                    .keyboardShortcut(step == .failed ? nil : .defaultAction)
+                    .accessibilityIdentifier("private.remove.retry")
                 }
             }
         }
@@ -170,6 +196,9 @@ struct PrivateRemovalView: View {
         .onChange(of: step, initial: true) { _, step in
             announcement = true
         }
+        // SwiftUI can coalesce a dismissal and a new question into one
+        // update. Retire the old accessibility buttons in either layout.
+        .id(panel.decision)
     }
 
     private func title(_ text: LocalizedStringKey) -> some View {
@@ -181,7 +210,7 @@ struct PrivateRemovalView: View {
     }
 
     private var cancel: some View {
-        CancelRemoval { panel.dismiss(protection) }
+        CancelRemoval(dismiss: panel.action(for: protection, step: step) { panel.dismiss(protection) })
             .accessibilityIdentifier("private.remove.cancel")
     }
 }

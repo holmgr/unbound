@@ -166,6 +166,30 @@ final class LocalReadingTests: XCTestCase {
 }
 
 extension LocalReadingTests {
+    func testFindGapOpensOriginalOnlyAfterActivation() throws {
+        let app = try launch("dark", data: FindManual.pdf(withText: true), openGuide: true)
+        guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
+            return XCTFail("Missing Reader")
+        }
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["find.query"]
+        guard field.waitForExistence(timeout: 5) else { return XCTFail("Missing search field") }
+        app.typeText("A second impression")
+        app.typeKey(.return, modifierFlags: [])
+        let status = app.staticTexts["find.status"]
+        guard status.waitForExistence(timeout: 5) else { return XCTFail("Missing Find status") }
+        XCTAssertEqual(status.label, "Find status")
+        XCTAssertEqual(status.value as? String, "No matches · 1 page not fully searchable")
+        let page = app.staticTexts["page.current"]
+        XCTAssertEqual(page.value as? String, "1 of 2")
+        let inspect = app.buttons["find.inspect-original"]
+        XCTAssertEqual(inspect.label, "View page 2 in Original")
+        inspect.click()
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 4))
+        XCTAssertEqual(page.value as? String, "2 of 2")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    }
+
     func testKeyboardFindAndWrap() throws {
         let app = try launch("dark", openGuide: true)
         guard app.textViews["reader.passage"].waitForExistence(timeout: 8) else {
@@ -296,5 +320,76 @@ extension LocalReadingTests {
         expectPage(3)
         app.typeKey(.upArrow, modifierFlags: turn)
         expectPage(2)
+    }
+}
+
+extension LocalReadingTests {
+    func testOriginalZoomShortcutsFollowTheFocusedMode() throws {
+        let app = try launch("dark", openGuide: true)
+        let text = app.textViews["reader.passage"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        app.typeKey(.downArrow, modifierFlags: [.command, .option])
+        let page = app.staticTexts.matching(
+            NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "2 of 4")
+        ).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["original.pages"].waitForExistence(timeout: 5))
+        let view = app.menuBars.menuBarItems["View"]
+        func check(_ title: String, enabled: Bool, line: UInt = #line) {
+            view.click()
+            let item = view.menuItems[title]
+            XCTAssertTrue(item.exists, line: line)
+            if item.exists { XCTAssertEqual(item.isEnabled, enabled, line: line) }
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(page.exists, line: line)
+        }
+        check("Zoom to Fit", enabled: false)
+        app.typeKey("=", modifierFlags: .command)
+        check("Zoom to Fit", enabled: true)
+        app.typeKey("0", modifierFlags: .command)
+        check("Actual Size", enabled: false)
+        app.typeKey("-", modifierFlags: .command)
+        check("Actual Size", enabled: true)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        check("Larger Text", enabled: true)
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5))
+        check("Zoom to Fit", enabled: true)
+        app.typeKey("9", modifierFlags: .command)
+        check("Zoom to Fit", enabled: false)
+    }
+}
+
+extension LocalReadingTests {
+    func testKeyboardBackAndForwardAfterFind() throws {
+        let app = try launch("light", openGuide: true)
+        let text = app.textViews["reader.passage"]
+        XCTAssertTrue(text.waitForExistence(timeout: 8))
+        func expectPage(_ index: Int, line: UInt = #line) {
+            let item = app.staticTexts.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "page.current", "\(index) of 4"))
+            XCTAssertTrue(item.firstMatch.waitForExistence(timeout: 5), "Expected \(index)", line: line)
+        }
+        let menu = app.menuBars.menuBarItems["Go"]
+        menu.click()
+        XCTAssertFalse(menu.menuItems["Back"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Forward"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["find.query"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeText("station log")
+        app.typeKey(.return, modifierFlags: [])
+        expectPage(4)
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        expectPage(1)
+        app.typeKey("]", modifierFlags: .command)
+        expectPage(4)
+        // Command-Up only scrolls the passage if the reader regained keyboard focus.
+        app.typeKey(.upArrow, modifierFlags: .command)
+        expectPage(1)
     }
 }
