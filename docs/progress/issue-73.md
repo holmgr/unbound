@@ -174,3 +174,56 @@ The probe now records value and error presence before checking withdrawal. The r
 - **Negative checks.** In a disposable copy, adding `deny` to the seven positive requests above without changing their expectations failed exactly those seven. The other 65 passed. Separately, substituting neither value nor error at link entry and both at link inspection failed exactly those two. The other 70 passed. Both runs exited 1 without disclosing the marker.
 - **Scope unchanged.** The earlier intermittent `in-place` and `fallback-publication` failures remain unexplained. No real host, extension or Private path is cleared. Signed trials and actual revocation remain pending. The integration owner handles the repository suite separately.
 - **Local checks.** `xcrun swift-format lint --strict Research/Sharing/Probe.swift`, `python3 scripts/check-markdown.py` (369 local links), `python3 Tests/Checks/markdown.py` (four checks), `git diff --cached --check` and `git diff --check c3805e0` passed. Prior evidence is unchanged.
+
+## 1 January 2027 · P2 recheck after integrating main
+
+**Defer every host.** The [signed trial procedure](#trial-procedure-and-decision-record) and gesture lists above remain the protocol. No disposable signed host and extension pair, dedicated login or authorized physical devices were supplied for this run. The available Mac ran only synthetic processes. No personal session trial, signing change, system share registration or network request. No production changes. Keep [#73](https://github.com/holmgr/unbound/issues/73) open and coordinate signed trials with [#22](https://github.com/holmgr/unbound/issues/22) after M4 priority work.
+
+### Support decision by host
+
+Each **pending** cell covers both app states (terminated and running) on the oldest supported and current OS. The Mac floor is 14. Mobile floors remain undecided. A dash means that host is outside the platform trial list. None of the proposed routes below are enabled by this research.
+
+| Host and gesture | Mac | iPhone | iPad | What would qualify |
+| --- | --- | --- | --- | --- |
+| Signed fixture picker | Pending | Pending | Pending | Establish controls for copied and in-place files, data, links, cancellation and loss |
+| Safari link or page address | Pending | Pending | Pending | URL review only after validation, never count a link as a saved PDF |
+| Safari inline viewer | Pending | Pending | Pending | Exact source PDF or separate URL review |
+| Safari rendered page or print sheet | Pending | Pending | Pending | Identify generated output explicitly, otherwise export and select |
+| Safari attachment | Pending | Pending | Pending | Match the downloaded bytes or select the download in-app |
+| Finder single and provider files | Pending | — | — | Read and match a coordinated file or temporary copy, otherwise select in-app |
+| Finder multiple or mixed | Pending | — | — | Omit the action or ask for one file before any load |
+| Files local and provider files | — | Pending | Pending | Verify local and on-demand delivery independently of previews |
+| Files multiple or mixed | — | Pending | Pending | Omit the action or request one file before any load |
+| Provider app | — | Pending | Pending | Verify Send a Copy separately from link sharing |
+| Mail attachment | Pending | Pending | Pending | Match attachment bytes and distinguish preview output |
+| Messages attachment | Pending | Pending | Pending | Match attachment bytes and exclude conversation links |
+
+For every pending cell, action visibility, advertised types, byte identity, size, extension peak memory, cancellation, provider loss, retry and completion with the app closed are **unmeasured**. No mobile SDK or same-process measurement substitutes for these observations. Use in-app selection for an actual local PDF. Keep Private in the unlocked reader.
+
+### Coordinated replay
+
+Integrated `5a2e4ae` into `18060ff` at `8d03a24`. On the same arm64 Mac, macOS 27.3 (26C62), Xcode 27.3 (27C47), SDK 27.3, the baseline passed 800 fresh processes. A disposable Python wrapper repeated the existing four coordinated cases 200 times through the original runner with a single build. At `6b021fc`, replay from the repository root with the same Xcode selection as above.
+
+```sh
+python3 Research/Sharing/test_runner.py
+python3 Research/Sharing/run.py
+python3 Research/Sharing/run.py --coordinated 200
+xcrun swift-format lint --strict Research/Sharing/Probe.swift
+```
+
+All 72 default cases passed (39 success callbacks, 17 error callbacks, 16 no loads). All 800 focused processes passed. Each focused offer advertised one PDF on a single attachment in one item and invoked one loader. Peak RSS includes the provider and receiver together as in the original measurements.
+
+| Focused case | Passed | Observation | Peak RSS KiB |
+| --- | ---: | --- | ---: |
+| in-place | 200 | In-place flag true, same file, identical 8,192 bytes | 6,832–6,960 |
+| fallback | 200 | In-place flag false, different file, identical 8,192 bytes | 7,104–7,248 |
+| in-place-publication | 200 | Successful callback, result suppressed | 6,864–6,976 |
+| fallback-publication | 200 | Successful callback, result suppressed | 7,104–7,232 |
+
+**Both historical failures remain unexplained.** Neither recurred. The old process status cannot distinguish a timeout, signal or source failure. Keep the four-second waits, ten-second child deadline and all expectations unchanged. The focused run is serial and does not retry failures. Each failed child remains a batch failure even when subsequent children succeed. A suppressed result carries no evidence of the opened flag, file identity or byte comparison.
+
+The two runner tests first failed because the focused selector was missing. Both now pass, including simulated deadlines, signals, error statuses, redaction on both streams and a final successful child. Round counts 0 and 1001 exited 2 before building. Swift format passed. Independent read-only review found no blocker and recommended the extra redaction and final-success checks included here.
+
+**Injected failures.** In a disposable copy only, omit the completion signal in the ordinary in-place callback and truncate the synthetic source just before the fallback publication case checks source integrity. Running `python3 Research/Sharing/run.py --coordinated 1` there exited 1 with exactly `FAIL in-place callback-timeout` and `FAIL fallback-publication source-integrity`. Both other cases passed. These controls demonstrate distinct diagnostics, with no inference about which condition caused the historical failures.
+
+**Repository checks.** At `6b021fc` with draft evidence, `taskpolicy -b nice -n 15 scripts/test` passed the Debug build, 1,006 Swift tests (9 + 349 + 648) and 26 driver contracts. Removed the background scheduling policy during compilation to reduce contention for shared verification time. No test selections or deadlines changed. `python3 scripts/check-markdown.py` checked 634 links and `python3 Tests/Checks/markdown.py` passed four tests. Independent re-review found no remaining blocker for the isolated research changes. Native UI and packaging checks are outside this research-only diff. PR verification remains separate.
