@@ -169,7 +169,9 @@ struct Probe {
         if test == "compare" || test == "compareDenied" {
             let path = "selected/Copy.pdf"
             // The previous operation might have disclosed a copy. Refusal cannot retract it.
-            let request = Request(revision: 0, destination: path)
+            guard let line = readLine(), let revision = Int(line), (0...1).contains(revision)
+            else { throw Stop.unconfirmed }
+            let request = Request(revision: revision, destination: path)
             var authority = Authority(request: request, isPrivate: true, published: true)
             try authority.check("review")
             try authority.check("recover")

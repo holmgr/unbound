@@ -250,7 +250,7 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
             # A matching file today does not prove which actor created it.
             for mode in ("compareDenied", "compare"):
                 with worker(tool, mode, root, target) as reader:
-                    authorize_reader(reader, displayed)
+                    authorize_reader(reader, displayed, int(case == "privateCurrent"))
                     same = mode == "compare" and copies.get(target) == displayed
                     if same:
                         require(receive(reader) == b"compared", "fresh read barrier")
@@ -260,11 +260,12 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
             require(inspect(root, markers, copies) == sealed, "comparison changed fixture")
 
 
-def authorize_reader(reader, expected):
+def authorize_reader(reader, expected, revision=0):
+    reader.stdin.write(f"{revision}\n".encode())
     require(receive(reader) == b"review", "missing recovery review")
     reader.stdin.write(b"approve\n")
     require(receive(reader) == b"recover", "missing recovery authorization")
-    reader.stdin.write(b"go\n" + expected_edition(0, expected))
+    reader.stdin.write(b"go\n" + expected_edition(revision, expected))
     require(receive(reader) == b"openCopy", "missing recovery recheck")
     reader.stdin.write(b"go\n")
 
@@ -282,6 +283,7 @@ def recovery_controls(tool):
                              ("openCopy", "wrongDigest"), ("openCopy", "lock"),
                              ("compared", "lock"), ("compared", "cancel")]:
             with worker(tool, "compare", root, target) as reader:
+                reader.stdin.write(b"0\n")
                 for event in ("review", "recover", "openCopy", "compared"):
                     require(receive(reader) == event.encode(), "recovery " + event)
                     response = b"approve\n" if event == "review" else b"go\n"
@@ -401,9 +403,10 @@ def run():
         private_trial(tool, "firstWritten", "lock", case="privateObserved")
         private_trial(tool, "cloned", case="privateSwapped", outcome=b"matches")
         print("LIMIT prior stage reader saw plaintext and a pre-open identical replacement matched")
+        private_trial(tool, "published", "kill", case="privateCurrent")
         fresh_race(tool)
         recovery_controls(tool)
-        print("PASS 15 fresh comparisons including an identical replacement after reading")
+        print("PASS 17 fresh comparisons including an identical replacement after reading")
 
 
 if __name__ == "__main__":
