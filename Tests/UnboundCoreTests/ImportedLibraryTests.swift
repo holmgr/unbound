@@ -131,3 +131,38 @@ extension ImportedLibraryTests {
         #expect(try Data(contentsOf: wal) == committed)
     }
 }
+
+extension ImportedLibraryTests {
+    @Test(.libraryFixture, arguments: [0, 1, 2, 3])
+    func recoverOnlyEmptySetupSteps(_ step: Int) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let stage = space.root.appending(component: "UnboundLibrary.setup.noindex")
+        let instance = UUID()
+        let marker = stage.appending(component: "instance." + instance.uuidString)
+        let ordinary = stage.appending(component: "Ordinary.noindex")
+        let manager = FileManager.default
+        try manager.createDirectory(at: stage, withIntermediateDirectories: false)
+        if step >= 1 { try manager.createDirectory(at: marker, withIntermediateDirectories: false) }
+        if step >= 2 { try manager.createDirectory(at: ordinary, withIntermediateDirectories: false) }
+        if step == 3 { try Data().write(to: ordinary.appending(component: "catalog.sqlite")) }
+        let library = ImportedLibrary(support: space.root)
+        let id = try library.create()
+        if step > 0 { #expect(id == instance) }
+        #expect(try library.open() == id)
+    }
+
+    @Test(.libraryFixture)
+    func leaveUnrecognizedSetupUntouched() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let stage = space.root.appending(component: "UnboundLibrary.setup.noindex")
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+        let unknown = stage.appending(component: "instance.partial")
+        let bytes = Data("incomplete".utf8)
+        try bytes.write(to: unknown)
+        #expect(throws: StorageFailure.corrupt) { try ImportedLibrary(support: space.root).create() }
+        #expect(try Data(contentsOf: unknown) == bytes)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: stage.path) == ["instance.partial"])
+    }
+}
