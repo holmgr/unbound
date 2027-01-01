@@ -1,6 +1,6 @@
 # Unbound · implementation tracker
 
-**1 January 2027 · Library-first work approved · Mac release on HOLD.** The owner adopted the [Mac plan](docs/library-first-plan.md) and a one-time clean start. [#62](https://github.com/holmgr/unbound/issues/62) starts #72, #74 and #75 now. [#63](https://github.com/holmgr/unbound/issues/63) requires #135, the six revised journeys, signed and human evidence, all release checks and independent review. Earlier [candidate evidence](docs/progress/issue-63.md) predates the new scope. No distribution is authorized.
+**1 January 2027 · Library-first work approved · Mac release on HOLD.** The owner adopted the [Mac plan](docs/library-first-plan.md) and a one-time clean start. [#62](https://github.com/holmgr/unbound/issues/62) tracks #72 and #79. #75 and #78 are complete. PDF export research #74 and implementation #90 are deferred. Storage adoption still requires independent approval in #79. [#63](https://github.com/holmgr/unbound/issues/63) requires #135, the six revised journeys, signed and human evidence, all release checks and independent review. Earlier [candidate evidence](docs/progress/issue-63.md) predates the new scope. No distribution is authorized.
 
 **Mac interaction design frozen.** The owner approved the [single list and continuous Reader](docs/library-first-plan.md#frozen-mac-design). #72 still needs human validation before #81. #105 now gates #135 for local moves. Storage and release gates remain open.
 
@@ -36,7 +36,7 @@ Live VoiceOver trials are deferred to [#56](https://github.com/holmgr/unbound/is
 - [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard and editor-switch exercise.
 - [x] Independent [persistence and authorization reviews](docs/m2-review.md) received. Both interfaces remain provisional.
 - [ ] M3 URL download and import, offline restart, manual checks, deferred acceptance and recovery.
-- [ ] M4 Library and Reader, Private in place, verified export, batch intake, automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.
+- [ ] M4 Library and Reader, Private in place, byte-for-byte PDF retention, batch intake, automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.
 
 ## Later scope
 

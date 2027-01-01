@@ -13,13 +13,13 @@
 
 Use Swift 6 strict concurrency, SwiftUI, Observation where supported and targeted AppKit integration. Keep UI state on the main actor. Isolate refresh coordination and storage, bound parallel work and confine PDFKit objects to their processing context. Pass immutable Sendable values. Cancel work cooperatively between pages and transfers.
 
-Keep source acquisition, revision storage, extraction, rendering, reading state and exact PDF export independently testable. Inject a clock, transport and file store. Use the same window-bound revision for Reader, Original, search and export. Never persist scroll percentage as the sole reading position.
+Keep source acquisition, revision storage, extraction, rendering and reading state independently testable. Inject a clock, transport and file store. Use the same window-bound revision for Reader, Original and search. Never persist scroll percentage as the sole reading position.
 
 Start with one Swift package and separate app and development executable targets. SwiftUI and the driver submit typed commands to the same application layer. Check session authority before reading state or dispatching work. Return typed errors and explicit observable outcomes. A renderer receives only authorized blocks or original bytes for its window. Never make a global current document the source of truth.
 
 ## Library-first storage
 
-Use SQLite for transactional metadata and immutable managed files for imported PDFs. Keep one stable document identity within an authorized collection. The file picker and a user-requested download both supply verified bytes to the same ordinary Library import command. Use separate authenticated commands for local moves in both directions under [decision 002](docs/decisions/002-private-storage.md). Store one optional source separately from the copy. Track the default revision, one pending offer and each window’s displayed revision. Reader, Original and export follow the displayed revision. Never use a path, URL or digest as identity or infer ownership from a match.
+Use SQLite for transactional metadata and immutable managed files for imported PDFs. Keep one stable document identity within an authorized collection. The file picker and a user-requested download both supply verified bytes to the same ordinary Library import command. Use separate authenticated commands for local moves in both directions under [decision 002](docs/decisions/002-private-storage.md). Store one optional source separately from the copy. Track the default revision, one pending offer and each window’s displayed revision. Reader and Original follow the displayed revision. Preserve its exact bytes. Neither collection exposes an export operation. Never use a path, URL or digest as identity or infer ownership from a match.
 
 The [adopted order](docs/library-first-plan.md#mac-release-dependencies) requires characterization and independent review before adopting the new store. Protect imported copies, previous editions, in-use files, pending updates and Recently Deleted from cache eviction. Separate rebuildable indexes by collection, revision and extraction version. Require consistent restore including committed WAL data, exclusive writer authority, isolation from old builds and recovery after interruption. Never assume a body absent from the legacy catalog is disposable.
 
@@ -39,4 +39,4 @@ Preserve query, sorting, selected row, scroll and focus in the authorized window
 
 ## Review follow-through
 
-Require independent review #79 before adopting storage or authorization and a separate review before the release decision. Verify real relaunch, controlled HTTPS, private handling, exact export and accessibility under [TESTING.md](TESTING.md).
+Require independent review #79 before adopting storage or authorization and a separate review before the release decision. Verify real relaunch, controlled HTTPS, private handling, revision fidelity and accessibility under [TESTING.md](TESTING.md).

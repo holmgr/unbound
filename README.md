@@ -4,6 +4,8 @@ Unbound is a native Mac PDF reader. Open a file or a public HTTPS link, adjust t
 
 **In development.** The [frozen Mac design](docs/library-first-plan.md#frozen-mac-design) brings a single list and continuous reading into one window. PDFs will enter ordinary Library first. Make Private will move an item into the locked collection afterwards. Every import will keep a local copy, including downloads from a URL. See [the roadmap](https://github.com/holmgr/unbound/issues/62) for the transition.
 
+**Keep your originals.** The library-first version will let you read imported PDFs offline, but you won’t be able to export them from Library or Private. Keep a separate copy of any PDF you need, including downloads. A source URL can change or disappear.
+
 **Before switching builds** — The library-first version will start with an empty library. Keep your original PDFs and source addresses. You’ll need to import them again. Saved positions and document settings won’t transfer. The new reader will leave the previous library and its keys untouched.
 
 ## Current development build
