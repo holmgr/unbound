@@ -88,14 +88,18 @@ package struct ImportedLibrary: Sendable {
 
     /// Restore only from a validated backup to its vacant original location.
     /// No in-place overwrite, adoption of an unrelated profile or key mutation.
-    func restore(into destination: ImportedLibrary, using keys: ImportedKeychain) throws {
-        try copy(into: destination, using: keys, restoring: true)
+    func restore(
+        into destination: ImportedLibrary, using keys: ImportedKeychain, beforePublish: () throws -> Void = {}
+    ) throws {
+        try copy(into: destination, using: keys, restoring: true, checkpoint: beforePublish)
     }
 
     /// Keep both leases until the verified copy is published. A surviving
     /// control item without its directory also blocks an ordinary-only copy.
-    private func copy(into destination: ImportedLibrary, using keys: ImportedKeychain, restoring: Bool) throws
-    {
+    private func copy(
+        into destination: ImportedLibrary, using keys: ImportedKeychain, restoring: Bool,
+        checkpoint: () throws -> Void = {}
+    ) throws {
         let source = support.appending(component: live)
         try directory(source, exclusive: true) { root in
             let id = try identity(in: source)
@@ -108,10 +112,20 @@ package struct ImportedLibrary: Sendable {
                 func install(_ protected: (OpaquePointer, UUID, SessionPermit)? = nil) throws {
                     try destination.installSnapshot(
                         from: source, ordinary: db, instance: id, protected: protected, restoring: restoring
-                    ) {
+                    ) { stage, generation in
+                        try checkpoint()
                         try verify(root, at: source)
                         guard try keys.control() == state, try privateFolder(owner: id) == folder
                         else { throw StorageFailure.conflict }
+                        if let state {
+                            let current = SessionPermit(key: try keys.readKey(state))
+                            defer { current.revoke() }
+                            try destination.requireReceipt(
+                                stage.appending(path: "Protected.noindex/setup." + state.id.uuidString))
+                            try destination.catalog(
+                                in: stage, instance: state.id, protection: (current, id),
+                                expectedCapture: generation, verifyContents: false)
+                        }
                     }
                 }
                 guard let state else {
@@ -141,7 +155,7 @@ package struct ImportedLibrary: Sendable {
     private func installSnapshot(
         from source: URL, ordinary: OpaquePointer, instance: UUID,
         protected: (db: OpaquePointer, setup: UUID, permit: SessionPermit)?, restoring: Bool,
-        beforePublish: () throws -> Void
+        beforePublish: (URL, Capture) throws -> Void
     ) throws {
         try directory(support, exclusive: true) { parent in
             let home = try capture(ordinary).home
@@ -153,11 +167,9 @@ package struct ImportedLibrary: Sendable {
                 guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
                 else { throw StorageFailure.conflict }
             }
-            guard mkdirat(parent, snapshotStage, 0o700) == 0 else { throw Self.ioFailure() }
-            let stage = support.appending(component: snapshotStage)
-            let kind: Capture.Kind = protected == nil ? .ordinary : .paired
-            let generation = Capture(kind: restoring ? .live : kind, id: UUID(), home: home)
-            try directory(stage, exclusive: true) { root in
+            try withSnapshotStage(parent: parent, instance: instance) { stage, root in
+                let kind: Capture.Kind = protected == nil ? .ordinary : .paired
+                let generation = Capture(kind: restoring ? .live : kind, id: UUID(), home: home)
                 guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
                     mkdirat(root, "Ordinary.noindex", 0o700) == 0
                 else { throw Self.ioFailure() }
@@ -173,14 +185,48 @@ package struct ImportedLibrary: Sendable {
                         protection: (protected.permit, instance), expectedCapture: generation,
                         snapshot: (protected.db, source))
                 }
-                try beforePublish()
+                try beforePublish(stage, generation)
+            }
+        }
+    }
+
+    /// Never reuse an interrupted copy. Keep its files for inspection and let
+    /// only the same library retry under the destination's exclusive lease.
+    private func withSnapshotStage(
+        parent: Int32, instance: UUID, write: (URL, Int32) throws -> Void
+    ) throws {
+        guard mkdirat(parent, snapshotStage, 0o700) == 0 || errno == EEXIST
+        else { throw Self.ioFailure() }
+        let container = support.appending(component: snapshotStage)
+        try directory(container, exclusive: true) { attempts in
+            let prefix = instance.uuidString + "."
+            for name in try FileManager.default.contentsOfDirectory(atPath: container.path) {
+                var info = stat()
+                guard let id = UUID(uuidString: String(name.suffix(36))), name == prefix + id.uuidString,
+                    fstatat(attempts, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                    info.st_mode & S_IFMT == S_IFDIR
+                else { throw StorageFailure.conflict }
+            }
+            let name = prefix + UUID().uuidString
+            guard mkdirat(attempts, name, 0o700) == 0, fsync(attempts) == 0, fsync(parent) == 0
+            else { throw Self.ioFailure() }
+            let stage = container.appending(component: name)
+            try directory(stage, exclusive: true) { root in
+                try write(stage, root)
                 try Task.checkCancellation()
                 try verify(parent, at: support)
+                try verify(attempts, at: container)
                 try verify(root, at: stage)
                 guard fsync(root) == 0,
-                    renameatx_np(parent, snapshotStage, parent, live, UInt32(RENAME_EXCL)) == 0,
-                    fsync(parent) == 0
+                    renameatx_np(attempts, name, parent, live, UInt32(RENAME_EXCL)) == 0,
+                    fsync(attempts) == 0, fsync(parent) == 0
                 else { throw Self.ioFailure() }
+            }
+            // Only remove an empty container. Older attempts are never purged.
+            if unlinkat(parent, snapshotStage, AT_REMOVEDIR) == 0 {
+                guard fsync(parent) == 0 else { throw Self.ioFailure() }
+            } else if errno != ENOTEMPTY {
+                throw Self.ioFailure()
             }
         }
     }

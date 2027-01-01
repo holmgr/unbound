@@ -258,3 +258,46 @@ extension ImportedBodyTests {
         #expect(try library.open() == owner)
     }
 }
+
+extension ImportedBodyTests {
+    @Test(.libraryFixture, arguments: ["lost", "changed", "cancelled", "full"])
+    func interruptedRestoreIsRetryableAndRequiresCurrentKey(failure: String) throws {
+        let home = try ScratchSpace()
+        defer { try? home.remove() }
+        let archive = try ScratchSpace()
+        defer { try? archive.remove() }
+        let fixture = try Fixture(home, scope: .protected)
+        _ = try fixture.seed(ReferenceManual.pdf(.original))
+        let library = fixture.library
+        let backup = ImportedLibrary(support: archive.root)
+        let keys = fixture.keys
+        try library.snapshot(into: backup, using: keys)
+        let manager = FileManager.default
+        let displaced = home.root.appending(component: "displaced")
+        try manager.moveItem(at: home.root.appending(component: library.live), to: displaced)
+        let original = fixture.items.values
+        let name = "protected-key-v1." + fixture.instance.uuidString
+        func interrupt() throws {
+            try backup.restore(into: library, using: keys) {
+                switch failure {
+                case "lost": fixture.items.values[name] = nil
+                case "changed": fixture.items.values[name] = Data(repeating: 42, count: 32)
+                case "full": throw StorageFailure.outOfSpace
+                default: throw CancellationError()
+                }
+            }
+        }
+        switch failure {
+        case "lost": #expect(throws: StorageFailure.notFound) { try interrupt() }
+        case "changed": #expect(throws: StorageFailure.corrupt) { try interrupt() }
+        case "full": #expect(throws: StorageFailure.outOfSpace) { try interrupt() }
+        default: #expect(throws: CancellationError.self) { try interrupt() }
+        }
+        #expect(throws: StorageFailure.notFound) { try library.open() }
+        #expect(throws: StorageFailure.conflict) { try library.create() }
+        fixture.items.values = original
+        try backup.restore(into: library, using: keys)
+        #expect(try fixture.reopen() == fixture.instance)
+        #expect(manager.fileExists(atPath: displaced.path))
+    }
+}
