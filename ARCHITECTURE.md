@@ -4,39 +4,39 @@
 
 | Decision | Responsibility |
 | --- | --- |
-| [001 · Document lifecycle](docs/decisions/001-document-lifecycle.md) | Identity, progress, local replacement, acceptance and rollback |
+| [001 · Document lifecycle](docs/decisions/001-document-lifecycle.md) | Managed copies, progress, acceptance, rollback and deletion |
 | [002 · Private storage](docs/decisions/002-private-storage.md) | Session authority, encryption, durability and locking |
-| [003 · Offline caching](docs/decisions/003-offline-caching.md) | Network permissions, eligibility, expiry, failure and eviction |
+| [003 · Download and update](docs/decisions/003-offline-caching.md) | Explicit downloads, offline imports and manual checks |
 | [004 · Headless testing](docs/decisions/004-headless-testing.md) | Commands, isolation and real process restarts |
 
 ## Implementation boundaries
 
 Use Swift 6 strict concurrency, SwiftUI, Observation where supported and targeted AppKit integration. Keep UI state on the main actor. Isolate refresh coordination and storage, bound parallel work and confine PDFKit objects to their processing context. Pass immutable Sendable values. Cancel work cooperatively between pages and transfers.
 
-Keep source acquisition, revision storage, extraction, rendering, reading state and optional export independently testable. Inject a clock, transport and file store. Use the same window-bound revision for Reader, Original, search and export. Never persist scroll percentage as the sole reading position.
+Keep source acquisition, revision storage, extraction, rendering, reading state and exact PDF export independently testable. Inject a clock, transport and file store. Use the same window-bound revision for Reader, Original, search and export. Never persist scroll percentage as the sole reading position.
 
 Start with one Swift package and separate app and development executable targets. SwiftUI and the driver submit typed commands to the same application layer. Check session authority before reading state or dispatching work. Return typed errors and explicit observable outcomes. A renderer receives only authorized blocks or original bytes for its window. Never make a global current document the source of truth.
 
-Use SQLite for transactional metadata and immutable managed files for eligible linked bodies. Keep private records protected per 002. Use temporary schemas in M0. Before production, document migration, low-disk handling and crash recovery. Persist the minimum source provenance needed for a reliable link back to Original. Separate disposable text and indexes by scope, revision and extraction version.
+## Library-first storage
 
-**Conflict order** Locked sessions deny access first. Storage and reuse restrictions outrank pinning, history and refresh preferences. Within permitted content, preserve the displayed revision until explicit acceptance. Keep the ordinary session independent of private activity.
+Use SQLite for transactional metadata and immutable managed files for imported PDFs. Keep one stable document identity within an authorized collection. The file picker and a user-requested download both supply verified bytes to the same import command. Store one optional source separately from the copy. Track the default revision, one pending offer and each window’s displayed revision. Reader, Original and export follow the displayed revision. Never use a path, URL or digest as identity or infer ownership from a match.
 
-The [follow-on roadmap](PLAN.md#follow-on-work-after-the-reader-release-candidate) keeps direct access independent of managed import and local reading independent of sync. The current Mac store distinguishes file grants from cached linked bodies. Neither proves ownership of a saved copy. Characterize those records before changing identity, migration or retention. Keep mobile adapters, replica simulations and protected sync experiments outside the M4 app. Require independent review before adopting new persistence or authorization contracts.
+The [adopted order](docs/library-first-plan.md#mac-release-dependencies) requires characterization and independent review before adopting the new store. Protect imported copies, previous editions, in-use files, pending updates and Recently Deleted from cache eviction. Separate rebuildable indexes by collection, revision and extraction version. Require consistent restore including committed WAL data, exclusive writer authority, isolation from old builds and recovery after interruption. Never assume a body absent from the legacy catalog is disposable.
+
+**Conflict order** — Lock takes precedence. Check authorization and the reviewed record again at commit. A stale operation cannot reopen, replace or erase a restored document. A failed source check cannot remove an imported copy. Cloud, mobile and extension contracts are deferred.
+
+## One-time pre-release break
+
+Follow the [fresh-start decision](docs/library-first-plan.md#start-with-a-fresh-library). Use separate storage roots, private Keychain identity, preferences for document state and window restoration identifiers. Do not open or delete pre-transition data. Never replay old file grants, restore old windows or scan old downloads. Remove temporary reading, remembered-file, legacy bookmark and cache-specific paths at cutover. Importing an original again creates a new document.
 
 ## Saved PDFs
 
-The reader automatically restores saved progress. It has no personal bookmark controls. A security-scoped bookmark grants read-only access to the original PDF and remains necessary for reopening. Keep historical catalog kind 6 readable in both scopes. Preserve its authenticated record context, recovery checks, publisher restrictions and removal semantics. No destructive migration accompanies feature retirement.
+Keep one store per collection across windows. Bind destructive consent to the reviewed record and authorizing session. Reject changes since confirmation, including on retry. Recheck authorization and deletion generation at commit. Prevent pending writes, stale confirmations and delayed results from resurrecting a removed item. Pause on corrupt or unknown data. Require backup and restore and protected removal tests for the new store.
 
-`WindowLibrary` keeps a query, source, ordering and selected document within one authorized window. Continue Reading uses the four most recently read documents across sources. Both surfaces use the focused saved position for the default revision. Browsing never changes that revision. Incomplete listings offer recovery without claiming a count for an unavailable source. A failed catalog recovery blocks both listings.
+## Library presentation
 
-`LibraryDownload` queues visible covers within each window. A single renderer admits one request before it takes PDF bytes. Lock or cancellation withdraws waiting requests. Rows without eligible bytes can report their verified catalog status without waiting for artwork. A local cover comes only from the matching open snapshot. A linked cover uses the same eligible, verified bytes as the offline check.
-
-Browsing never resolves a file grant, contacts a publisher or writes a thumbnail. The store invalidates a document's listing on removal or policy and body changes. A reused cell, expired grant or changed revision must discard late results. Lock also clears the search editor and per-window choices.
-
-Forget PDF and Forget Link bind confirmation to the reviewing window’s authorization and a snapshot of the saved record and any legacy personal bookmarks. Compare the authenticated payloads again inside the deletion transaction, including on retry. A change requires a new review. Forget PDF also finishes queued warnings and compares the interrupted-save markers for that document. It reads the saved filename without resolving the grant or touching the source file.
-
-All windows for one library share a store. Before forgetting a PDF, check those windows for unfinished progress or legacy edits to that document. Leave the owning window’s recovery controls intact. Reserve the document against new edits on the main actor through commit and notification, releasing it on every exit. Other files stay editable.
+Preserve query, sorting, selected row, scroll and focus in the authorized window. Use the focused reader’s intentional navigation for Continue Reading. Browsing and imports create no reading activity. Keep authorized previews in memory, discard late results and clear editors, accessibility values and selection on lock.
 
 ## Review follow-through
 
-Both preimplementation reviews are incorporated in these rules. Multi-window closure and external replacement are covered by 001. Both renderer prototypes, private file staging and password fallback are gated by 002. Expiry and restricted revisions are covered by 003. Real relaunch tests are in 004. Extraction scores, controlled HTTPS, private evidence restrictions, conditional export checks and reference-work usability trials are in TESTING.md.
+Require independent review #79 before adopting storage or authorization and a separate review before the release decision. Verify real relaunch, controlled HTTPS, private handling, exact export and accessibility under [TESTING.md](TESTING.md).

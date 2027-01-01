@@ -1,5 +1,7 @@
 # Storage and authentication
 
+Catalog upgrade checks below exercise the current implementation. The [fresh library](../library-first-plan.md#start-with-a-fresh-library) requires isolation from pre-transition stores and keys. No migration. Keep the authentication, interruption and removal trials for the new store.
+
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
 ## Catalog upgrades

@@ -4,6 +4,8 @@
 
 Use this optional Debug host for [issue 56](https://github.com/holmgr/unbound/issues/56). It runs the real Reader scene and Library actions in one ordinary window. Library controls appear inline. The host omits the app toolbar, Open commands and drop targets. The [signed reader checks](app.md#saved-documents-and-library-changes), [release journeys](rehearsal.md) and [M4 gates](../../PROGRESS.md#reader-release-candidate) remain separate.
 
+The host exercises the pre-transition reader. Retain this baseline while the existing list ships. For the new list, pair a missing copy with a healthy PDF and exercise the same recovery, selection, focus and speech expectations. Track the [candidate checks](#check-the-candidate-separately) separately.
+
 ## Check the setup offscreen
 
 From the checkout with the [pinned Xcode](../../TESTING.md#bootstrap), run
@@ -57,9 +59,9 @@ Use VoiceOver to follow both transitions. A restored keyboard selection alone do
 
 The host deliberately ends before document entry or removal. It cannot certify release packaging, signing, spoken feedback, protected behavior or focus in a full app window. Use the same candidate revision and [isolated identities](app.md#build-and-launch) for the following checks on a disposable account. Keep VoiceOver on and recording off. Never use a personal library. Only the owner should confirm removal of disposable test data.
 
-1. Prepare the [synthetic local and linked manuals](rehearsal.md#prepare-privately). Remember the local file and pin the link. Leave each at a different passage. Use a fresh copy or fresh ordinary profile for each removal branch.
+1. Prepare the [synthetic local and linked manuals](rehearsal.md#prepare-privately). Import one file and one URL. Leave each at a different passage. Use a fresh copy or fresh ordinary profile for each removal branch.
 2. With VoiceOver and the keyboard, return to each saved passage from Continue Reading. Verify the page and position after a relaunch. Confirm that an offered revision leaves the current passage in place until accepted.
-3. In [Library](app.md#saved-documents-and-library-changes), hear the target and consequences before confirming each action. Cancel first and reopen to check the item and position. Forget PDF must close only affected readers in this library and leave the Finder file unchanged. A fresh open must have no old saved position or permission. Forget Link removes the link and its saved positions. Remove Download retains the link and your place. Verify that reopening requires a connection and resumes after reconnecting.
-4. Only on the [provisioned test account](storage.md#device-authentication), lock the private window during confirmation. Verify VoiceOver cannot reach the details or removal action. Confirm immediate command denial, then unlock and check that no removal occurred. Do not retain captures, speech, filenames, PDF text or authentication data.
+3. In [Library](app.md#saved-documents-and-library-changes), hear the target and consequences before confirming each action. Cancel first and reopen to check the item and position. Move to Recently Deleted, Undo and Restore must keep the original file safe. Restore in another window and verify stale permanent removal fails. Remove a source and confirm offline resume still works. Check Review Update and Restore Previous PDF.
+4. Only on the [provisioned test account](storage.md#device-authentication), lock the Private collection during confirmation. Verify VoiceOver cannot reach the details or removal action. Confirm immediate command denial, then unlock and check that no removal occurred. Do not retain captures, speech, filenames, PDF text or authentication data.
 
 For each check use the [owner evidence rows](../progress/issue-22.md). Preserve any failure and link the retest to it. Keep the candidate check pending if the required state can be exercised only in the host.

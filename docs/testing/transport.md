@@ -1,5 +1,7 @@
 # Publisher transport
 
+Scheduling, pinning and cache controls below cover the current implementation until cutover. Use [decision 003](../decisions/003-offline-caching.md) for new imports and manual checks. Keep the controlled transport and TLS requirements.
+
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
 ## Publisher checks and scheduling
