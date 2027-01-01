@@ -102,3 +102,38 @@ Local Standard at `0d0326a` passed including 693 core tests and 27 driver
 contracts. See ignored `.build/80-private-standard.log`. Strict formatting,
 784 local links, four Markdown checker tests and cumulative whitespace passed.
 Keep import disabled. Continue with cross-process interruption trials.
+
+## 2 January 2027 · Mac library · Private cleanup across process death
+
+At `2a09e18` the [library-setup scenario](../testing/driver.md#fresh-library-setup)
+also exercises the fresh Private retirement path. The expanded driver contract
+first failed against the earlier single-step trace. It then passed on replay.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build --product unbound-driver
+.build/debug/unbound-driver run library-setup --json
+python3 Tests/Driver/contract.py .build/debug/unbound-driver DriverContract.test_imported_setup_survives_two_cold_restarts
+scripts/verify app
+scripts/test
+```
+
+The [worker](../../Sources/UnboundDriver/ImportedRetirementRestart.swift) uses an
+injected item backend. The synthetic enrollment record and account name survive
+outside the library directory. No key bytes are written by the fixture. The
+first worker exits by SIGKILL just after commitment or just after removing the
+last receipt. The first restart checks the precise remaining key and file state,
+finishes cleanup and verifies the ordinary identity. A second process checks
+durable absence and repeats cleanup safely. The contract also rejects caller
+paths and execution from locked or authorized Private sessions.
+
+These checks exercise actual process boundaries with simulated credentials.
+Signed upgrade and hardware Keychain isolation, cross-process confirmation
+contention, owned document recovery and paired backups remain pending.
+
+Both verification lanes passed at `2a09e18`. The app lane passed the isolated
+launch and all ten archive checks including rejection of the new driver worker
+and item fixture. Standard passed with 693 core tests and 27 driver contracts.
+Local logs are ignored at `.build/80-private-app.log` and
+`.build/80-private-final.log`. Strict formatting, 786 local links, four Markdown
+checker tests and the cumulative whitespace check passed.
