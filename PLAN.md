@@ -8,9 +8,11 @@ The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 Janu
 
 **One-time pre-release break.** Start with a fresh library. Do not migrate or erase the old library, cache, grants, private keys or reading state. Readers import PDFs again or download fresh copies. Use separate storage, restoration and key identities. Keep the new library durable across launches and subsequent compatible upgrades.
 
+**Keep originals outside Unbound.** Preserve each owned PDF revision byte for byte for offline reading. Defer export from both Library and Private. Explain that readers should retain independent copies, including downloads. A URL may disappear.
+
 ## What the first release must demonstrate
 
-1. Import a local manual, adjust typography, find a passage, inspect a diagram in Original and return. Export the exact PDF without overwriting anything. Remove the disposable original and resume offline.
+1. Import a local manual, adjust typography, find a passage, inspect a diagram in Original and return. Compare the stored PDF with the fixture byte for byte. Remove the disposable original and resume offline.
 2. Import from URL, quit, disconnect and resume in either view. Removing the source leaves the copy and reading position intact.
 3. Check manually after the publisher inserts a chapter. Choose Later, restart offline, Review Update and accept in one window. Recover the passage, keep the other window stable and restore the previous PDF.
 4. Repeat with a broken link, an interrupted download and a login page. Preserve the last good copy, explain the failure and offer retry.
@@ -21,7 +23,7 @@ Prioritize text-based, single-column books and reference manuals. Preserve figur
 
 ## Delivery sequence
 
-Start with the [two-view walkthrough](docs/library-first-plan.md#build-in-this-order) in #72, signed export research #74 and identity and privacy work #75. Keep improving the reader and resolving release failures in parallel. Require independent local storage review #79 and characterization #78 before #80 creates the new store. Prove import, resume, Private, recovery and export before retiring the old flows. Prove local moves in #105 before the [integrated switch](https://github.com/holmgr/unbound/issues/135) before [#63](https://github.com/holmgr/unbound/issues/63).
+Continue [walkthrough](docs/library-first-plan.md#build-in-this-order) validation in #72. Identity #75 and characterization #78 are complete. Require independent local storage and privacy review #79 before #80 creates the new store. Require #72 and #80 before #81. Prove import, resume, Private, recovery and local moves #105 before the [integrated switch](https://github.com/holmgr/unbound/issues/135) and release decision #63.
 
 M0–M4 below describe the evidence required on the resulting Mac candidate. Keep prior results as baselines. Demonstrate each affected journey on the new implementation before calling it complete.
 
@@ -62,7 +64,7 @@ Route Import from URL (⇧⌘O), paste, Safari drops and .webloc files through t
 ### 4 · Prepare the library-first Mac candidate
 
 - Preserve search, focus and row identity on return to Library. Ten new papers must leave the current book first in the list. Keep authorized previews in memory.
-- Verify a fresh start on app upgrade, one cancellable batch, exact export, Undo, Restore, permanent removal and two-window recovery. Preserve unresolved anchors. Keep personal bookmarks out of scope.
+- Verify a fresh start on app upgrade, one cancellable batch, exact revision retention, Undo, Restore, permanent removal and two-window recovery. Preserve unresolved anchors. Keep personal bookmarks out of scope.
 - Observe first-time readers, repair friction, retest and complete [verification](TESTING.md). Verify the [icon](Branding/README.md) and raster fallback at small Dock sizes and across appearances.
 
 **Exit** All six journeys and the integrated evidence pass on the signed candidate, with independent review. Defer live M4 VoiceOver release trials to [#56](https://github.com/holmgr/unbound/issues/56). Keep Full Keyboard Access, protected accessibility-state checks and all four automated audits. Publication requires explicit authorization.
@@ -73,7 +75,7 @@ Keep the installed reader independent of branch builds. The [shared scheme](docs
 
 ## Follow-on work after the reader release candidate
 
-Revisit only when prioritized after #63. Defer automatic polling, manual replacement, a version browser, Favorites, tags, collections, moves of previously synced items, mobile, share extensions and sync. Keep the wider #106 acceptance separate. Local reading must stay independent of iCloud. Any future private sync needs explicit consent, device enrollment, end-to-end protection and independent review.
+Revisit only when prioritized after #63. Resume PDF export research #74 before considering #90. Reassess retrieval before promoting Unbound as the sole home for PDFs. Defer automatic polling, manual replacement, a version browser, Favorites, tags, collections, moves of previously synced items, mobile, share extensions and sync. Keep the wider #106 acceptance separate. Local reading must stay independent of iCloud. Any future private sync needs explicit consent, device enrollment, end-to-end protection and independent review.
 
 ### 5 · Extend reference reading
 
@@ -92,7 +94,7 @@ Export the selected revision on explicit request. Reuse semantic blocks to produ
 Follow macOS by default. Offer System, Light and Dark for the whole app. Reader can independently select System, Light or Dark in Appearance. Defer paper and sepia. Persist the choice and apply it before drawing the first frame, including restored and locked windows.
 
 - Define semantic surfaces, text, links, highlights, selection, separators and focus colors. Apply them to the reader, sidebar, library, sheets, search, update banners, lock screen and future comments. Check ordinary text at 4.5:1 contrast and large text and meaningful controls at 3:1 or better.
-- In Dark Reader, use a dark canvas with soft light text. Keep illustrations color-accurate. Give transparent diagrams a legible backing. Original preserves PDF colors with dark surroundings. Offer an optional display-only page dimmer for bright PDFs. Never alter source bytes or exported colors.
+- In Dark Reader, use a dark canvas with soft light text. Keep illustrations color-accurate. Give transparent diagrams a legible backing. Original preserves PDF colors with dark surroundings. Offer an optional display-only page dimmer for bright PDFs. Never alter source bytes.
 - Test cold launch, live system switches, explicit overrides, Increase Contrast, selection, loading and failures. Avoid a white flash during initial rendering or unlock. Preserve position and focus. Review paired screenshots and a transition recording on a real display.
 
 Follow the [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/). Prefer system menus, standard shortcuts, semantic colors and native window behavior. Review focus, VoiceOver reading order, keyboard navigation, contrast, reduced motion, narrow windows, long names and right-to-left layouts. Keep status indicators quiet and legible without color. Readers should always know whether they can close the app and reopen the document offline.

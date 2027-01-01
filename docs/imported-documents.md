@@ -1,9 +1,9 @@
 # Imported documents and local identity · #75
 
-Proposal for [#78](https://github.com/holmgr/unbound/issues/78) and
-[#79](https://github.com/holmgr/unbound/issues/79) under the [Mac plan](library-first-plan.md).
-Keep [#80](https://github.com/holmgr/unbound/issues/80) blocked pending both.
-This describes observable behavior. Schema and authorization adoption await independent review.
+[Characterization #78](https://github.com/holmgr/unbound/issues/78) is complete.
+[Independent review #79](https://github.com/holmgr/unbound/issues/79) calls for revisions.
+Keep [#80](https://github.com/holmgr/unbound/issues/80) blocked until the revised storage
+and authorization proposal passes review under the [Mac plan](library-first-plan.md).
 
 ## What survives a restart
 
@@ -12,7 +12,7 @@ This describes observable behavior. Schema and authorization adoption await inde
 | Collection | Ordinary or Private, each with its own local store instance ID, catalog, files, operation records and writer lease shared by its windows. Resolve the authorized instance before any lookup. |
 | Document | Opaque ID in that instance, stable through rename, source edits, update, rollback, trash and restore. Has one default revision and optionally a previous revision, a pending offer and a source. |
 | Revision | Immutable owned PDF and verified receipt with an opaque ID under that document. Digest and length verify bytes. Equal bytes, names and URLs confer no identity or ownership. |
-| Display | One window opening leases one document revision for Reader, Original, Find and exact export. Persist restoration separately from the default. Recreate leases only after validation. |
+| Display | One window opening leases one document revision for Reader, Original and Find. Persist restoration separately from the default. Recreate leases only after validation. |
 | Position | Document and revision plus the [passage](decisions/001-document-lifecycle.md) with offset, text context where permitted, section and PDF coordinates. Keep window snapshots separate from focused navigation order. |
 | Source | One optional confirmed public HTTPS address with a change generation. Never retain a file grant, redirect target as authority, or a cache dependency. |
 
@@ -118,9 +118,8 @@ authenticated frames. Seal sensitive metadata, operation receipts, deletion reco
 anchors and derived data before they can reach SQLite, WAL, journals or temporary files.
 Use opaque names and ephemeral transport and rendering. No plaintext download staging,
 shared caches, recents, logs or previews. Filesystem sizes and timing may remain observable.
-External originals and backups remain outside removal. Export requires separate disclosure,
-consent and renewed authority before any plaintext write including provider staging.
-Require [#74](https://github.com/holmgr/unbound/issues/74) evidence before adoption.
+External originals and backups remain outside removal. Keep export out of both collections.
+Retain exact owned bytes and advise readers to keep independent originals.
 
 - Move the entire document to Recently Deleted. Fence pending work. Undo or Restore keeps
   identity and invalidates the deletion generation. Confirm permanent removal against the
@@ -160,7 +159,7 @@ cannot recover a lost protected key.
   [installation](../Sources/UnboundCore/Storage/ManagedFiles.swift) and
   [recovery](../Sources/UnboundCore/Storage/Recovery.swift) without inheriting cache expiry,
   legacy ownership assumptions or scheduling. Challenge setup interruption, stale consent,
-  missing keys, late lock, export staging and both builds' cleanup. Record objections and
+  missing keys, late lock, interrupted moves and both builds' cleanup. Record objections and
   a proceed or revise decision.
 - **#80** Prove exclusive writing, low disk, interrupted setup and removal, WAL restore,
   signed upgrade isolation and two fresh processes after each interruption before enabling

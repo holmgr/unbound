@@ -1,4 +1,4 @@
-# Can I remove the download?
+# What does importing a PDF preserve?
 
 Observer guide for [#72](https://github.com/holmgr/unbound/issues/72). Text cards test expectations. They cannot prove a save. Obtain owner approval before inviting anyone and consent before taking anonymous notes. Readers can pause, skip or stop.
 
@@ -12,7 +12,7 @@ Present one task at a time without hints. Show ordinary Library or a neutral loc
 
 > Add this manual, read the directions and inspect the diagram in Original. Return to your sentence and then to the list.
 
-Ask where the PDF will live and whether the download can be removed. Record the first action and prediction by 30 seconds, including no response. Ask again after each status. Let the reader continue unaided. Repeat with a one-off PDF and a URL. Ask what will reopen tomorrow offline, how to return to the passage and which collection contains the copy.
+Ask where the PDF will live, how to use it outside Unbound and what to keep. Record the first action and prediction by 30 seconds, including no response. Ask again after each status. Let the reader continue unaided. Repeat with a one-off PDF and a URL. Ask what will reopen tomorrow offline, how to return to the passage and which collection contains the copy.
 
 ## Observer key
 
@@ -20,8 +20,8 @@ Ask where the PDF will live and whether the download can be removed. Record the 
 | --- | --- |
 | Finder open or drop | The destination and permanent import are clear. Cancel leaves no item. |
 | Transfer pending, cancelled or failed | No independent copy is promised. Keep the original. |
-| File or URL import confirmed | The PDF reopens offline without the original. Removing its source stops checks. |
-| Progress write failed | The PDF is safe. Retry position saving or return with the last saved position. |
+| File or URL import confirmed | The PDF reopens offline. Neither collection can export it. Keep independent originals for external use, including downloads. Removing a source stops checks. |
+| Progress write failed | The imported PDF remains available offline. Retry position saving or return with the last saved position. |
 | Ten additions including a failure | Retry unfinished items. Successful additions stay unread and the current book stays first. |
 | Private locked or cancelled | A cancelled move leaves the original recoverable. A completed move leaves no ordinary result. No implicit fallback. |
 
