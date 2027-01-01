@@ -9,6 +9,38 @@ import UnboundRendering
 
 extension FieldEditorTests {
     @Test(.hostedScene)
+    func linkEntryKeepsFocusAndPreviewsTheCorrectedAddress() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LibraryStore(root: root, scope: .ordinary)
+        for dark in [false, true] {
+            let scene = OrdinaryScene(dark: dark, store: store)
+            defer { scene.close() }
+            let draft = try #require(scene.reader.enterLink())
+            try await scene.settle { scene.child(LinkAddressField.Field.self)?.currentEditor() != nil }
+            let field = try #require(scene.child(LinkAddressField.Field.self))
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            try #require(scene.window.firstResponder === editor)
+
+            let insecure = "http://manuals.example.com/book"
+            editor.insertText(insecure, replacementRange: editor.selectedRange())
+            let enteredHTTP = editor.string == insecure && draft.text == insecure
+            try #require(enteredHTTP)
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            try await scene.settle { draft.failure == .httpsRequired && scene.element("link.error") != nil }
+            try #require(field.currentEditor() === editor && scene.window.firstResponder === editor)
+
+            let secure = "https://manuals.example.com/book"
+            editor.selectAll(nil)
+            editor.insertText(secure, replacementRange: editor.selectedRange())
+            let enteredHTTPS = editor.string == secure && draft.text == secure
+            try #require(enteredHTTPS)
+            try await scene.settle { scene.element("link.host") != nil && scene.element("link.error") == nil }
+            #expect(draft.host == "manuals.example.com")
+        }
+    }
+
+    @Test(.hostedScene)
     func linkEntryIsLocalUntilConfirmedAndUsesTheScopeOfTheActiveReader() async throws {
         for dark in [false, true] {
             let folder = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)

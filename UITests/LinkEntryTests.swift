@@ -84,18 +84,28 @@ final class LinkEntryTests: XCTestCase {
             let sample = try assertTextContrast(run)
             print("Link contrast \(name) \(id) \(sample.scale)x \(sample.ratio)")
         }
-        app.typeText("http://manuals.example.com/book")
-        app.typeKey(.return, modifierFlags: [])
+        // Targeting the field makes XCTest require keyboard focus without clicking
+        // to repair it. Keep unexpected field contents out of assertion messages.
+        let insecure = "http://manuals.example.com/book"
+        field.typeText(insecure)
+        guard field.value as? String == insecure else { return XCTFail("Incorrect initial address input") }
+        field.typeKey(.return, modifierFlags: [])
         let error = panel.staticTexts["link.error"]
         guard error.waitForExistence(timeout: 4) else { return XCTFail("Missing HTTPS guidance") }
         XCTAssertEqual(error.label, "Address error")
         XCTAssertEqual(error.value as? String, "Use a secure link beginning with https://")
         try assertTextContrast(error)
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("https://manuals.example.com/book")
+        let secure = "https://manuals.example.com/book"
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(secure)
+        // Charge the input check to the existing four-second publisher budget.
+        let deadline = ProcessInfo.processInfo.systemUptime + 4
+        guard field.value as? String == secure else { return XCTFail("Incorrect replacement address input") }
         let publisher = panel.staticTexts["link.host"]
-        guard publisher.waitForExistence(timeout: 4) else { return XCTFail("Missing publisher") }
-        XCTAssertEqual(field.value as? String, "https://manuals.example.com/book")
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { return XCTFail("Address inspection exhausted the publisher deadline") }
+        guard publisher.waitForExistence(timeout: remaining) else { return XCTFail("Missing publisher") }
+        XCTAssertTrue(field.value as? String == secure, "Address changed during publisher preview")
         XCTAssertEqual(publisher.label, "Publisher")
         XCTAssertEqual(publisher.value as? String, "manuals.example.com")
         XCTAssertFalse(error.exists)
@@ -123,7 +133,7 @@ final class LinkEntryTests: XCTestCase {
         XCTAssertTrue(welcome.isEnabled)
         welcome.click()
         XCTAssertTrue(field.waitForExistence(timeout: 4))
-        XCTAssertEqual(field.value as? String, "")
+        XCTAssertTrue(field.value as? String == "", "Reopened address field was not empty")
         panel.buttons["link.cancel"].click()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 4))
     }
