@@ -236,6 +236,39 @@ class ViewportChecks(unittest.TestCase):
                 run(rows, status=1)
 
 
+class RetentionChecks(unittest.TestCase):
+    def test_isolated_controls_require_complete_pairs_and_cleanup(self):
+        lab = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts" / "render-lab"))
+        rows = [f"LAB:retained:{cycle}:{delay}:123000000:1000000:200:0:0:0:0".encode()
+                for cycle in range(1, 21) for delay in ([120, 2000] if cycle % 5 == 0 else [120])]
+        modes = []
+
+        def run(records):
+            modes.clear()
+
+            def worker(args, **kwargs):
+                modes.append(args[1])
+                output = b"\n".join([b"LAB:sandboxed", *records, b"LAB:atlas"])
+                return subprocess.CompletedProcess(args, 0, output)
+
+            with patch.object(subprocess, "run", side_effect=worker), redirect_stdout(StringIO()) as report:
+                lab["retention"]("synthetic")
+            return report.getvalue()
+
+        self.assertIn("123.000", run(rows))
+        self.assertEqual(modes, ["atlas-setup", "atlas-control-text", "atlas-control-original",
+                                 "atlas-control-both", "atlas-cleanup"])
+        for bad in [rows[:-1], rows + rows[:1], rows[::-1], FootprintChecks.rows(),
+                    [rows[0] + b":unexpected", *rows[1:]], rows + FootprintChecks.rows()]:
+            with self.assertRaises((ValueError, SystemExit)):
+                run(bad)
+            self.assertEqual(modes[-1], "atlas-cleanup")
+        with self.assertRaises(ValueError):
+            footprint(rows)
+        with self.assertRaises(ValueError):
+            footprint(FootprintChecks.rows() + rows)
+
+
 class DisplayTrialChecks(unittest.TestCase):
     def run_lab(self, *, growing=None, stopped=None):
         self.modes = []

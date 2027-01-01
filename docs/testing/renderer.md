@@ -30,6 +30,12 @@ Run `scripts/render-lab read-memory`. A separate setup process writes a disposab
 
 Run `scripts/render-lab memory` with free space for both local and cached copies. A separate setup process writes a disposable [atlas](../fixtures.md#performance-inputs). Each engine and source pair gets a fresh Release process. Each performs 20 open and close cycles alternating Light and Dark. Keep the four-page Reader surface alive when drawing the first and last charts in Original. Require the warnings and blue bars. Take the process high-water mark from TASK_VM_INFO and measure the remaining footprint 120 ms after each close. The report uses decimal MB. Reject a peak of 1,000 MB or more and flag successive increases in all four five-cycle medians for investigation. Inspect any additional growth with Instruments. TextKit and PDFKit run in this process. WKWebView includes additional processes that this command cannot attribute. Require separate combined measurements before accepting WebKit. Repeat for protected inputs and the signed app before release.
 
+### Isolate illustrated retention
+
+Run `scripts/render-lab retention` separately. Three fresh ordinary processes open the same local atlas 20 times each. All extract the four-page slice. TextKit alone checks ink, Original alone checks both charts and the combined control does both. Each reports process footprint, malloc bytes in use, live block count and weak counts for observed views, backing layers, PDF documents and current pages across all opens. A count of zero covers only objects observed in the view tree at draw time. Malloc excludes some mappings and its totals cannot identify allocation sites.
+
+Compare the nominal 120 ms observation with the two-second observation on closes 5, 10, 15 and 20. The extra waits and instrumentation affect later cycles. These records cannot pass the memory gate. Use Allocations on an authorized profiling Mac to compare surviving generations at the same checkpoints.
+
 ## Reading-quality checks
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'Corpus|DocumentProofTests|WordScoreTests'` for the [corpus and negative controls](../fixtures.md#reading-quality-corpus). The same cases run in `scripts/verify core` and the optimized and sanitizer suites. Read each document's word errors and count separately. A short document cannot be offset by high accuracy in a longer one. Keep the separately required order, source geometry and Original checks even when word accuracy passes.
