@@ -152,6 +152,8 @@ struct ImportedManual {
                 current.generation == review.generation
             else { throw ReadingError.stale }
 
+            // Starting the attempt consumes consent even if staging or cutover fails.
+            results[review.operation]?.generation = UUID()
             func transfer(_ revision: Revision) throws -> Revision {
                 let bytes = try revision.bytes(from)
                 let staged = try Revision(bytes, scope: target.scope, permit: into) { frame in

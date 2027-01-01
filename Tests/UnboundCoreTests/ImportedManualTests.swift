@@ -84,7 +84,8 @@ struct ImportedManualTests {
         #expect(throws: ReadingError.stale) {
             try library.move(move, to: &gated, from: ordinary, into: fresh)
         }
-        let reviewed = try library.reviewMove(copy, to: gated, from: ordinary, into: fresh)
+        let latest = try library.active(copy, permit: ordinary)
+        let reviewed = try library.reviewMove(latest, to: gated, from: ordinary, into: fresh)
         var retried = false
         let saved = try library.move(reviewed, to: &gated, from: ordinary, into: fresh) { _ in
             retried = true
@@ -162,9 +163,14 @@ extension ImportedManualTests {
                 beforeCutover: { throw CancellationError() })
         }
         #expect(try library.active(book, permit: permit).id == book.id)
-        let saved = try library.move(review, to: &gated, from: permit, into: grant)
         #expect(throws: ReadingError.stale) {
             try library.move(review, to: &gated, from: permit, into: grant)
+        }
+        let latest = try library.active(book, permit: permit)
+        let retry = try library.reviewMove(latest, to: gated, from: permit, into: grant)
+        let saved = try library.move(retry, to: &gated, from: permit, into: grant)
+        #expect(throws: ReadingError.stale) {
+            try library.move(retry, to: &gated, from: permit, into: grant)
         }
         #expect(saved.original.receipt.id != book.original.receipt.id)
         #expect(saved.pending?.receipt.id != book.pending?.receipt.id)
@@ -175,18 +181,31 @@ extension ImportedManualTests {
                 Issue.record("Wrong destination received plaintext")
             }
         }
+        #expect(throws: CancellationError.self) {
+            try gated.move(
+                release, to: &library, from: grant, into: permit,
+                beforeCutover: { throw CancellationError() })
+        }
+        #expect(throws: ReadingError.stale) {
+            try gated.move(release, to: &library, from: grant, into: permit) { _ in
+                Issue.record("Cancelled consent released plaintext")
+            }
+        }
+        let retained = try gated.active(saved, permit: grant)
+        let next = try gated.reviewMove(retained, to: library, from: grant, into: permit)
         #expect(throws: ReadingError.stale) {
             try gated.move(
-                release, to: &library, from: grant, into: permit, beforeCutover: { session.lock() })
+                next, to: &library, from: grant, into: permit, beforeCutover: { session.lock() })
         }
         try await session.unlock()
         let fresh = try session.permit()
         #expect(throws: ReadingError.stale) {
-            try gated.move(release, to: &library, from: fresh, into: permit) { _ in
+            try gated.move(next, to: &library, from: fresh, into: permit) { _ in
                 Issue.record("Stale consent released plaintext")
             }
         }
-        let confirmed = try gated.reviewMove(saved, to: library, from: fresh, into: permit)
+        let recovered = try gated.active(saved, permit: fresh)
+        let confirmed = try gated.reviewMove(recovered, to: library, from: fresh, into: permit)
         let returned = try gated.move(confirmed, to: &library, from: fresh, into: permit)
         #expect(throws: ReadingError.stale) { try gated.active(saved, permit: fresh) }
         #expect(returned.id != saved.id && returned.id != book.id)
