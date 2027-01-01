@@ -21,12 +21,17 @@ struct ImportedLibrary: Sendable {
             let stage = support.appending(component: preparing)
             return try directory(stage, exclusive: true) { root in
                 if fresh {
+                    try writeIdentity(in: root)
                     guard mkdirat(root, "Ordinary.noindex", 0o700) == 0, fsync(root) == 0,
                         fsync(parent) == 0
                     else { throw Self.ioFailure() }
                 }
-                let id = try catalog(in: stage, create: fresh)
+                let id = try identity(in: root)
+                if fresh { try catalog(in: stage, instance: id, create: true) }
+                if !fresh { try validateStage(stage, instance: id) }
                 try beforePublish(id)
+                guard try identity(in: root) == id else { throw StorageFailure.corrupt }
+                try validateStage(stage, instance: id)
                 try Task.checkCancellation()
                 try verify(root, at: stage)
                 guard renameatx_np(parent, preparing, parent, live, UInt32(RENAME_EXCL)) == 0,
@@ -45,7 +50,8 @@ struct ImportedLibrary: Sendable {
         try Task.checkCancellation()
         let url = support.appending(component: live)
         return try directory(url, exclusive: true) { root in
-            let id = try catalog(in: url, create: false)
+            let id = try identity(in: root)
+            try catalog(in: url, instance: id, create: false)
             try verify(root, at: url)
             return try work(id)
         }
@@ -79,15 +85,54 @@ struct ImportedLibrary: Sendable {
         }
     }
 
-    private func catalog(in root: URL, create: Bool) throws -> UUID {
+    private func writeIdentity(in root: Int32) throws {
+        let fd = openat(root, "instance", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw Self.ioFailure() }
+        defer { Darwin.close(fd) }
+        let bytes = Array(UUID().uuidString.utf8)
+        let count = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        guard count >= 0 else { throw Self.ioFailure() }
+        guard count == bytes.count else { throw StorageFailure.unavailable }
+        guard fsync(fd) == 0 else { throw Self.ioFailure() }
+    }
+
+    private func identity(in root: Int32) throws -> UUID {
+        let fd = openat(root, "instance", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { throw StorageFailure.corrupt }
+        defer { Darwin.close(fd) }
+        var info = stat()
+        var bytes = [UInt8](repeating: 0, count: 36)
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+            info.st_size == 36, Darwin.read(fd, &bytes, 36) == 36,
+            let id = UUID(uuidString: String(decoding: bytes, as: UTF8.self))
+        else { throw StorageFailure.corrupt }
+        return id
+    }
+
+    private func validateStage(_ stage: URL, instance: UUID) throws {
+        let entries = try FileManager.default.contentsOfDirectory(atPath: stage.path)
+        guard Set(entries) == ["instance", "Ordinary.noindex"] else { throw StorageFailure.corrupt }
+        try catalog(in: stage, instance: instance, create: false)
+    }
+
+    private func catalog(in root: URL, instance: UUID, create: Bool) throws {
         let folder = root.appending(component: "Ordinary.noindex")
         return try directory(folder) { fd in
             let file = "catalog.sqlite"
-            if !create {
-                var info = stat()
-                guard fstatat(fd, file, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                    info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size > 0
+            // SQLite on macOS may keep both WAL sidecars after closing the last connection.
+            let names = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+            if create {
+                guard names.isEmpty else { throw StorageFailure.conflict }
+            } else {
+                guard names.contains(file), names.isSubset(of: [file, file + "-wal", file + "-shm"])
                 else { throw StorageFailure.corrupt }
+                for name in names {
+                    var info = stat()
+                    guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                        info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                        name != file || info.st_size > 0
+                    else { throw StorageFailure.corrupt }
+                }
             }
             guard let resolved = realpath(folder.path, nil) else { throw Self.ioFailure() }
             defer { free(resolved) }
@@ -98,7 +143,6 @@ struct ImportedLibrary: Sendable {
             try check(sqlite3_open_v2(path, &connection, flags, nil))
             guard let db = connection else { throw StorageFailure.unavailable }
             if create {
-                let id = UUID()
                 try check(
                     sqlite3_exec(
                         db,
@@ -109,7 +153,7 @@ struct ImportedLibrary: Sendable {
                         PRAGMA application_id=1430408265;
                         PRAGMA user_version=1;
                         CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT;
-                        INSERT INTO library VALUES ('\(id.uuidString)');
+                        INSERT INTO library VALUES ('\(instance.uuidString)');
                         COMMIT;
                         """, nil, nil, nil))
                 try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
@@ -119,10 +163,9 @@ struct ImportedLibrary: Sendable {
                 try value(db, "PRAGMA user_version") == "1"
             else { throw StorageFailure.incompatible }
             guard try value(db, "PRAGMA quick_check") == "ok",
-                let id = UUID(uuidString: try value(db, "SELECT instance FROM library"))
+                try value(db, "SELECT instance FROM library") == instance.uuidString
             else { throw StorageFailure.corrupt }
             try verify(fd, at: folder)
-            return id
         }
     }
 

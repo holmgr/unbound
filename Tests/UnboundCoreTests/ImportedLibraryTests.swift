@@ -69,3 +69,37 @@ struct ImportedLibraryTests {
         }
     }
 }
+
+extension ImportedLibraryTests {
+    @Test(.libraryFixture)
+    func rejectSubstitutedCatalogEvenWhenTheSchemaMatches() throws {
+        let first = try ScratchSpace()
+        defer { try? first.remove() }
+        let second = try ScratchSpace()
+        defer { try? second.remove() }
+        let library = ImportedLibrary(support: first.root)
+        _ = try library.create()
+        _ = try ImportedLibrary(support: second.root).create()
+        let relative = "UnboundLibrary.noindex/Ordinary.noindex/catalog.sqlite"
+        let target = first.root.appending(path: relative)
+        let replacement = try Data(contentsOf: second.root.appending(path: relative))
+        try replacement.write(to: target, options: .atomic)
+        #expect(throws: StorageFailure.corrupt) { try library.open() }
+        #expect(try Data(contentsOf: target) == replacement)
+    }
+
+    @Test(.libraryFixture)
+    func rejectUnownedSetupContentsBeforePublication() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        let extra = space.root.appending(path: "UnboundLibrary.setup.noindex/Protected.noindex")
+        let bytes = Data(UUID().uuidString.utf8)
+        #expect(throws: StorageFailure.corrupt) {
+            try library.create { _ in try bytes.write(to: extra) }
+        }
+        #expect(throws: StorageFailure.corrupt) { try library.create() }
+        #expect(try Data(contentsOf: extra) == bytes)
+        #expect(throws: StorageFailure.notFound) { try library.open() }
+    }
+}
