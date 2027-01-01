@@ -4,6 +4,55 @@ Catalog upgrade checks below exercise the current implementation. The [fresh lib
 
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
+## Fresh library recovery
+
+Run the [isolated store checks](../progress/issue-80.md) before the signed trial.
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ImportedLibraryTests|ImportedBodyTests|ImportedPrivateTests|ImportedRetirementTests|ImportedKeychainTests|importedAndEarlierStoresRecoverRemovalIndependently'
+swift run unbound-driver run library-setup --json
+```
+
+The tests use temporary directories and injected credentials. The driver
+kills workers during setup and Private removal. The fresh store has no
+production import or restore interface. A backup can be validated independently
+but writable recovery requires its original support directory, an absent live
+library and, for a paired backup, the matching active enrollment and key.
+Preserve incomplete attempts. Never remove a library to run a restore check.
+
+### Signed isolation trial for #80
+
+Pending a provisioned test host. Use a disposable login and two sandboxed
+builds of the same isolated trial app, one for each storage implementation.
+Keep the same signing team, bundle ID and application identifier across
+upgrades. Verify the Keychain access group matches the exact
+application identifier. Reject ad hoc signatures, shared production identities
+and personal profiles. Use real owner authentication and synthetic PDFs only.
+Keep the host outside the shipped app. Disable captures and network access.
+
+1. On a clean installation exercise each generation in its own disposable
+   profile. Confirm the [expected identifiers](../imported-documents.md#isolate-both-builds).
+   Test password fallback, cancellation and offline relaunch.
+2. On another clean profile populate the earlier store, including a protected
+   fixture and restoration handle. Upgrade in place. Require an empty new
+   Library, no previous window restored, no grant or URL resolution and no
+   earlier key access. Set up Private and confirm it survives two cold launches.
+3. Interrupt confirmed Private removal after commitment in one generation.
+   Launch the other first. Check that its Private fixture still unlocks and
+   its ordinary bytes match. Return to the removing build twice. Require
+   cleanup of only its own enrollment without a second prompt. Repeat in
+   the opposite direction with a fresh pair. Include missing-key recovery
+   and a stale receipt for an active enrollment.
+4. Capture both collections with committed WAL data. In the disposable
+   profile only, preserve the original root separately. Reject a mixed
+   capture, a different parent and a missing key. Interrupt before
+   publication and retry. After two cold launches verify the restored
+   bytes, writable ownership and continued refusal of writes by the backup.
+
+Record only build revisions, OS version, verified capability outcomes, prompt
+counts and pass or fail by step. Stop on uncertainty. Do not retain paths,
+identifiers, document content, credentials, screenshots or raw logs.
+
 ## Catalog upgrades
 
 Run `scripts/test-swift -Xswiftc -warnings-as-errors --filter 'CatalogMigrationTests|CatalogDatabaseTests|RecoveryTests|LibraryCredentialsTests|SealedWarningTests|WindowProgressTests|OfflineLibraryTests|CatalogPressureTests'`. Seed pre-bookmark rows in both scopes and set the scratch catalog version to one. The schema and sealed record formats are shared. Require the exact prior payloads, local access, independent recovery warning and offline passage after opening on version two. Interrupt before commit, check version one and retry. A wrong key, malformed row, mismatched protection scope or future catalog must fail closed. Keep installed upgrades between actual signed builds as a separate check.

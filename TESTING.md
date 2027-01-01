@@ -154,7 +154,7 @@ Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and f
 
 ### Catalog upgrades
 
-[Verify schema migration and recovery](docs/testing/storage.md#catalog-upgrades).
+[Test fresh library recovery and signed isolation](docs/testing/storage.md#fresh-library-recovery) for #80. [Verify schema migration and recovery](docs/testing/storage.md#catalog-upgrades) for the earlier store.
 
 ### Personal bookmarks
 

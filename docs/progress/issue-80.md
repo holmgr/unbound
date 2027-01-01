@@ -189,3 +189,61 @@ are exploratory observations outside the automated suite.
 
 Signed upgrade, real authentication and isolation of provisioned keys across
 builds remain unverified. Keep import disabled pending #72 and #80.
+
+## 2 January 2027 · Isolated writable recovery
+
+At `2a1278f` a new test first reproduced a copied live directory accepting a
+Private removal review under an independent lock. Bind each live catalog to
+the original support directory using its volume UUID, inode, birth time and
+store identity. Persist only the digest. A rename of that same directory
+passed. Copying its contents into another directory failed closed. This is a
+same-device recovery mechanism. It requires the original parent to survive.
+A replaced parent or changed filesystem identity needs separate review.
+The binding does not establish protection against malicious filesystem edits.
+
+At `1ea49a8` [restore](../../Sources/UnboundCore/Storage/ImportedLibrary.swift)
+validates an ordinary or paired backup and publishes a new live generation
+only at the vacant original location. Keep existing data untouched. Reject a
+missing key, a different parent and a read-only snapshot targeting the live
+location. The source remains read-only. Reopen, verify exact PDF bytes and
+exercise enrollment or retirement on the restored store.
+
+Independent review found a fixed staging directory blocked retries after
+interruption and the final control check missed a lost or replaced key.
+All four [regressions](../../Tests/UnboundCoreTests/ImportedBodyTests.swift)
+failed before `bff3aa8`. Retry in a separate attempt directory under the same
+destination lease. Refuse unknown entries. Keep previous attempts for review,
+which can require additional space. Validate the staged protected proof and
+inventory again with the current key before publication. Lost or changed keys,
+simulated disk exhaustion and cancellation all stopped publication and allowed
+a fresh retry after recovery. Independent recheck cleared both findings.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ImportedBodyTests|ImportedLibraryTests|ImportedPrivateTests|ImportedRetirementTests'
+scripts/test
+```
+
+All 30 focused tests passed. A separate disposable Debug probe
+(`.build/recover80.swift` and `.build/recover80.py`, local only) used random
+fixture key material supplied to each process by pipe. It captured a synthetic
+protected PDF with the SQLite writer still open, displaced the source and
+killed a restore worker before publication. A second worker retried and died
+by SIGKILL just after publication. Two independent processes each verified
+the ordinary writer, protected enrollment and exact PDF bytes. Exit statuses
+were 0, −9, −9, 0 and 0. No user profile, real credentials or captures involved.
+
+Local Standard at `bff3aa8` passed 700 tests and 27 driver contracts.
+At `02ab6d2` the [two-generation test](../../Tests/UnboundCoreTests/SiblingRemovalTests.swift)
+now uses the earlier and imported implementations together. Both directions
+of interrupted removal passed alongside the earlier layout rehearsal. Each
+generation ran recovery twice in process. The surviving catalog or owned
+PDFs remained readable and the other credential backend was unchanged.
+This uses injected authentication. The [signed trial](../testing/storage.md#fresh-library-recovery)
+requires an isolated provisioned host and a disposable login. Ad hoc builds
+cannot verify it. Import remains disabled pending #72 and #80.
+
+Final local Standard at `02ab6d2` passed 701 tests and 27 driver contracts
+(ignored log `.build/80-isolation.log`). All 36 focused storage checks in
+the guide and all three steps of the Debug `library-setup` replay passed.
+Markdown verification covered 795 local links and four checker tests.
