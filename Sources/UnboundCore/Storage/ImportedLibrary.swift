@@ -59,15 +59,15 @@ package struct ImportedLibrary: Sendable {
     }
 
     package func open() throws -> UUID {
-        try withWriter { $0 }
+        try withWriter(verifyContents: true) { $0 }
     }
 
-    func withWriter<T>(_ work: (UUID) throws -> T) throws -> T {
+    func withWriter<T>(verifyContents: Bool = false, _ work: (UUID) throws -> T) throws -> T {
         try Task.checkCancellation()
         let url = support.appending(component: live)
         return try directory(url, exclusive: true) { root in
             let id = try identity(in: url)
-            try catalog(in: url, instance: id)
+            try catalog(in: url, instance: id, verifyContents: verifyContents)
             try verify(root, at: url)
             return try work(id)
         }
@@ -160,7 +160,8 @@ package struct ImportedLibrary: Sendable {
     func catalog(
         in root: URL, instance: UUID, preparing: Bool = false,
         protection: (permit: SessionPermit, owner: UUID)? = nil,
-        snapshot: OpaquePointer? = nil, inspect: (OpaquePointer) throws -> Void = { _ in }
+        verifyContents: Bool = true, snapshot: OpaquePointer? = nil,
+        inspect: (OpaquePointer) throws -> Void = { _ in }
     ) throws {
         let folder = root.appending(component: protection == nil ? "Ordinary.noindex" : "Protected.noindex")
         return try directory(folder) { fd in
@@ -171,9 +172,9 @@ package struct ImportedLibrary: Sendable {
                 guard snapshot == nil, names.remove("setup." + instance.uuidString) != nil
                 else { throw StorageFailure.conflict }
             }
-            guard names.isSubset(of: [file, file + "-wal", file + "-shm"]) else {
-                throw StorageFailure.corrupt
-            }
+            let bodies = names.subtracting([file, file + "-wal", file + "-shm"])
+            guard bodies.allSatisfy(ImportedBody.isBodyName), !preparing || bodies.isEmpty
+            else { throw StorageFailure.corrupt }
             var empty = true
             for name in names {
                 var info = stat()
@@ -226,6 +227,7 @@ package struct ImportedLibrary: Sendable {
                         PRAGMA application_id=1430408265;
                         PRAGMA user_version=1;
                         \(Self.schema);
+                        \(ImportedBody.schema);
                         INSERT INTO library VALUES ('\(proof)');
                         COMMIT;
                         """, nil, nil, nil))
@@ -234,7 +236,9 @@ package struct ImportedLibrary: Sendable {
             }
             guard try value(db, "PRAGMA application_id") == "1430408265",
                 try value(db, "PRAGMA user_version") == "1",
-                try value(db, "SELECT count(*) FROM sqlite_schema WHERE sql IS NOT NULL") == "1",
+                try value(db, "SELECT count(*) FROM sqlite_schema WHERE sql IS NOT NULL") == "2",
+                try value(db, "SELECT sql FROM sqlite_schema WHERE type='table' AND name='bodies'")
+                    == ImportedBody.schema,
                 try value(db, "SELECT sql FROM sqlite_schema WHERE type='table' AND name='library'")
                     == Self.schema
             else { throw StorageFailure.incompatible }
@@ -249,6 +253,10 @@ package struct ImportedLibrary: Sendable {
                 throw StorageFailure.corrupt
             }
             try verify(fd, at: folder)
+            let files = ManagedFiles(root: root, scope: protection == nil ? .ordinary : .protected)
+            try ImportedBody.verify(
+                in: db, instance: instance, files: files, names: bodies,
+                permit: protection?.permit ?? SessionPermit(), verifyContents: verifyContents)
             try inspect(db)
         }
     }
