@@ -102,3 +102,87 @@ extension LibraryPositionTests {
         }
     }
 }
+
+extension LibraryPositionTests {
+    @Test(.libraryFixture)
+    func relaunchUsesOnlyTheAuthorizedWindowAndExactRevision() async throws {
+        let original = WindowSession(scope: .ordinary)
+        let pdf = OpenPDF(data: ReferenceManual.pdf(.original))
+        try await original.open(pdf)
+        try await original.showPage(1, at: ImportedManual.passageA)
+        try original.perform(.mode(.original))
+        let edit = try original.libraryProgress(.focusedNavigation, for: original.libraryOpening())
+        let handle = original.libraryWindowHandle
+        original.close()
+
+        let window = try #require(WindowSession.libraryWindowID(from: handle))
+        let reader = WindowSession(scope: .ordinary, id: window)
+        defer { reader.close() }
+        for invalid in [window.uuidString, "library-v2/\(window)", handle + "/extra", "library-v1/\(UUID())"]
+        {
+            await #expect(throws: ReadingError.stale) {
+                try await reader.restoreLibraryWindow(invalid) { _, _ in
+                    Issue.record("Unexpected lookup")
+                    throw StorageFailure.notFound
+                }
+            }
+        }
+        func resolve(_ id: UUID, _ permit: SessionPermit, revision: UUID, document: UUID? = nil)
+            -> LibraryRestoration
+        {
+            LibraryRestoration(
+                context: RevisionContext(
+                    permit: permit, window: id, document: document ?? edit.document, displayed: revision),
+                position: (original.scope, edit.window, edit.document, edit.record), bytes: pdf.data)
+        }
+        await #expect(throws: ReadingError.stale) {
+            try await reader.restoreLibraryWindow(handle) { id, grant in
+                resolve(id, grant, revision: UUID())
+            }
+        }
+        await #expect(throws: ReadingError.stale) {
+            try await reader.restoreLibraryWindow(handle) { id, _ in
+                resolve(id, edit.permit, revision: pdf.revision)
+            }
+        }
+        await #expect(throws: ReadingError.stale) {
+            try await reader.restoreLibraryWindow(handle) { id, grant in
+                resolve(id, grant, revision: pdf.revision, document: UUID())
+            }
+        }
+        let reading = try await reader.restoreLibraryWindow(handle) { id, grant in
+            resolve(id, grant, revision: pdf.revision)
+        }
+        #expect(reading.document == pdf.document && reading.revision == pdf.revision)
+        #expect(reading.anchor == ImportedManual.passageA && reading.mode == .original)
+    }
+
+    @Test(.libraryFixture)
+    func privateRestorationNeverLooksUpWhileLockedOrPublishesAfterRelock() async throws {
+        let reader = WindowSession(scope: .protected, authenticator: StorageOwner())
+        defer { reader.close() }
+        let handle = reader.libraryWindowHandle
+        await #expect(throws: ReadingError.locked) {
+            try await reader.restoreLibraryWindow(handle) { _, _ in
+                Issue.record("Locked lookup")
+                throw StorageFailure.notFound
+            }
+        }
+        try await reader.unlock()
+        let pdf = OpenPDF(data: ReferenceManual.pdf(.original))
+        try await reader.open(pdf)
+        let edit = try reader.libraryProgress(.focusedNavigation, for: reader.libraryOpening())
+        try await reader.returnToLibrary(reader.libraryOpening()) { _ in }
+        await #expect(throws: ReadingError.stale) {
+            try await reader.restoreLibraryWindow(handle) { id, grant in
+                reader.lock()
+                try await reader.unlock()
+                return LibraryRestoration(
+                    context: RevisionContext(
+                        permit: grant, window: id, document: pdf.document, displayed: pdf.revision),
+                    position: (reader.scope, edit.window, edit.document, edit.record), bytes: pdf.data)
+            }
+        }
+        #expect(reader.installedOpening == nil)
+    }
+}
