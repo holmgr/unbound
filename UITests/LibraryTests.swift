@@ -258,11 +258,15 @@ final class LibraryTests: XCTestCase {
             let check = app.buttons["library.checkOffline"]
             guard check.waitForExistence(timeout: 5) else { return XCTFail("Missing offline check") }
             app.searchFields["library.search"].click()
+            // An empty wide Library keeps all four sidebar filters before the two open actions.
+            if app.buttons["library.filter.all"].exists {
+                for _ in 0..<4 { app.typeKey(.tab, modifierFlags: []) }
+            }
             for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
             app.typeKey(.space, modifierFlags: [])
             let empty = app.staticTexts["offline.message"]
             guard empty.waitForExistence(timeout: 5) else { return XCTFail("Missing empty pin state") }
-            XCTAssertEqual(empty.label, "No Pinned PDFs")
+            XCTAssertEqual(empty.value as? String, "No Pinned PDFs")
             XCTAssertTrue(app.buttons["offline.back"].exists)
             app.typeKey(.escape, modifierFlags: [])
             XCTAssertTrue(check.waitForExistence(timeout: 5))

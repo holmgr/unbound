@@ -261,7 +261,31 @@ def viewport(binary):
         require(max(shifts) < 3000, "Visible line moved by at least three points")
 
 
-def atlas(binary, rendering=False):
+def retention(binary):
+    atlas(binary, controls=True)
+
+
+def report_retention(mode, records):
+    expected = [(i, delay) for i in range(1, 21)
+                for delay in ([120, 2000] if i % 5 == 0 else [120])]
+    samples = []
+    for row in records:
+        if row.startswith(b"LAB:memory:"):
+            raise ValueError("Unexpected budget sample in control")
+        if not row.startswith(b"LAB:retained:"):
+            continue
+        if not re.fullmatch(rb"LAB:retained:([1-9][0-9]{0,11}:){5}([0-9]{1,9}:){3}[0-9]{1,9}", row):
+            raise ValueError("Malformed retention sample")
+        samples.append(tuple(map(int, row.split(b":")[2:])))
+    if [pair[:2] for pair in samples] != expected:
+        raise ValueError("Missing or out-of-order retention samples")
+    print(f"{mode} local diagnostic only, n=20. MB in decimal units.")
+    print("close delay_ms footprint_MB malloc_MB blocks views layers documents pages")
+    for cycle, delay, current, live, blocks, *counts in samples:
+        print(cycle, delay, f"{current/1e6:.3f}", f"{live/1e6:.3f}", blocks, *counts)
+
+
+def atlas(binary, rendering=False, controls=False):
     identifier = str(uuid.uuid4()).encode() + b"\n"
 
     def run(mode):
@@ -277,6 +301,10 @@ def atlas(binary, rendering=False):
     within_budget = True
     run("setup")
     try:
+        if controls:
+            for mode in ("text", "original", "both"):
+                report_retention(mode, run("control-" + mode))
+            return
         if not rendering:
             result = footprint(run("read"))
             print(f"Cached read n=20 process peak {result.peak/1e6:.2f} MB   closed medians {result.groups}")
@@ -311,8 +339,8 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     actions = {"ordinary": ordinary, "protected": protected, "storage": storage, "network": network,
                "benchmark": benchmark, "traverse": traverse, "viewport": viewport,
-               "read-memory": atlas, "memory": memory}
-    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|viewport|read-memory|memory|survey <folder> [--reserved]")
+               "read-memory": atlas, "memory": memory, "retention": retention}
+    require(len(sys.argv) == 2 and sys.argv[1] in actions, "usage: scripts/render-lab ordinary|protected|storage|network|benchmark|traverse|viewport|read-memory|memory|retention|survey <folder> [--reserved]")
     (ROOT / ".build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unbound-lab-", dir=ROOT / ".build") as root:
         actions[sys.argv[1]](build(Path(root), serve=sys.argv[1] == "network"))
