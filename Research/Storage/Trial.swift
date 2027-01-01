@@ -1,3 +1,5 @@
+import LocalAuthentication
+import Security
 import SwiftUI
 
 #if EARLIER_TRIAL && !FRESH_TRIAL
@@ -98,7 +100,7 @@ private struct TrialView: View {
                     #endif
                     status = "Setup completed."
                 case .verify: status = "Unlocked and verified."
-                case .recover: status = "Cleanup check completed."
+                case .recover: status = "Cleanup verified."
                 case .remove: status = "Removal completed."
                 case .interrupt: status = "Failed to interrupt removal."
                 }
@@ -120,6 +122,24 @@ private struct TrialView: View {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Remove Private").hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { throw CancellationError() }
+    }
+
+    /// Check only the exact trial account. Never request data or allow a prompt.
+    nonisolated private static func checkCleanup(directoryAbsent: Bool) async throws {
+        guard TrialProfile.currentAllowed(), let identity = KeychainIdentity.current else {
+            throw ReadingError.restricted
+        }
+        let context = LAContext()
+        defer { context.invalidate() }
+        context.interactionNotAllowed = true
+        #if EARLIER_TRIAL
+            let query = identity.deletion(context)
+        #else
+            let query = identity.importedItem(.control, context: context)
+        #endif
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        guard TrialCleanup.finished(directoryAbsent: directoryAbsent, status: status)
+        else { throw StorageFailure.conflict }
     }
 
     #if EARLIER_TRIAL
@@ -151,10 +171,18 @@ private struct TrialView: View {
                 try confirm(interrupt)
                 try await reader.removePrivateLibrary(confirmed: true)
             }
+            if action == .recover || action == .remove {
+                try await Self.checkCleanup(directoryAbsent: store.privateRemovalFinished())
+            }
         }
     #else
         nonisolated private static func prepare(_ library: ImportedLibrary) async throws {
             do { _ = try library.open() } catch StorageFailure.notFound { _ = try library.create() }
+        }
+
+        nonisolated private static func checkFreshCleanup(_ library: ImportedLibrary) async throws {
+            let absent = try library.withWriter { try library.privateFolder(owner: $0) == nil }
+            try await checkCleanup(directoryAbsent: absent)
         }
 
         private func fresh(_ action: Action, _ support: URL) async throws {
@@ -178,6 +206,9 @@ private struct TrialView: View {
                 try await challenge.confirmImportedRemoval(library, review: review) {
                     if interrupt { _exit(80) }
                 }
+            }
+            if action == .recover || action == .remove {
+                try await Self.checkFreshCleanup(library)
             }
         }
     #endif

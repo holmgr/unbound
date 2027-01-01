@@ -37,7 +37,7 @@ def build(directory, earlier):
         run(checks)
     run(*SWIFT, "-whole-module-optimization", "-Onone", "-package-name", "Unbound",
         "-D", "EARLIER_TRIAL" if earlier else "FRESH_TRIAL",
-        *sources, HERE / "TrialProfile.swift", HERE / "Trial.swift", "-o", executable)
+        *sources, HERE / "TrialCleanup.swift", HERE / "TrialProfile.swift", HERE / "Trial.swift", "-o", executable)
     run("plutil", "-lint", contents / "Info.plist")
     return metadata
 
@@ -49,6 +49,9 @@ def main():
     checks = directory / "ProfileChecks"
     run(*SWIFT, HERE / "TrialProfile.swift", HERE / "ProfileChecks.swift", "-o", checks)
     run(checks)
+    cleanup = directory / "CleanupChecks"
+    run(*SWIFT, HERE / "TrialCleanup.swift", HERE / "CleanupChecks.swift", "-o", cleanup)
+    run(cleanup)
     earlier = build(directory, True)
     fresh = build(directory, False)
     if earlier.pop("CFBundleVersion") == fresh.pop("CFBundleVersion") or earlier != fresh:
