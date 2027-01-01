@@ -141,6 +141,38 @@ public final class WindowSession {
         guard try permit() === previous else { throw .stale }
     }
 
+    /// The library writer must commit the position and return destination together.
+    /// A failed or superseded return leaves the current reader available for retry.
+    func returnToLibrary(
+        _ display: LibraryOpening, save: (ProgressEdit) async throws -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        let edit = try libraryProgress(.restoreWindow, for: display)
+        guard canReturnToLibrary else { throw ReadingError.stale }
+        let input = navigation
+        let ticket = try beginOpen()
+        defer { if pendingOpen == ticket.id { cancelOpen() } }
+        try await save(edit)
+        try validate(edit.permit)
+        try Task.checkCancellation()
+        try requirePending(ticket)
+        guard let openedFrom, content?.id == openedFrom.opening,
+            content?.reviewVersion == openedFrom.reviewVersion,
+            content?.preferenceVersion == openedFrom.preferenceVersion,
+            surfaces.focuses == openedFrom.focuses, navigation == input, canReturnToLibrary
+        else { throw ReadingError.stale }
+        cancelOpen()
+        navigation = nil
+        content = nil
+        linkedLease = nil
+        surfaces.clear()
+    }
+
+    private var canReturnToLibrary: Bool {
+        !editingBlocked && registering == nil && surfaces.unfinishedBookmarks == nil
+            && surfaces.unfinishedProgress == nil && !surfaces.hasPendingOriginalPosition
+    }
+
     public func close() {
         isClosed = true
         revoke()

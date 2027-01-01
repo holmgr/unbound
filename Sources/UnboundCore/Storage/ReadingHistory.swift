@@ -243,6 +243,27 @@ extension WindowSession {
         return edit
     }
 
+    struct LibraryOpening {
+        fileprivate let context: RevisionContext
+        fileprivate let opening: UUID
+    }
+
+    func libraryOpening() throws -> LibraryOpening {
+        let reading = try perform(.inspect)
+        guard reading.origin != .onlineOnly, let opening = installedOpening else {
+            throw ReadingError.restricted
+        }
+        let context = RevisionContext(
+            permit: try permit(), window: id, document: reading.document, displayed: reading.revision)
+        return LibraryOpening(context: context, opening: opening)
+    }
+
+    func libraryProgress(_ intent: ProgressIntent, for display: LibraryOpening) throws -> ProgressEdit {
+        try require(display.context)
+        try requireOpening(display.opening)
+        return try capturePosition(perform(.read), intent: intent, order: nil)
+    }
+
     private func capturePosition(
         _ reading: ReadingSnapshot, intent: ProgressIntent, order: InputOrder?
     ) throws -> ProgressEdit {
