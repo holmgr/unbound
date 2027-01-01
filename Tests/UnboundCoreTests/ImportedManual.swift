@@ -190,7 +190,10 @@ struct ImportedManual {
         mutating func trash(_ document: ImportedManual, permit: SessionPermit) throws {
             try authorize(permit)
             let operation = document.request.operation
-            guard results[operation]?.id == document.id, deleted[operation] == nil else {
+            guard results[operation]?.id == document.id,
+                results[operation]?.generation == document.generation,
+                deleted[operation] == nil
+            else {
                 throw ReadingError.stale
             }
             deleted[operation] = UUID()
@@ -199,7 +202,10 @@ struct ImportedManual {
         func reviewRemoval(_ document: ImportedManual, permit: SessionPermit) throws -> Confirmation {
             try authorize(permit)
             let operation = document.request.operation
-            guard results[operation]?.id == document.id, let generation = deleted[operation] else {
+            guard results[operation]?.id == document.id,
+                results[operation]?.generation == document.generation,
+                let generation = deleted[operation]
+            else {
                 throw ReadingError.stale
             }
             return Confirmation(operation: operation, generation: generation, permit: permit)
@@ -208,7 +214,9 @@ struct ImportedManual {
         mutating func restore(_ document: ImportedManual, permit: SessionPermit) throws {
             try authorize(permit)
             let operation = document.request.operation
-            guard results[operation]?.id == document.id, deleted.removeValue(forKey: operation) != nil
+            guard results[operation]?.id == document.id,
+                results[operation]?.generation == document.generation,
+                deleted.removeValue(forKey: operation) != nil
             else { throw ReadingError.stale }
             results[operation]?.generation = UUID()
         }

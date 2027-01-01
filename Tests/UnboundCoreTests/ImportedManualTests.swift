@@ -125,17 +125,20 @@ extension ImportedManualTests {
         try library.restore(book, permit: second.permit())
         let restored = try library.active(book, permit: second.permit())
         #expect(restored.id == book.id)
+        #expect(throws: ReadingError.stale) { try library.trash(book, permit: first.permit()) }
         try library.trash(restored, permit: first.permit())
+        #expect(throws: ReadingError.stale) { try library.restore(book, permit: first.permit()) }
+        #expect(throws: ReadingError.stale) { try library.reviewRemoval(book, permit: first.permit()) }
         let current = try library.reviewRemoval(restored, permit: first.permit())
         #expect(throws: ReadingError.stale) { try library.remove(old, permit: first.permit()) }
         #expect(throws: ReadingError.stale) { try library.remove(current, permit: second.permit()) }
         first.lock()
         try await first.unlock()
         #expect(throws: ReadingError.stale) { try library.remove(current, permit: first.permit()) }
-        let reviewed = try library.reviewRemoval(book, permit: second.permit())
+        let reviewed = try library.reviewRemoval(restored, permit: second.permit())
         try library.remove(reviewed, permit: second.permit())
         #expect(throws: ReadingError.stale) { try library.active(book, permit: second.permit()) }
-        #expect(throws: ReadingError.stale) { try library.restore(book, permit: second.permit()) }
+        #expect(throws: ReadingError.stale) { try library.restore(restored, permit: second.permit()) }
         let independent = try ordinary.importPDF(.init(.file), permit: permit)
         #expect(independent.id != book.id)
     }
