@@ -480,3 +480,35 @@ The local `python3 .build/issue31/oldest.py` applied this observation to the bas
 **Passed locally.** On `2e83034` plus this evidence file, `scripts/test` passed on the first attempt. The Debug build stayed offscreen. All 995 Swift functions passed (8 scenes including the four protected checks, 346 rendering and 641 core), followed by 26 driver contracts. No conflict report. Filtered results are in `.build/issue31/standard.log`. Cumulative review found no application, dependency, packaging, selection or workflow changes. Native checks are outside these fixture diagnostics. Release checks remain with #63 and live VoiceOver with #56.
 
 **Keep #31 open.** The failure occurred under overlapping load without forcing an address. The specific cause and its relationship to each historical miss remain unresolved. Preserve the client snapshot and first missing GET on the next ordinary recurrence. Use an isolated host for further turnover comparisons before considering any binding change. Record the test merge SHA and required Standard suite outcome on the PR after `scripts/ci PR_NUMBER`.
+
+## 1 January 2027 · M4 · Concurrent loopback source ports
+
+Started from clean `49d5d59` on Mac14,9, macOS 27.3 (26C62). Each build and test batch held the shared exclusive Python `fcntl.flock` lock. Released it between batches for other worktrees. Only synthetic loopback traffic, at ordinary volume. Filtered results are under `.build/issue31/`.
+
+**Baseline passed.** Oldest-first alone in 0.187 s, 95 original-selection functions in parallel in 15.820 s and serially in 18.868 s (`base.log`, `base-p.log`, `base-s.log`). No spontaneous conflict. The existing assertions checked virtual due ages and order, the first GET before dispatching the second check, both validators and stored outcomes after the 404. No evidence of a store delay in this run.
+
+**Failed control.** The previous [client observations](#unforced-conflict-under-concentrated-loopback-traffic) and [release rehearsal](issue-63.md#standard-and-the-repeated-publisher-failures) showed address waits before admission. To isolate one cause, held a real loopback client open and required a second client to bind its source endpoint while contacting a different fixture listener. The endpoint came from the live path after the first GET. Only the test sets a source port. A disposable two-listener matrix (`swift .build/issue31/check.swift`) produced an address conflict both times the second client disallowed reuse and reached ready both times it allowed reuse, regardless of the first client's setting. No unowned socket, fixed port or system configuration change was needed.
+
+The new regression uses the fixture client's parameters and the shared socket stream. The original implementation reported a waiting address conflict and missed the second admission and GET in 0.007 s (`red.log`). With client reuse enabled, both admission checks passed but the test still threw (`focused.log`). Corrected the new test to require the parser's existing `TransportFailure.notFound` for the scripted 404.
+
+**Corrected comparison.** Against unchanged fixture code the same test failed four checks in 0.009 s (`red2.log`). The second stream missed the expected 404, waited with `EADDRINUSE`, missed admission and had no GET. The first stream remained cancellable. This explains how one local bind conflict can lose a scripted response before any store operation. The fixture now sets [allowLocalEndpointReuse](https://developer.apple.com/documentation/network/nwparameters/allowlocalendpointreuse) on outbound loopback clients only. This lets two distinct listener destinations use the same local client endpoint. The listener remains exclusive. No change to production, authorization, retries, deadlines, parallelism or request expectations.
+
+**Passed.** With reuse the corrected regression and focused suite passed (41 rendering, 18 core, `focused2.log`), as did strict formatting and seven affected driver scenarios. Both listeners received one GET and the second returned its own 404 while the first was still held. The test cancelled the first stream and required cancellation. The following commands include the baseline, failing control and focused verification.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+selection=$(sed -n '9p' docs/progress/issue-31.md | cut -d"'" -f2)
+oldest=scheduledPassCatchesUpOldestFirstAndKeepsGoingAfterA404
+scripts/test-swift -Xswiftc -warnings-as-errors --filter "$oldest"
+scripts/test-swift --skip-build --filter "$selection"
+scripts/test-swift --skip-build --no-parallel --filter "$selection"
+scripts/test-swift -Xswiftc -warnings-as-errors --filter distinctPublishersCanReceiveGETsFromTheSameLocalPort
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'LocalPublisherTests|PublisherSocketTests|ScheduledPassTests|LinkedListTests'
+xcrun swift-format lint --strict Sources/UnboundFixtures/LocalPublisher.swift Tests/UnboundCoreTests/LocalPublisherTests.swift
+for scenario in policy-restart private-lock private-removal linked-refresh linked-online linked-schedule offline-version
+do
+    .build/debug/unbound-driver run "$scenario" --json >/dev/null || exit 1
+done
+```
+
+**Limit.** The forced source endpoint establishes a specific collision mechanism. It cannot identify the endpoint chosen for a historical failed client or prove automatic allocation encountered that same conflict. Keep the existing observation and #31 open pending ordinary-volume recurrence evidence and the exact PR merge check. No concentrated turnover on the shared Mac.
