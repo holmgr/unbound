@@ -186,3 +186,25 @@ Repeated the same paired sequence for the component controls. Comparing live mal
 | Both | 76,334 | 91,336 | 101,131 | 105,851 | 59.430 → 60.767 |
 
 All 40 Original observations at 120 ms saw one document and two pages. Original alone had five surviving views and five backing layers each time. All four weak counts reached zero at all 12 two-second checkpoints. In an initial control before requiring the observed PDFView to expose a document and current page (`controls.log`), block changes were −1,359, +31,916 and +26,357 respectively. This narrows the search beyond the surface wrappers. Other allocations can outlive those views. Aggregate counts cannot distinguish a cache from a leak or identify which individual blocks survive.
+
+### Narrowing the Original workload at `48a8349`
+
+**Memory retest failed.** `scripts/render-lab memory` exited 1 (`after.log`). TextKit local measured 164.201, 166.364, 166.381, 166.299 MB. TextKit cached measured 164.005, 165.807, 165.987, 166.151 MB and WebKit cached 166.709, 169.461, 169.789, 169.920 MB. WebKit local flattened in the last group. Peaks in local and cached order were 370.46 and 288.98 MB for TextKit, 289.46 and 292.29 MB for WebKit excluding helpers. Local variability does not clear the earlier failures.
+
+**Disposable comparisons.** In an ignored copy of the diagnostic worker, run `scripts/render-lab retention` with three Original variants per batch in place of text, original and both respectively. Omit Reader construction and explicit bitmap drawing throughout. Keep the four-page slice, ordinary window, first-page warning, alternating appearances, page-index checks on displayed pages, 20 cycles and paired waits. Use zero-based indices below. Each display normally follows an awaited session `showPage`. For the empty view only, issue both session requests without installing a PDF. Compare live block counts two seconds after closes 5 and 20.
+
+| Batch | Original visits | Blocks at 5 → 20 | Change |
+| --- | --- | --- | ---: |
+| `extra.log` | Empty view, requests 0 and 31 | 21,260 → 19,906 | −1,354 |
+| | 0 | 44,860 → 44,298 | −562 |
+| | 0 then 31 | 65,347 → 85,992 | +20,645 |
+| `visits.log` | 0 then 0 | 61,294 → 75,197 | +13,903 |
+| | 0 then 1 | 64,106 → 81,978 | +17,872 |
+| | 31 | 44,885 → 46,251 | +1,366 |
+| `second.log` | 0 then await `showPage(0)` only | 61,104 → 71,437 | +10,333 |
+| | 0 then display the same snapshot synchronously | 44,932 → 45,298 | +366 |
+| | 0 then sleep 10 ms | 64,321 → 86,566 | +22,245 |
+
+For the last batch, keep the same page-index check and weak observation after the second action in each case. The sleep alone reproduced a large live-block increase without navigation, another extraction or a second display. Prioritize a single displayed page with and without that suspension in Instruments. Compare allocation stacks for surviving generations against the TextKit control. Avoid inferring a cause from timing. Even the single page 0 trial rose from 20.506 to 53.353 MB in malloc bytes while its block count fell slightly. The sleep case rose from 31.283 to 46.014 MB while physical footprint went from 21.513 to 22.103 MB. These measurements answer different questions.
+
+**Verification and disposition.** `scripts/test` passed 21 Python checks, Debug build, nine scenes, 349 rendering tests, 648 core tests and 26 driver contracts (`standard.log`). Independent read-only recheck of `e5d4720..48a8349` found no remaining actionable issues. Self-review and `python3 scripts/check-markdown.py` passed. No production changes, permission changes or gate adjustments. Keep #63 on hold pending allocation attribution, consistent memory results, combined WebKit helper accounting, protected and signed runs on the 16 GB reference Mac and the other candidate requirements.
