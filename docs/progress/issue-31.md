@@ -522,3 +522,18 @@ The serial selection immediately after Standard failed with nine issues in 39.56
 **Withdrawn.** Restored the original fixture and removed the forced-port test together. Reuse solved the explicitly bound case but failed to prevent the actual automatic-port failure. Retaining a more permissive socket option on that evidence would be unjustified. The previous checkpoint's proposed mitigation is superseded.
 
 On restoring exactly the `49d5d59` Swift tree, the focused command above failed with 32 rendering and nine core issues, including the same intermediate and final oldest-first failures (`restored.log`). Twelve reports captured first-client address waits in LinkedListTests. The seven driver commands passed separately. The revert is verified by `git diff --exit-code 49d5d59 -- Sources Tests`. Behavioral verification remains failed on the restored baseline.
+
+### Explicit loopback source with dynamic port
+
+**Paired comparison.** On this host a disposable Network.framework control reproduced the wait without a fixed port, HTTP, storage or Swift Testing. Each listener used the fixture's IPv4 loopback address and dynamic port. Created four serial TCP clients per listener with the same destination, each bounded at three seconds and cancelled after the decisive state. A used default TCP. B set only `requiredLocalEndpoint` to IPv4 loopback with port `.any`. No endpoint reuse. Kept only categories for initial path and connection state.
+
+- `swift .build/issue31/paired.swift` in A B B A order across 24 listeners. Eleven first A clients waited with `EADDRINUSE`, 13 reached ready. Both B clients reached ready on all 24 listeners, including all eleven affected listeners. All final A clients also reached ready. The eleven failures all reported a port on their first path. A first path with a port also preceded five successful first clients.
+- `swift .build/issue31/reverse.swift` with B A A B on 24 listeners and `swift .build/issue31/interleaved.swift` alternating the two orders on 32 listeners both passed every connection. Thus the comparison is sensitive to time and order. The first path is not a trusted observation of the bound port. No claim of exhausted ports or a kernel defect.
+
+**Change.** Require the same loopback interface address on the outgoing fixture socket as on the listener. The OS still chooses both ports. This removes implicit source selection without a second attempt, a wider deadline, endpoint sharing or any production policy change. The new test checks both parameters and uses that very client to complete one request through the existing transport. The original factory failed only the local binding assertion at line 211 (`bind-red.log`).
+
+```sh
+scripts/test-swift -Xswiftc -warnings-as-errors --filter publisherClientsRequireLoopbackWithASystemSelectedSourcePort
+```
+
+Repeated the focused command, strict formatting and seven driver scenarios above. All passed, including 41 rendering and 18 core tests (`bind-focused.log`). The investigation still needs the original selection, Standard and evidence on a future PR merge revision.
