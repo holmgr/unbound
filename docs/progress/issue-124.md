@@ -166,3 +166,23 @@ Repeated the same paired sequence for the component controls. Comparing live mal
 **Passed locally.** After removing temporary instrumentation, `scripts/test` passed 21 Python controls, nine scenes, 349 rendering tests, 647 core tests and 26 driver contracts. Rechecked the completed log with `python3 scripts/check-markdown.py` and reviewed the evidence-only diff. No changes to the app, lab, project, permissions or dependencies. No PR or CI run.
 
 **Pending for #124 and #63.** Repeat on a quiet authorized profiling host and a 16 GB reference Mac. Recheck combined helper peaks, protected and signed runs, visible startup, scrolling, page turns and progressive layout on the final candidate. Earlier latency and viewport observations above remain exploratory. This memory investigation did not rerun them. Keep the release hold and independent review with #63.
+
+## 2027-01-01 · M4 illustrated memory follow-up for #63
+
+**Hold.** Reproduced the [#132 failure](issue-63.md) on main `e5d4720` on Mac14,9, 32 GiB, macOS 27.3 (26C62), Xcode 27.3. Ordinary synthetic lab only. Serialized heavy work with the native investigation using the shared verification lock. Logs below are under ignored `.build/mem63/`.
+
+**Baseline failed.** `scripts/render-lab memory` exited 1 (`base.log`). Across the four groups of five closes, TextKit local measured 164.087, 165.234, 166.118, 166.315 MB. TextKit cached and WebKit cached also increased in every group. Peaks in local and cached order were 369.69 and 288.74 MB for TextKit, 291.31 and 292.14 MB for WebKit excluding helpers.
+
+**Allocations pending.** Repeated the [attach procedure](#instruments-startup) against the ordinary TextKit local worker with a 15-second recorder limit, supplying its UUID after six seconds. The worker finished 20 opens. After another 12 seconds the recorder still waited in `XRLocalDevice taskForPid:` → `AuthorizationCopyRights` (`sample "$recorder" 1`). `DevToolsSecurity -status` reported disabled. Stopped the recorder by handle after SIGINT plus six seconds and ran atlas cleanup (`profile.log`). No usable recording and no changes to permissions. The same authorization step is required before either component can supply allocation stacks.
+
+**Diagnostic design.** Added [separate local controls](../testing/renderer.md#isolate-illustrated-retention) so the component comparison can be repeated without editing the worker. Kept delayed observations outside the 120 ms budget. Track weak identities across cycles, including descendant views and their backing layers. Use a separate record type and reject mixed batches in both directions. The first implementation accepted mixed output in the budget parser. Independent review suggested this negative control and the new assertion failed before the parser change.
+
+**Passed diagnostic checks.** `python3 Tests/Checks/measurements.py` passed 16 tests including incomplete, duplicated, reordered, malformed and mixed samples and cleanup. `scripts/render-lab retention` completed all 60 opens (`paired.log`). Each row below shows live malloc blocks two seconds after closes 5, 10, 15 and 20. MB are malloc bytes in use, distinct from physical footprint.
+
+| Local component | Close 5 | Close 10 | Close 15 | Close 20 | MB at 5 → 20 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| TextKit | 27,296 | 27,127 | 27,254 | 25,952 | 4.400 → 4.273 |
+| Original | 73,470 | 84,397 | 86,057 | 97,528 | 58.074 → 59.301 |
+| Both | 76,334 | 91,336 | 101,131 | 105,851 | 59.430 → 60.767 |
+
+All 40 Original observations at 120 ms saw one document and two pages. Original alone had five surviving views and five backing layers each time. All four weak counts reached zero at all 12 two-second checkpoints. In an initial control before requiring the observed PDFView to expose a document and current page (`controls.log`), block changes were −1,359, +31,916 and +26,357 respectively. This narrows the search beyond the surface wrappers. Other allocations can outlive those views. Aggregate counts cannot distinguish a cache from a leak or identify which individual blocks survive.

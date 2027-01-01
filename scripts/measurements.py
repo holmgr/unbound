@@ -72,6 +72,8 @@ def footprint(rows):
     peak = 0
     reading = 0
     for row in rows:
+        if row.startswith(b"LAB:retained:"):
+            raise ValueError("Unexpected diagnostic sample in memory trial")
         if not row.startswith(b"LAB:memory:"):
             continue
         if not re.fullmatch(rb"LAB:memory:([1-9][0-9]?:)([1-9][0-9]{0,11}:){2}[1-9][0-9]{0,11}", row):

@@ -39,6 +39,7 @@ enum Experiment {
             switch Array(CommandLine.arguments.dropFirst()) {
             case ["ordinary"]: try await ordinary()
             case ["atlas-setup"], ["atlas-cleanup"], ["atlas-read"],
+                ["atlas-control-text"], ["atlas-control-original"], ["atlas-control-both"],
                 ["atlas-text-local"], ["atlas-text-cache"], ["atlas-web-local"], ["atlas-web-cache"]:
                 try await atlas(CommandLine.arguments[1])
             case ["traverse-text"]: try await traverse(web: false)

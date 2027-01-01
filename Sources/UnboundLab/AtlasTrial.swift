@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import PDFKit
 import RenderComparison
 import UnboundCore
 import UnboundFixtures
@@ -22,6 +23,53 @@ private struct MemorySample {
         else { throw TrialError.setup }
         current = info.phys_footprint
         peak = info.ledger_phys_footprint_peak
+    }
+}
+
+/// Ordinary atlas diagnostics only. Track every generation without keeping its objects alive.
+@MainActor
+private final class AtlasRetention {
+    let mode: String
+    private let views = NSHashTable<NSView>(options: [.weakMemory, .objectPointerPersonality])
+    private let layers = NSHashTable<CALayer>(options: [.weakMemory, .objectPointerPersonality])
+    private let documents = NSHashTable<PDFDocument>(options: [.weakMemory, .objectPointerPersonality])
+    private let pages = NSHashTable<PDFPage>(options: [.weakMemory, .objectPointerPersonality])
+
+    init(_ mode: String) {
+        self.mode = mode
+    }
+
+    func observe(_ view: NSView) throws {
+        let pdf = track(view)
+        guard view is OriginalReader else { return }
+        guard let document = pdf?.document, let page = pdf?.currentPage else { throw TrialError.original }
+        documents.add(document)
+        pages.add(page)
+    }
+
+    private func track(_ view: NSView) -> PDFView? {
+        views.add(view)
+        if let layer = view.layer { layers.add(layer) }
+        var pdf = view as? PDFView
+        for child in view.subviews {
+            let nested = track(child)
+            pdf = pdf ?? nested
+        }
+        return pdf
+    }
+
+    func record(_ index: Int, delay: Int, sample: MemorySample) {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        autoreleasepool {
+            let counts = [
+                views.allObjects.count, layers.allObjects.count, documents.allObjects.count,
+                pages.allObjects.count,
+            ]
+            let prefix =
+                "LAB:retained:\(index):\(delay):\(sample.current):\(stats.size_in_use):\(stats.blocks_in_use)"
+            print(prefix + ":" + counts.map(String.init).joined(separator: ":"))
+        }
     }
 }
 
@@ -50,6 +98,7 @@ extension Experiment {
             guard ids.count == 1, let document = ids.first else { throw TrialError.setup }
             let files = LocalFiles()
             let cache = mode.hasSuffix("-cache") ? document : nil
+            let retention = mode.hasPrefix("atlas-control-") ? AtlasRetention(mode) : nil
             for index in 1...20 {
                 let active: UInt64
                 if mode == "atlas-read" {
@@ -63,10 +112,18 @@ extension Experiment {
                 } else {
                     active = try await readAtlas(
                         file: file, files: files, store: store, cache: cache, web: mode.contains("-web-"),
-                        scheme: index.isMultiple(of: 2) ? .dark : .light)
+                        scheme: index.isMultiple(of: 2) ? .dark : .light, retention: retention)
                     try await Task.sleep(for: .milliseconds(120))
                 }
                 let closed = try MemorySample()
+                if let retention {
+                    retention.record(index, delay: 120, sample: closed)
+                    if index.isMultiple(of: 5) {
+                        try await Task.sleep(for: .milliseconds(1880))
+                        retention.record(index, delay: 2000, sample: try MemorySample())
+                    }
+                    continue
+                }
                 print("LAB:memory:\(index):\(active):\(closed.current):\(closed.peak)")
             }
         }
@@ -94,7 +151,8 @@ extension Experiment {
     }
 
     private static func readAtlas(
-        file: URL, files: LocalFiles, store: LibraryStore, cache: UUID?, web: Bool, scheme: Scheme
+        file: URL, files: LocalFiles, store: LibraryStore, cache: UUID?, web: Bool, scheme: Scheme,
+        retention: AtlasRetention?
     ) async throws -> UInt64 {
         let host = window()
         let owner = WindowSession(scope: .ordinary)
@@ -113,8 +171,10 @@ extension Experiment {
             throw TrialError.setup
         }
         let slice = try await owner.slice(pages: 0..<4, for: reading.revision)
-        let surface: NSView
-        if web {
+        let surface: NSView?
+        if retention?.mode == "atlas-control-original" {
+            surface = nil
+        } else if web {
             let view = WebReaderTrial(frame: bounds, owner: owner)
             surface = view
             host.contentView = view
@@ -128,6 +188,8 @@ extension Experiment {
             try view.display(slice, scheme: scheme, increasedContrast: false)
             try checkInk(draw(view), scheme: scheme)
         }
+        if let surface { try retention?.observe(surface) }
+        if retention?.mode == "atlas-control-text" { return try MemorySample().current }
         let original = OriginalReader(frame: bounds, owner: owner)
         host.contentView = original
         for index in [0, 31] {
@@ -136,6 +198,7 @@ extension Experiment {
             try original.display(reading.revision, at: page.anchor, scheme: scheme)
             guard original.pageIndex == index else { throw TrialError.original }
             try autoreleasepool { try checkChart(draw(original)) }
+            try retention?.observe(original)
         }
         // Both views are retained for immediate toggling when the reading sample is taken.
         return try withExtendedLifetime(surface) { try MemorySample().current }
