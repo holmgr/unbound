@@ -60,19 +60,22 @@ package struct ImportedLibrary: Sendable {
     }
 
     package func open() throws -> UUID {
-        try withWriter(verifyContents: true) { $0 }
+        try withCatalog(readOnly: true, verifyContents: true) { id, _ in id }
     }
 
-    func withWriter<T>(verifyContents: Bool = false, _ work: (UUID) throws -> T) throws -> T {
-        try withCatalog(verifyContents: verifyContents) { id, _ in try work(id) }
+    func withWriter<T>(_ work: (UUID) throws -> T) throws -> T {
+        try withCatalog { id, _ in try work(id) }
     }
 
-    func withCatalog<T>(verifyContents: Bool = false, _ work: (UUID, UUID) throws -> T) throws -> T {
+    func withCatalog<T>(
+        readOnly: Bool = false, verifyContents: Bool = false, _ work: (UUID, Capture) throws -> T
+    ) throws -> T {
         try Task.checkCancellation()
         let url = support.appending(component: live)
         return try directory(url, exclusive: true) { root in
             let id = try identity(in: url)
             let generation = try catalog(in: url, instance: id, verifyContents: verifyContents)
+            guard readOnly || generation.kind == .live else { throw StorageFailure.conflict }
             try verify(root, at: url)
             return try work(id, generation)
         }
@@ -87,11 +90,13 @@ package struct ImportedLibrary: Sendable {
             let folder = try privateFolder(owner: id)
             try catalog(in: source, instance: id) { db in
                 try verify(root, at: source)
+                let manifest = try capture(db)
                 guard let state = try keys.control() else {
-                    guard folder == nil else { throw StorageFailure.conflict }
+                    guard folder == nil, manifest.kind != .paired else { throw StorageFailure.conflict }
                     return try destination.installSnapshot(from: source, ordinary: db, instance: id)
                 }
-                guard state.owner == id, state.phase == .active, folder == "Protected.noindex"
+                guard manifest.kind != .ordinary, state.owner == id, state.phase == .active,
+                    folder == "Protected.noindex"
                 else { throw StorageFailure.conflict }
                 let url = source.appending(component: "Protected.noindex")
                 try directory(url, exclusive: true) { fd in
@@ -100,7 +105,7 @@ package struct ImportedLibrary: Sendable {
                     defer { permit.revoke() }
                     _ = try catalog(
                         in: source, instance: state.id, protection: (permit, id),
-                        expectedCapture: capture(db)
+                        expectedCapture: manifest
                     ) { sealed in
                         try verify(fd, at: url)
                         try destination.installSnapshot(
@@ -124,7 +129,7 @@ package struct ImportedLibrary: Sendable {
             }
             guard mkdirat(parent, snapshotStage, 0o700) == 0 else { throw Self.ioFailure() }
             let stage = support.appending(component: snapshotStage)
-            let generation = UUID()
+            let generation = Capture(kind: protected == nil ? .ordinary : .paired, id: UUID())
             try directory(stage, exclusive: true) { root in
                 guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
                     mkdirat(root, "Ordinary.noindex", 0o700) == 0
@@ -151,14 +156,26 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
-    private func capture(_ db: OpaquePointer, permit: SessionPermit? = nil) throws -> UUID {
+    /// Only the original root can control device-local credentials. A recovery
+    /// copy retains its required membership even if both key and folder vanish.
+    struct Capture: Equatable {
+        enum Kind: String { case live, ordinary, paired }
+        let kind: Kind
+        let id: UUID
+        var record: String { kind.rawValue + "/" + id.uuidString }
+    }
+
+    private func capture(_ db: OpaquePointer, permit: SessionPermit? = nil) throws -> Capture {
         var raw = try value(db, "SELECT capture FROM library")
         if let permit {
             guard let data = Data(base64Encoded: raw) else { throw StorageFailure.corrupt }
             raw = String(decoding: try permit.decode(data, for: .library, in: .protected), as: UTF8.self)
         }
-        guard let id = UUID(uuidString: raw), raw == id.uuidString else { throw StorageFailure.corrupt }
-        return id
+        let fields = raw.split(separator: "/", omittingEmptySubsequences: false)
+        guard fields.count == 2, let kind = Capture.Kind(rawValue: String(fields[0])),
+            let id = UUID(uuidString: String(fields[1])), id.uuidString == fields[1]
+        else { throw StorageFailure.corrupt }
+        return Capture(kind: kind, id: id)
     }
 
     func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
@@ -208,10 +225,10 @@ package struct ImportedLibrary: Sendable {
     func catalog(
         in root: URL, instance: UUID, preparing: Bool = false,
         protection: (permit: SessionPermit, owner: UUID)? = nil,
-        expectedCapture: UUID? = nil, verifyContents: Bool = true,
+        expectedCapture: Capture? = nil, verifyContents: Bool = true,
         snapshot: (db: OpaquePointer, root: URL)? = nil,
         inspect: (OpaquePointer) throws -> Void = { _ in }
-    ) throws -> UUID {
+    ) throws -> Capture {
         let folder = root.appending(component: protection == nil ? "Ordinary.noindex" : "Protected.noindex")
         return try directory(folder) { fd in
             let file = "catalog.sqlite"
@@ -249,9 +266,9 @@ package struct ImportedLibrary: Sendable {
             defer { if let connection { sqlite3_close(connection) } }
             try check(sqlite3_open_v2(path, &connection, flags, nil))
             guard let db = connection else { throw StorageFailure.unavailable }
-            func encodedCapture(_ id: UUID) throws -> String {
-                guard let protection else { return id.uuidString }
-                return try protection.permit.encode(Data(id.uuidString.utf8), for: .library, in: .protected)
+            func encodedCapture(_ manifest: Capture) throws -> String {
+                guard let protection else { return manifest.record }
+                return try protection.permit.encode(Data(manifest.record.utf8), for: .library, in: .protected)
                     .base64EncodedString()
             }
             if let snapshot {
@@ -302,7 +319,7 @@ package struct ImportedLibrary: Sendable {
                         PRAGMA user_version=1;
                         \(Self.schema);
                         \(ImportedBody.schema);
-                        INSERT INTO library VALUES ('\(proof)', '\(try encodedCapture(expectedCapture ?? UUID()))');
+                        INSERT INTO library VALUES ('\(proof)', '\(try encodedCapture(expectedCapture ?? Capture(kind: .live, id: UUID())))');
                         COMMIT;
                         """, nil, nil, nil))
                 try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))

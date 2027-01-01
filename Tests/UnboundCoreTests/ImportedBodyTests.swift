@@ -155,6 +155,12 @@ struct ImportedBodyTests {
             try hidden.library.snapshot(into: backup, using: FixtureItems().adapter())
         }
         try hidden.library.snapshot(into: backup, using: keys)
+        let before = hidden.items.values
+        #expect(throws: StorageFailure.conflict) { try backup.reviewRetirement(using: keys) }
+        #expect(throws: StorageFailure.conflict) { try backup.resumeRetirement(using: keys) }
+        #expect(throws: StorageFailure.conflict) { try backup.setUpPrivate(using: keys) }
+        #expect(hidden.items.values == before)
+        #expect(try hidden.reopen() == hidden.instance)
         try backup.snapshot(into: restored, using: keys)
         #expect(try restored.open() == ordinary.instance)
         #expect(try restored.openPrivate(using: keys) == hidden.instance)
@@ -168,6 +174,10 @@ struct ImportedBodyTests {
         let manager = FileManager.default
         try manager.removeItem(at: sealed.directory)
         #expect(throws: StorageFailure.conflict) { try restored.snapshot(into: destination, using: keys) }
+        #expect(throws: StorageFailure.conflict) {
+            try restored.snapshot(into: destination, using: FixtureItems().adapter())
+        }
+        #expect(throws: StorageFailure.conflict) { try restored.reviewRetirement(using: keys) }
         try manager.copyItem(
             at: first.root.appending(path: backup.live + "/Protected.noindex"), to: sealed.directory)
         #expect(throws: StorageFailure.conflict) { try restored.snapshot(into: destination, using: keys) }

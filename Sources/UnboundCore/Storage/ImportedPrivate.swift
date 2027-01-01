@@ -31,7 +31,8 @@ extension ImportedLibrary {
     private func validatePrivate(
         using keys: ImportedKeychain, setup: Bool, checkpoint: (EnrollmentStep) throws -> Void
     ) throws -> UUID {
-        try withCatalog { owner, generation in
+        try withCatalog(readOnly: !setup) { owner, generation in
+            guard generation.kind != .ordinary else { throw StorageFailure.conflict }
             let root = support.appending(component: live)
             let folder = root.appending(component: "Protected.noindex")
             let manager = FileManager.default
