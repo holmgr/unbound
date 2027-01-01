@@ -512,3 +512,13 @@ done
 ```
 
 **Limit.** The forced source endpoint establishes a specific collision mechanism. It cannot identify the endpoint chosen for a historical failed client or prove automatic allocation encountered that same conflict. Keep the existing observation and #31 open pending ordinary-volume recurrence evidence and the exact PR merge check. No concentrated turnover on the shared Mac.
+
+### Counterexample on 131177a
+
+**Failed.** Repeated the three selection commands above and ran `scripts/test`. Oldest-first passed alone in 0.189 s and 95 passed in parallel in 16.052 s. Standard then passed 21 Python checks and nine scenes, followed by 68 issues in 349 rendering tests and 121 in 648 core tests. All twelve captured conflicts were first clients with one creation, zero admissions and zero GETs, waiting with `EADDRINUSE` in 234–423 µs. The driver stage did not run. See `oldest.log`, `parallel.log` and `standard.log`.
+
+The serial selection immediately after Standard failed with nine issues in 39.568 s (`serial.log`). In oldest-first the three seed GETs, virtual ages and due order passed. Listener two, client one waited with `EADDRINUSE` after 987 µs with one creation, zero admissions and zero GETs. The intermediate request and validator checks failed before the second dispatch. Both stored attempt checks passed. Only one GET arrived across the two checks and the second document did not receive its candidate. This matches the earlier lost-first-GET control. The failed admission precedes response processing and store commit. Serial execution and exclusive coordination did not prevent it. The other conflict was listener one, client two in PublisherCheckTests at 1,408 µs.
+
+**Withdrawn.** Restored the original fixture and removed the forced-port test together. Reuse solved the explicitly bound case but failed to prevent the actual automatic-port failure. Retaining a more permissive socket option on that evidence would be unjustified. The previous checkpoint's proposed mitigation is superseded.
+
+On restoring exactly the `49d5d59` Swift tree, the focused command above failed with 32 rendering and nine core issues, including the same intermediate and final oldest-first failures (`restored.log`). Twelve reports captured first-client address waits in LinkedListTests. The seven driver commands passed separately. The revert is verified by `git diff --exit-code 49d5d59 -- Sources Tests`. Behavioral verification remains failed on the restored baseline.

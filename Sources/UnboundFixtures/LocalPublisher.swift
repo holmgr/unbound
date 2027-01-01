@@ -66,11 +66,7 @@ package struct FixtureRoute: PublisherRoute {
         return PublisherSocket(endpoints: [endpoint]) {
             let clientNumber = observe(.created)?.created
             let created = ContinuousClock.now
-            // Distinct loopback listeners can share a client source port. Keep
-            // listener binds exclusive and leave port selection to the system.
-            let parameters = NWParameters.tcp
-            parameters.allowLocalEndpointReuse = true
-            let connection = NWConnection(to: $0, using: parameters)
+            let connection = NWConnection(to: $0, using: .tcp)
             // The permit can expire between construction and start. Count only
             // the first path callback, even when the path changes later.
             let pending = OSAllocatedUnfairLock(
