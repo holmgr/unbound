@@ -235,16 +235,47 @@ extension WindowSession {
         let reading = try perform(.read)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         guard !isForgettingLocal else { throw ReadingError.stale }
+        var edit = try capturePosition(reading, intent: intent, order: order)
+        if let file = try? localOpening().file {
+            edit.file = .init(digest: file.digest, allowsCopy: reading.summary.allowsCopy)
+        }
+        edit.outgoingOrder = fileResume?.outgoing
+        return edit
+    }
+
+    struct LibraryOpening {
+        fileprivate let context: RevisionContext
+        fileprivate let opening: UUID
+    }
+
+    func libraryOpening() throws -> LibraryOpening {
+        let reading = try perform(.inspect)
+        guard reading.origin != .onlineOnly, let opening = installedOpening else {
+            throw ReadingError.restricted
+        }
+        let context = RevisionContext(
+            permit: try permit(), window: id, document: reading.document, displayed: reading.revision)
+        return LibraryOpening(context: context, opening: opening)
+    }
+
+    func libraryProgress(
+        _ intent: ProgressIntent, for display: LibraryOpening, order: InputOrder? = nil
+    ) throws -> ProgressEdit {
+        try require(display.context)
+        try requireOpening(display.opening)
+        return try capturePosition(perform(.read), intent: intent, order: order)
+    }
+
+    private func capturePosition(
+        _ reading: ReadingSnapshot, intent: ProgressIntent, order: InputOrder?
+    ) throws -> ProgressEdit {
         let record = ReadingRecord(
             order: InputOrder(intent, preservingFocusOf: order, revision: reading.revision),
             revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
-        let file = try? localOpening().file
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
-            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
-            preferenceOrder: intent == .restoreWindow ? nil : order,
-            outgoingOrder: fileResume?.outgoing)
+            preferenceOrder: intent == .restoreWindow ? nil : order)
     }
 }
 
