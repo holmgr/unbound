@@ -190,3 +190,18 @@ extension WindowSession {
         return WindowSession(scope: .protected, id: id, authenticator: device)
     }
 }
+
+extension KeychainIdentity {
+    /// No legacy account fallback and no service-wide selector.
+    func importedItem(_ item: ImportedKeychain.Item, context: LAContext) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: group,
+            kSecAttrService as String: bundle + ".ImportedLibrary",
+            kSecAttrAccount as String: item.account,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: false,
+            kSecUseAuthenticationContext as String: context,
+        ]
+    }
+}
