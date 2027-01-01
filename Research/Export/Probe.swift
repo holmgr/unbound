@@ -115,6 +115,10 @@ private func checkName(_ path: String, against checked: stat) throws {
     else { throw Stop.unconfirmed }
 }
 
+private func editionDigest(_ revision: Int, _ bytes: Data) -> Data {
+    Data(SHA256.hash(data: Data([UInt8(revision)]) + bytes))
+}
+
 private func readSource(revision: Int, key: SymmetricKey?) throws -> Data {
     let expected = try readPayload()
     let path = key == nil ? "body" : "approved"
@@ -132,8 +136,7 @@ private func readSource(revision: Int, key: SymmetricKey?) throws -> Data {
     } else {
         displayed = stored
     }
-    let digest = SHA256.hash(data: Data([UInt8(revision)]) + displayed)
-    guard Data(digest) == expected else { throw Stop.mismatch }
+    guard editionDigest(revision, displayed) == expected else { throw Stop.mismatch }
     return displayed
 }
 
@@ -165,13 +168,19 @@ struct Probe {
         try require(open("selected/sibling", O_CREAT | O_EXCL | O_WRONLY, 0o600) < 0 && errno == EPERM)
         if test == "compare" || test == "compareDenied" {
             let path = "selected/Copy.pdf"
+            // The previous operation might have disclosed a copy. Refusal cannot retract it.
+            let request = Request(revision: 0, destination: path)
+            var authority = Authority(request: request, isPrivate: true, published: true)
+            try authority.check("review")
+            try authority.check("recover")
             let expected = try readPayload()
+            try authority.check("openCopy")
             let file = try openCopy(path)
             defer { try? file.close() }
-            let checked = try compare(file, against: expected)
-            print("compared")
-            fflush(nil)
-            try require(readLine() == "go")
+            guard let (bytes, checked) = try? readBack(file.fileDescriptor),
+                editionDigest(request.revision, bytes) == expected
+            else { throw Stop.unconfirmed }
+            try authority.check("compared")
             try checkName(path, against: checked)
             return "matches"
         }

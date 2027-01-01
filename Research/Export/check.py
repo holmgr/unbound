@@ -250,7 +250,7 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
             # A matching file today does not prove which actor created it.
             for mode in ("compareDenied", "compare"):
                 with worker(tool, mode, root, target) as reader:
-                    reader.stdin.write(encoded(displayed))
+                    authorize_reader(reader, displayed)
                     same = mode == "compare" and copies.get(target) == displayed
                     if same:
                         require(receive(reader) == b"compared", "fresh read barrier")
@@ -258,6 +258,44 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
                     require(receive(reader) == (b"matches" if same else b"unconfirmed")
                             and reader.wait(timeout=5) == 0, "fresh comparison " + mode)
             require(inspect(root, markers, copies) == sealed, "comparison changed fixture")
+
+
+def authorize_reader(reader, expected):
+    require(receive(reader) == b"review", "missing recovery review")
+    reader.stdin.write(b"approve\n")
+    require(receive(reader) == b"recover", "missing recovery authorization")
+    reader.stdin.write(b"go\n" + expected_edition(0, expected))
+    require(receive(reader) == b"openCopy", "missing recovery recheck")
+    reader.stdin.write(b"go\n")
+
+
+def recovery_controls(tool):
+    with tempfile.TemporaryDirectory() as name:
+        root = Path(name).resolve()
+        target = root / "selected" / "Copy.pdf"
+        target.parent.mkdir()
+        pdf = manual(secrets.token_hex(16).encode())
+        original = create(target, pdf)
+        for step, action in [("review", "go"), ("recover", "provider"), ("recover", "otherWindow"),
+                             ("recover", "redirected"), ("recover", "changedRevision"),
+                             ("recover", "restricted"), ("recover", "reauthorized"),
+                             ("openCopy", "wrongDigest"), ("openCopy", "lock"),
+                             ("compared", "lock"), ("compared", "cancel")]:
+            with worker(tool, "compare", root, target) as reader:
+                for event in ("review", "recover", "openCopy", "compared"):
+                    require(receive(reader) == event.encode(), "recovery " + event)
+                    response = b"approve\n" if event == "review" else b"go\n"
+                    if event == step and action != "wrongDigest":
+                        response = action.encode() + b"\n"
+                    elif event == "recover":
+                        response += expected_edition(int(action == "wrongDigest"), pdf)
+                    reader.stdin.write(response)
+                    if event == step:
+                        break
+                require(receive(reader) == b"unconfirmed" and reader.wait(timeout=5) == 0,
+                        "recovery refusal " + action)
+            unchanged(target, original, pdf)
+        print("PASS 11 recovery refusals with the destination intact")
 
 
 def fresh_race(tool):
@@ -268,7 +306,7 @@ def fresh_race(tool):
         expected = manual(secrets.token_hex(16).encode())
         original = create(target, expected)
         with worker(tool, "compare", root, target) as reader:
-            reader.stdin.write(encoded(expected))
+            authorize_reader(reader, expected)
             require(receive(reader) == b"compared", "fresh read barrier")
             retained = target.with_name("retained")
             os.link(target, retained)
@@ -364,6 +402,7 @@ def run():
         private_trial(tool, "cloned", case="privateSwapped", outcome=b"matches")
         print("LIMIT prior stage reader saw plaintext and a pre-open identical replacement matched")
         fresh_race(tool)
+        recovery_controls(tool)
         print("PASS 15 fresh comparisons including an identical replacement after reading")
 
 
