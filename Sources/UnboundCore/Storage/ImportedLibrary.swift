@@ -1,0 +1,149 @@
+import Darwin
+import Foundation
+import SQLite3
+
+/// Isolated ordinary store. Only explicit setup can create a catalog.
+/// The existing reader and its cache recovery never use this root.
+struct ImportedLibrary: Sendable {
+    let support: URL
+    private let live = "UnboundLibrary.noindex"
+    private let preparing = "UnboundLibrary.setup.noindex"
+
+    func create(beforePublish: (UUID) throws -> Void = { _ in }) throws -> UUID {
+        try Task.checkCancellation()
+        return try directory(support) { parent in
+            var info = stat()
+            guard fstatat(parent, live, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
+                throw StorageFailure.conflict
+            }
+            let fresh = mkdirat(parent, preparing, 0o700) == 0
+            guard fresh || errno == EEXIST else { throw Self.ioFailure() }
+            let stage = support.appending(component: preparing)
+            return try directory(stage, exclusive: true) { root in
+                if fresh {
+                    guard mkdirat(root, "Ordinary.noindex", 0o700) == 0, fsync(root) == 0,
+                        fsync(parent) == 0
+                    else { throw Self.ioFailure() }
+                }
+                let id = try catalog(in: stage, create: fresh)
+                try beforePublish(id)
+                try Task.checkCancellation()
+                try verify(root, at: stage)
+                guard renameatx_np(parent, preparing, parent, live, UInt32(RENAME_EXCL)) == 0,
+                    fsync(parent) == 0
+                else { throw Self.ioFailure() }
+                return id
+            }
+        }
+    }
+
+    func open() throws -> UUID {
+        try withWriter { $0 }
+    }
+
+    func withWriter<T>(_ work: (UUID) throws -> T) throws -> T {
+        try Task.checkCancellation()
+        let url = support.appending(component: live)
+        return try directory(url, exclusive: true) { root in
+            let id = try catalog(in: url, create: false)
+            try verify(root, at: url)
+            return try work(id)
+        }
+    }
+
+    private func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
+        let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw Self.ioFailure() }
+        defer { Darwin.close(fd) }
+        if exclusive {
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Self.ioFailure() }
+            try verify(fd, at: url)
+        }
+        return try body(fd)
+    }
+
+    private func verify(_ fd: Int32, at url: URL) throws {
+        var held = stat()
+        var path = stat()
+        guard fstat(fd, &held) == 0, lstat(url.path, &path) == 0,
+            held.st_dev == path.st_dev, held.st_ino == path.st_ino
+        else { throw StorageFailure.conflict }
+    }
+
+    private static func ioFailure() -> StorageFailure {
+        switch errno {
+        case ENOENT: .notFound
+        case ENOSPC, EDQUOT: .outOfSpace
+        case EEXIST, EWOULDBLOCK: .conflict
+        default: .unavailable
+        }
+    }
+
+    private func catalog(in root: URL, create: Bool) throws -> UUID {
+        let folder = root.appending(component: "Ordinary.noindex")
+        return try directory(folder) { fd in
+            let file = "catalog.sqlite"
+            if !create {
+                var info = stat()
+                guard fstatat(fd, file, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                    info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size > 0
+                else { throw StorageFailure.corrupt }
+            }
+            guard let resolved = realpath(folder.path, nil) else { throw Self.ioFailure() }
+            defer { free(resolved) }
+            let path = String(cString: resolved) + "/" + file
+            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW | (create ? SQLITE_OPEN_CREATE : 0)
+            var connection: OpaquePointer?
+            defer { if let connection { sqlite3_close(connection) } }
+            try check(sqlite3_open_v2(path, &connection, flags, nil))
+            guard let db = connection else { throw StorageFailure.unavailable }
+            if create {
+                let id = UUID()
+                try check(
+                    sqlite3_exec(
+                        db,
+                        """
+                        PRAGMA journal_mode=WAL;
+                        PRAGMA synchronous=FULL;
+                        BEGIN IMMEDIATE;
+                        PRAGMA application_id=1430408265;
+                        PRAGMA user_version=1;
+                        CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT;
+                        INSERT INTO library VALUES ('\(id.uuidString)');
+                        COMMIT;
+                        """, nil, nil, nil))
+                try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
+                guard fsync(fd) == 0 else { throw Self.ioFailure() }
+            }
+            guard try value(db, "PRAGMA application_id") == "1430408265",
+                try value(db, "PRAGMA user_version") == "1"
+            else { throw StorageFailure.incompatible }
+            guard try value(db, "PRAGMA quick_check") == "ok",
+                let id = UUID(uuidString: try value(db, "SELECT instance FROM library"))
+            else { throw StorageFailure.corrupt }
+            try verify(fd, at: folder)
+            return id
+        }
+    }
+
+    private func value(_ db: OpaquePointer, _ query: String) throws -> String {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try check(sqlite3_prepare_v2(db, query, -1, &statement, nil))
+        guard sqlite3_step(statement) == SQLITE_ROW, let text = sqlite3_column_text(statement, 0)
+        else { throw StorageFailure.corrupt }
+        let result = String(cString: text)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StorageFailure.corrupt }
+        return result
+    }
+
+    private func check(_ code: Int32) throws {
+        switch code {
+        case SQLITE_OK: return
+        case SQLITE_FULL: throw StorageFailure.outOfSpace
+        case SQLITE_BUSY, SQLITE_LOCKED: throw StorageFailure.conflict
+        case SQLITE_CORRUPT, SQLITE_NOTADB: throw StorageFailure.corrupt
+        default: throw StorageFailure.unavailable
+        }
+    }
+}
