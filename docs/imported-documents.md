@@ -1,0 +1,136 @@
+# Imported documents and local identity · #75
+
+Proposal for [#78](https://github.com/holmgr/unbound/issues/78) and
+[#79](https://github.com/holmgr/unbound/issues/79) under the [Mac plan](library-first-plan.md).
+Keep [#80](https://github.com/holmgr/unbound/issues/80) blocked pending both.
+This describes observable behavior. Schema and authorization adoption await independent review.
+
+## What survives a restart
+
+| Value | Meaning |
+| --- | --- |
+| Collection | Ordinary or Private, each with its own local store instance ID, catalog, files, operation records and writer lease shared by its windows. Resolve the authorized instance before any lookup. |
+| Document | Opaque ID in that instance, stable through rename, source edits, update, rollback, trash and restore. Has one default revision and optionally a previous revision, a pending offer and a source. |
+| Revision | Immutable owned PDF and verified receipt with an opaque ID under that document. Digest and length verify bytes. Equal bytes, names and URLs confer no identity or ownership. |
+| Display | One window opening leases one document revision for Reader, Original, Find and exact export. Persist restoration separately from the default. Recreate leases only after validation. |
+| Position | Document and revision plus the [passage](decisions/001-document-lifecycle.md) with offset, text context where permitted, section and PDF coordinates. Keep window snapshots separate from focused navigation order. |
+| Source | One optional confirmed public HTTPS address with a change generation. Never retain a file grant, redirect target as authority, or a cache dependency. |
+
+An import starts unread. Only intentional focused navigation advances Continue Reading.
+Order it at input, so a late background save or closing A last cannot displace B.
+Save on return before releasing the display, clear transient state and restore Library focus.
+Keep a failed save visible for retry or explicit return with the last saved position.
+Lock takes priority. A fresh open uses the default and its preferred position.
+Restoring another window can still select its own A. Never silently relocate an unresolved passage.
+
+## One operation per requested copy
+
+1. Confirm destination and obtain that window's authority before selection, lookup or transfer.
+   A file supplies a stable bounded snapshot under temporary access. Release on every exit.
+   An explicit download supplies fresh bytes under [003](decisions/003-offline-caching.md).
+   Enforce public HTTPS through every redirect. No background fetches or previous cache input.
+2. Both feed the same import with collection, operation ID, bounded stream and optional source.
+   Allocate the operation once per batch item. Bind it to the request and verified bytes.
+   Use a new staging object per attempt. Validate the complete PDF before publication.
+   An explicit independent import gets a fresh document and body even for identical bytes.
+   Offer Open Existing only after authorized same-collection byte verification.
+3. Under exclusive coordination install and sync immutable bytes without replacement, then
+   commit ownership, default, source and retry result together in SQLite. Recheck authority
+   and operation before commit. Verify the committed result before acknowledging offline use.
+   On interruption reconcile before acquiring bytes again. Return an intact committed result
+   once, reject conflicting reuse, and retry unfinished work only. Never revive deleted work.
+   A lost reply after commit differs from an aborted staging write.
+4. Adding, editing or disconnecting a source does no I/O with the publisher. Invalidate checks
+   and offers on change. Keep the owned PDF and position. Only an explicit check compares
+   verified bytes with the default. Failure or cancellation preserves the prior offer.
+   Unchanged clears it. Changed supersedes it. Later keeps one candidate offline across launch.
+5. Only the reviewing reader can accept. Recheck store, grant, opening, reviewed passage,
+   source generation, check, default, candidate and deletion state together. Reject stale
+   answers even after returning to the same passage. Switch the default and consenting display
+   together, retaining the previous PDF. Apply the same rule to Restore Previous PDF.
+   Preserve peer leases and their anchors. Ask on ambiguous or incomplete matches.
+
+## Isolate both builds
+
+Proposed names are stable across compatible upgrades. Use the existing sandbox per build profile.
+
+| Boundary | Pre-transition identifiers to ignore | Proposed fresh identifiers |
+| --- | --- | --- |
+| Application Support child | `Unbound` | sibling `UnboundLibrary.noindex` with its own `Ordinary.noindex`, `Protected.noindex` and reserved `RemovingProtected.noindex` |
+| Data protection Keychain | service `<bundle>.PrivateLibrary`, account `library-key-v1` | service `<bundle>.ImportedLibrary`, account `protected-key-v1`, exact signed application access group, non-synchronizing, user presence |
+| Scene and document state | groups `reader`, `private` and keys `reader.window`, `private.window` | one group `library-v1`, key `library-v1.window`, document preferences under the new store only |
+
+[Old launch](../App/UnboundApp.swift) resumes removal before catalog inspection.
+[Directory capture](../Sources/UnboundCore/Storage/PrivateRemovalTarget.swift) and
+[key deletion](../Sources/UnboundCore/Authorization/MacOwnerChallenge.swift) can work without
+opening the catalog. A new schema under the old root or a changed directory with the old
+key would still expose the new library to cleanup. Scope every lease, marker, setup, recovery
+and deletion query to the new identities. Update the profile guard with them. Never probe,
+decode, migrate, reset or clean the old identities. Test both directions on disposable profiles.
+
+Restore only a versioned opaque window handle in neutral system state. Reject legacy,
+unknown and mismatched payloads before resolving any document, grant or URL. Keep Private
+behind a generic locked gate with no title, count, preview or accessible document values.
+Resolve protected routes only inside the matching store after fresh offline authorization.
+A restored handle never grants access.
+
+## Private and removal
+
+Follow [002](decisions/002-private-storage.md). Bind work to window, opening and authorization
+generation. Check deadlines before reads, dispatch, publication and commit. Cover immediately
+on revocation, discard unsealed work and late results, clear keys, text, history, controls and
+accessibility values. Another authorized window keeps only its own access. Reconcile sealed
+work after unlocking. Do not retry under an expired grant.
+
+Protect the first app-owned persistent byte from either input. Stream directly into
+authenticated frames. Seal sensitive metadata, operation receipts, deletion records, sources,
+anchors and derived data before they can reach SQLite, WAL, journals or temporary files.
+Use opaque names and ephemeral transport and rendering. No plaintext download staging,
+shared caches, recents, logs or previews. Filesystem sizes and timing may remain observable.
+External originals and backups remain outside removal. Export requires separate disclosure,
+consent and renewed authority before any plaintext write including provider staging.
+Require [#74](https://github.com/holmgr/unbound/issues/74) evidence before adoption.
+
+- Move the entire document to Recently Deleted. Fence pending work. Undo or Restore keeps
+  identity and invalidates the deletion generation. Confirm permanent removal against the
+  exact store, document, generation and presenting grant under the writer lease. Drain leases,
+  retire operation IDs and commit scoped cleanup intent before unlinking owned files.
+  Reject stale callbacks after restore, re-delete, reauthorization and restart.
+- Whole-Private removal is separate. Even with a missing key, warn that the extent of loss
+  may be unknown and require explicit consent and fresh device-owner authentication. Bind
+  consent to the captured directory or verified absence and setup generation. Block enrollment,
+  revoke sessions and recheck under exclusive access. Follow 002's rename, parent sync,
+  exact key deletion and no-follow cleanup order, including key-only removal. Finish committed
+  cleanup before setup. Stop on ambiguous ownership. Never remove ordinary or external copies.
+
+## Recovery and review handoff
+
+Keep setup intent durable before creating a key or catalog. Distinguish a genuinely empty
+instance from interrupted setup, key loss and partial restore. Resume only proven steps.
+Stop on unknown schema, missing or corrupt catalog, wrong key, unverified ownership or missing
+committed bodies. Preserve evidence and offer recovery. Never silently replace a key or reset.
+
+Protect staging, committed, pending, previous, displayed, restored and deleted bodies.
+No cache eviction or automatic trash purge. Reclaim only positively identified abandoned
+staging or committed cleanup work under exclusive access. Rebuild indexes by collection,
+revision and extractor version. For backup, hold the writer lease and pair a consistent
+SQLite snapshot including committed WAL changes with every owned immutable body and
+recovery record. Keep Private sealed. Restore into isolation, validate identities, receipts
+and key availability before activation, and preserve local work on failure. A backup alone
+cannot recover a lost protected key.
+
+- **#78** Reuse [the paired fixture](../Tests/UnboundCoreTests/ImportedManualWindowTests.swift),
+  [progress ordering](../Sources/UnboundCore/Storage/WindowProgress.swift) and
+  [activation](../Sources/UnboundCore/Storage/RevisionActivation.swift). Characterize failed
+  saves, interrupted return, stale grants and neutral restoration. Existing Later presentation
+  is window-specific. Preserve the document's offline offer independent of that presentation.
+- **#79** Replay [import and removal](../Tests/UnboundCoreTests/ImportedManualTests.swift).
+  Review [streaming](../Sources/UnboundCore/Storage/BodyStream.swift),
+  [installation](../Sources/UnboundCore/Storage/ManagedFiles.swift) and
+  [recovery](../Sources/UnboundCore/Storage/Recovery.swift) without inheriting cache expiry,
+  legacy ownership assumptions or scheduling. Challenge setup interruption, stale consent,
+  missing keys, late lock, export staging and both builds' cleanup. Record objections and
+  a proceed or revise decision.
+- **#80** Prove exclusive writing, low disk, interrupted setup and removal, WAL restore,
+  signed upgrade isolation and two fresh processes after each interruption before enabling
+  import. No cloud service participates.
