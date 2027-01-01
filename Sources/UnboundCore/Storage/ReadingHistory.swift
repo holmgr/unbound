@@ -235,16 +235,24 @@ extension WindowSession {
         let reading = try perform(.read)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
         guard !isForgettingLocal else { throw ReadingError.stale }
+        var edit = try capturePosition(reading, intent: intent, order: order)
+        if let file = try? localOpening().file {
+            edit.file = .init(digest: file.digest, allowsCopy: reading.summary.allowsCopy)
+        }
+        edit.outgoingOrder = fileResume?.outgoing
+        return edit
+    }
+
+    private func capturePosition(
+        _ reading: ReadingSnapshot, intent: ProgressIntent, order: InputOrder?
+    ) throws -> ProgressEdit {
         let record = ReadingRecord(
             order: InputOrder(intent, preservingFocusOf: order, revision: reading.revision),
             revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
-        let file = try? localOpening().file
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
-            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
-            preferenceOrder: intent == .restoreWindow ? nil : order,
-            outgoingOrder: fileResume?.outgoing)
+            preferenceOrder: intent == .restoreWindow ? nil : order)
     }
 }
 
