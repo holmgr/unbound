@@ -207,3 +207,54 @@ extension ImportedBodyTests {
         #expect(try ImportedLibrary(support: renamed).openPrivate(using: fixture.keys) == fixture.instance)
     }
 }
+
+extension ImportedBodyTests {
+    @Test(.libraryFixture, arguments: [Protection.ordinary, .protected])
+    func recoverOnlyToVacantOriginalHome(scope: Protection) throws {
+        let home = try ScratchSpace()
+        defer { try? home.remove() }
+        let other = try ScratchSpace()
+        defer { try? other.remove() }
+        let archive = try ScratchSpace()
+        defer { try? archive.remove() }
+        let fixture = try Fixture(home, scope: scope)
+        let bytes = ReferenceManual.pdf(.original)
+        let body = try fixture.seed(bytes)
+        let library = fixture.library
+        let keys = fixture.keys
+        let owner = try library.open()
+        let backup = ImportedLibrary(support: archive.root)
+        let unrelated = ImportedLibrary(support: other.root)
+        try library.snapshot(into: backup, using: keys)
+        #expect(throws: StorageFailure.conflict) { try backup.restore(into: library, using: keys) }
+        #expect(throws: StorageFailure.conflict) { try backup.restore(into: unrelated, using: keys) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: other.root.path).isEmpty)
+        let displaced = other.root.appending(component: unrelated.live)
+        try FileManager.default.moveItem(at: home.root.appending(component: library.live), to: displaced)
+        #expect(throws: StorageFailure.conflict) { try backup.snapshot(into: library, using: keys) }
+        if scope == .protected {
+            let name = "protected-key-v1." + fixture.instance.uuidString
+            let removed = fixture.items.values.removeValue(forKey: name)
+            let key = try #require(removed)
+            #expect(throws: StorageFailure.notFound) { try backup.restore(into: library, using: keys) }
+            fixture.items.values[name] = key
+        }
+        try backup.restore(into: library, using: keys)
+        for _ in 0..<2 {
+            let reopened = ImportedLibrary(support: home.root)
+            #expect(try reopened.withWriter { $0 } == owner)
+            #expect(try fixture.reopen() == fixture.instance)
+            #expect(try fixture.files.read(body, staged: false, permit: fixture.permit) == bytes)
+        }
+        #expect(throws: StorageFailure.conflict) { try backup.withWriter { $0 } }
+        #expect(throws: StorageFailure.conflict) { try unrelated.withWriter { $0 } }
+        if scope == .protected {
+            let review = try library.reviewRetirement(using: keys)
+            try library.retire(review, using: keys)
+            #expect(fixture.items.values.isEmpty)
+        } else {
+            _ = try library.setUpPrivate(using: keys)
+        }
+        #expect(try library.open() == owner)
+    }
+}

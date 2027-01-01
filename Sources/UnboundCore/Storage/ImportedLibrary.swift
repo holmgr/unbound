@@ -82,9 +82,20 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
+    func snapshot(into destination: ImportedLibrary, using keys: ImportedKeychain) throws {
+        try copy(into: destination, using: keys, restoring: false)
+    }
+
+    /// Restore only from a validated backup to its vacant original location.
+    /// No in-place overwrite, adoption of an unrelated profile or key mutation.
+    func restore(into destination: ImportedLibrary, using keys: ImportedKeychain) throws {
+        try copy(into: destination, using: keys, restoring: true)
+    }
+
     /// Keep both leases until the verified copy is published. A surviving
     /// control item without its directory also blocks an ordinary-only copy.
-    func snapshot(into destination: ImportedLibrary, using keys: ImportedKeychain) throws {
+    private func copy(into destination: ImportedLibrary, using keys: ImportedKeychain, restoring: Bool) throws
+    {
         let source = support.appending(component: live)
         try directory(source, exclusive: true) { root in
             let id = try identity(in: source)
@@ -92,9 +103,20 @@ package struct ImportedLibrary: Sendable {
             try catalog(in: source, instance: id) { db in
                 try verify(root, at: source)
                 let manifest = try capture(db)
-                guard let state = try keys.control() else {
+                guard !restoring || manifest.kind != .live else { throw StorageFailure.conflict }
+                let state = try keys.control()
+                func install(_ protected: (OpaquePointer, UUID, SessionPermit)? = nil) throws {
+                    try destination.installSnapshot(
+                        from: source, ordinary: db, instance: id, protected: protected, restoring: restoring
+                    ) {
+                        try verify(root, at: source)
+                        guard try keys.control() == state, try privateFolder(owner: id) == folder
+                        else { throw StorageFailure.conflict }
+                    }
+                }
+                guard let state else {
                     guard folder == nil, manifest.kind != .paired else { throw StorageFailure.conflict }
-                    return try destination.installSnapshot(from: source, ordinary: db, instance: id)
+                    return try install()
                 }
                 guard manifest.kind != .ordinary, state.owner == id, state.phase == .active,
                     folder == "Protected.noindex"
@@ -109,9 +131,7 @@ package struct ImportedLibrary: Sendable {
                         expectedCapture: manifest
                     ) { sealed in
                         try verify(fd, at: url)
-                        try destination.installSnapshot(
-                            from: source, ordinary: db, instance: id,
-                            protected: (sealed, state.id, permit))
+                        try install((sealed, state.id, permit))
                     }
                 }
             }
@@ -120,9 +140,14 @@ package struct ImportedLibrary: Sendable {
 
     private func installSnapshot(
         from source: URL, ordinary: OpaquePointer, instance: UUID,
-        protected: (db: OpaquePointer, setup: UUID, permit: SessionPermit)? = nil
+        protected: (db: OpaquePointer, setup: UUID, permit: SessionPermit)?, restoring: Bool,
+        beforePublish: () throws -> Void
     ) throws {
         try directory(support, exclusive: true) { parent in
+            let home = try capture(ordinary).home
+            guard try (home == homeIdentity(for: instance)) == restoring else {
+                throw StorageFailure.conflict
+            }
             for name in [live, preparing] {
                 var info = stat()
                 guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
@@ -130,8 +155,8 @@ package struct ImportedLibrary: Sendable {
             }
             guard mkdirat(parent, snapshotStage, 0o700) == 0 else { throw Self.ioFailure() }
             let stage = support.appending(component: snapshotStage)
-            let generation = Capture(
-                kind: protected == nil ? .ordinary : .paired, id: UUID(), home: try capture(ordinary).home)
+            let kind: Capture.Kind = protected == nil ? .ordinary : .paired
+            let generation = Capture(kind: restoring ? .live : kind, id: UUID(), home: home)
             try directory(stage, exclusive: true) { root in
                 guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
                     mkdirat(root, "Ordinary.noindex", 0o700) == 0
@@ -148,7 +173,9 @@ package struct ImportedLibrary: Sendable {
                         protection: (protected.permit, instance), expectedCapture: generation,
                         snapshot: (protected.db, source))
                 }
+                try beforePublish()
                 try Task.checkCancellation()
+                try verify(parent, at: support)
                 try verify(root, at: stage)
                 guard fsync(root) == 0,
                     renameatx_np(parent, snapshotStage, parent, live, UInt32(RENAME_EXCL)) == 0,
