@@ -15,9 +15,9 @@ struct ImportedBodyTests {
         let keys: ImportedKeychain
         let items = FixtureItems()
 
-        init(_ space: ScratchSpace, scope: Protection) throws {
+        init(_ space: ScratchSpace, scope: Protection, existing: Bool = false) throws {
             library = ImportedLibrary(support: space.root)
-            let ordinary = try library.create()
+            let ordinary = try existing ? library.open() : library.create()
             keys = try items.adapter()
             files = ManagedFiles(
                 root: space.root.appending(component: "UnboundLibrary.noindex"), scope: scope)
@@ -130,5 +130,48 @@ struct ImportedBodyTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.files.directory.path))
         #expect(fixture.items.values.isEmpty)
         #expect(try fixture.library.open() == ordinary)
+    }
+
+    @Test(.libraryFixture)
+    func snapshotRestoresBothCollectionsAndRejectsMixedCaptures() throws {
+        let source = try ScratchSpace()
+        defer { try? source.remove() }
+        let first = try ScratchSpace()
+        defer { try? first.remove() }
+        let second = try ScratchSpace()
+        defer { try? second.remove() }
+        let target = try ScratchSpace()
+        defer { try? target.remove() }
+        let ordinary = try Fixture(source, scope: .ordinary)
+        let hidden = try Fixture(source, scope: .protected, existing: true)
+        let original = ReferenceManual.pdf(.original)
+        let staged = try ordinary.seed(original, staged: true)
+        let privateBody = try hidden.seed(ReferenceManual.pdf(.original, sentinel: UUID()))
+        let backup = ImportedLibrary(support: first.root)
+        let restored = ImportedLibrary(support: second.root)
+        let destination = ImportedLibrary(support: target.root)
+        let keys = hidden.keys
+        #expect(throws: StorageFailure.conflict) {
+            try hidden.library.snapshot(into: backup, using: FixtureItems().adapter())
+        }
+        try hidden.library.snapshot(into: backup, using: keys)
+        try backup.snapshot(into: restored, using: keys)
+        #expect(try restored.open() == ordinary.instance)
+        #expect(try restored.openPrivate(using: keys) == hidden.instance)
+        let root = second.root.appending(component: restored.live)
+        let files = ManagedFiles(root: root, scope: .ordinary)
+        #expect(try files.read(staged, staged: true, permit: ordinary.permit) == original)
+        let sealed = ManagedFiles(root: root, scope: .protected)
+        let copy = try Data(contentsOf: sealed.path(privateBody.id, staged: false))
+        let input = try Data(contentsOf: hidden.files.path(privateBody.id, staged: false))
+        #expect(copy == input)
+        let manager = FileManager.default
+        try manager.removeItem(at: sealed.directory)
+        #expect(throws: StorageFailure.conflict) { try restored.snapshot(into: destination, using: keys) }
+        try manager.copyItem(
+            at: first.root.appending(path: backup.live + "/Protected.noindex"), to: sealed.directory)
+        #expect(throws: StorageFailure.conflict) { try restored.snapshot(into: destination, using: keys) }
+        #expect(throws: StorageFailure.conflict) { try restored.openPrivate(using: keys) }
+        #expect(target.files.isEmpty)
     }
 }

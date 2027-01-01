@@ -19,7 +19,7 @@ extension ImportedLibrary {
         try validatePrivate(using: keys, setup: true, checkpoint: checkpoint)
     }
 
-    private func requireReceipt(_ marker: URL) throws {
+    func requireReceipt(_ marker: URL) throws {
         do {
             try directory(marker) { _ in
                 guard try FileManager.default.contentsOfDirectory(atPath: marker.path).isEmpty
@@ -31,7 +31,7 @@ extension ImportedLibrary {
     private func validatePrivate(
         using keys: ImportedKeychain, setup: Bool, checkpoint: (EnrollmentStep) throws -> Void
     ) throws -> UUID {
-        try withWriter { owner in
+        try withCatalog { owner, generation in
             let root = support.appending(component: live)
             let folder = root.appending(component: "Protected.noindex")
             let manager = FileManager.default
@@ -82,13 +82,16 @@ extension ImportedLibrary {
                 defer { permit.revoke() }
                 try checkpoint(.key)
                 try catalog(
-                    in: root, instance: state.id, preparing: enrolling, protection: (permit, owner))
+                    in: root, instance: state.id, preparing: enrolling, protection: (permit, owner),
+                    expectedCapture: generation)
                 try checkpoint(.catalog)
                 try verify(fd, at: folder)
                 try Task.checkCancellation()
                 if enrolling {
                     try requireReceipt(marker)
-                    try catalog(in: root, instance: state.id, protection: (permit, owner))
+                    try catalog(
+                        in: root, instance: state.id, protection: (permit, owner), expectedCapture: generation
+                    )
                     guard try privateFolder(owner: owner) == folder.lastPathComponent else {
                         throw StorageFailure.conflict
                     }

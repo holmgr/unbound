@@ -10,7 +10,8 @@ package struct ImportedLibrary: Sendable {
     }
 
     let support: URL
-    private static let schema = "CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT"
+    private static let schema =
+        "CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL, capture TEXT NOT NULL) STRICT"
     let live = "UnboundLibrary.noindex"
     private let snapshotStage = "UnboundLibrary.snapshot.noindex"
     private let preparing = "UnboundLibrary.setup.noindex"
@@ -63,55 +64,101 @@ package struct ImportedLibrary: Sendable {
     }
 
     func withWriter<T>(verifyContents: Bool = false, _ work: (UUID) throws -> T) throws -> T {
+        try withCatalog(verifyContents: verifyContents) { id, _ in try work(id) }
+    }
+
+    func withCatalog<T>(verifyContents: Bool = false, _ work: (UUID, UUID) throws -> T) throws -> T {
         try Task.checkCancellation()
         let url = support.appending(component: live)
         return try directory(url, exclusive: true) { root in
             let id = try identity(in: url)
-            try catalog(in: url, instance: id, verifyContents: verifyContents)
+            let generation = try catalog(in: url, instance: id, verifyContents: verifyContents)
             try verify(root, at: url)
-            return try work(id)
+            return try work(id, generation)
         }
     }
 
-    /// Internal ordinary-only recovery. Never merge into a live destination or
-    /// take a partial snapshot when another collection or a move is present.
-    func snapshot(into destination: ImportedLibrary) throws {
+    /// Keep both leases until the verified copy is published. A surviving
+    /// control item without its directory also blocks an ordinary-only copy.
+    func snapshot(into destination: ImportedLibrary, using keys: ImportedKeychain) throws {
         let source = support.appending(component: live)
         try directory(source, exclusive: true) { root in
             let id = try identity(in: source)
-            let entries = try FileManager.default.contentsOfDirectory(atPath: source.path)
-            guard Set(entries) == ["instance." + id.uuidString, "Ordinary.noindex"]
-            else { throw StorageFailure.conflict }
+            let folder = try privateFolder(owner: id)
             try catalog(in: source, instance: id) { db in
                 try verify(root, at: source)
-                try destination.installSnapshot(db, instance: id)
+                guard let state = try keys.control() else {
+                    guard folder == nil else { throw StorageFailure.conflict }
+                    return try destination.installSnapshot(from: source, ordinary: db, instance: id)
+                }
+                guard state.owner == id, state.phase == .active, folder == "Protected.noindex"
+                else { throw StorageFailure.conflict }
+                let url = source.appending(component: "Protected.noindex")
+                try directory(url, exclusive: true) { fd in
+                    try requireReceipt(url.appending(component: "setup." + state.id.uuidString))
+                    let permit = SessionPermit(key: try keys.readKey(state))
+                    defer { permit.revoke() }
+                    _ = try catalog(
+                        in: source, instance: state.id, protection: (permit, id),
+                        expectedCapture: capture(db)
+                    ) { sealed in
+                        try verify(fd, at: url)
+                        try destination.installSnapshot(
+                            from: source, ordinary: db, instance: id,
+                            protected: (sealed, state.id, permit))
+                    }
+                }
             }
         }
     }
 
-    private func installSnapshot(_ source: OpaquePointer, instance: UUID) throws {
-        let staging = snapshotStage
+    private func installSnapshot(
+        from source: URL, ordinary: OpaquePointer, instance: UUID,
+        protected: (db: OpaquePointer, setup: UUID, permit: SessionPermit)? = nil
+    ) throws {
         try directory(support, exclusive: true) { parent in
             for name in [live, preparing] {
                 var info = stat()
                 guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
                 else { throw StorageFailure.conflict }
             }
-            guard mkdirat(parent, staging, 0o700) == 0 else { throw Self.ioFailure() }
-            let stage = support.appending(component: staging)
+            guard mkdirat(parent, snapshotStage, 0o700) == 0 else { throw Self.ioFailure() }
+            let stage = support.appending(component: snapshotStage)
+            let generation = UUID()
             try directory(stage, exclusive: true) { root in
                 guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
-                    mkdirat(root, "Ordinary.noindex", 0o700) == 0, fsync(root) == 0
+                    mkdirat(root, "Ordinary.noindex", 0o700) == 0
                 else { throw Self.ioFailure() }
-                try catalog(in: stage, instance: instance, preparing: true, snapshot: source)
-                try catalog(in: stage, instance: instance)
+                try catalog(
+                    in: stage, instance: instance, preparing: true,
+                    expectedCapture: generation, snapshot: (ordinary, source))
+                if let protected {
+                    guard mkdirat(root, "Protected.noindex", 0o700) == 0,
+                        mkdirat(root, "Protected.noindex/setup." + protected.setup.uuidString, 0o700) == 0
+                    else { throw Self.ioFailure() }
+                    try catalog(
+                        in: stage, instance: protected.setup, preparing: true,
+                        protection: (protected.permit, instance), expectedCapture: generation,
+                        snapshot: (protected.db, source))
+                }
                 try Task.checkCancellation()
                 try verify(root, at: stage)
-                guard renameatx_np(parent, staging, parent, live, UInt32(RENAME_EXCL)) == 0,
+                guard fsync(root) == 0,
+                    renameatx_np(parent, snapshotStage, parent, live, UInt32(RENAME_EXCL)) == 0,
                     fsync(parent) == 0
                 else { throw Self.ioFailure() }
             }
         }
+    }
+
+    private func capture(_ db: OpaquePointer, permit: SessionPermit? = nil) throws -> UUID {
+        var raw = try value(db, "SELECT capture FROM library")
+        if let permit {
+            guard let data = Data(base64Encoded: raw) else { throw StorageFailure.corrupt }
+            raw = String(decoding: try permit.decode(data, for: .library, in: .protected), as: UTF8.self)
+        }
+        guard let id = UUID(uuidString: raw), raw == id.uuidString else { throw StorageFailure.corrupt }
+        return id
     }
 
     func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
@@ -157,22 +204,24 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
+    @discardableResult
     func catalog(
         in root: URL, instance: UUID, preparing: Bool = false,
         protection: (permit: SessionPermit, owner: UUID)? = nil,
-        verifyContents: Bool = true, snapshot: OpaquePointer? = nil,
+        expectedCapture: UUID? = nil, verifyContents: Bool = true,
+        snapshot: (db: OpaquePointer, root: URL)? = nil,
         inspect: (OpaquePointer) throws -> Void = { _ in }
-    ) throws {
+    ) throws -> UUID {
         let folder = root.appending(component: protection == nil ? "Ordinary.noindex" : "Protected.noindex")
         return try directory(folder) { fd in
             let file = "catalog.sqlite"
             // SQLite on macOS may keep both WAL sidecars after closing the last connection.
             var names = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
             if protection != nil {
-                guard snapshot == nil, names.remove("setup." + instance.uuidString) != nil
+                guard names.remove("setup." + instance.uuidString) != nil
                 else { throw StorageFailure.conflict }
             }
-            let bodies = names.subtracting([file, file + "-wal", file + "-shm"])
+            var bodies = names.subtracting([file, file + "-wal", file + "-shm"])
             guard bodies.allSatisfy(ImportedBody.isBodyName), !preparing || bodies.isEmpty
             else { throw StorageFailure.corrupt }
             var empty = true
@@ -200,13 +249,38 @@ package struct ImportedLibrary: Sendable {
             defer { if let connection { sqlite3_close(connection) } }
             try check(sqlite3_open_v2(path, &connection, flags, nil))
             guard let db = connection else { throw StorageFailure.unavailable }
+            func encodedCapture(_ id: UUID) throws -> String {
+                guard let protection else { return id.uuidString }
+                return try protection.permit.encode(Data(id.uuidString.utf8), for: .library, in: .protected)
+                    .base64EncodedString()
+            }
             if let snapshot {
-                guard create else { throw StorageFailure.conflict }
-                guard let copy = sqlite3_backup_init(db, "main", snapshot, "main")
+                guard create, let expectedCapture else { throw StorageFailure.conflict }
+                guard let copy = sqlite3_backup_init(db, "main", snapshot.db, "main")
                 else { throw StorageFailure.unavailable }
                 let result = sqlite3_backup_step(copy, -1)
                 try check(sqlite3_backup_finish(copy))
                 guard result == SQLITE_DONE else { throw StorageFailure.unavailable }
+                try check(
+                    sqlite3_exec(
+                        db, "UPDATE library SET capture='\(try encodedCapture(expectedCapture))'", nil, nil,
+                        nil))
+                try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
+                let input = snapshot.root.appending(component: folder.lastPathComponent)
+                let entries = try FileManager.default.contentsOfDirectory(atPath: input.path)
+                for name in entries where ImportedBody.isBodyName(name) {
+                    try Task.checkCancellation()
+                    let path = folder.appending(component: name)
+                    guard
+                        copyfile(
+                            input.appending(component: name).path, path.path, nil,
+                            copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL | COPYFILE_NOFOLLOW)) == 0
+                    else { throw Self.ioFailure() }
+                    let handle = try FileHandle(forWritingTo: path)
+                    try handle.synchronize()
+                    try handle.close()
+                    bodies.insert(name)
+                }
                 guard fsync(fd) == 0 else { throw Self.ioFailure() }
             } else if create {
                 let proof: String
@@ -228,7 +302,7 @@ package struct ImportedLibrary: Sendable {
                         PRAGMA user_version=1;
                         \(Self.schema);
                         \(ImportedBody.schema);
-                        INSERT INTO library VALUES ('\(proof)');
+                        INSERT INTO library VALUES ('\(proof)', '\(try encodedCapture(expectedCapture ?? UUID()))');
                         COMMIT;
                         """, nil, nil, nil))
                 try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
@@ -243,6 +317,8 @@ package struct ImportedLibrary: Sendable {
                     == Self.schema
             else { throw StorageFailure.incompatible }
             guard try value(db, "PRAGMA quick_check") == "ok" else { throw StorageFailure.corrupt }
+            let generation = try capture(db, permit: protection?.permit)
+            if let expectedCapture, expectedCapture != generation { throw StorageFailure.conflict }
             let proof = try value(db, "SELECT instance FROM library")
             if let protection {
                 guard let sealed = Data(base64Encoded: proof),
@@ -258,6 +334,7 @@ package struct ImportedLibrary: Sendable {
                 in: db, instance: instance, files: files, names: bodies,
                 permit: protection?.permit ?? SessionPermit(), verifyContents: verifyContents)
             try inspect(db)
+            return generation
         }
     }
 

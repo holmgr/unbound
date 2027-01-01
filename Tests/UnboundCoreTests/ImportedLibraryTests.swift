@@ -188,14 +188,15 @@ extension ImportedLibraryTests {
         try #require(sqlite3_exec(db, change, nil, nil, nil) == SQLITE_OK)
         let base = try Data(contentsOf: path)
         try #require(base[63] == 127)
+        let keys = try FixtureItems().adapter()
         let snapshot = ImportedLibrary(support: backup.root)
-        try library.snapshot(into: snapshot)
+        try library.snapshot(into: snapshot, using: keys)
         #expect(try snapshot.open() == instance)
         #expect(try Data(contentsOf: path) == base)
         let recovered = ImportedLibrary(support: restore.root)
-        try snapshot.snapshot(into: recovered)
+        try snapshot.snapshot(into: recovered, using: keys)
         #expect(try recovered.open() == instance)
-        #expect(throws: StorageFailure.conflict) { try snapshot.snapshot(into: recovered) }
+        #expect(throws: StorageFailure.conflict) { try snapshot.snapshot(into: recovered, using: keys) }
         #expect(try recovered.open() == instance)
     }
 }
