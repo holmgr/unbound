@@ -52,3 +52,63 @@ func siblingRemovalLeavesTheOtherBuildAndOrdinaryDataIntact(removeNew: Bool) asy
     }
     #expect(await missing.events == [.confirm, .delete, .delete])
 }
+
+/// Replay a backup of an interrupted retirement after re-enrollment. The filesystem
+/// has rolled back, but the injected Keychain has not. No live catalog survives.
+@Test(.libraryFixture) @MainActor
+func restoredRetirementCannotDeleteAReplacementEnrollment() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let root = space.root.appending(component: "UnboundLibrary.noindex")
+    let marker = root.appending(component: "RemovingProtected.noindex")
+    let backup = space.root.appending(component: "Backup")
+    let original = SymmetricKey(size: .bits256)
+    let retired = RemovalKey(key: original, failDeletion: true)
+    let store = LibraryStore(root: root, scope: .protected)
+    try await store.validateKey(original)
+    let enrollment = UUID()
+    try Data(enrollment.uuidString.utf8).write(
+        to: root.appending(path: "Protected.noindex/setup"))
+    let reader = WindowSession.privateWindow(store: store, visible: { true }, make: { retired })
+    defer { reader.close() }
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await reader.removePrivateLibrary(confirmed: true)
+    }
+    try FileManager.default.copyItem(at: marker, to: backup)
+    await retired.permitDeletion()
+    try await resumeFixture(root: root, enrollment: enrollment, key: retired)
+    #expect(await retired.key == nil)
+
+    let replacement = SymmetricKey(size: .bits256)
+    let current = RemovalKey(key: replacement)
+    let next = UUID()
+    try FileManager.default.moveItem(at: backup, to: marker)
+    let receipt = marker.appending(component: "setup")
+    for _ in 0..<2 {
+        await #expect(throws: PrivateRemovalFailure.incomplete) {
+            try await resumeFixture(root: root, enrollment: next, key: current)
+        }
+        #expect(try Data(contentsOf: receipt) == Data(enrollment.uuidString.utf8))
+        #expect(await current.events.isEmpty)
+        #expect(await current.key == replacement)
+    }
+    try FileManager.default.removeItem(at: receipt)
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await resumeFixture(root: root, enrollment: next, key: current)
+    }
+    #expect(await current.events.isEmpty)
+    #expect(await current.key == replacement)
+}
+
+/// Model a generation selected independently of the restored directory. This is a
+/// single-writer fixture. Real cleanup must check under the removal lease and use
+/// an exact generation-specific Keychain query even after matching the receipt.
+private func resumeFixture(root: URL, enrollment: UUID, key: RemovalKey) async throws {
+    let store = LibraryStore(root: root, scope: .protected)
+    guard try await store.hasRetiredPrivateLibrary() else { return }
+    let receipt = root.appending(path: "RemovingProtected.noindex/setup")
+    guard (try? Data(contentsOf: receipt)) == Data(enrollment.uuidString.utf8) else {
+        throw PrivateRemovalFailure.incomplete
+    }
+    try await store.resumePrivateRemoval(using: key)
+}
