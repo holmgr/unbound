@@ -166,3 +166,36 @@ extension ImportedLibraryTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: stage.path) == ["instance.partial"])
     }
 }
+
+extension ImportedLibraryTests {
+    @Test(.libraryFixture)
+    func snapshotIncludesCommittedWALAndRestoresIntoEmptyStorageOnly() throws {
+        let source = try ScratchSpace()
+        defer { try? source.remove() }
+        let backup = try ScratchSpace()
+        defer { try? backup.remove() }
+        let restore = try ScratchSpace()
+        defer { try? restore.remove() }
+        let library = ImportedLibrary(support: source.root)
+        let instance = try library.create()
+        let relative = "UnboundLibrary.noindex/Ordinary.noindex/catalog.sqlite"
+        let path = source.root.appending(path: relative)
+        var db: OpaquePointer?
+        try #require(sqlite3_open_v2(path.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        // The base file alone is incompatible. Only the WAL contains the accepted version.
+        let change = "PRAGMA user_version=127; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version=1;"
+        try #require(sqlite3_exec(db, change, nil, nil, nil) == SQLITE_OK)
+        let base = try Data(contentsOf: path)
+        try #require(base[63] == 127)
+        let snapshot = ImportedLibrary(support: backup.root)
+        try library.snapshot(into: snapshot)
+        #expect(try snapshot.open() == instance)
+        #expect(try Data(contentsOf: path) == base)
+        let recovered = ImportedLibrary(support: restore.root)
+        try snapshot.snapshot(into: recovered)
+        #expect(try recovered.open() == instance)
+        #expect(throws: StorageFailure.conflict) { try snapshot.snapshot(into: recovered) }
+        #expect(try recovered.open() == instance)
+    }
+}

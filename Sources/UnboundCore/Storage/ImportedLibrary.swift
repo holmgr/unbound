@@ -71,6 +71,47 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
+    /// Internal ordinary-only recovery. Never merge into a live destination or
+    /// take a partial snapshot when another collection or a move is present.
+    func snapshot(into destination: ImportedLibrary) throws {
+        let source = support.appending(component: live)
+        try directory(source, exclusive: true) { root in
+            let id = try identity(in: source)
+            let entries = try FileManager.default.contentsOfDirectory(atPath: source.path)
+            guard Set(entries) == ["instance." + id.uuidString, "Ordinary.noindex"]
+            else { throw StorageFailure.conflict }
+            try catalog(in: source, instance: id) { db in
+                try verify(root, at: source)
+                try destination.installSnapshot(db, instance: id)
+            }
+        }
+    }
+
+    private func installSnapshot(_ source: OpaquePointer, instance: UUID) throws {
+        let staging = "UnboundLibrary.snapshot.noindex"
+        try directory(support) { parent in
+            for name in [live, preparing] {
+                var info = stat()
+                guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT
+                else { throw StorageFailure.conflict }
+            }
+            guard mkdirat(parent, staging, 0o700) == 0 else { throw Self.ioFailure() }
+            let stage = support.appending(component: staging)
+            try directory(stage, exclusive: true) { root in
+                guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
+                    mkdirat(root, "Ordinary.noindex", 0o700) == 0, fsync(root) == 0
+                else { throw Self.ioFailure() }
+                try catalog(in: stage, instance: instance, preparing: true, snapshot: source)
+                try catalog(in: stage, instance: instance)
+                try Task.checkCancellation()
+                try verify(root, at: stage)
+                guard renameatx_np(parent, staging, parent, live, UInt32(RENAME_EXCL)) == 0,
+                    fsync(parent) == 0
+                else { throw Self.ioFailure() }
+            }
+        }
+    }
+
     private func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
         let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw Self.ioFailure() }
@@ -114,7 +155,10 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
-    private func catalog(in root: URL, instance: UUID, preparing: Bool = false) throws {
+    private func catalog(
+        in root: URL, instance: UUID, preparing: Bool = false,
+        snapshot: OpaquePointer? = nil, inspect: (OpaquePointer) throws -> Void = { _ in }
+    ) throws {
         let folder = root.appending(component: "Ordinary.noindex")
         return try directory(folder) { fd in
             let file = "catalog.sqlite"
@@ -145,7 +189,15 @@ package struct ImportedLibrary: Sendable {
             defer { if let connection { sqlite3_close(connection) } }
             try check(sqlite3_open_v2(path, &connection, flags, nil))
             guard let db = connection else { throw StorageFailure.unavailable }
-            if create {
+            if let snapshot {
+                guard create else { throw StorageFailure.conflict }
+                guard let copy = sqlite3_backup_init(db, "main", snapshot, "main")
+                else { throw StorageFailure.unavailable }
+                let result = sqlite3_backup_step(copy, -1)
+                try check(sqlite3_backup_finish(copy))
+                guard result == SQLITE_DONE else { throw StorageFailure.unavailable }
+                guard fsync(fd) == 0 else { throw Self.ioFailure() }
+            } else if create {
                 try check(
                     sqlite3_exec(
                         db,
@@ -172,6 +224,7 @@ package struct ImportedLibrary: Sendable {
                 try value(db, "SELECT instance FROM library") == instance.uuidString
             else { throw StorageFailure.corrupt }
             try verify(fd, at: folder)
+            try inspect(db)
         }
     }
 
