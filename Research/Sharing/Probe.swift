@@ -5,6 +5,13 @@ import Foundation
 import UniformTypeIdentifiers
 import os
 
+private enum ProbeFailure: Int32, Error {
+    case startTimeout = 10
+    case replyTimeout = 11
+    case callbackTimeout = 12
+    case sourceIntegrity = 13
+}
+
 private let limit = 256 * 1024
 
 // One blank page. Padding precedes the xref so the trailer remains near EOF.
@@ -327,7 +334,7 @@ private func probe(_ name: String, withdrawal: Stage?, deny: Bool, directory: UR
     }
     if name == "cancel" || name == "late" {
         guard delivery.started.wait(timeout: .now() + 4) == .success else {
-            throw CocoaError(.userCancelled)
+            throw ProbeFailure.startTimeout
         }
         observation.withdraw()
         if name == "cancel" {
@@ -341,17 +348,17 @@ private func probe(_ name: String, withdrawal: Stage?, deny: Bool, directory: UR
             reply?()
         }
         guard delivery.attempted.wait(timeout: .now() + 4) == .success else {
-            throw CocoaError(.userCancelled)
+            throw ProbeFailure.replyTimeout
         }
     }
     guard done.wait(timeout: .now() + 4) == .success else {
         progress.cancel()
-        throw CocoaError(.userCancelled)
+        throw ProbeFailure.callbackTimeout
     }
     if name == "vanished" {
-        guard !FileManager.default.fileExists(atPath: source.path) else { throw CocoaError(.fileReadUnknown) }
+        guard !FileManager.default.fileExists(atPath: source.path) else { throw ProbeFailure.sourceIntegrity }
     } else {
-        guard try Data(contentsOf: source) == original else { throw CocoaError(.fileReadCorruptFile) }
+        guard (try? Data(contentsOf: source)) == original else { throw ProbeFailure.sourceIntegrity }
     }
     return report
 }
@@ -372,6 +379,8 @@ private func run() throws {
 
 do {
     try run()
+} catch let failure as ProbeFailure {
+    exit(failure.rawValue)
 } catch {
     exit(1)
 }

@@ -1,4 +1,5 @@
 """Build and check a synthetic, in-process NSItemProvider study. No app or extension."""
+import argparse
 import os
 from pathlib import Path
 import platform
@@ -69,7 +70,18 @@ def trials():
         yield case, ["publication", "deny"], f"{kind} revoked publication discarded 0 1"
 
 
-def check(directory):
+def coordinated(rounds):
+    for _ in range(rounds):
+        for case, stage, expected in trials():
+            if case in ("in-place", "fallback") and stage in ([], ["publication"]):
+                yield case, stage, expected
+
+
+# Keep in sync with ProbeFailure. Do not expose raw status or error text.
+FAILURES = {10: "start-timeout", 11: "reply-timeout", 12: "callback-timeout", 13: "source-integrity"}
+
+
+def check(directory, cases):
     source = Path(__file__).resolve().with_name("Probe.swift")
     executable = directory / "probe"
     env = {
@@ -86,7 +98,7 @@ def check(directory):
     if build.returncode or build.stderr:
         raise SystemExit("FAIL build (diagnostics withheld)")
     failed = False
-    for case, stage, expected in trials():
+    for case, stage, expected in cases:
         label = "-".join([case, *stage])
         items, counts = SHAPES.get(case, (1, "1"))
         if "deny" in stage or case in ("cancel", "provider-error", "vanished"):
@@ -95,11 +107,16 @@ def check(directory):
             callback = "none" if expected.endswith(" 0") else "success"
         expected = f"items={items} attachments={counts} {expected} callback={callback}"
         # Never echo compiler, Foundation, provider or unexpected child diagnostics.
-        child = subprocess.run([executable, case, *stage], cwd=directory, env=env,
-                               capture_output=True, timeout=10)
+        try:
+            child = subprocess.run([executable, case, *stage], cwd=directory, env=env,
+                                   capture_output=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            print("FAIL", label, "deadline")
+            failed = True
+            continue
         values, _, peak = child.stdout.rstrip(b"\n").rpartition(b" ")
         if child.returncode:
-            category = "process"
+            category = "signal" if child.returncode < 0 else FAILURES.get(child.returncode, "process")
         elif child.stderr:
             category = "diagnostic"
         elif values != expected.encode():
@@ -116,8 +133,14 @@ def check(directory):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--coordinated", type=int, metavar="ROUNDS",
+                        help="only repeat in-place and fallback with and without publication withdrawal")
+    rounds = parser.parse_args().coordinated
+    if rounds is not None and not 1 <= rounds <= 1000:
+        parser.error("expected 1 to 1000 rounds")
     try:
         with tempfile.TemporaryDirectory() as work:
-            check(Path(work))
+            check(Path(work), trials() if rounds is None else coordinated(rounds))
     except (OSError, subprocess.TimeoutExpired):
         raise SystemExit("FAIL isolated process or deadline (diagnostics withheld)") from None
