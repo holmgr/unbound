@@ -85,7 +85,7 @@ class ArchiveChecks(unittest.TestCase):
         workers = {path.stem for path in driver.glob("*Restart.swift")}
         self.assertIn("reader-smoke.json", scenarios)
         self.assertIn("ColdRestart", workers)
-        other = {"FixtureEnrollmentItems", "LocalPublisher", "FixtureRoute", "https_fixture.py", "Unbound_Ordinary_Folder",
+        other = {"StorageTrialApp", "TrialProfile", "FixtureEnrollmentItems", "LocalPublisher", "FixtureRoute", "https_fixture.py", "Unbound_Ordinary_Folder",
                  "LinkedScenario", "RemovalFixtureOwner", "Review.webloc", "UNBOUND_DRIVER_PROFILE_FD"}
         for name in sorted(scenarios | workers | other):
             with self.subTest(resource=name), tempfile.TemporaryDirectory() as root:
