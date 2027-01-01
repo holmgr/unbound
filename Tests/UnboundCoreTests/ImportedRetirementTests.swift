@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+
+@testable import UnboundCore
+
+struct ImportedRetirementTests {
+    @Test(.libraryFixture, arguments: ImportedLibrary.RetirementStep.allCases)
+    func interruptedRetirementOnlyResumesAfterCommit(step: ImportedLibrary.RetirementStep) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        let ordinary = try library.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let id = try library.setUpPrivate(using: keys)
+        let review = try library.reviewRetirement(using: keys)
+        #expect(throws: CancellationError.self) {
+            try library.retire(review, using: keys) { at in
+                if at == step { throw CancellationError() }
+            }
+        }
+        let reopened = ImportedLibrary(support: space.root)
+        if step == .prepared {
+            #expect(throws: StorageFailure.conflict) { try reopened.resumeRetirement(using: keys) }
+            #expect(items.deletions.isEmpty)
+            #expect(try keys.control()?.phase == .active)
+            let renewed = try reopened.reviewRetirement(using: keys)
+            try reopened.retire(renewed, using: keys)
+        }
+        for _ in 0..<2 {
+            let cold = ImportedLibrary(support: space.root)
+            try cold.resumeRetirement(using: items.adapter())
+            #expect(try cold.open() == ordinary)
+            #expect(items.values.isEmpty)
+        }
+        let next = try reopened.setUpPrivate(using: keys)
+        #expect(next != id)
+        #expect(throws: StorageFailure.conflict) { try reopened.retire(review, using: keys) }
+        #expect(try reopened.openPrivate(using: keys) == next)
+    }
+
+    @Test(.libraryFixture, arguments: [false, true])
+    func unavailableKeyOrDirectoryStillAllowsExactRemoval(keyOnly: Bool) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        let ordinary = try library.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let id = try library.setUpPrivate(using: keys)
+        if keyOnly {
+            let path = space.root.appending(path: "UnboundLibrary.noindex/Protected.noindex")
+            try FileManager.default.removeItem(at: path)
+        } else {
+            items.values["protected-key-v1." + id.uuidString] = nil
+        }
+        let review = try library.reviewRetirement(using: keys)
+        try library.retire(review, using: keys)
+        #expect(items.values.isEmpty)
+        #expect(try library.open() == ordinary)
+    }
+
+    @Test(.libraryFixture)
+    func rejectChangedDirectoryAndUnsettledMoveBeforeDeletion() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        _ = try library.setUpPrivate(using: keys)
+        let root = space.root.appending(component: "UnboundLibrary.noindex")
+        let folder = root.appending(component: "Protected.noindex")
+        let marker = root.appending(component: "move.pending")
+        let review = try library.reviewRetirement(using: keys)
+        try Data().write(to: marker)
+        #expect(throws: StorageFailure.conflict) { try library.retire(review, using: keys) }
+        try FileManager.default.removeItem(at: marker)
+        let original = space.root.appending(component: "original")
+        try FileManager.default.moveItem(at: folder, to: original)
+        try FileManager.default.copyItem(at: original, to: folder)
+        #expect(throws: StorageFailure.conflict) { try library.retire(review, using: keys) }
+        let renewed = try library.reviewRetirement(using: keys)
+        #expect(throws: CancellationError.self) {
+            try library.retire(renewed, using: keys) { if $0 == .committed { throw CancellationError() } }
+        }
+        try Data().write(to: marker)
+        #expect(throws: StorageFailure.conflict) { try library.resumeRetirement(using: keys) }
+        #expect(items.deletions.isEmpty)
+    }
+}

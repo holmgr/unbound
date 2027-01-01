@@ -1,0 +1,157 @@
+import Darwin
+import Foundation
+
+extension ImportedLibrary {
+    enum RetirementStep: CaseIterable { case prepared, committed, key, contents, receipt, directory }
+
+    private static let activeFolder = "Protected.noindex"
+    private static let retiredFolder = "RemovingProtected.noindex"
+
+    /// Pin the exact directory throughout the owner's confirmation and authentication.
+    struct Retirement: Sendable {
+        fileprivate let owner: UUID
+        fileprivate let state: PrivateEnrollment
+        fileprivate let name: String?
+        fileprivate let handle: FileHandle?
+    }
+
+    private func privateFolder(owner: UUID) throws -> String? {
+        let root = support.appending(component: live)
+        let entries = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
+        let ordinary: Set<String> = ["instance." + owner.uuidString, "Ordinary.noindex"]
+        let extra = entries.subtracting(ordinary)
+        if extra.isEmpty { return nil }
+        guard extra.count == 1, let name = extra.first,
+            name == Self.activeFolder || name == Self.retiredFolder
+        else { throw StorageFailure.conflict }
+        return name
+    }
+
+    func reviewRetirement(using keys: ImportedKeychain) throws -> Retirement {
+        try withWriter { owner in
+            guard let state = try keys.control(), state.phase != .retiring else {
+                throw StorageFailure.conflict
+            }
+            let name = try privateFolder(owner: owner)
+            let handle = try name.map { name in
+                try directory(support.appending(path: live + "/" + name)) { fd in
+                    let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+                    guard copy >= 0 else { throw Self.ioFailure() }
+                    return FileHandle(fileDescriptor: copy, closeOnDealloc: true)
+                }
+            }
+            return Retirement(owner: owner, state: state, name: name, handle: handle)
+        }
+    }
+
+    /// Requires a newly owner-authenticated removal context. No key lookup is needed.
+    func retire(
+        _ review: Retirement, using keys: ImportedKeychain,
+        checkpoint: (RetirementStep) throws -> Void = { _ in }
+    ) throws {
+        try withWriter { owner in
+            guard review.owner == owner, try keys.control() == review.state,
+                try privateFolder(owner: owner) == review.name
+            else { throw StorageFailure.conflict }
+            let root = support.appending(component: live)
+            let name = review.name ?? Self.retiredFolder
+            let folder = root.appending(component: name)
+            try directory(root) { parent in
+                if let held = review.handle {
+                    try verify(held.fileDescriptor, at: folder)
+                } else {
+                    guard mkdirat(parent, name, 0o700) == 0 else { throw Self.ioFailure() }
+                }
+                try directory(folder, exclusive: true) { fd in
+                    let receipt = "setup." + review.state.id.uuidString
+                    if try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty,
+                        name == Self.retiredFolder || review.state.phase == .enrolling
+                    {
+                        guard mkdirat(fd, receipt, 0o700) == 0 else { throw Self.ioFailure() }
+                    }
+                    _ = try retirementContents(folder, fd: fd, receipt: receipt)
+                    guard fsync(fd) == 0 else { throw Self.ioFailure() }
+                    if name == Self.activeFolder {
+                        guard renameatx_np(parent, name, parent, Self.retiredFolder, UInt32(RENAME_EXCL)) == 0
+                        else { throw Self.ioFailure() }
+                    }
+                    guard fsync(parent) == 0 else { throw Self.ioFailure() }
+                    try checkpoint(.prepared)
+                    try verify(fd, at: root.appending(component: Self.retiredFolder))
+                    guard try privateFolder(owner: owner) == Self.retiredFolder else {
+                        throw StorageFailure.conflict
+                    }
+                    _ = try keys.advance(review.state, to: .retiring)
+                    try checkpoint(.committed)
+                }
+            }
+        }
+        try resumeRetirement(using: keys, checkpoint: checkpoint)
+    }
+
+    func resumeRetirement(
+        using keys: ImportedKeychain, checkpoint: (RetirementStep) throws -> Void = { _ in }
+    ) throws {
+        try withWriter { owner in
+            let name = try privateFolder(owner: owner)
+            guard let state = try keys.control(), state.phase == .retiring else {
+                guard name != Self.retiredFolder else { throw StorageFailure.conflict }
+                return
+            }
+            guard name != Self.activeFolder else { throw StorageFailure.conflict }
+            let root = support.appending(component: live)
+            try directory(root) { parent in
+                if let name {
+                    let folder = root.appending(component: name)
+                    try directory(folder, exclusive: true) { fd in
+                        if try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty {
+                            try keys.requireKeyAbsent(state)
+                        } else {
+                            let receipt = "setup." + state.id.uuidString
+                            let files = try retirementContents(folder, fd: fd, receipt: receipt)
+                            try verify(fd, at: folder)
+                            try keys.deleteKey(receipt: state.id)
+                            try checkpoint(.key)
+                            try keys.requireKeyAbsent(state)
+                            for file in files {
+                                guard unlinkat(fd, file, 0) == 0 else { throw Self.ioFailure() }
+                            }
+                            guard fsync(fd) == 0 else { throw Self.ioFailure() }
+                            try checkpoint(.contents)
+                            guard unlinkat(fd, receipt, AT_REMOVEDIR) == 0, fsync(fd) == 0 else {
+                                throw Self.ioFailure()
+                            }
+                            try checkpoint(.receipt)
+                        }
+                        try verify(fd, at: folder)
+                        guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw Self.ioFailure() }
+                    }
+                }
+                guard fsync(parent) == 0 else { throw Self.ioFailure() }
+                try checkpoint(.directory)
+                guard try privateFolder(owner: owner) == nil else { throw StorageFailure.conflict }
+                try keys.finish(state)
+            }
+        }
+    }
+
+    /// Reject ambiguous contents before issuing even the first key deletion.
+    private func retirementContents(_ folder: URL, fd: Int32, receipt: String) throws -> Set<String> {
+        var entries = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+        guard entries.remove(receipt) != nil,
+            entries.isSubset(of: ["catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm"])
+        else { throw StorageFailure.conflict }
+        let marker = folder.appending(component: receipt)
+        try directory(marker) { _ in
+            guard try FileManager.default.contentsOfDirectory(atPath: marker.path).isEmpty
+            else { throw StorageFailure.conflict }
+        }
+        for file in entries {
+            var info = stat()
+            guard fstatat(fd, file, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_nlink == 1,
+                info.st_mode & S_IFMT == S_IFREG
+            else { throw StorageFailure.conflict }
+        }
+        return entries
+    }
+}
