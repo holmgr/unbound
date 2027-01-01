@@ -13,6 +13,7 @@ extension ReaderProblem {
         case .changed: "The PDF changed while opening. Try again when it has finished saving."
         case .webLocation:
             "This web location can’t be opened. Check the file or enter a public HTTPS link with Open URL."
+        case .savedAccessChanged: "Access to the saved copy changed. Try opening it again."
         case .publisher(let failure): failure.message
         case .unavailable: "The PDF couldn’t be opened. Check that it’s available on this Mac."
         case .display: "This page couldn’t be displayed. Try another page or view."
@@ -21,7 +22,7 @@ extension ReaderProblem {
         case .previousVersion: "That version couldn’t be opened. Your current PDF is unchanged."
         case .retention: "Unbound couldn’t save or reload the file reference. You can keep reading."
         case .linkSettings: "The link change couldn’t be saved. Check available storage and try again."
-        case .bookmark: "Your bookmark change couldn’t be saved. Check available storage and try again."
+        case .bookmark: "Your changes couldn’t be saved. Check available storage and try again."
         case .progress: "Your position couldn’t be saved. Check available storage and try again."
         }
     }
@@ -37,6 +38,7 @@ extension PublisherProblem {
         case .untrusted: "The publisher’s secure connection couldn’t be verified. Check the address."
         case .destination: "The link leads to an unsupported address. Use a direct public HTTPS link."
         case .incomplete: "The download was interrupted. Try again to get the complete PDF."
+        case .unreadable: "The publisher didn’t return a readable PDF. Check the link or try again later."
         case .downloadLimit:
             "This download would exceed the limit. Raise it or remove other downloads, then try again."
         case .outOfSpace: "This Mac is low on space. Free up space and try again."

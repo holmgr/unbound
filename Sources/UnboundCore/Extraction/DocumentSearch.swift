@@ -12,51 +12,96 @@ public struct SearchHit: Sendable {
     fileprivate let pageRange: NSRange
 }
 
+enum DocumentSearchResult: Sendable {
+    case hit(SearchHit)
+    case noMatches
+    case incomplete(pages: Int, firstPage: Int)
+    case noSearchableText(firstPage: Int)
+}
+
 extension WindowSession {
     public func find(
         _ query: String, after prior: SearchHit? = nil, direction: SearchDirection = .forward,
         progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil
     ) async throws -> SearchHit? {
+        guard
+            case .hit(let hit) = try await searchDocument(
+                query, after: prior, direction: direction, progress: progress)
+        else { return nil }
+        return hit
+    }
+
+    func searchDocument(
+        _ query: String, after prior: SearchHit? = nil, direction: SearchDirection = .forward,
+        progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil
+    ) async throws -> DocumentSearchResult {
         let reading = try perform(.read)
         guard reading.summary.allowsCopy else { throw ReadingError.restricted }
         let source = try activeSource()
         if let prior { try requireOpening(prior.opening) }
         guard query.utf16.count <= 1024 else { throw PDFReadError.tooLarge }
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return nil }
+        guard !needle.isEmpty else { return .noMatches }
         let anchor = prior?.position ?? reading.anchor
         let count = reading.summary.pageCount
         let forward = direction == .forward
+        var firstGap: Int?
+        var gapCount = 0
+        var searchedText = false
         // Search the first page again in full on wrap. A match can straddle the initial cursor.
         for step in 0...count {
             try requireOpening(source.opening)
             try Task.checkCancellation()
             let raw = anchor.page + (forward ? step : -step)
             let index = (count + raw) % count
-            let hit = try await source.pdf.match(
+            let result = try await source.pdf.match(
                 needle, page: index, visible: reading.page, opening: source.opening,
                 forward: forward, start: step == 0 ? anchor : nil, previous: prior?.pageRange,
                 wrapped: raw < 0 || raw >= count)
             try requireOpening(source.opening)
             try Task.checkCancellation()
-            if let hit { return hit }
-            if step < count { progress?(step + 1, count) }
+            switch result {
+            case .hit(let hit):
+                return .hit(hit)
+            case .miss(let searchable, let gap):
+                // Only the match range changes on wrap. Count each page once.
+                guard step < count else { break }
+                searchedText = searchedText || searchable
+                if gap {
+                    if firstGap == nil { firstGap = index }
+                    gapCount += 1
+                }
+                progress?(step + 1, count)
+            }
         }
-        return nil
+        guard let firstGap else { return .noMatches }
+        return searchedText
+            ? .incomplete(pages: gapCount, firstPage: firstGap)
+            : .noSearchableText(firstPage: firstGap)
     }
 
     @discardableResult
     public func visit(_ hit: SearchHit) async throws -> ReadingSnapshot {
-        try requireOpening(hit.opening)
-        return try await showPage(hit.position.page, at: hit.position)
+        try await visit(hit, ifCurrent: { true })
     }
+
+    func visit(_ hit: SearchHit, ifCurrent: () -> Bool) async throws -> ReadingSnapshot {
+        try requireOpening(hit.opening)
+        return try await showPage(
+            hit.position.page, at: hit.position, originalSelection: nil, ifCurrent: ifCurrent)
+    }
+}
+
+private enum PageSearchResult: Sendable {
+    case hit(SearchHit)
+    case miss(searchable: Bool, gap: Bool)
 }
 
 extension SourcePDF {
     fileprivate func match(
         _ needle: String, page index: Int, visible: ReadingPage, opening: UUID,
         forward: Bool, start: SourcePosition?, previous: NSRange?, wrapped: Bool
-    ) throws -> SearchHit? {
+    ) throws -> PageSearchResult {
         try checkAccess()
         let page = index == visible.index ? visible : try readingPage(at: index)
         let flow = ReadingFlow(pages: [page])
@@ -90,12 +135,15 @@ extension SourcePDF {
             // text layer even when it disappears from the reflowed string.
             let last = block.position(atUTF16: NSMaxRange(found) - 1 - item.range.location)
             guard last.offset >= position.offset else { throw ReadingError.invalidPosition }
-            return SearchHit(
-                position: position, utf16Count: found.length,
-                originalCount: last.offset - position.offset + 1,
-                wrapped: wrapped,
-                opening: opening, pageRange: found)
+            return .hit(
+                SearchHit(
+                    position: position, utf16Count: found.length,
+                    originalCount: last.offset - position.offset + 1,
+                    wrapped: wrapped,
+                    opening: opening, pageRange: found))
         }
-        return nil
+        let searchable = !page.blocks.isEmpty
+        // A graphics or layout warning can coexist with complete selectable text.
+        return .miss(searchable: searchable, gap: !searchable || !page.hasCompleteText)
     }
 }

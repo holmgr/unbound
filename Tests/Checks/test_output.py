@@ -36,6 +36,35 @@ class DiagnosticChecks(unittest.TestCase):
         self.assertIn(b"LocalReviewTests.swift:180:21", result.stdout)
         self.assertIn(b"failed after 0.095 seconds with 12 issues", result.stdout)
 
+    def test_publisher_conflicts_keep_only_known_locations_categories_and_bounded_times(self):
+        wait = "Publisher ScheduledPassTests.swift:30 address-in-use waiting no-port 123 us\n"
+        failure = "Publisher ReaderLinkTests.swift:41 address-in-use failed port 9999999 us\n"
+        early = "Publisher ReaderLinkTests.swift:41 address-in-use waiting no-path 0 us\n"
+        invalid = "".join(wait.replace(old, new) for old, new in (
+            ("ScheduledPassTests", "UnknownTests"), ("ScheduledPassTests", "/PRIVATE-SENTINEL/Test"),
+            ("30", "12345678"), ("waiting", "PRIVATE-SENTINEL"), ("no-port", "127.0.0.1"),
+            ("123 us", "123 us PRIVATE-SENTINEL"), ("123 us", "12345678 us"),
+            ("123 us", "-1 us"), ("123 us", "1.5 us")))
+        summary = "✘ Test run with 2 tests in 0 suites failed after 0.095 seconds with 1 issue.\n"
+        result = self.simulate(invalid + wait + failure + early * 20 + summary, 17)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout, (wait + failure + early * 10 + summary).encode())
+
+    def test_publisher_snapshot_accepts_only_complete_bounded_counts(self):
+        prefix = "Publisher ScheduledPassTests.swift:30 address-in-use waiting port 315 us"
+        snapshot = prefix + " listener 2 client 1 created 3 admitted 1 gets 0\n"
+        overflow = prefix + " listener 99+ client 99+ created 99+ admitted 99+ gets 99+\n"
+        invalid = "".join(snapshot.replace(old, new) for old, new in (
+            ("listener 2", "listener 0"), ("client 1", "client 01"),
+            ("created 3", "created 0"), ("admitted 1", "admitted -1"),
+            ("gets 0", "gets 100"), ("gets 0", "gets 127.0.0.1"),
+            ("gets 0", "gets 65000"), (" gets 0", ""), ("gets 0", "gets PRIVATE-SENTINEL"),
+            ("gets 0", "gets 0 https://PRIVATE-SENTINEL")))
+        summary = "✘ Test run with 2 tests in 0 suites failed after 0.095 seconds with 1 issue.\n"
+        result = self.simulate(invalid + overflow + snapshot * 20 + summary, 17)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout, (overflow + snapshot * 11 + summary).encode())
+
     def test_compiler_and_sanitizer_keep_actionable_signals(self):
         result = self.simulate(
             "/PRIVATE-SENTINEL/UnboundCore/Local/LocalFiles.swift:15:4: error: PRIVATE-SENTINEL\n"
@@ -44,6 +73,29 @@ class DiagnosticChecks(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         for signal in (b"LocalFiles.swift:15:4", b"ThreadSanitizer", b"AddressSanitizer"):
             self.assertIn(signal, result.stdout)
+
+    def test_thread_report_keeps_only_bounded_project_frames_and_fixed_category(self):
+        frame = "    #0 PRIVATE-SENTINEL /PRIVATE-SENTINEL/LocalFiles.swift:15:4 (binary+0x100)\n"
+        result = self.simulate(
+            frame + "WARNING: ThreadSanitizer: data race (pid=1234) PRIVATE-SENTINEL\n"
+            "    #1 PRIVATE-SENTINEL /tmp/Unknown.swift:1:2\n"
+            "    #2 PRIVATE-SENTINEL LocalReviewTests.swift:283\n" + frame * 20
+            + "SUMMARY: ThreadSanitizer: data race PRIVATE-SENTINEL\n" + frame
+            + "✔ Test run with 2 tests in 0 suites passed after 1.0 seconds.\n", 66)
+        self.assertEqual(result.returncode, 66)
+        self.assertIn(b"ThreadSanitizer: data race", result.stdout)
+        self.assertIn(b"LocalReviewTests.swift:283", result.stdout)
+        self.assertEqual(result.stdout.count(b"LocalFiles.swift:15:4"), 1)
+        for marker in (b"Unknown", b"0x100", b"1234", b"binary"):
+            self.assertNotIn(marker, result.stdout)
+
+    def test_unknown_thread_categories_stay_private_and_frame_output_is_capped(self):
+        result = self.simulate(
+            "WARNING: ThreadSanitizer: PRIVATE-SENTINEL\n"
+            + "".join(f"    #{n} PRIVATE-SENTINEL LocalFiles.swift:{n}:1\n" for n in range(1, 21))
+            + "✔ Test run with 2 tests in 0 suites passed after 1.0 seconds.\n", 66)
+        self.assertIn(b"ThreadSanitizer reported an issue", result.stdout)
+        self.assertEqual(result.stdout.count(b"ThreadSanitizer frame:"), 12)
 
     def test_preserves_anonymous_results_and_counts(self):
         results = ("Corpus H05 pages 4 passages 15 warnings 7 errors manual\n"

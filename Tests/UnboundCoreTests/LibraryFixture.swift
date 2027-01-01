@@ -1,4 +1,5 @@
 import Testing
+import UnboundFixtures
 
 /// Each temporary library can require many consecutive durable writes
 /// on the same serial executor. Bound the number of unrelated profiles in
@@ -15,7 +16,10 @@ struct LibraryFixture: TestTrait, TestScoping {
     func provideScope(
         for test: Test, testCase: Test.Case?, performing body: @Sendable () async throws -> Void
     ) async throws {
-        try await Self.profiles.run(exclusive: exclusive, body)
+        let location = test.sourceLocation
+        try await LocalPublisher.observingConflicts(file: location.fileName, line: location.line) {
+            try await Self.profiles.run(exclusive: exclusive, body)
+        }
     }
 
     private actor Profiles {

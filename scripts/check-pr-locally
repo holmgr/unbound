@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Run Standard suite for a selected same-repository PR and optionally report it."""
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+REPO = "holmgr/unbound"
+REMOTE = f"https://github.com/{REPO}.git"
+XCODE = "/Applications/Xcode.app/Contents/Developer"
+EXPECTED_XCODE = "Xcode 27.3\nBuild version 27C47"
+
+
+def api(endpoint, token=None, body=None):
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "unbound-local-verification",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    request = Request(f"https://api.github.com/{endpoint}", data, headers)
+    try:
+        with urlopen(request, timeout=20) as response:
+            return json.load(response)
+    except HTTPError as error:
+        raise RuntimeError(f"GitHub API returned HTTP {error.code}.") from None
+    except (URLError, TimeoutError):
+        raise RuntimeError("GitHub API is unavailable.") from None
+
+
+def revision(number, retries=0):
+    pr = api(f"repos/{REPO}/pulls/{number}")
+    if pr["state"] != "open" or pr["base"]["ref"] != "main":
+        raise RuntimeError("Select an open PR targeting main.")
+    if (pr["head"].get("repo") or {}).get("full_name") != REPO:
+        raise RuntimeError("Local verification is restricted to Unbound branches.")
+    if pr["mergeable"] is None and retries > 0:
+        time.sleep(2)
+        return revision(number, retries - 1)
+    merge = pr.get("merge_commit_sha")
+    if not merge or pr["mergeable"] is not True:
+        raise RuntimeError("GitHub has no ready test merge for the PR. Try again once it is mergeable.")
+    return merge, pr["base"]["sha"], pr["head"]["sha"]
+
+
+def git(directory, env, *args):
+    return subprocess.check_output(
+        ["/usr/bin/git", "-C", directory, *args], env=env, text=True
+    ).strip()
+
+
+def run_suite(checkout, env):
+    with subprocess.Popen(["./scripts/test"], cwd=checkout, env=env, start_new_session=True) as suite:
+        try:
+            return suite.wait()
+        except KeyboardInterrupt:
+            suite.send_signal(signal.SIGINT)
+            try:
+                suite.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(suite.pid, signal.SIGKILL)
+                suite.wait()
+            raise
+
+
+def verify(number, expected):
+    merge, base, head = expected
+    with tempfile.TemporaryDirectory(prefix="unbound-pr-") as directory:
+        root = Path(directory)
+        home = root / "home"
+        home.mkdir()
+        checkout = root / "checkout"
+        checkout.mkdir()
+        env = {
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "HOME": str(home),
+            "TMPDIR": str(root),
+            "DEVELOPER_DIR": os.environ.get("DEVELOPER_DIR", XCODE),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        version = subprocess.check_output(
+            ["/usr/bin/xcodebuild", "-version"], env=env, text=True
+        ).strip()
+        if version != EXPECTED_XCODE:
+            raise RuntimeError("Local verification requires Xcode 27.3 (27C47).")
+        git(checkout, env, "init", "--quiet")
+        git(checkout, env, "fetch", "--quiet", "--no-tags", "--depth=2",
+            REMOTE, f"refs/pull/{number}/merge")
+        if git(checkout, env, "rev-list", "--parents", "-n", "1", "FETCH_HEAD").split() != [merge, base, head]:
+            raise RuntimeError("The PR changed before checkout. Run again for the current merge.")
+        git(checkout, env, "checkout", "--quiet", "--detach", merge)
+        print(f"Running Standard suite for PR #{number} at {merge}", flush=True)
+        return run_suite(checkout, env)
+
+
+def b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+
+def report(number, merge, head, result, app_id, key):
+    now = int(time.time())
+    claims = json.dumps({"iss": app_id, "iat": now - 60, "exp": now + 480}).encode()
+    message = b".".join((b64(b'{"alg":"RS256","typ":"JWT"}'), b64(claims)))
+    signature = subprocess.check_output(
+        ["/usr/bin/openssl", "dgst", "-sha256", "-sign", key], input=message
+    )
+    jwt = b".".join((message, b64(signature))).decode()
+    installation = api(f"repos/{REPO}/installation", jwt)["id"]
+    access = api(f"app/installations/{installation}/access_tokens", jwt, {
+        "repositories": ["unbound"],
+        "permissions": {"checks": "write"},
+    })
+    return api(f"repos/{REPO}/check-runs", access["token"], {
+        "name": "Standard suite (local pilot)",
+        "head_sha": head,
+        "external_id": merge,
+        "status": "completed",
+        "conclusion": "success" if result == 0 else "failure",
+        "output": {
+            "title": f"Local Standard suite for PR #{number}",
+            "summary": f"`scripts/test` exited {result} on {merge} using Xcode 27.3 (27C47).",
+        },
+    })
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pr", type=int)
+    parser.add_argument("--app-id", type=int)
+    parser.add_argument("--app-key", type=Path)
+    args = parser.parse_args()
+    if args.pr < 1:
+        parser.error("PR number must be positive.")
+    if (args.app_id is None) != (args.app_key is None):
+        parser.error("Supply both --app-id and --app-key to report a check.")
+    expected = revision(args.pr, retries=5)
+    result = verify(args.pr, expected)
+    if revision(args.pr) != expected:
+        raise RuntimeError("The PR changed during verification. The result was discarded.")
+    if args.app_id is not None:
+        merge, _, head = expected
+        check = report(args.pr, merge, head, result, args.app_id, args.app_key.expanduser())
+        print(f"GitHub check #{check['id']} reported for {expected[0]}.")
+    else:
+        print(f"Local Standard suite exited {result} for {expected[0]}.")
+    return 0 if result == 0 else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit("Local verification interrupted.")

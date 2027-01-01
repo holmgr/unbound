@@ -53,6 +53,16 @@ import os
             try await Task.sleep(for: .milliseconds(15))
         }
     }
+    func reviewDuplicate() async throws -> SourcePosition {
+        let source = try #require(reader.display.reading?.anchor)
+        let target = SourcePosition(page: 2, offset: source.offset)
+        try replace(ReferenceManual.pdf(.duplicated))
+        await reader.changes.check()?.value
+        let review = try #require(reader.acceptChange())
+        await review.value
+        try #require(reader.changes.notice == .choose(.ambiguous([source, target])))
+        return target
+    }
 }
 
 @Test @MainActor
@@ -147,6 +157,160 @@ func localReviewRequiresAnExplicitChoiceAndDoesNotRetainTemporaryFiles() async t
     #expect(reader.localItems.isEmpty)
 }
 
+@Test(.readerFixture) @MainActor
+func localReviewWithdrawsPassageChoicesWhenTheReaderNavigatesAwayAndBack() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let original = try #require(reader.display.reading)
+    let target = try await fixture.reviewDuplicate()
+    let update = try #require(reader.changes.offer?.id)
+
+    try await reader.display.go(to: 0)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    #expect(stale == nil)
+    await stale?.value
+    #expect(reader.problem == nil && !reader.isOpening)
+    #expect(reader.display.reading?.revision == original.revision)
+    #expect(reader.display.reading?.anchor.page == 0)
+
+    try await reader.display.go(to: 1)
+    #expect(reader.display.reading?.anchor == original.anchor)
+    #expect(reader.changes.notice == .available)
+    let beginning = reader.acceptChange(.beginning)
+    try #require(beginning == nil)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    #expect(reader.changes.notice == .choose(.ambiguous([original.anchor, target])))
+    #expect(reader.display.reading?.revision == original.revision)
+    let accept = try #require(reader.acceptChange(.match(target)))
+    await accept.value
+    #expect(reader.display.reading?.revision == update && reader.display.reading?.anchor == target)
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewKeepsChoicesThroughRedrawButRechecksThePassageAfterScrolling() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let question = reader.changes.notice
+    var style = ReaderStyle()
+    style.pointSize = 23
+    try reader.display.setStyle(style)
+    await reader.changes.check()?.value
+    #expect(reader.changes.notice == question)
+
+    let next = SourcePosition(page: 1, offset: 334)
+    try await reader.display.follow(next, from: focus)
+    #expect(reader.display.focus?.id == focus.id && reader.display.reading?.anchor == next)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    try #require(stale == nil)
+    reader.changes.later()
+    #expect(reader.changes.notice == .later)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    #expect(reader.changes.notice == .choose(.ambiguous([next, SourcePosition(page: 2, offset: 334)])))
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewWithholdsChoicesUntilAnOriginalPageTurnSettles() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+
+    // PDFKit has already turned the page. Extraction has not run yet.
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    try #require(reader.display.visiblePage == 0 && reader.display.reading?.anchor == original.anchor)
+    #expect(reader.changes.notice == .available)
+    let stale = reader.acceptChange(.match(target))
+    try #require(stale == nil)
+
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == first && reader.changes.notice == .available)
+    #expect(reader.display.reading?.revision == original.revision && reader.problem == nil)
+    let review = try #require(reader.acceptChange())
+    await review.value
+    // The top of this PDF page has no quoted text to confirm a match.
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(reader.display.reading?.revision == original.revision && reader.display.reading?.anchor == first)
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewUsesTheVisibleOriginalPageForAnImmediateNewReview() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let remember = try #require(reader.remember())
+    await remember.value
+    try #require(reader.display.progress.status == .saved)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    _ = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    try #require(reader.display.hasPendingOriginalPosition && reader.changes.notice == .available)
+
+    // View Update is already visible. One press should review the new page.
+    let review = try #require(reader.acceptChange())
+    await review.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == first && reader.display.reading?.revision == original.revision)
+    #expect(reader.changes.notice == .choose(.missing(section: nil)))
+    #expect(reader.problem == nil && !reader.isOpening)
+    #expect(reader.display.progress.status == .saved)
+}
+
+@Test(.readerFixture, arguments: [false, true]) @MainActor
+func localReviewDropsAnImmediateReviewAfterAnotherTurnOrCancellation(cancel: Bool) async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    try await reader.display.setMode(.original)
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    _ = try await fixture.reviewDuplicate()
+    let first = SourcePosition(page: 0, offset: 0)
+    let last = SourcePosition(page: 3, offset: 0)
+    reader.display.observeOriginalPage(first, from: focus) { Issue.record("Page turn failed") }
+    let review = try #require(reader.acceptChange())
+    if cancel {
+        reader.cancelOpen()
+    } else {
+        reader.display.observeOriginalPage(last, from: focus) { Issue.record("Next page turn failed") }
+    }
+    await review.value
+    await reader.display.waitForOriginalPosition()
+    #expect(reader.display.reading?.anchor == (cancel ? first : last))
+    #expect(reader.display.reading?.revision == original.revision && reader.changes.notice == .available)
+    #expect(reader.problem == nil && !reader.isOpening)
+}
+
+@Test(.readerFixture) @MainActor
+func localReviewRechecksAQueuedMatchAfterANewSelectionAtTheSameAnchor() async throws {
+    let fixture = try await ReviewFixture()
+    defer { fixture.remove() }
+    let reader = fixture.reader
+    let original = try #require(reader.display.reading)
+    let focus = try #require(reader.display.focus)
+    let target = try await fixture.reviewDuplicate()
+    let pending = try #require(reader.acceptChange(.match(target)))
+    let selected = try reader.display.selectInReader(original.anchor, from: focus)
+    await pending.value
+    #expect(reader.display.focus?.id == selected.id && reader.display.reading?.anchor == original.anchor)
+    #expect(reader.display.reading?.revision == original.revision)
+    #expect(reader.changes.notice == .available && reader.problem == nil)
+}
+
 @Test @MainActor
 func localReviewRejectsBrokenFilesThenSurfacesANewerOfferAfterLater() async throws {
     let fixture = try await ReviewFixture()
@@ -204,40 +368,38 @@ func localReviewOnReturnChecksAnUncoordinatedEditAndPreservesDeferral() async th
     let reader = fixture.reader
     let before = try #require(reader.display.reading?.revision)
     let review = reader.changes
-    // A write can also notify NSFilePresenter. Its debounced check may
-    // already be reading the file when the explicit check completes.
-    func finishPresenterCheck() async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
-        while review.isChecking {
-            guard ContinuousClock.now < deadline else { throw CocoaError(.fileReadUnknown) }
-            try await Task.sleep(for: .milliseconds(15))
-        }
+    // Exercise the foreground fallback when no presenter event is delivered.
+    func registeredPresenters() -> [LocalPresenter] {
+        NSFileCoordinator.filePresenters.compactMap { $0 as? LocalPresenter }
+            .filter { $0.presentedItemURL == fixture.file }
     }
-
+    let presenter = try #require(registeredPresenters().first)
+    NSFileCoordinator.removeFilePresenter(presenter)
+    defer {
+        NSFileCoordinator.addFilePresenter(presenter)
+        reader.close()
+        #expect(review.checkOnReturn() == nil)
+    }
+    try #require(registeredPresenters().isEmpty)
+    try #require(review.isMonitoring)
     #expect(await review.checkOnReturn()?.value == false)
     try ReferenceManual.pdf(.inserted).write(to: fixture.file, options: .atomic)
     #expect(await review.checkOnReturn()?.value == true)
-    try await finishPresenterCheck()
     #expect(review.notice == .available)
     review.later()
     #expect(await review.checkOnReturn()?.value == false)
     #expect(review.notice == .later)
     try ReferenceManual.pdf(.duplicated).write(to: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
-    try await finishPresenterCheck()
     #expect(review.notice == .available)
     #expect(reader.display.reading?.revision == before)
     try FileManager.default.removeItem(at: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
-    try await finishPresenterCheck()
     #expect(review.notice == .removed)
     #expect(await review.checkOnReturn()?.value == false)
     try ReferenceManual.pdf(.original).write(to: fixture.file)
     #expect(await review.checkOnReturn()?.value == true)
-    try await finishPresenterCheck()
     #expect(review.notice == .none)
-    reader.close()
-    #expect(review.checkOnReturn() == nil)
 }
 
 @Test @MainActor

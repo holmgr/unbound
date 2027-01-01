@@ -97,12 +97,16 @@ extension LibraryStore {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
+        let directory = lease.descriptor
         let id = removal.document
         var holds = [RevisionLease]()
         var bodies = Set<UUID>()
         var cleanupPending = false
+        var withdrawal: LinkApproval.Removal?
         defer { if cleanupPending { needsCleanup() } }
-        let finish = { [files, checkpoint] in
+        let finish = { [files, checkpoint, changes] in
+            withdrawal?.commit()
+            changes.removedDownloads(for: id)
             didCommit()
             checkpoint(.committedRemoval)
             // Cleanup uses only the authorized deletion list. No key or
@@ -119,6 +123,7 @@ extension LibraryStore {
                 throw ReadingError.stale
             }
             var record = try db.document(id)
+            withdrawal = try LinkApproval.Removal(record.source, directory: directory, scope: scope)
             bodies = try db.validateOwnership(of: record, scope: scope)
             for revision in record.revisions.values {
                 // A bodyless revision cannot start a new view in this transaction.

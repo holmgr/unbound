@@ -45,10 +45,9 @@ struct PrivateGate: View {
         .onChange(
             of: GateState(state: protection.state, step: removal.step(for: protection), removed: removed),
             initial: true
-        ) { previous, current in
+        ) { previous, _ in
             if case .locked = protection.state {
                 reading.surface.showGate()
-                if previous.state == .unlocked, current.step == .confirm { removal.dismiss(protection) }
                 if previous.state == .setup { removed = false }
             }
             guard removal.step(for: protection) == nil else { return }

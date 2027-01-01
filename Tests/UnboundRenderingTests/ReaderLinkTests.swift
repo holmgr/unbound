@@ -14,12 +14,12 @@ import UnboundFixtures
 
 private let manualAddress = "https://manuals.example.com/current"
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerOpensOnlySubmittedAddressesAndRestoresWithoutAPageTurnOrNetwork() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .ordinary)
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["ETag": "\"a\""], body: ReferenceManual.pdf(.original))
     ])
     defer { server.stop() }
@@ -59,12 +59,12 @@ func readerOpensOnlySubmittedAddressesAndRestoresWithoutAPageTurnOrNetwork() asy
     #expect(server.requests.count == 1)
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .ordinary)
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, body: ReferenceManual.pdf(.original)), .init(404),
         .init(200, headers: ["Cache-Control": "no-store"], body: ReferenceManual.pdf(.inserted)),
     ])
@@ -93,12 +93,12 @@ func publisherFailuresKeepTheReadingAndRetryUsesTheSameApprovedRequest() async t
     #expect(server.requests.count == 3)
 }
 
-@Test(arguments: [false, true]) @MainActor
+@Test(.readerFixture, arguments: [false, true]) @MainActor
 func stoppingAnOpeningTransferClearsProgressAndTheGrantCannotBeReused(lock: Bool) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .protected)
-    let server = try await LocalPublisher.start([.init(200, body: Data([1]), hold: true)])
+    let server = try await ReaderFixture.publisher([.init(200, body: Data([1]), hold: true)])
     defer { server.stop() }
     let owner = WindowSession(scope: .protected, authenticator: LinkOwner())
     let reader = ReaderWindow(session: owner, client: LinkedLibrary(store: store, route: server.route))
@@ -125,13 +125,13 @@ func stoppingAnOpeningTransferClearsProgressAndTheGrantCannotBeReused(lock: Bool
     #expect(reader.linkDraft == nil && current.text.isEmpty && server.requests.count == 1)
 }
 
-@Test(arguments: [Protection.ordinary, .protected]) @MainActor
+@Test(.readerFixture, arguments: [Protection.ordinary, .protected]) @MainActor
 func readerReviewsWebLocationsBeforeAnyConnectionAndRetainsPriorReading(scope: Protection) async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root.appending(component: "Store"), scope: scope)
-    let server = try await LocalPublisher.start([.init(200, body: ReferenceManual.pdf(.inserted))])
+    let server = try await ReaderFixture.publisher([.init(200, body: ReferenceManual.pdf(.inserted))])
     defer { server.stop() }
     let owner = WindowSession(scope: scope, authenticator: scope == .protected ? LinkOwner() : nil)
     let reader = ReaderWindow(session: owner, client: LinkedLibrary(store: store, route: server.route))
@@ -179,12 +179,12 @@ func readerReviewsWebLocationsBeforeAnyConnectionAndRetainsPriorReading(scope: P
     #expect(await reader.finishWrites())
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func browserDropClearsItsOfferOnCancellationOrRevocation() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = LibraryStore(root: root, scope: .protected)
-    let server = try await LocalPublisher.start([.init(404)])
+    let server = try await ReaderFixture.publisher([.init(404)])
     defer { server.stop() }
     let owner = WindowSession(scope: .protected, authenticator: LinkOwner())
     let reader = ReaderWindow(session: owner, client: LinkedLibrary(store: store, route: server.route))
@@ -250,13 +250,13 @@ func welcomePasteIsLimitedToOnePrivateGrant() async throws {
     }
 }
 
-@Test @MainActor
+@Test(.readerFixture) @MainActor
 func readerThrottlesTransferUpdatesButIncludesTheFirstBytesAndCompletion() async throws {
     let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     // One percent of this response exceeds the 64 KiB maximum socket read.
     // The body need not parse as a PDF to reach the verification step.
-    let server = try await LocalPublisher.start([
+    let server = try await ReaderFixture.publisher([
         .init(200, headers: ["Cache-Control": "no-store"], body: Data(count: 10_000_000))
     ])
     defer { server.stop() }
@@ -277,4 +277,40 @@ func readerThrottlesTransferUpdatesButIncludesTheFirstBytesAndCompletion() async
         #expect((100_000..<165_536).contains(next - prior))
     }
     #expect(reader.transfer == nil && !reader.isOpening)
+}
+
+@Test(.readerFixture) @MainActor
+func openingStatusWithdrawsPrivateTransferDetailsBeforeTheIdleAlarm() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = LibraryStore(root: root, scope: .protected)
+    let server = try await ReaderFixture.publisher([.init(200, body: Data([1]), hold: true)])
+    defer { server.stop() }
+    let session = WindowSession(scope: .protected, authenticator: LinkOwner())
+    let reader = ReaderWindow(session: session, client: LinkedLibrary(store: store, route: server.route))
+    defer { reader.close() }
+    let clock = FixtureWindowClock()
+    let controller = WindowProtection(session: session, clock: clock, visible: { true }, cover: {})
+    let protection = try #require(controller)
+    await protection.unlock()?.value
+    let draft = try #require(reader.enterLink(manualAddress))
+    let work = try #require(reader.submitLink(draft))
+    try await server.waitForRequest(1)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while reader.transfer != .receiving(bytes: 1, total: 2), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    clock.advance(.seconds(299), deliver: false)
+    let visible = reader.openingHost != nil && reader.transfer != nil
+    try #require(visible)
+    clock.advance(.seconds(1), deliver: false)
+    let showsHost = reader.openingHost != nil
+    let showsProgress = reader.transfer != nil
+    #expect(protection.state == .unlocked)
+    #expect(!showsHost)
+    #expect(!showsProgress)
+    protection.lock()
+    await work.value
+    #expect(reader.display.reading == nil && reader.problem == nil && !reader.isOpening)
+    #expect(server.requests.count == 1)
 }

@@ -13,12 +13,55 @@ struct InputOrder: Codable, Equatable, Sendable {
     let windowOrder: UInt64
     let focusedOrder: UInt64
 
-    @MainActor init(_ intent: ProgressIntent) {
+    // Keep an outstanding navigation visible while the command or its
+    // uncommitted edit is alive. Neither the registry nor a decoded record
+    // retains a submission. Other PDFs cannot extend a preference's lifetime.
+    private final class Submission: Sendable {
+        @MainActor static let live = NSHashTable<Submission>.weakObjects()
+        let revision: UUID
+        let sequence: UInt64
+
+        @MainActor init(_ revision: UUID, _ sequence: UInt64) {
+            self.revision = revision
+            self.sequence = sequence
+            Self.live.add(self)
+        }
+    }
+
+    private var submission: Submission?
+    private enum CodingKeys: CodingKey { case process, windowOrder, focusedOrder }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.process == rhs.process && lhs.windowOrder == rhs.windowOrder
+            && lhs.focusedOrder == rhs.focusedOrder
+    }
+
+    @MainActor init(
+        _ intent: ProgressIntent, preservingFocusOf input: InputOrder? = nil, revision: UUID? = nil
+    ) {
+        // A mapped position includes any intervening style edits, so it is
+        // current for this window. Its original focus order must still yield
+        // to a newer navigation in another window.
         Self.restoration += 1
-        if intent == .focusedNavigation { Self.navigation += 1 }
+        if intent == .focusedNavigation && input == nil { Self.navigation += 1 }
         process = Self.launch
         windowOrder = Self.restoration
-        focusedOrder = Self.navigation
+        if intent == .focusedPreferences, let revision {
+            // A delayed mode change may itself have reserved a jump. Only
+            // earlier submissions can still be affected by its preferences.
+            focusedOrder =
+                Submission.live.allObjects.compactMap {
+                    guard $0.revision == revision, $0 !== input?.submission,
+                        $0.sequence <= (input?.focusedOrder ?? Self.navigation)
+                    else { return nil }
+                    return $0.sequence
+                }.max() ?? 0
+        } else {
+            focusedOrder = input?.focusedOrder ?? Self.navigation
+        }
+        if intent == .focusedNavigation, let revision {
+            submission = input?.submission ?? Submission(revision, focusedOrder)
+        }
     }
 
     func follows(_ previous: InputOrder?, by key: KeyPath<Self, UInt64>) -> Bool {
@@ -36,6 +79,28 @@ struct ReadingRecord: Codable, Sendable {
     var preferenceOrder: InputOrder?
 }
 
+/// A focused style choice never carries a quote or a window destination.
+struct PassagePreference: Codable, Sendable {
+    let order: InputOrder
+    let throughNavigation: UInt64
+    let style: ReaderStyle
+    let mode: ReadingMode
+
+    init(_ edit: ProgressEdit) {
+        order = edit.preferenceOrder ?? edit.record.order
+        throughNavigation = edit.record.order.focusedOrder
+        style = edit.record.style
+        mode = edit.record.mode
+    }
+
+    func apply(to record: inout ReadingRecord) {
+        guard order.follows(record.preferenceOrder ?? record.order, by: \.windowOrder) else { return }
+        record.style = style
+        record.mode = mode
+        record.preferenceOrder = order
+    }
+}
+
 /// A one-based location for a new open. Listings never need quoted text,
 /// window restoration entries or the publisher's candidate revision.
 public struct SavedPosition: Equatable, Sendable {
@@ -48,6 +113,9 @@ struct ReadingHistory: Codable, Sendable {
     // Exact per-window return locations are independent of deliberate navigation in other windows.
     var departures: [UUID: [UUID: SourcePosition]]?
     var focused: [UUID: ReadingRecord] = [:]
+    // A preference can commit before a previously submitted jump resolves.
+    // Only that launch can still have outstanding input for these choices.
+    private(set) var pendingPreferences: [UUID: [SourcePosition: PassagePreference]]?
 
     func position(for revision: UUID, allowingText: Bool = true) -> SavedPosition? {
         guard let entry = focused[revision], entry.revision == revision, entry.style.isValid,
@@ -61,25 +129,72 @@ struct ReadingHistory: Codable, Sendable {
     mutating func record(_ edit: ProgressEdit, allowText: Bool) {
         var record = edit.record
         if !allowText { record.passage = record.passage.coordinatesOnly() }
-        if record.order.follows(windows[edit.window]?.order, by: \.windowOrder) {
+        let prior = windows[edit.window]
+        // A late edit can refine the position on the same revision. It
+        // cannot undo a switch to another revision of this same document.
+        let order =
+            prior?.revision == record.revision ? record.order : edit.outgoingOrder ?? record.order
+        if order.follows(prior?.order, by: \.windowOrder) {
             windows[edit.window] = record
         }
+        let preferenceOrder = edit.preferenceOrder ?? record.order
         if edit.intent == .focusedNavigation,
             record.order.follows(focused[record.revision]?.order, by: \.focusedOrder)
         {
+            // A jump can reach the preferred passage after a peer restyled it.
+            // Keep the new navigation, and merge preferences by submission
+            // time independently of which window saved first.
+            record.preferenceOrder = edit.preferenceOrder
+            if let current = focused[record.revision],
+                current.passage.position == record.passage.position,
+                !preferenceOrder.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
+            {
+                record.style = current.style
+                record.mode = current.mode
+                record.preferenceOrder = current.preferenceOrder ?? current.order
+            }
             focused[record.revision] = record
-        } else if edit.intent == .focusedPreferences,
-            var current = focused[record.revision],
-            current.passage.position == record.passage.position,
-            record.order.follows(current.preferenceOrder ?? current.order, by: \.windowOrder)
-        {
-            // Preferences can follow a matching passage without advancing
-            // navigation or copying a different window's position.
-            current.style = record.style
-            current.mode = record.mode
-            current.preferenceOrder = record.order
-            focused[record.revision] = current
         }
+        mergePreferences(edit)
+    }
+
+    private mutating func mergePreferences(_ edit: ProgressEdit) {
+        let revision = edit.record.revision
+        let launch = edit.record.order.process
+        var choices = pendingPreferences?.removeValue(forKey: revision) ?? [:]
+        choices = choices.filter { $0.value.order.process == launch }
+        func include(_ preference: PassagePreference, at position: SourcePosition) {
+            if preference.order.follows(choices[position]?.order, by: \.windowOrder) {
+                choices[position] = preference
+            }
+        }
+        if edit.intent == .focusedPreferences {
+            include(PassagePreference(edit), at: edit.record.passage.position)
+        }
+        for (position, preference) in edit.coalesced { include(preference, at: position) }
+
+        // A peer may have changed the shared passage since this window
+        // opened. Only the writer knows which exact position to match.
+        if var current = focused[revision] {
+            choices[current.passage.position]?.apply(to: &current)
+            focused[revision] = current
+        }
+        // Merge before pruning. A choice made just after the winning jump
+        // can affect this jump but no later one.
+        let winner = focused[revision]?.order
+        let saved = winner?.process == launch ? winner?.focusedOrder ?? 0 : 0
+        choices = choices.filter { $0.value.throughNavigation > saved }
+        if !choices.isEmpty {
+            if pendingPreferences == nil { pendingPreferences = [:] }
+            pendingPreferences?[revision] = choices
+        } else if pendingPreferences?.isEmpty == true {
+            pendingPreferences = nil
+        }
+    }
+
+    mutating func discardPreferences(for revision: UUID) {
+        pendingPreferences?.removeValue(forKey: revision)
+        if pendingPreferences?.isEmpty == true { pendingPreferences = nil }
     }
 }
 
@@ -91,6 +206,13 @@ public struct ProgressEdit: Sendable {
     let intent: ProgressIntent
     let record: ReadingRecord
     var file: FileRevision?
+    // A delayed jump or mode switch belongs to the window at completion,
+    // but shared preferences yield to edits submitted after the command.
+    var preferenceOrder: InputOrder?
+    var coalesced: [SourcePosition: PassagePreference] = [:]
+    // Transient. Preserve input order for this passage while ordering the
+    // outgoing window destination before the file that is being installed.
+    var outgoingOrder: InputOrder?
 
     struct FileRevision: Sendable {
         let digest: Data
@@ -106,15 +228,23 @@ public struct ProgressEdit: Sendable {
 
 extension WindowSession {
     public func captureProgress(_ intent: ProgressIntent) throws -> ProgressEdit {
+        try captureProgress(intent, order: nil)
+    }
+
+    func captureProgress(_ intent: ProgressIntent, order: InputOrder?) throws -> ProgressEdit {
         let reading = try perform(.read)
         guard reading.origin != .onlineOnly else { throw ReadingError.restricted }
+        guard !isForgettingLocal else { throw ReadingError.stale }
         let record = ReadingRecord(
-            order: InputOrder(intent), revision: reading.revision,
+            order: InputOrder(intent, preservingFocusOf: order, revision: reading.revision),
+            revision: reading.revision,
             passage: try reading.page.passage(at: reading.anchor), style: reading.style, mode: reading.mode)
         let file = try? localOpening().file
         return ProgressEdit(
             window: id, permit: try permit(), document: reading.document, intent: intent, record: record,
-            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) })
+            file: file.map { .init(digest: $0.digest, allowsCopy: reading.summary.allowsCopy) },
+            preferenceOrder: intent == .restoreWindow ? nil : order,
+            outgoingOrder: fileResume?.outgoing)
     }
 }
 

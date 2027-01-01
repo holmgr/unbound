@@ -32,7 +32,49 @@ struct PrivateFindField: NSViewRepresentable {
 
     static func dismantleNSView(_ field: Field, coordinator: ()) { field.clearReading() }
 
+    // AppKit publishes the cell as the accessible text field. Retained
+    // cells can answer both full-value and range queries until the alarm.
+    private final class Cell: NSTextFieldCell {
+        private var authorized: Bool {
+            guard let field = controlView as? Field, let request = field.request else { return false }
+            return field.finder?.focus == request
+        }
+
+        override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+            authorized && super.isAccessibilitySelectorAllowed(selector)
+        }
+
+        override func accessibilityValue() -> Any? {
+            authorized ? super.accessibilityValue() : nil
+        }
+
+        override func accessibilityString(for range: NSRange) -> String? {
+            authorized ? super.accessibilityString(for: range) : nil
+        }
+
+        override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+            authorized ? super.accessibilityAttributedString(for: range) : nil
+        }
+
+        override func accessibilityRTF(for range: NSRange) -> Data? {
+            authorized ? super.accessibilityRTF(for: range) : nil
+        }
+
+        override func accessibilitySelectedText() -> String? {
+            authorized ? super.accessibilitySelectedText() : nil
+        }
+
+        override func accessibilityNumberOfCharacters() -> Int {
+            authorized ? super.accessibilityNumberOfCharacters() : 0
+        }
+    }
+
     final class Field: TransientTextField, NSTextFieldDelegate {
+        override class var cellClass: AnyClass? {
+            get { Cell.self }
+            set {}
+        }
+
         weak var finder: WindowFind?
         var request: UUID?
 

@@ -69,6 +69,19 @@ func embeddedLigaturesCorpus() async throws {
 
 @Test @MainActor
 func mixedScansCorpus() async throws {
+    let source = try mixedScanPDF()
+    try await verifyDocuments([
+        DocumentProof(
+            "D10", source,
+            [
+                .text([Mark("Diary of a pear tree", 680), Mark("Two pages from a garden notebook", 548)]),
+                .gap(.noText, []),
+                .gap(.graphics, [Mark("Plate 2. A second impression.", 242)]),
+            ])
+    ])
+}
+
+func mixedScanPDF() throws -> Data {
     let bitmap = try #require(
         CGContext(
             data: nil, width: 780, height: 480,
@@ -79,7 +92,7 @@ func mixedScansCorpus() async throws {
     QuartzPages.draw("May 14. The first bud opened.", on: bitmap, y: 330, size: 36)
     QuartzPages.draw("May 15. Two more today.", on: bitmap, y: 262, size: 36)
     let image = try #require(bitmap.makeImage())
-    let source = try QuartzPages.render(count: 3) { context, index in
+    return try QuartzPages.render(count: 3) { context, index in
         if index == 0 {
             QuartzPages.draw("Diary of a pear tree", on: context, y: 680, size: 26)
             QuartzPages.draw("Two pages from a garden notebook follow.", on: context, y: 548)
@@ -88,13 +101,4 @@ func mixedScansCorpus() async throws {
             if index == 2 { QuartzPages.draw("Plate 2. A second impression.", on: context, y: 242) }
         }
     }
-    try await verifyDocuments([
-        DocumentProof(
-            "D10", source,
-            [
-                .text([Mark("Diary of a pear tree", 680), Mark("Two pages from a garden notebook", 548)]),
-                .gap(.noText, []),
-                .gap(.graphics, [Mark("Plate 2. A second impression.", 242)]),
-            ])
-    ])
 }

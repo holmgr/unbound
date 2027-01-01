@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftUI
 import Testing
 import UnboundCore
@@ -9,6 +10,7 @@ import UnboundRendering
 
 @MainActor private final class PrivateProfile {
     let app = NotificationCenter()
+    let clock = FixtureWindowClock()
     let owner = SceneOwner()
     let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
     let marker = UUID()
@@ -31,7 +33,8 @@ import UnboundRendering
             scope: .protected, id: saved.flatMap(UUID.init(uuidString:)) ?? UUID(),
             authenticator: owner)
         let surface = PrivateWindowSurface()
-        let candidate = WindowProtection(session: session, visible: { true }, cover: surface.cover)
+        let candidate = WindowProtection(
+            session: session, clock: clock, visible: { true }, cover: surface.cover)
         let protection = try #require(candidate)
         let reading = PrivateReading(protection: protection, surface: surface, store: store)
         let host = ShieldedHost(dark: dark) {
@@ -65,6 +68,99 @@ extension ShieldedHost {
         }
         return false
     }
+}
+
+@Test(.hostedScene) @MainActor
+func privateReaderDoesNotRebuildAnExpiredSceneWhenAConfirmationCloses() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+    }
+    let panel = profile.windows.removal
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    profile.clock.advance(.seconds(299), deliver: false)
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    panel.dismiss(book.protection)
+    try await host.settle { host.element("welcome.open") != nil }
+
+    panel.ask(book.protection)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    profile.clock.advance(.seconds(1), deliver: false)
+    panel.dismiss(book.protection)
+    try await host.settle { host.element("private.remove.cancel") == nil }
+    // A view update must withhold the scene without invoking a command
+    // that changes the observed lock state during SwiftUI evaluation.
+    #expect(host.element("welcome.open") == nil)
+    #expect(book.protection.state == .unlocked)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    #expect(profile.owner.prompts == 2)
+}
+
+@Test(.hostedScene) @MainActor
+func privateReaderAppUpdateClearsNativeContentAndRestoresOnlyAfterUnlock() async throws {
+    let profile = try PrivateProfile()
+    defer { try? FileManager.default.removeItem(at: profile.directory) }
+    let (book, host) = try profile.create(dark: true, toolbar: true)
+    let reader = book.reader
+    defer {
+        reader.close()
+        host.window.close()
+    }
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
+    let text = try #require(host.child(NSTextView.self))
+    try reader.finder.begin()
+    try await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true }
+    let editor = try #require(host.window.firstResponder as? NSTextView)
+    let field = try #require(editor.delegate as? NSTextField)
+    editor.insertText(profile.marker.uuidString, replacementRange: NSRange(location: 0, length: 0))
+    try await host.settle { reader.finder.query == profile.marker.uuidString }
+    try await reader.finder.search().value
+    try await host.settle { text.selectedRange().length > 0 }
+
+    profile.clock.advance(.seconds(299), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(!host.view.isHidden && host.exposes(profile.marker))
+    try #require(!text.string.isEmpty && !editor.string.isEmpty && !field.stringValue.isEmpty)
+    profile.clock.advance(.seconds(1), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(text.string.isEmpty && text.selectedRange().length == 0)
+    #expect(field.stringValue.isEmpty && editor.string.isEmpty && editor.undoManager?.canUndo != true)
+    try #require(host.view.isHidden && reader.session.isLocked)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker))
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    await reader.openFile(profile.manual).value
+    try await reader.display.go(to: 2, mode: .original)
+    await reader.remember()?.value
+    try await host.settle {
+        profile.saved == reader.session.id.uuidString && host.child(OriginalReader.self)?.pageIndex == 2
+    }
+    let pdf = try #require(host.child(PDFView.self))
+    profile.clock.advance(.seconds(299), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(!pdf.isHiddenOrHasHiddenAncestor && pdf.document != nil)
+    profile.clock.advance(.seconds(1), deliver: false)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    #expect(host.view.isHidden && pdf.isHidden && pdf.document == nil && pdf.currentSelection == nil)
+    try await host.settle { host.element("private.unlock") != nil && !host.view.isHidden }
+    #expect(!host.exposes(profile.marker) && profile.saved == reader.session.id.uuidString)
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.child(OriginalReader.self)?.pageIndex == 2 }
+    #expect(profile.owner.prompts == 3)
 }
 
 @Test(.hostedScene) @MainActor
@@ -312,7 +408,7 @@ func privateLibraryManagesAnUnavailableFifthFileInsideTheWindowOnly(forget: Bool
     #expect(reader.removal.prompt == nil)
     if forget {
         try #require(host.press("library.forget.4"))
-        try await host.settle { reader.removal.prompt?.document == oldest }
+        try await host.settle { reader.removal.prompt?.document == oldest && reader.removal.state == .ready }
         let token = try #require(reader.removal.prompt?.id)
         await reader.removal.confirm(token)?.value
         try await host.settle { reader.localItems.count == 4 && host.element("library.open.4") == nil }
@@ -522,58 +618,6 @@ func privatePreviousVersionsCannotActOnTheNextAuthorization() async throws {
     #expect(book.reader.display.reading?.revision == update.id && server.requests.count == 2)
 }
 
-@Test(.hostedScene, arguments: [false, true]) @MainActor
-func privateReaderBookmarksDisappearOnLockAndRejectStaleCommands(toolbar: Bool) async throws {
-    let profile = try PrivateProfile()
-    defer { try? FileManager.default.removeItem(at: profile.directory) }
-    let (book, host) = try profile.create(dark: true, toolbar: toolbar)
-    defer {
-        book.reader.close()
-        host.window.close()
-    }
-    let reader = book.reader
-    try await host.settle { host.element("private.unlock") != nil }
-    #expect(!reader.canShowBookmarks && !reader.canAddBookmark)
-    try #require(host.press("private.unlock"))
-    try await host.settle { host.element("welcome.open") != nil }
-    await reader.openFile(profile.manual).value
-    if toolbar {
-        host.window.setContentSize(NSSize(width: 480, height: 420))
-        try await host.settle { host.element("page.current") != nil && host.view.bounds.width == 480 }
-        let controls = host.elements(windowRoot: true)
-        for id in ["private.lock", "page.current", "toolbar.find", "toolbar.typography"] {
-            let item = try #require(controls.first { $0.accessibilityIdentifier?() == id })
-            let frame = try #require(item.accessibilityFrame?())
-            #expect(!frame.isEmpty && host.window.frame.contains(frame))
-            if id == "private.lock" { #expect(item.isAccessibilityEnabled?() == true) }
-        }
-    }
-    await reader.remember()?.value
-    await reader.addBookmark()?.value
-    await reader.showBookmarks()?.value
-    try await host.settle { host.element("bookmarks.visit.0") != nil }
-    let token = try #require(reader.bookmarks.id)
-    let entry = try #require(reader.bookmarks.entries.first)
-    #expect(!host.exposes(profile.marker) && host.fits("bookmarks.remove.0"))
-    try #require(host.press("bookmarks.remove.0"))
-    try await host.settle { host.element("bookmarks.confirm") != nil }
-    guard case .confirmRemoval(let question) = reader.bookmarks.state else {
-        Issue.record("Expected a removal question")
-        return
-    }
-    book.protection.lock()
-    #expect(host.view.isHidden && reader.bookmarks.entries.isEmpty && reader.bookmarks.id == nil)
-    #expect(entry.position == nil && !reader.canShowBookmarks && !reader.canAddBookmark)
-    try await host.settle { host.element("private.unlock") != nil }
-    #expect(host.element("bookmarks.visit.0") == nil && !host.exposes(profile.marker))
-    #expect(
-        !host.elements(windowRoot: true).contains {
-            $0.accessibilityIdentifier?()?.hasPrefix("bookmarks.") == true
-        })
-    #expect(reader.bookmarks.visit(entry, from: token) == nil)
-    #expect(reader.bookmarks.target == nil && reader.bookmarks.confirmRemoval(question, from: token) == nil)
-}
-
 @Test(.hostedScene) @MainActor
 func privateReaderCancellingRemovalKeepsAnUnsentAddressAfterFailedRestoration() async throws {
     let profile = try PrivateProfile()
@@ -630,4 +674,75 @@ func privateReaderTracksRememberWhileTheRemovalQuestionIsVisible() async throws 
     try #require(host.press("private.remove.cancel"))
     try await host.settle { host.child(NativeReader.self)?.selectionStart != nil }
     #expect(profile.saved == reader.session.id.uuidString)
+}
+
+@Test(.hostedScene, arguments: [false, true]) @MainActor
+func privateRemovalRequestedJustBeforeLockYieldsToUnlock(mounted: Bool) async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: true)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let panel = profile.windows.removal
+    let window = book.protection
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    profile.clock.advance(.seconds(299), deliver: false)
+    panel.ask(window)
+    try #require(panel.step(for: window) == .confirm)
+    if mounted { try await host.settle { host.element("private.remove.cancel") != nil } }
+
+    profile.clock.advance(.seconds(1), deliver: false)
+    #expect(panel.step(for: window) == nil)
+    #expect(window.state == .unlocked)
+    profile.app.post(name: NSApplication.willUpdateNotification, object: NSApp)
+    try #require(window.state == .locked())
+    #expect(panel.canAsk(window))
+    try await host.settle { !host.view.isHidden && host.element("private.unlock") != nil }
+    #expect(host.element("private.remove.confirm") == nil)
+    #expect(profile.owner.prompts == 1)
+
+    // Losing the old key must not prevent a new request started at the locked gate.
+    panel.ask(window)
+    try await host.settle { host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { host.element("private.unlock") != nil }
+    #expect(profile.owner.prompts == 1)
+}
+
+@Test(.hostedScene, arguments: [false, true], [false, true]) @MainActor
+func privateRemovalRespondsOnlyToTheQuestionOnScreen(confirm: Bool, relock: Bool) async throws {
+    let profile = try PrivateProfile()
+    let (book, host) = try profile.create(dark: false)
+    defer {
+        book.reader.close()
+        host.window.close()
+        try? FileManager.default.removeItem(at: profile.directory)
+    }
+    let panel = profile.windows.removal
+    let window = book.protection
+    try await host.settle { host.element("private.unlock") != nil }
+    try #require(host.press("private.unlock"))
+    try await host.settle { host.element("welcome.open") != nil }
+    panel.ask(window)
+    try await host.settle { host.element("private.remove.confirm") != nil }
+    let oldButton = try #require(host.element(confirm ? "private.remove.confirm" : "private.remove.cancel"))
+    if relock {
+        window.lock()
+    } else {
+        panel.dismiss(window)
+    }
+    try #require(panel.canAsk(window))
+    panel.ask(window)
+    try #require(panel.step(for: window) == .confirm)
+    // An accessibility press can arrive before SwiftUI replaces the original buttons.
+    _ = oldButton.accessibilityPerformPress?()
+    try #require(panel.step(for: window) == .confirm)
+    try await host.settle { !host.view.isHidden && host.element("private.remove.cancel") != nil }
+    try #require(host.press("private.remove.cancel"))
+    try await host.settle { panel.step(for: window) == nil }
+    #expect(profile.owner.prompts == 1)
 }

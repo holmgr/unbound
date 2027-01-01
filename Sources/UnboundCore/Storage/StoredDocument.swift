@@ -15,11 +15,11 @@ public struct LibraryItem: Identifiable, Sendable {
     public let host: String?
     public let revision: UUID
     public let defaultRevision: UUID
-    public let freshUntil: Date?
+    public fileprivate(set) var freshUntil: Date?
     public let publisher: UUID
     public let updates: UpdatePreference
     public let reuse: Reuse
-    public let isFresh: Bool
+    public var isFresh: Bool { freshUntil != nil }
     /// Remember the reader's preference through expiry or a missing body.
     public let pinRequested: Bool
     /// An effective pin requires the current representation to be readable offline.
@@ -29,7 +29,32 @@ public struct LibraryItem: Identifiable, Sendable {
     public let hasOnlineUpdate: Bool
     public let byteCount: Int
     public let lastAttempt: Date
-    public let lastFailure: CheckFailure?
+    public fileprivate(set) var isCheckingPublisher: Bool
+    public fileprivate(set) var lastFailure: CheckFailure?
+    fileprivate let activity: PublisherActivity.Observation?
+
+    /// A delayed timer cannot extend a publisher's grant. An ordinary
+    /// offline copy may still be read, but must lose its freshness claim.
+    func forDisplay(at date: Date) -> Self? {
+        var visible = self
+        if let freshUntil, date < verifiedAt || date >= freshUntil {
+            if case .offlineUntil = reuse { return nil }
+            visible.freshUntil = nil
+        }
+        if let activity {
+            switch activity.state(at: .now) {
+            case .checking: break
+            case .interrupted:
+                // A different window's deadline may precede our own.
+                visible.isCheckingPublisher = false
+                visible.lastFailure = .interrupted
+            case .finished:
+                // Only a new inspection can distinguish success from failure.
+                return nil
+            }
+        }
+        return visible
+    }
 }
 
 package struct LinkTransfer: Sendable {
@@ -78,6 +103,9 @@ struct StoredDocument: Codable, Sendable {
     var failureStreak: Int?
     var onlineChange: Date?
     var onlineGeneration: UUID?
+    // Only already-known revision IDs positively matched by this response.
+    // A publisher pointer can outlive the bytes that once identified it.
+    var onlineMatches: [UUID]?
     var deferred: [UUID: UUID]?
     var previousDefaults: [UUID]?
 
@@ -86,23 +114,56 @@ struct StoredDocument: Codable, Sendable {
         return revision
     }
 
-    func status(at date: Date, intact: Bool, displayed: UUID? = nil) throws -> LibraryItem {
-        let current = try revision(displayed ?? defaultRevision)
+    func hasOnlineUpdate(for displayed: UUID) -> Bool {
+        // If the default was withdrawn unchanged, reusable copies keep
+        // Check for Changes. A second withdrawn edition has no such action.
+        let needsRequest =
+            onlineGeneration != nil && revisions[displayed]?.response.policy.allowsStorage == false
+        return (onlineChange != nil || needsRequest) && onlineMatches?.contains(displayed) != true
+    }
+
+    func status(
+        in files: ManagedFiles, permit: SessionPermit, now: () -> Date, intact: Bool,
+        target: UUID? = nil, isDisplayed: Bool = false
+    ) throws -> LibraryItem {
+        let current = try revision(target ?? defaultRevision)
         let requested = current.id == defaultRevision && pinned
         let policy = current.response.policy
-        return LibraryItem(
+        // Keep the reservation and retry delay intact in every catalog write.
+        let activity: PublisherActivity.Observation?
+        if lastFailure == .interrupted, let refreshID, refreshID == policyReservation {
+            activity = PublisherActivity.observation(refreshID, in: files)
+        } else {
+            activity = nil
+        }
+        // Resolve both clocks first. Use one publisher date for all status
+        // fields and one monotonic instant for the two live idle deadlines.
+        try permit.require(files.scope)
+        let observer = try permit.checkedDeadline()
+        let date = now()
+        let instant = ContinuousClock.now
+        guard observer?.expired(at: instant) != true else { throw ReadingError.stale }
+        let checking = activity?.state(at: instant) == .checking
+        let item = LibraryItem(
             id: id, title: current.title, host: source.host, revision: current.id,
             defaultRevision: defaultRevision,
             freshUntil: intact && policy.isFresh(at: date) ? policy.freshUntil : nil,
             publisher: publisher, updates: updates,
             reuse: (intact || !policy.allowsStorage) ? policy.reuse(at: date) : .connectionRequired,
-            isFresh: intact && policy.isFresh(at: date), pinRequested: requested,
+            pinRequested: requested,
             isPinned: requested && intact && policy.mayPin(at: date), verifiedAt: policy.verifiedAt,
             publisherVerifiedAt: try onlineChange ?? revision(publisher).response.policy.verifiedAt,
-            hasOnlineUpdate: onlineChange != nil,
+            // A saved window still needs a fresh online fetch to recover a
+            // withdrawn edition. Only a live reader already has those bytes.
+            hasOnlineUpdate: isDisplayed ? hasOnlineUpdate(for: current.id) : onlineChange != nil,
             byteCount: intact ? current.body?.byteCount ?? 0 : 0,
-            lastAttempt: lastAttempt ?? policy.verifiedAt, lastFailure: lastFailure
+            lastAttempt: lastAttempt ?? policy.verifiedAt,
+            isCheckingPublisher: checking, lastFailure: checking ? nil : lastFailure,
+            activity: checking ? activity : nil
         )
+        try permit.checkRevocation()
+        try Task.checkCancellation()
+        return item
     }
 }
 
@@ -187,8 +248,8 @@ extension LibraryStore {
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
         let data = try install(verified)
-        try await admitDownload(receipt, permit: ticket.permit, registration: (transfer.registration, id)) {
-            db in
+        let registration = (transfer.registration, PublisherRegistration(record))
+        try await admitDownload(receipt, permit: ticket.permit, registration: registration) { db in
             guard try db.read(id) == nil else { throw StorageFailure.conflict }
             // Two windows may have looked up the same new link before either
             // finished downloading it. The first commit owns that source.
@@ -197,7 +258,7 @@ extension LibraryStore {
         }
         await changes.changedLink(record.id, in: self)
         try ticket.permit.check()
-        let item = try record.status(at: now(), intact: true)
+        let item = try record.status(in: files, permit: ticket.permit, now: now, intact: true)
         return InstalledLink(item: item, opening: OpenPDF(data: data, document: id, revision: revision.id))
     }
 
@@ -213,7 +274,9 @@ extension LibraryStore {
         let current = try record.revision(displayed ?? restored?.revision ?? record.defaultRevision)
         let intact = try hasBody(current, permit: permit)
         try permit.check()
-        return try record.status(at: now(), intact: intact, displayed: current.id)
+        return try record.status(
+            in: files, permit: permit, now: now, intact: intact,
+            target: current.id, isDisplayed: displayed != nil)
     }
 
     func hasBody(_ revision: StoredRevision, permit: SessionPermit) throws -> Bool {
@@ -224,10 +287,39 @@ extension LibraryStore {
         } catch StorageFailure.corrupt { return false } catch StorageFailure.notFound { return false }
     }
 
+    func writeLinkSetting<Value: Sendable>(
+        _ id: UUID, permit: SessionPermit, stopAutomatic: Bool = false,
+        _ update: (CatalogDatabase) throws -> Value
+    ) async throws -> Value {
+        // A lock after COMMIT withdraws the writer's result, but cannot undo
+        // the setting or leave an authorized reader following the old policy.
+        var committed = false
+        let result = Result {
+            try CatalogDatabase.transaction(
+                files, .write, permit: permit,
+                didCommit: {
+                    committed = true
+                    checkpoint(.committedLinkSetting)
+                }
+            ) { db in
+                let value = try update(db)
+                checkpoint(.willCommitLinkSetting)
+                return value
+            }
+        }
+        if committed {
+            if stopAutomatic { await checks.stopAutomatic(for: id) }
+            await changes.changedLink(id, in: self)
+        }
+        let value = try result.get()
+        try permit.check()
+        return value
+    }
+
     public func pin(_ id: UUID, enabled: Bool, permit: SessionPermit, expecting expected: LibraryItem? = nil)
         async throws -> LibraryItem
     {
-        let item = try CatalogDatabase.transaction(files, .write, permit: permit) { db in
+        try await writeLinkSetting(id, permit: permit) { db in
             var record = try db.document(id)
             let current = try record.revision(record.defaultRevision)
             if let expected {
@@ -251,11 +343,8 @@ extension LibraryStore {
             }
             record.pinned = enabled
             try db.save(record)
-            return try record.status(at: now(), intact: intact)
+            return try record.status(in: files, permit: permit, now: now, intact: intact)
         }
-        await changes.changedLink(id, in: self)
-        try permit.check()
-        return item
     }
 
     func readEligible(_ revision: StoredRevision, permit: SessionPermit) throws -> Data {
@@ -278,13 +367,18 @@ extension LibraryStore {
 
     func reopen(
         _ document: UUID, permit: SessionPermit, restoring window: UUID? = nil,
-        validation: ViewValidation? = nil
+        validation: ViewValidation? = nil, generation: UUID? = nil, expecting expectedRevision: UUID? = nil
     ) throws -> OpenPDF {
         let record = try CatalogDatabase.transaction(files, .read, permit: permit) {
             try $0.document(document)
         }
+        // Even a new download of identical bytes needs a new reader decision.
+        if let generation, generation != record.downloadGeneration { throw ReadingError.stale }
         let restored = window.flatMap { record.history?.windows[$0] }
         let revision = try record.revision(restored?.revision ?? record.defaultRevision)
+        // A peer can roll back between the reader's decision and this read.
+        // Restoring a window still targets that window's own saved revision.
+        if let expectedRevision, revision.id != expectedRevision { throw ReadingError.stale }
         let progress = restored ?? record.history?.focused[revision.id]
         if let progress {
             guard progress.revision == revision.id, progress.style.isValid else {
@@ -339,11 +433,21 @@ extension WindowSession {
     public func openSaved(_ document: UUID, from store: LibraryStore, restoring: Bool = false) async throws
         -> ReadingSnapshot
     {
+        try await openSaved(document, from: store, restoring: restoring, generation: nil)
+    }
+
+    @discardableResult
+    package func openSaved(
+        _ document: UUID, from store: LibraryStore, restoring: Bool, generation: UUID?,
+        expecting revision: UUID? = nil
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
         let ticket = try beginOpen()
         let request: OpenPDF
         do {
-            request = try await store.reopen(document, permit: grant, restoring: restoring ? id : nil)
+            request = try await store.reopen(
+                document, permit: grant, restoring: restoring ? id : nil, generation: generation,
+                expecting: revision)
         } catch let failure as StorageFailure {
             // The body can go missing after another window verified it. Retire
             // that inspection before publishing recovery or accepting a retry.

@@ -147,7 +147,8 @@ func ordinarySceneExplainsOptInBeforeSavingAnything() async throws {
         #expect(hint.contains("Drop") && hint.contains("⌘V"))
         #expect(scene.documentValue("welcome.remember")?.contains("Remember This PDF") == true)
         #expect(scene.element("resume.file.0") == nil)
-        try scene.snapshot("continue-empty")
+        try scene.checkTextContrast(
+            "continue-empty", labels: ["welcome.drop", "welcome.remember"], minimum: 9)
         let file = root.appending(component: "Unsaved.pdf")
         try LibrarySample.survey.data.write(to: file)
         await scene.reader.openFile(file).value

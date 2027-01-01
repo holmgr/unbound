@@ -10,13 +10,11 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENES = {
-    "find": ("ordinarySceneFindNavigatesTheWholeManualInANarrowWindow", ["find"]),
+    "find": ("ordinarySceneFindNavigatesTheWholeManualInANarrowWindow",
+             ["find", "find-incomplete", "find-no-text"]),
     "open-url": ("ordinarySceneWelcomesBothFilesAndAddressesAtMinimumSize|"
                  "emptyLinkPanelKeepsLegibleHintsWithIncreasedContrast",
                  ["welcome-link", "link-empty", "link-panel", "link-increased"]),
-    "bookmarks": ("ordinarySceneBookmarksRequireConsentAndSupportVisitAndRemoval",
-                  ["bookmarks", "bookmarks-increased", "bookmarks-consent",
-                   "bookmarks-confirm", "bookmarks-empty"]),
     "reader": ("ordinarySceneShowsLocalReadingAndRecoverableFailureInBothAppearances",
                ["welcome", "reading", "recovery", "narrow"]),
     "library": ("ordinarySceneLibraryAndContinueInTheWindow|"

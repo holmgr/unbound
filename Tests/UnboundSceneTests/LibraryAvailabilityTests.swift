@@ -207,7 +207,7 @@ func ordinarySceneLibraryKeepsRestoredAndBackgroundCountsQuiet() async throws {
     try #require(reader.browse(.filter(.linked), from: token))
     try await host.settle { counts == ["4 results"] }
     let file = try #require(reader.library.localItems.first)
-    try await reader.session.forgetLocal(file.id, in: fixture.store)
+    try await reader.session.confirmRemoval(reader.session.reviewLocalRemoval(file.id, in: fixture.store))
     try await restored.settle { restored.child(NSTableView.self)?.numberOfRows == 1 }
     try #require(reader.browse(.filter(.pinned), from: token))
     try await host.settle { counts == ["4 results", "3 results"] }

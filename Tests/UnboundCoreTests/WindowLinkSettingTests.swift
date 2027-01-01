@@ -61,8 +61,8 @@ func windowLinkSettingsPersistOnlyAcknowledgedChangesAndRejectReplayedControls()
     #expect(server.requests.isEmpty)
 }
 
-@Test(.libraryFixture) @MainActor
-func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() async throws {
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin(sameStore: Bool) async throws {
     let space = try ScratchSpace()
     defer { try? space.remove() }
     let dates = TestDates()
@@ -79,15 +79,55 @@ func windowLinkSettingsShowAConcurrentPolicyChangeBeforeAllowingAnotherPin() asy
     let link = WindowLink(display: display, client: LinkedLibrary(store: store))
     await link.attach()?.value
     let first = try #require(link.item)
-    let attempt = try await store.prepareRefresh(initial.id, permit: grant)
-    _ = try await store.validateFixture(
+    // A separate store shares the catalog but cannot signal the window.
+    // Keep the storage-level stale-control check independent of observation.
+    let writer = sameStore ? store : LibraryStore(root: space.root, scope: .ordinary, now: { dates.now })
+    let attempt = try await writer.prepareRefresh(initial.id, permit: grant)
+    _ = try await writer.validateFixture(
         attempt, dates: dates, headers: ["Cache-Control": "must-revalidate, max-age=120"])
-    let action = try #require(link.change(.pin(true), for: first))
-    await action.value
+    if sameStore {
+        #expect(link.status == .inspecting && link.item == nil && !link.canCheck)
+        #expect(link.change(.pin(true), for: first) == nil)
+        try await #require(link.inspect()).value
+    } else {
+        let action = try #require(link.change(.pin(true), for: first))
+        await action.value
+        #expect(link.settingFailure == .changed)
+    }
     let revised = try #require(link.item)
-    #expect(link.settingFailure == .changed && !revised.pinRequested)
+    #expect(!revised.pinRequested)
     #expect(revised.reuse == .offlineUntil(dates.now.addingTimeInterval(120)))
     let retry = try #require(link.change(.pin(true), for: revised))
     await retry.value
     #expect(link.item?.isPinned == true && link.settingFailure == nil)
+}
+
+@Test(.libraryFixture, arguments: [Protection.ordinary, .protected], [false, true]) @MainActor
+func aScheduleChangeMustStillReferToAStoredCopy(scope: Protection, withdraw: Bool) async throws {
+    let p = try await HistoryLibrary(scope)
+    defer { p.close() }
+    try await p.store.setUpdates(.manualOnly, for: p.first.id, permit: p.permit)
+    let display = ReadingPresentation(session: p.reader)
+    try await display.presentCurrent()
+    let server = try await LocalPublisher.start([])
+    defer { server.stop() }
+    let monitor = WindowLink(display: display, client: LinkedLibrary(store: p.store, route: server.route))
+    try await #require(monitor.attach()).value
+    let original = try #require(monitor.item)
+    try #require(original.updates == .manualOnly)
+    // A second store cannot notify this window. A queued setting must
+    // observe the durable restriction when it reaches the write transaction.
+    let peer = LibraryStore(root: p.space.root, scope: scope, now: { [dates = p.dates] in dates.now })
+    let attempt = try await peer.prepareRefresh(original.id, permit: p.permit)
+    defer { attempt.activity.finish() }
+    let result = try await peer.validateFixture(
+        attempt, dates: p.dates, headers: ["Cache-Control": withdraw ? "no-store" : "no-cache"])
+    try #require(result == (withdraw ? .onlineOnly : .unchanged))
+    let task = try #require(monitor.change(.updates(.automatic), for: original))
+    await task.value
+    let saved = try await peer.item(original.id, permit: p.permit)
+    #expect(saved.updates == (withdraw ? .manualOnly : .automatic))
+    #expect(monitor.settingFailure == (withdraw ? .changed : nil))
+    #expect(monitor.item?.reuse == (withdraw ? .onlineOnly : .connectionRequired))
+    #expect(display.reading?.revision == original.revision && server.requests.isEmpty)
 }

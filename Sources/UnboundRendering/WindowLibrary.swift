@@ -42,18 +42,63 @@ public final class WindowLibrary {
     let session: WindowSession
     let store: LibraryStore?
     private let recovery: WindowRecovery
+
+    // A row or Manage view can retain this library after ReaderWindow's weak
+    // session binding disappears. Keep cleanup tied to the library's lifetime.
+    @MainActor private final class LockBinding: ReadingSurface {
+        weak var library: WindowLibrary?
+        func clearReading() { library?.clear() }
+    }
+    private let lockBinding = LockBinding()
+
+    // Read the observed value even when an overdue alarm hides it. Getters
+    // must not invoke permit(), which can synchronously tear down the window.
+    private func presented<Value>(_ value: Value, or fallback: Value) -> Value {
+        session.canPresentMetadata ? value : fallback
+    }
+
     // Either source can be superseded independently during the first load.
     // A discarded read cannot make missing results look like an empty catalog.
     private var loadedFiles = false
     private var loadedLinks = false
-    public var isLoading: Bool { store != nil && (!loadedFiles || !loadedLinks) }
+    public var isLoading: Bool { presented(store != nil && (!loadedFiles || !loadedLinks), or: false) }
     var countsAvailable: Bool { !isLoading && recovery.state != .unavailable }
-    public internal(set) var query = ""
-    public internal(set) var source = LibrarySource.all
-    public internal(set) var order = LibraryOrder.lastRead
-    var selection: LibrarySelection?
-    public private(set) var linkedItems: [RememberedLink] = []
-    public private(set) var linksUnavailable = false
+
+    private var searchText = ""
+    private var filter = LibrarySource.all
+    private var sortOrder = LibraryOrder.lastRead
+    private var selectedRow: LibrarySelection?
+    public internal(set) var query: String {
+        get { presented(searchText, or: "") }
+        set { searchText = newValue }
+    }
+    public internal(set) var source: LibrarySource {
+        get { presented(filter, or: .all) }
+        set { filter = newValue }
+    }
+    public internal(set) var order: LibraryOrder {
+        get { presented(sortOrder, or: .lastRead) }
+        set { sortOrder = newValue }
+    }
+    var selection: LibrarySelection? {
+        get { presented(selectedRow, or: nil) }
+        set { selectedRow = newValue }
+    }
+
+    // Mutate the backing arrays directly. A second presentation read can
+    // cross the idle deadline between checking the first row and updating it.
+    private var linkRows: [RememberedLink] = []
+    private var fileRows: [RememberedFile] = []
+    private var linkListingFailed = false
+    private var fileListingFailed = false
+    public var linkedItems: [RememberedLink] { presented(linkRows, or: []) }
+    public var localItems: [RememberedFile] { presented(fileRows, or: []) }
+    public var linksUnavailable: Bool { presented(linkListingFailed, or: false) }
+    public internal(set) var filesUnavailable: Bool {
+        get { presented(fileListingFailed, or: false) }
+        set { fileListingFailed = newValue }
+    }
+
     // Keep the last local snapshot for an existing reader's recovery controls.
     // Only a successful listing may offer a new opening or inspection.
     var listedFiles: [RememberedFile] {
@@ -65,12 +110,29 @@ public final class WindowLibrary {
     public var pinnedLinks: [RememberedLink] { listedLinks.filter(\.pinRequested) }
     public var otherLinks: [RememberedLink] { listedLinks.filter { !$0.pinRequested } }
     public var recents: [RecentDocument] { recentDocuments(limit: 4) }
+    public let offlineCheck = LibraryOfflineCheck()
+
+    enum OfflinePins {
+        case pending, unavailable
+        case listed([RememberedLink])
+    }
+
+    var offlinePins: OfflinePins {
+        guard recovery.state != .unavailable else { return .unavailable }
+        if linksTask != nil || pendingListings.contains(linksTicket)
+            || !linkRows.allSatisfy(\.lifetime.isCurrent)
+        {
+            return .pending
+        }
+        guard loadedLinks, !linkListingFailed else { return .unavailable }
+        return .listed(pinnedLinks)
+    }
 
     func recentDocuments(limit: Int) -> [RecentDocument] {
         let local = listedFiles.prefix(limit).map(RecentDocument.file)
         let linked = listedLinks.prefix(limit).map(RecentDocument.link)
         let ordered = (local + linked).sorted(by: RecentDocument.mostRecent)
-        return Array(ordered.prefix(limit))
+        return presented(Array(ordered.prefix(limit)), or: [])
     }
 
     @ObservationIgnored private var linksTask: Task<Void, Never>?
@@ -81,21 +143,30 @@ public final class WindowLibrary {
     private var reusableLinks: [RememberedLink] { needsFreshInspections ? [] : listedLinks }
 
     private func publishLinks(_ items: [RememberedLink]?) {
+        let oldPins = Set(linkRows.lazy.filter(\.pinRequested).map(\.inspection))
+        let newPins = Set((items ?? []).lazy.filter(\.pinRequested).map(\.inspection))
+        if items == nil || oldPins != newPins { offlineCheck.invalidate() }
         needsFreshInspections = false
-        linkedItems = items ?? []
-        linksUnavailable = items == nil
+        linkRows = items ?? []
+        linkListingFailed = items == nil
         loadedLinks = true
     }
 
     @discardableResult
     func reloadLinks() -> Task<Void, Never>? {
         guard let store, let grant = try? session.permit() else { return nil }
+        offlineCheck.invalidate()
         linksTask?.cancel()
         let ticket = UUID()
         linksTicket = ticket
         let previous = reusableLinks
         let work = Task { [weak self] in
-            defer { if self?.linksTicket == ticket { self?.linksTask = nil } }
+            defer {
+                if let self, self.linksTicket == ticket {
+                    self.linksTask = nil
+                    self.offlineCheck.listingFinished(in: self)
+                }
+            }
             do {
                 let items = try await store.linkedItems(permit: grant, preservingInspectionsOf: previous)
                 guard !Task.isCancelled, let self, self.linksTicket == ticket else { return }
@@ -118,10 +189,13 @@ public final class WindowLibrary {
     }
 
     func contains(_ file: RememberedFile) -> Bool {
-        file.lifetime.isCurrent
-            && listedFiles.contains {
-                $0.lifetime === file.lifetime && $0.revision == file.revision && $0.name == file.name
-            }
+        // The lifetime identifies the catalog entry. It can be shared by two
+        // windows, but the row's authority to open or inspect the file cannot.
+        guard let grant = session.presentationPermit, file.isAuthorized(by: grant), file.lifetime.isCurrent
+        else { return false }
+        return listedFiles.contains {
+            $0.lifetime === file.lifetime && $0.revision == file.revision && $0.name == file.name
+        }
     }
 
     // Queue identities, never PDF buffers. Only one visible row per window
@@ -145,21 +219,31 @@ public final class WindowLibrary {
     public func inspect(_ entry: RememberedLink) async throws -> LibraryItem {
         let grant = try session.permit()
         guard let store, contains(entry) else { throw ReadingError.stale }
-        let item = try await store.item(entry.id, permit: grant)
-        try session.validate(grant)
-        try Task.checkCancellation()
-        guard item.revision == entry.revision, contains(entry) else { throw ReadingError.stale }
+        let item = try await inspectListed(entry, grant: grant, in: store)
+        guard contains(entry) else { throw ReadingError.stale }
         return item
     }
 
-    public private(set) var localItems: [RememberedFile] = []
-    public internal(set) var filesUnavailable = false
+    // The batch already owns a snapshot of listed entries. Avoid searching
+    // the whole catalog for each row, and still verify the default and lifetime.
+    func inspectListed(_ entry: RememberedLink, grant: SessionPermit, in store: LibraryStore) async throws
+        -> LibraryItem
+    {
+        guard entry.lifetime.isCurrent, recovery.state != .unavailable else { throw ReadingError.stale }
+        let item = try await store.item(entry.id, permit: grant)
+        try session.validate(grant)
+        try Task.checkCancellation()
+        guard item.revision == entry.revision, entry.lifetime.isCurrent, recovery.state != .unavailable
+        else { throw ReadingError.stale }
+        return item
+    }
+
     @ObservationIgnored private var listing = UUID()
 
     private func publishFiles(_ items: [RememberedFile]?) {
         // Forget revokes only the affected lifetime. Keep the rest of an
         // in-flight listing, including rows this window has never seen.
-        if let items { localItems = items.filter(\.lifetime.isCurrent) }
+        if let items { fileRows = items.filter(\.lifetime.isCurrent) }
         filesUnavailable = items == nil
         loadedFiles = true
     }
@@ -168,6 +252,10 @@ public final class WindowLibrary {
         self.session = session
         self.store = store
         self.recovery = recovery
+        if session.scope == .protected {
+            lockBinding.library = self
+            session.bindWindow(lockBinding)
+        }
     }
 
     @ObservationIgnored private var recentWork: Task<Void, Never>?
@@ -217,14 +305,14 @@ public final class WindowLibrary {
                 guard !Task.isCancelled, linksTicket == ticket, entry.lifetime.isCurrent,
                     linkedItems.first?.inspection == entry.inspection
                 else { return }
-                linkedItems[0] = updated
+                linkRows[0] = updated
             case .file(let entry):
                 let ticket = listing
                 let updated = try await store.updatingPosition(of: entry)
                 guard !Task.isCancelled, listing == ticket, entry.lifetime.isCurrent,
                     localItems.first?.id == entry.id
                 else { return }
-                localItems[0] = updated
+                fileRows[0] = updated
             }
         } catch {
             if !Task.isCancelled { await loadRecentFiles(preservingInspections: true) }
@@ -238,9 +326,15 @@ public final class WindowLibrary {
         guard let grant = try? session.permit(), let store else { return }
         let ticket = UUID()
         pendingListings.insert(ticket)
-        defer { pendingListings.remove(ticket) }
+        defer {
+            pendingListings.remove(ticket)
+            if linksTicket == ticket { offlineCheck.listingFinished(in: self) }
+        }
         listing = ticket
-        if !preservingInspections { needsFreshInspections = true }
+        if !preservingInspections {
+            offlineCheck.invalidate()
+            needsFreshInspections = true
+        }
         linksTask?.cancel()
         linksTask = nil
         linksTicket = ticket
@@ -283,19 +377,21 @@ public final class WindowLibrary {
     }
 
     func forgotLink(_ document: UUID) {
+        offlineCheck.invalidate()
         linksTask?.cancel()
         linksTask = nil
         linksTicket = UUID()
-        linkedItems.removeAll { $0.id == document }
+        linkRows.removeAll { $0.id == document }
         reconcileSelection()
     }
 
     func forgotFile(_ document: UUID) {
-        localItems.removeAll { $0.id == document }
+        fileRows.removeAll { $0.id == document }
         reconcileSelection()
     }
 
     func clear() {
+        offlineCheck.clear()
         loadedFiles = false
         loadedLinks = false
         query = ""
@@ -312,10 +408,10 @@ public final class WindowLibrary {
         linksTask = nil
         linksTicket = UUID()
         needsFreshInspections = false
-        linkedItems = []
-        linksUnavailable = false
+        linkRows = []
+        linkListingFailed = false
         filesUnavailable = false
         listing = UUID()
-        localItems = []
+        fileRows = []
     }
 }

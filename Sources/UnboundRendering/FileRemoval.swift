@@ -7,14 +7,26 @@ public final class FileRemoval {
     public struct Prompt: Identifiable {
         public let id = UUID()
         public let document: UUID
-        public let name: String?
+        public var name: String? { review?.name }
+        fileprivate let grant: SessionPermit
+        fileprivate var review: LocalRemoval?
     }
-    public private(set) var prompt: Prompt?
-    public private(set) var failed = false
-    public private(set) var isRemoving = false
+    public enum State { case checking, ready, unavailable, removing, failed, changed, unsaved }
+    private var question: Prompt?
+    private var phase: State?
+    public var prompt: Prompt? {
+        guard let question, (try? question.grant.check()) != nil else { return nil }
+        return question
+    }
+    public var state: State? { prompt == nil ? nil : phase }
+    public var failed: Bool { didFail && prompt != nil }
+    public var isRemoving: Bool { hasPendingWrites && prompt != nil }
+
+    // The queued command must still validate its grant and finish when the review is hidden.
+    var hasPendingWrites: Bool { phase == .removing }
+    private var didFail: Bool { phase == .failed || phase == .changed || phase == .unsaved }
     private let session: WindowSession
     private let store: LibraryStore?
-    @ObservationIgnored private var grant: SessionPermit?
     @ObservationIgnored private var work: Task<Void, Never>?
 
     init(session: WindowSession, store: LibraryStore?) {
@@ -22,39 +34,61 @@ public final class FileRemoval {
         self.store = store
     }
 
-    func request(_ document: UUID, name: String?) -> UUID? {
-        guard prompt == nil, !isRemoving, let store, session.scope == store.scope,
+    func request(_ document: UUID) -> Task<Void, Never>? {
+        guard question == nil, let store, session.scope == store.scope,
             let permit = try? session.permit()
         else { return nil }
-        grant = permit
-        let question = Prompt(document: document, name: name)
-        prompt = question
-        return question.id
+        let question = Prompt(document: document, grant: permit)
+        self.question = question
+        phase = .checking
+        let task = Task { [weak self, session] in
+            do {
+                try session.validate(permit)
+                let review = try await session.reviewLocalRemoval(document, in: store)
+                guard let self, self.prompt?.id == question.id else { return }
+                self.question?.review = review
+                self.phase = .ready
+            } catch {
+                guard let self, self.question?.id == question.id,
+                    (try? session.validate(permit)) != nil
+                else { return }
+                self.phase = .unavailable
+            }
+            self?.work = nil
+        }
+        work = task
+        return task
+    }
+
+    /// A retained control can outlive its question, even for the same PDF.
+    public func cancel(_ token: UUID) {
+        guard prompt?.id == token else { return }
+        cancel()
     }
 
     public func cancel() {
-        guard !isRemoving else { return }
-        reset()
+        guard !hasPendingWrites else { return }
+        clear()
     }
 
     @discardableResult
     public func confirm(_ token: UUID) -> Task<Void, Never>? {
-        guard !isRemoving, let document = prompt?.document, prompt?.id == token, let store,
-            let grant, (try? session.validate(grant)) != nil
+        guard phase == .ready || phase == .failed, let prompt, prompt.id == token, let review = prompt.review
         else { return nil }
-        isRemoving = true
-        failed = false
-        let task = Task { [weak self, session] in
-            guard let self, self.prompt?.id == token else { return }
+        phase = .removing
+        let task = Task { [weak self, session, grant = prompt.grant] in
+            guard let self, self.question?.id == token else { return }
             do {
-                try session.validate(grant)
-                try await session.forgetLocal(document, in: store)
-                if self.prompt?.id == token { self.reset() }
+                try await session.confirmRemoval(review)
+                if self.question?.id == token { self.reset() }
             } catch {
-                guard self.prompt?.id == token, (try? session.validate(grant)) != nil else { return }
+                guard self.question?.id == token, (try? session.validate(grant)) != nil else { return }
                 self.work = nil
-                self.isRemoving = false
-                self.failed = true
+                switch error {
+                case is PendingLocalEdits: self.phase = .unsaved
+                case ReadingError.stale, StorageFailure.notFound: self.phase = .changed
+                default: self.phase = .failed
+                }
             }
         }
         work = task
@@ -62,13 +96,13 @@ public final class FileRemoval {
     }
 
     func finish() async -> Bool {
-        guard let work else { return true }
+        guard hasPendingWrites, let work else { return true }
         await work.value
-        return !failed
+        return !didFail
     }
 
     func forgot(_ document: UUID) {
-        if prompt?.document == document { reset() }
+        if question?.document == document { reset() }
     }
 
     func clear() {
@@ -77,10 +111,8 @@ public final class FileRemoval {
     }
 
     private func reset() {
-        grant = nil
         work = nil
-        prompt = nil
-        isRemoving = false
-        failed = false
+        question = nil
+        phase = nil
     }
 }

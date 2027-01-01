@@ -98,7 +98,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Quit without saving?"
             alert.informativeText =
-                "You may lose your latest position or bookmark changes. Cancel to check available storage and retry saving."
+                "You may lose your latest reading position. Cancel to check available storage and retry saving."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
             let quit = alert.runModal() == .alertSecondButtonReturn

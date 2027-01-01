@@ -11,12 +11,12 @@ concurrency:
   group: mac-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-
 jobs:
   test:
-    name: Standard suite
+    name: Hosted Standard suite
+    if: github.event.pull_request.head.repo.full_name != github.repository || github.base_ref != 'main'
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -28,17 +28,22 @@ jobs:
           echo "Merge $GITHUB_SHA"
           scripts/test
 
-  # Preserve both existing required check names until the hosted migration is verified.
-  standard:
-    if: vars.UNBOUND_STANDARD_VERIFIED != 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [core, app]
-    runs-on: xcode-27
-    timeout-minutes: 20
+  required:
+    name: Standard suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: scripts/verify "${{ matrix.lane }}"
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 Tests/Checks/local_pr.py
+          python3 Tests/Checks/standard_gate.py
+          python3 scripts/standard-gate.py
+        env:
+          GH_TOKEN: ${{ github.token }}

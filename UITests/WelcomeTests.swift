@@ -101,6 +101,7 @@ final class WelcomeTests: XCTestCase {
             XCTAssertEqual(window.staticTexts.matching(identifier: "welcome.title").count, 1)
             XCTAssertTrue(window.buttons["welcome.open"].isEnabled)
             XCTAssertTrue(window.buttons["welcome.link"].isEnabled)
+            try assertTextContrast(window.staticTexts["welcome.drop"], minimum: 9)
             try app.windows.firstMatch.requirePrimaryDisplay()
             try app.performAccessibilityAudit()
             app.terminate()

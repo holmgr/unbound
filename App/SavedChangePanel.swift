@@ -8,6 +8,7 @@ struct SavedChangePanel: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let actions = reader.recoveryActions
         VStack(spacing: 0) {
             Image(systemName: "doc.on.doc")
                 .font(.system(size: 36, weight: .light))
@@ -24,7 +25,13 @@ struct SavedChangePanel: View {
                     .truncationMode(.middle)
                     .padding(.top, 6)
                     .documentHelp(file.name)
-                    .accessibilityIdentifier("saved.file")
+                    .statusAccessibility("saved.file", in: reader) {
+                        [decision = actions.decisionID, document = file.id] window in
+                        guard window.recoveryActions.decisionID == decision, window.savedChange != nil,
+                            window.relinkTarget == document
+                        else { return nil }
+                        return window.localItems.first { $0.id == document }?.name
+                    }
             }
             Text(explanation)
                 .fixedSize(horizontal: false, vertical: true)
@@ -34,9 +41,9 @@ struct SavedChangePanel: View {
                 .accessibilityIdentifier("saved.explanation")
             Group {
                 if case .choose(let match) = notice {
-                    PassageButtons(match: match) { reader.acceptSavedChange($0) }
+                    PassageButtons(match: match) { actions.acceptSavedChange($0) }
                 } else {
-                    Button("Open Updated PDF") { reader.acceptSavedChange() }
+                    Button("Open Updated PDF") { actions.acceptSavedChange() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
@@ -45,11 +52,11 @@ struct SavedChangePanel: View {
             }
             .padding(.top, 22)
             HStack(spacing: 14) {
-                Button("Cancel") { reader.dismissProblem() }
+                Button("Cancel") { actions.currentSavedFile?.dismissProblem() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("saved.cancel")
                 if let document = reader.relinkTarget {
-                    Button("Locate Original…") { reader.choosePDF(relinking: document) }
+                    Button("Locate Original…") { actions.currentSavedFile?.choosePDF(relinking: document) }
                         .accessibilityIdentifier("saved.locate")
                 }
             }
@@ -59,6 +66,7 @@ struct SavedChangePanel: View {
         .frame(maxWidth: 384)
         .padding(24)
         .scrollablePrompt()
+        .id(actions.decisionID)
     }
 
     private var title: LocalizedStringKey {
@@ -76,9 +84,9 @@ struct SavedChangePanel: View {
         case .superseded:
             "The file or your saved position changed during review. Open the latest PDF to look for your passage again and use this version next time."
         case .choose(.ambiguous):
-            "Your saved passage appears in several places. Choose the page to return to next time."
+            "Choose a possible match or start at the beginning. Unbound will save your place for next time."
         case .choose(.missing(nil)):
-            "Your passage isn’t in the update. You can start at the beginning or locate the previous PDF."
+            "Unbound couldn’t match your passage. Start at the beginning or locate the original PDF."
         case .choose(let match): match.explanation
         }
     }

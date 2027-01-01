@@ -14,10 +14,10 @@ extension ReaderWindow {
         switch item {
         case .file(let saved):
             guard library.contains(saved) else { return nil }
-            return reopenLocal(saved.id)
+            return reopenLocal(saved)
         case .link(let entry):
             guard library.contains(entry) else { return nil }
-            return reopenLinked(entry.id)
+            return reopenLinked(SavedTarget(entry))
         }
     }
 }

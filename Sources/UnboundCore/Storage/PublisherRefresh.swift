@@ -7,13 +7,27 @@ public enum RefreshResult: Equatable, Sendable {
 }
 
 struct RefreshAttempt: Sendable {
-    let id = UUID()
+    let activity = PublisherActivity()
+    var id: UUID { activity.id }
     let permit: SessionPermit
     let document: UUID
     let source: PublisherURL
     let publisher: UUID
     let response: Representation
     let mayValidate: Bool
+    // Only a live View Update depends on the passage in a particular window.
+    var requirePassage: WindowSession.PassageCheck?
+    var withdrawn: Set<UUID> = []
+    fileprivate(set) var preflight: [DisplayMatch] = []
+    fileprivate(set) var conditionalDisplay: (body: UUID, matches: [DisplayMatch])?
+
+    func matchingViews(of revisions: [UUID]) -> [DisplayMatch] {
+        preflight.filter {
+            guard case .stored(let copies) = $0.match else { return false }
+            return !copies.isDisjoint(with: revisions)
+        }
+    }
+
     func conditions(for destination: PublisherURL) -> [String: String] {
         mayValidate ? response.conditions(for: destination) : [:]
     }
@@ -79,11 +93,37 @@ extension StoredDocument {
 extension LibraryStore {
     func prepareRefresh(
         _ id: UUID, permit: SessionPermit, automatic: Bool = false, trigger: RefreshTrigger? = nil,
-        onlineVersion: UUID? = nil, downloadGeneration: UUID? = nil
-    ) throws -> RefreshAttempt {
+        onlineVersion: UUID? = nil, downloadGeneration: UUID? = nil, view: ViewIntent? = nil
+    ) async throws -> RefreshAttempt {
+        let reservation = try reserveRefresh(
+            id, permit: permit, automatic: automatic, trigger: trigger, onlineVersion: onlineVersion,
+            downloadGeneration: downloadGeneration, view: view)
+        var attempt = reservation.attempt
+        // A restrictive 200 can withdraw an older copy even on an unconditional
+        // request. Compare each window once before contact, outside the writer.
+        if !reservation.candidates.isEmpty {
+            attempt.preflight =
+                (try? await changes.displayedMatches(
+                    attempt, comparing: .stored(reservation.candidates), in: self)) ?? []
+            if let body = reservation.body, body.scope == scope,
+                !attempt.conditions(for: attempt.response.effective).isEmpty
+            {
+                let matches = attempt.matchingViews(of: [attempt.publisher])
+                if !matches.isEmpty { attempt.conditionalDisplay = (body.id, matches) }
+            }
+        }
+        return attempt
+    }
+
+    /// Keep the directory lease and writer confined to synchronous reservation.
+    private func reserveRefresh(
+        _ id: UUID, permit: SessionPermit, automatic: Bool, trigger: RefreshTrigger?,
+        onlineVersion: UUID?, downloadGeneration: UUID?, view: ViewIntent?
+    ) throws -> (attempt: RefreshAttempt, body: BodyReceipt?, candidates: [SourcePDF.Candidate]) {
         try permit.require(scope)
         let lease = try DirectoryLease(files, exclusive: false)
         defer { withExtendedLifetime(lease) {} }
+        let directory = lease.descriptor
         var reserving = false
         let acknowledged = { reserving = false }
         // A failed or ambiguous commit can leave a newly reserved file.
@@ -97,13 +137,18 @@ extension LibraryStore {
             if let onlineVersion, try record.pendingOnlineVersion() != onlineVersion {
                 throw ReadingError.stale
             }
+            try view?.require(record, in: self, permit: permit)
             let instant = now()
             if let trigger, try !record.isDue(trigger, at: instant) { throw CheckDeferred() }
             guard !automatic || record.updates == .automatic else { throw ReadingError.restricted }
             let current = try record.revision(record.publisher)
             let attempt = RefreshAttempt(
                 permit: permit, document: id, source: record.source, publisher: current.id,
-                response: current.response, mayValidate: record.onlineChange == nil && current.body != nil)
+                response: current.response, mayValidate: record.onlineChange == nil && current.body != nil,
+                withdrawn: Set(
+                    record.revisions.values.compactMap {
+                        $0.response.policy.allowsStorage ? nil : $0.id
+                    }))
             if let previous = record.policyReservation { db.retirePolicies.insert(previous) }
             reserving = true
             try db.policies.reserve(attempt.id)
@@ -117,7 +162,18 @@ extension LibraryStore {
             record.failureStreak = min(10, record.consecutiveFailures + 1)
             record.lastFailure = .interrupted
             try db.save(record)
-            return attempt
+            // Register before another connection can see the commit. The
+            // attempt releases the registration if the transaction fails.
+            attempt.activity.begin(directory: directory, scope: scope, permit: permit)
+            let candidates: [SourcePDF.Candidate] =
+                attempt.withdrawn.isEmpty
+                ? []
+                : record.revisions.values.compactMap { revision in
+                    guard let identity = revision.storedIdentity else { return nil }
+                    return SourcePDF.Candidate(
+                        revision: revision.id, byteCount: identity.byteCount, digest: identity.digest)
+                }
+            return (attempt, current.body, candidates)
         }
     }
 
@@ -171,8 +227,10 @@ extension LibraryStore {
             record.lastFailure = nil
             record.onlineChange = nil
             record.onlineGeneration = nil
+            record.onlineMatches = nil
             if !policy.allowsQuotedAnchors { record.limitMetadata(for: revision.id) }
-            try db.saveRevalidation(record, matching: matches, for: attempt, checkpoint: checkpoint)
+            try db.saveRevalidation(
+                record, matching: matches, for: attempt, changes: changes, checkpoint: checkpoint)
             return unchanged ? .unchanged : .candidate(revision.id)
         }
     }

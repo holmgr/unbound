@@ -56,7 +56,7 @@ struct LibraryLinkPanel: View {
 
     private var information: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let entry = management.entry {
+            if let entry = management.entry, let checked = entry.lastChecked, let updates = entry.updates {
                 VStack(alignment: .leading, spacing: 5) {
                     if let host = entry.host {
                         Label {
@@ -83,10 +83,15 @@ struct LibraryLinkPanel: View {
                 VStack(spacing: 8) {
                     let item = download.inspection == entry.inspection ? download.item : nil
                     detail(
-                        item?.lastFailure == nil ? "Last checked" : "Last verified",
-                        value: entry.lastChecked.formatted(date: .abbreviated, time: .shortened),
+                        item?.lastFailure == nil && item?.isCheckingPublisher != true
+                            ? "Last checked" : "Last verified",
+                        value: checked.formatted(date: .abbreviated, time: .shortened),
                         id: "manage.checked")
-                    if let item, let failure = item.lastFailure {
+                    if item?.isCheckingPublisher == true {
+                        detail(
+                            "Publisher", value: String(localized: "Checking for changes"),
+                            id: "manage.checking")
+                    } else if let item, let failure = item.lastFailure {
                         let time = item.lastAttempt.formatted(date: .abbreviated, time: .shortened)
                         detail(
                             "Last check failed", value: String(localized: "\(failure.summary) · \(time)"),
@@ -94,7 +99,7 @@ struct LibraryLinkPanel: View {
                     }
                     detail(
                         "Updates",
-                        value: entry.updates == .automatic
+                        value: updates == .automatic
                             ? String(localized: "Automatic") : String(localized: "Manual"),
                         id: "manage.updates")
                     if let size = usage?.bytes(for: entry.id) {
@@ -219,12 +224,12 @@ private struct RemoveLinkPanel: View {
         if download {
             return String(
                 localized:
-                    "Remove all downloaded versions and unpin this PDF. Keep the link, bookmarks and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
+                    "Remove all downloaded versions and unpin this PDF. Keep the link and your place. Check for updates manually from now on. You’ll need a connection to open this PDF again."
             )
         }
         return String(
             localized:
-                "Unbound will delete this link, its downloads, bookmarks and saved reading positions from this library. This can’t be undone."
+                "Unbound will delete this link and all its data from this library, including downloads and saved reading positions. This can’t be undone."
         )
     }
 

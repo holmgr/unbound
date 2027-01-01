@@ -24,24 +24,16 @@ struct ReaderToolbar: ToolbarContent {
             .accessibilityIdentifier("toolbar.contents")
             .help("Contents and Go to Page (⌘L)")
         }
-        ToolbarItem(placement: .navigation) {
-            Button {
-                reader.showBookmarks()
-            } label: {
-                Label("Show Bookmarks", systemImage: "bookmark")
-            }
-            .disabled(!reader.canShowBookmarks || showingAppearance)
-            .accessibilityIdentifier("toolbar.bookmarks")
-            .help("Show Bookmarks (⇧⌘B)")
-        }
         if !compact {
             ToolbarItem(placement: .principal) { ReaderModeControl(reading: reading, jump: jump) }
             ToolbarItem(placement: .primaryAction) {
-                ReaderPageControls(reading: reading, jump: jump)
+                ReaderPageControls(display: reader.display, jump: jump)
             }
         }
         if reading.origin == .local {
-            ToolbarItem(placement: .primaryAction) { FileAccessButton(reader: reader) }
+            ToolbarItem(placement: .primaryAction) {
+                FileAccessButton(reader: reader).id(reader.fileControlsID)
+            }
         }
         if !compact {
             ToolbarItem(placement: .primaryAction) {
@@ -118,7 +110,7 @@ struct CompactReadingControls: View {
         HStack(spacing: 8) {
             ReaderModeControl(reading: reading, jump: jump)
             Spacer(minLength: 0)
-            ReaderPageControls(reading: reading, jump: jump)
+            ReaderPageControls(display: reader.display, jump: jump)
             Spacer(minLength: 0)
             AppearanceButton(reader: reader, mode: reading.mode, showing: $showingAppearance)
             if reading.summary.allowsCopy { FindButton(reader: reader) }

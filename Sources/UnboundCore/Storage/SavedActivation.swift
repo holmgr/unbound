@@ -22,7 +22,7 @@ extension WindowSession {
         let permit = review.choice.context.permit
         let (bytes, activation) = try await duringOpen(ticket) {
             let validation = try await (review.isPreviousVersion ? nil : client)?.validateView(
-                review.document, permit: permit, ticket: ticket, slot: slot,
+                review.document, permit: permit, ticket: ticket, intent: .update(.saved(review)), slot: slot,
                 generation: review.choice.downloadGeneration, progress: progress)
             return try await store.prepare(.saved(review), validation: validation)
         }
@@ -67,7 +67,7 @@ extension LibraryStore {
         let target = try CatalogDatabase.transaction(files, .read, permit: permit) { db in
             let document = try db.document(review.document)
             _ = try document.previousReading(for: review)
-            return try document.target(of: review.choice)
+            return try document.target(of: .saved(review))
         }
         if review.isPreviousVersion {
             guard target.response.policy.mayPin(at: now()), try hasBody(target, permit: permit),

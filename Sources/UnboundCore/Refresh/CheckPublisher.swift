@@ -51,6 +51,7 @@ extension LinkedLibrary {
                 ).result
                 try permit.check()
                 if result != .retryUnconditionally {
+                    attempt.activity.finish()
                     await store.changes.changedLink(attempt.document, in: store)
                     return result
                 }
@@ -59,6 +60,7 @@ extension LinkedLibrary {
         } catch {
             // Preserve the original failure even if revocation or a full disk prevents an update.
             try? await store.failed(attempt, problem: CheckFailure(error))
+            attempt.activity.finish()
             await store.changes.changedLink(attempt.document, in: store)
             throw error
         }

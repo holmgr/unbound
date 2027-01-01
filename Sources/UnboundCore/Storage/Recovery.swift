@@ -164,7 +164,11 @@ extension LibraryStore {
             // rollback slots. Recompute under the writer lock after cleanup.
             var retired = RetiredDownloads()
             var clean = true
-            let finish = { [files] in clean = retired.remove(in: files) }
+            let finish = { [files, changes, store = self] in
+                clean = retired.remove(in: files, changes: changes)
+                // A late lock or cleanup failure cannot undo the commit.
+                changes.retiredHistory(retired.documents, in: store)
+            }
             try CatalogDatabase.transaction(files, .write, permit: permit, didCommit: finish) { db in
                 retired = try db.retainDownloads(in: files, permit: permit, limit: nil)
             }

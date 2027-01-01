@@ -32,9 +32,21 @@ public final class WindowSession {
     private var pendingOpen: UUID?
     private var stopPending: (@Sendable () -> Void)?
     private var installing: UUID?
-    private var openedFrom: (document: UUID, revision: UUID, anchor: SourcePosition)?
-    private var navigation: UUID?
+    private struct OpenOrigin {
+        let opening: UUID
+        let positionVersion: UInt64
+        let reviewVersion: UInt64
+        let preferenceVersion: UInt64
+        let focuses: Set<UUID>
+    }
+    private var openedFrom: OpenOrigin?
+    // Explicit jumps and selections reserve navigation before the anchor changes.
+    private(set) var navigation: UUID?
+    // Accepted viewport changes also count, without superseding a pending Go.
+    var positionVersion: UInt64? { canPresentMetadata ? content?.positionVersion : nil }
+    var reviewVersion: UInt64? { canPresentMetadata ? content?.reviewVersion : nil }
     private var committingRevision = false
+    private(set) var fileResume: FileResumeAttempt?
     private var installingLocal: (document: UUID, store: LibraryStore)?
     private var registering: (opening: UUID, store: LibraryStore)?
     private var content: WindowContent?
@@ -115,6 +127,16 @@ public final class WindowSession {
         return current
     }
 
+    /// A view can be read after the idle deadline but before the alarm runs.
+    /// Inspect the grant without locking the window during a view update.
+    /// Validate the captured identity again when an action is invoked.
+    package var presentationPermit: SessionPermit? {
+        guard let current, (try? current.check()) != nil else { return nil }
+        return current
+    }
+
+    package var canPresentMetadata: Bool { presentationPermit != nil }
+
     public func validate(_ previous: SessionPermit) throws(ReadingError) {
         guard try permit() === previous else { throw .stale }
     }
@@ -172,24 +194,35 @@ public final class WindowSession {
         guard content?.id == opening else { throw .stale }
     }
 
+    private func usesLocal(_ document: UUID, in store: LibraryStore) -> Bool {
+        guard let content, content.reading.document == document, content.local != nil else { return false }
+        return content.localLibrary === store
+            || registering?.opening == content.id && registering?.store === store
+    }
+
+    func hasUnfinishedEdits(for document: UUID, in store: LibraryStore) -> Bool {
+        guard usesLocal(document, in: store) else { return false }
+        // A native selection or turn can precede its progress edit. Check
+        // synchronously before Forget reserves the document against edits.
+        return registering != nil || surfaces.unfinishedBookmarks != nil || surfaces.unfinishedProgress != nil
+            || surfaces.hasPendingOriginalPosition
+    }
+
     func didForgetLocal(_ document: UUID, in store: LibraryStore) {
         if installingLocal?.document == document, installingLocal?.store === store {
             // A successful open can still be queued for publication when a
             // different window removes its catalog entry.
             installing = nil
         }
-        guard let content, content.reading.document == document, content.local != nil,
-            content.localLibrary === store
-                || registering?.opening == content.id && registering?.store === store
-        else { return }
+        guard usesLocal(document, in: store) else { return }
         self.content = nil
         surfaces.clear()
     }
 
     func registerLocal(
-        _ store: LibraryStore, opening: UUID, edit: ProgressEdit,
-        bookmark: Data, allowText: Bool
+        _ request: LocalRegistration, bookmark: Data, tracking progress: WindowProgress?
     ) async throws {
+        let (store, opening, edit) = (request.store, request.opening, request.edit)
         try requireOpening(opening)
         guard let file = content?.local, content?.localLibrary == nil, registering?.opening != opening
         else { throw StorageFailure.conflict }
@@ -198,16 +231,22 @@ public final class WindowSession {
         // suspension would keep the PDF alive after a private lock.
         registering = (opening, store)
         defer { if registering?.opening == opening { registering = nil } }
-        try await store.remember(file, bookmark: bookmark, edit: edit, allowText: allowText)
+        let generation = try await store.remember(
+            file, bookmark: bookmark, edit: edit, allowText: request.allowText, receipt: request.receipt)
         try validate(edit.permit)
-        try attachLibrary(store, to: opening)
-        store.changes.retainedLocal(edit.document, in: store, from: self)
+        try attachLibrary(store, generation: generation, to: opening)
+        progress?.registered(edit)
+        store.changes.retainedLocal(edit.document, in: store, from: edit.permit)
     }
 
-    private func attachLibrary(_ store: LibraryStore, to opening: UUID) throws {
+    private func attachLibrary(_ store: LibraryStore, generation: UUID, to opening: UUID) throws {
         try requireOpening(opening)
         guard let content, content.local != nil, content.localLibrary == nil else { throw ReadingError.stale }
-        content.localLibrary = store
+        content.localGrant = (store, generation)
+    }
+
+    package var installedFileGeneration: UUID? {
+        canPresentMetadata ? content?.localGrant?.generation : nil
     }
 
     func localOpening() throws -> (id: UUID, file: LocalSource, library: LibraryStore?) {
@@ -216,7 +255,17 @@ public final class WindowSession {
         return (content.id, file, content.localLibrary)
     }
 
-    package var canEditBookmarks: Bool { !committingRevision && (try? permit()) != nil }
+    var isForgettingLocal: Bool {
+        guard let content, let store = content.localLibrary else { return false }
+        return store.changes.isRemovingLocal(content.reading.document)
+    }
+
+    private var editingBlocked: Bool { committingRevision || isForgettingLocal }
+    // Keep commands and bookmark edits sealed. Only accept positions from
+    // the already displayed surface during a plain remembered-file resume.
+    private var viewportBlocked: Bool { (committingRevision && fileResume == nil) || isForgettingLocal }
+
+    package var canEditBookmarks: Bool { !editingBlocked && canPresentMetadata }
 
     func bookmarkAccess(in store: LibraryStore) throws -> BookmarkAccess {
         let grant = try permit()
@@ -247,7 +296,12 @@ public final class WindowSession {
         stopPending = nil
         pendingOpen = ticket.id
         installing = nil
-        openedFrom = content.map { ($0.reading.document, $0.reading.revision, $0.reading.anchor) }
+        openedFrom = content.map {
+            OpenOrigin(
+                opening: $0.id, positionVersion: $0.positionVersion,
+                reviewVersion: $0.reviewVersion,
+                preferenceVersion: $0.preferenceVersion, focuses: surfaces.focuses)
+        }
         return ticket
     }
 
@@ -269,10 +323,22 @@ public final class WindowSession {
     /// content, including a reopen of exactly the same document and revision.
     package var installedOpening: UUID? { content?.id }
 
+    /// PDFKit reports page and selection changes from layout. Observe only the
+    /// opening it was given, without synchronously tearing down its document.
+    package func presentedReading(for opening: UUID) -> ReadingSnapshot? {
+        guard let content, content.id == opening, presentationPermit != nil else { return nil }
+        return content.reading
+    }
+
     @discardableResult
     public func cancelOpen() -> Bool {
-        // Once the atomic acceptance transaction begins, only revocation may interrupt publication.
-        guard !committingRevision || isClosed || isLocked else { return false }
+        // The writer's final check decides whether cancellation won. Keep
+        // the installing ticket so an already committed view can publish.
+        guard !committingRevision || isClosed || isLocked else {
+            fileResume?.cancel()
+            stopPending?()
+            return false
+        }
         pendingOpen = nil
         stopPending?()
         stopPending = nil
@@ -325,20 +391,27 @@ public final class WindowSession {
                 guard await bookmarks.finish() else { throw UnsavedBookmark() }
                 continue
             }
+            // A turn or selection can still be mapping its page before
+            // there is a progress edit to flush. Temporary reads need no save.
+            if let display = surfaces.pendingOriginalWrite {
+                await display.waitForOriginalPosition()
+                continue
+            }
             guard let queue = surfaces.unfinishedProgress else { break }
             guard queue.status != .failed else { throw UnsavedProgress() }
             _ = await queue.flush()
         }
-        let moved = readingMoved(during: request)
-        let page = moved?.page ?? firstPage
-        let start = moved?.anchor ?? request.position ?? page.start
+        let requested = request.position ?? firstPage.start
+        let continued = continuedReading(during: request, startingAt: requested)
+        let page = continued?.page ?? firstPage
+        let start = continued?.anchor ?? requested
         guard page.contains(start) else { throw ReadingError.invalidPosition }
-        let preferredMode = moved?.mode ?? request.mode ?? (page.blocks.isEmpty ? .original : .reader)
+        let preferredMode = continued?.mode ?? request.mode ?? (page.blocks.isEmpty ? .original : .reader)
         var reading = ReadingSnapshot(
             origin: request.cachedAccess != nil || request.activation != nil ? .linked : request.origin,
             summary: summary, document: request.document, revision: request.revision,
             page: page, anchor: start, mode: summary.allowsCopy ? preferredMode : .original,
-            style: moved?.style ?? request.style ?? ReaderStyle()
+            style: continued?.style ?? request.style ?? ReaderStyle()
         )
         if let access = request.cachedAccess { reading.reopenedOffline = access.validation == nil }
         try request.cachedAccess?.check(grant, ticket: ticket)
@@ -347,6 +420,7 @@ public final class WindowSession {
             switch change.offer.basis {
             case .displayed(let opening):
                 try require(change.offer.context)
+                try requireReviewPosition()
                 let prior = try perform(.inspect)
                 guard try localOpening().id == opening,
                     try localOpening().library === change.offer.access?.store,
@@ -364,6 +438,7 @@ public final class WindowSession {
             switch change.decision {
             case .displayed(let choice, let previous):
                 try require(choice.context)
+                try requireReviewPosition()
                 let prior = try perform(.inspect)
                 guard prior.anchor == previous.passage.position,
                     prior.mode == previous.mode, prior.style == previous.style
@@ -376,81 +451,256 @@ public final class WindowSession {
                 else { throw ReadingError.stale }
             }
             let record = ReadingRecord(
-                order: InputOrder(.focusedNavigation), revision: reading.revision,
+                order: InputOrder(.focusedNavigation, revision: reading.revision), revision: reading.revision,
                 passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
             let edit = ProgressEdit(
                 window: id, permit: grant, document: reading.document, intent: .focusedNavigation,
                 record: record)
             committingRevision = true
-            defer { committingRevision = false }
+            stopPending = change.cancellation.cancel
+            defer {
+                stopPending = nil
+                committingRevision = false
+            }
             try await change.store.commit(change, edit: edit)
-            change.store.changes.changedLink(edit.document, in: change.store)
             try validate(grant)
             guard installing == ticket.id else { throw ReadingError.stale }
         }
+        var localGrant: (store: LibraryStore, generation: UUID)?
         if let access = request.remembered, let local = request.local {
-            // A restored reader can quit without ever moving the viewport.
-            // Only explicit acceptance also advances the preferred position.
-            let intent: ProgressIntent = request.localChange == nil ? .restoreWindow : .focusedNavigation
-            let record = ReadingRecord(
-                order: InputOrder(intent), revision: reading.revision,
-                passage: try page.passage(at: start), style: reading.style, mode: reading.mode)
-            let edit = ProgressEdit(
-                window: id, permit: grant, document: reading.document, intent: intent,
-                record: record, file: .init(digest: local.digest, allowsCopy: summary.allowsCopy))
-            committingRevision = true
-            defer { committingRevision = false }
-            access.store.changes.watch(self)
-            installingLocal = (reading.document, access.store)
-            defer { installingLocal = nil }
-            if let change = request.localChange {
-                try await access.store.acceptFile(change, request: request, edit: edit)
-            } else {
-                try await access.store.resumeFile(request, edit: edit)
-            }
-            try validate(grant)
-            guard installing == ticket.id else { throw ReadingError.stale }
-            if access.renewedBookmark != nil {
-                access.store.changes.retainedLocal(edit.document, in: access.store, from: self)
-            }
+            let generation = try await installFile(
+                request, access: access, digest: local.digest, reading: &reading, grant: grant, ticket: ticket
+            )
+            localGrant = (access.store, generation)
         }
         content = WindowContent(source: source, bytes: request.data, local: request.local, reading: reading)
         linkedLease = lease
-        content?.localLibrary = request.remembered?.store
+        content?.localGrant = localGrant
         content?.linkedLibrary = library
+        library?.changes.watch(self)
         surfaces.clear()
         try validate(grant)
         return reading
     }
 
-    /// Reopening the displayed document must not undo navigation made since the
-    /// open began, when its saved position was read.
-    private func readingMoved(during request: OpenPDF) -> ReadingSnapshot? {
-        guard request.localChange == nil, request.activation == nil,
-            let current = content?.reading, let openedFrom,
-            current.document == request.document, current.revision == request.revision,
-            openedFrom.document == current.document, openedFrom.revision == current.revision,
-            openedFrom.anchor != current.anchor
+    private func installFile(
+        _ request: OpenPDF, access: LocalAccess, digest: Data, reading: inout ReadingSnapshot,
+        grant: SessionPermit, ticket: OpenTicket
+    ) async throws -> UUID {
+        committingRevision = true
+        access.store.changes.watch(self)
+        installingLocal = (reading.document, access.store)
+        defer {
+            fileResume = nil
+            installingLocal = nil
+            committingRevision = false
+        }
+        // A restored reader can quit without ever moving the viewport.
+        // Only explicit acceptance also advances the preferred position.
+        let intent: ProgressIntent = request.localChange == nil ? .restoreWindow : .focusedNavigation
+        while true {
+            let before = content?.positionVersion
+            fileResume = request.localChange == nil ? FileResumeAttempt() : nil
+            let record = ReadingRecord(
+                order: InputOrder(intent, revision: reading.revision), revision: reading.revision,
+                passage: try reading.page.passage(at: reading.anchor), style: reading.style,
+                mode: reading.mode)
+            let edit = ProgressEdit(
+                window: id, permit: grant, document: reading.document, intent: intent,
+                record: record, file: .init(digest: digest, allowsCopy: reading.summary.allowsCopy))
+            var committed = true
+            var renewedAccess: UUID?
+            if let change = request.localChange {
+                stopPending = change.cancellation.cancel
+                defer { stopPending = nil }
+                renewedAccess = try await access.store.acceptFile(change, request: request, edit: edit)
+            } else {
+                guard let fileResume else { throw ReadingError.stale }
+                do {
+                    renewedAccess = try await access.store.resumeFile(
+                        request, edit: edit, attempt: fileResume)
+                } catch is FileResumeAttempt.Superseded {
+                    committed = false
+                } catch {
+                    // A write can fail before the transaction checks for a
+                    // superseding edit. Never offer the cancelled file again
+                    // when the reader retries the old window's position.
+                    try requireFileResumeRetry()
+                    throw error
+                }
+            }
+            try validate(grant)
+            guard installing == ticket.id else { throw ReadingError.stale }
+            if fileResume == nil, let renewedAccess { return renewedAccess }
+            try await finishOutgoingPositions(
+                grant: grant, ticket: ticket, committed: committed, renewedAccess: renewedAccess)
+            if let current = content?.reading, current.document == reading.document,
+                current.revision == reading.revision, content?.positionVersion != before
+            {
+                reading.page = current.page
+                reading.anchor = current.anchor
+                reading.mode = current.mode
+                reading.style = current.style
+            }
+            if committed { return renewedAccess ?? access.generation }
+            try requireFileResumeRetry()
+        }
+    }
+
+    private func requireFileResumeRetry() throws {
+        if fileResume?.retryCancelled == true { throw CancellationError() }
+        try Task.checkCancellation()
+    }
+
+    // Even after SQLite commits, the old PDF can receive input before
+    // publication. Never retry a committed grant renewal.
+    private func finishOutgoingPositions(
+        grant: SessionPermit, ticket: OpenTicket, committed: Bool, renewedAccess: UUID?
+    ) async throws {
+        while true {
+            if let display = surfaces.pendingOriginalWrite {
+                await display.waitForOriginalPosition()
+            } else if let queue = surfaces.unfinishedProgress {
+                if queue.status == .failed {
+                    // A rolled-back and cancelled Locate has no destination
+                    // to retry. Keep only the displayed PDF's failed save.
+                    if !committed { try requireFileResumeRetry() }
+                    // Keep the failed edit for Retry. If we remain on the
+                    // old PDF, Retry must also restore its destination.
+                    fileResume = nil
+                    if committed { queue.note(.restoreWindow) }
+                    throw UnsavedProgress(renewedAccess: renewedAccess)
+                }
+                _ = await queue.flush()
+            } else {
+                return
+            }
+            try validate(grant)
+            guard installing == ticket.id else { throw ReadingError.stale }
+        }
+    }
+
+    // Mapping can finish without ever entering the accepting transaction.
+    // Publish a question only while its request and passage are still current.
+    func reviewQuestion(_ result: PassageMatch, during ticket: OpenTicket, for context: RevisionContext)
+        throws -> RevisionResult
+    {
+        try requirePending(ticket)
+        try require(context)
+        try Task.checkCancellation()
+        try requireReviewPosition()
+        return .needsChoice(result)
+    }
+
+    typealias PassageCheck = @MainActor @Sendable () throws -> Void
+
+    func passageCheck(for ticket: OpenTicket) -> PassageCheck {
+        { [weak self] in
+            guard let self else { throw CancellationError() }
+            try self.requirePending(ticket)
+            try self.requireReviewPosition()
+        }
+    }
+
+    // A second selection can start at the very same character. A round trip by
+    // scrolling can keep the same focus. Either one retires the original answer.
+    private func requireReviewPosition() throws {
+        guard let content, let openedFrom, content.id == openedFrom.opening,
+            content.reviewVersion == openedFrom.reviewVersion,
+            surfaces.focuses == openedFrom.focuses, !surfaces.hasPendingOriginalPosition
+        else { throw CancellationError() }
+    }
+
+    /// Keep later navigation when reopening the displayed edition. Changes
+    /// to mode or style alone belong only to the same passage.
+    private func continuedReading(during request: OpenPDF, startingAt start: SourcePosition)
+        -> ReadingSnapshot?
+    {
+        guard request.localChange == nil, request.activation == nil, let content, let openedFrom,
+            openedFrom.opening == content.id, content.reading.document == request.document,
+            content.reading.revision == request.revision
         else { return nil }
-        return current
+        if openedFrom.positionVersion != content.positionVersion { return content.reading }
+        guard start == content.reading.anchor, openedFrom.preferenceVersion != content.preferenceVersion
+        else { return nil }
+        return content.reading
+    }
+
+    func selectInReader(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        _ = try perform(.copy)
+        let selected = try observeReaderViewport(position, within: slice)
+        content?.retireReview()
+        navigation = UUID()
+        return selected
+    }
+
+    /// TextKit has already drawn the page. A clip change can update the
+    /// visible passage without reserving or superseding a navigation ticket.
+    func observeReaderViewport(_ position: SourcePosition, within slice: ReadingSlice) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        guard try perform(.read).mode == .reader, !viewportBlocked, let content,
+            let page = try read(slice).sourcePages.first(where: { $0.index == position.page })
+        else { throw .stale }
+        guard page.contains(position) else { throw .invalidPosition }
+        content.reading.page = page
+        content.reading.anchor = position
+        return content.reading
+    }
+
+    /// A passive viewport observation also uses .move and must not cancel a jump.
+    func selectInOriginal(_ position: SourcePosition, for revision: UUID) throws(ReadingError)
+        -> ReadingSnapshot
+    {
+        let selected = try perform(.move(revision: revision, to: position))
+        content?.retireReview()
+        navigation = UUID()
+        return selected
+    }
+
+    /// Reserve navigation synchronously. An earlier warning return could
+    /// otherwise commit before the selection task even starts.
+    func beginOriginalSelection() throws(ReadingError) -> UUID {
+        guard try perform(.copy).mode == .original, !viewportBlocked else { throw .stale }
+        let id = UUID()
+        navigation = id
+        return id
     }
 
     @discardableResult
     public func showPage(_ index: Int, at position: SourcePosition? = nil) async throws -> ReadingSnapshot {
+        try await showPage(index, at: position, originalSelection: nil)
+    }
+
+    func showPage(
+        _ index: Int, at position: SourcePosition?, originalSelection: UUID?,
+        ifCurrent: () -> Bool = { true },
+        keepingCurrentIf superseded: () -> Bool = { false }
+    ) async throws -> ReadingSnapshot {
         let grant = try permit()
-        guard !committingRevision else { throw ReadingError.stale }
+        guard !(originalSelection == nil ? editingBlocked : viewportBlocked) else { throw ReadingError.stale }
         guard let source = content?.source else { throw ReadingError.empty }
-        let id = UUID()
+        if let originalSelection, navigation != originalSelection { throw ReadingError.stale }
+        let id = originalSelection ?? UUID()
         navigation = id
         let page = try await source.readingPage(at: index)
         try Task.checkCancellation()
         try validate(grant)
-        guard navigation == id, !committingRevision, let content, content.source === source
+        guard navigation == id, !(originalSelection == nil ? editingBlocked : viewportBlocked),
+            let content, content.source === source, ifCurrent()
         else { throw ReadingError.stale }
+        if superseded() { return content.reading }
         let location = position ?? page.start
         guard page.contains(location) else { throw ReadingError.invalidPosition }
+        if originalSelection != nil {
+            guard content.reading.mode == .original else { throw ReadingError.stale }
+            guard page.mapsSelection(at: location.offset) else { throw ReadingError.invalidPosition }
+        }
         content.reading.page = page
         content.reading.anchor = location
+        content.retireReview()
         return content.reading
     }
 
@@ -460,7 +710,7 @@ public final class WindowSession {
         try Task.checkCancellation()
         let access = try bookmarkAccess(in: store)
         try access.require(bookmark)
-        guard !committingRevision, let source = content?.source, let anchor = content?.reading.anchor,
+        guard !editingBlocked, let source = content?.source, let anchor = content?.reading.anchor,
             let mode = content?.reading.mode
         else { throw ReadingError.stale }
         let ticket = UUID()
@@ -468,7 +718,7 @@ public final class WindowSession {
         let target = try await access.target(bookmark.id, in: store, source: source, resolution: resolution)
         try Task.checkCancellation()
         try requireOpening(access.opening)
-        guard ticket == navigation, !committingRevision, let content, content.reading.anchor == anchor,
+        guard ticket == navigation, !editingBlocked, let content, content.reading.anchor == anchor,
             content.reading.mode == mode
         else { throw ReadingError.stale }
         switch target {
@@ -478,8 +728,24 @@ public final class WindowSession {
             guard page.contains(point) else { throw ReadingError.invalidPosition }
             content.reading.page = page
             content.reading.anchor = point
+            content.retireReview()
             return .displayed
         }
+    }
+
+    // Keep the PDF in its processing context. A close, lock or successful
+    // replacement during comparison must also retire the answer.
+    func matchingDisplay(
+        _ attempt: RefreshAttempt, comparing comparison: SourcePDF.Comparison, in store: LibraryStore
+    ) async -> DisplayMatch? {
+        guard content?.linkedLibrary === store, content?.reading.origin == .linked,
+            content?.reading.document == attempt.document, let revision = content?.reading.revision,
+            attempt.withdrawn.contains(revision),
+            let source = content?.source, canPresentMetadata,
+            let match = try? await source.match(comparison, requestedBy: attempt.permit),
+            content?.source === source, let linkedLease, let current
+        else { return nil }
+        return try? DisplayMatch(revision: revision, lease: linkedLease, permit: current, match: match)
     }
 
     public func originalBytes(for revision: UUID) throws(ReadingError) -> Data {
@@ -493,9 +759,10 @@ public final class WindowSession {
     public func perform(_ command: ReadingCommand) throws(ReadingError) -> ReadingSnapshot {
         _ = try permit()
         guard let content else { throw .empty }
-        if committingRevision {
+        if editingBlocked {
             switch command {
-            case .move, .mode, .style, .appearance: throw .stale
+            case .move where viewportBlocked: throw .stale
+            case .mode, .style, .appearance: throw .stale
             default: break
             }
         }
@@ -519,6 +786,15 @@ public final class WindowSession {
             throw .restricted
         }
         return content.reading
+    }
+}
+
+extension ReadingPage {
+    /// Running headers and omitted lines have no exact destination in Reader.
+    package func mapsSelection(at offset: Int) -> Bool {
+        blocks.contains { block in
+            block.fragments.contains { NSLocationInRange(offset, $0.sourceRange) }
+        }
     }
 }
 
@@ -563,6 +839,22 @@ private final class ReadingSurfaces {
     var unfinishedProgress: WindowProgress? {
         for case let queue as WindowProgress in views.allObjects {
             if queue.status == .saving || queue.status == .failed { return queue }
+        }
+        return nil
+    }
+
+    var focuses: Set<UUID> {
+        Set(views.allObjects.compactMap { ($0 as? ReadingPresentation)?.focus?.id })
+    }
+
+    var hasPendingOriginalPosition: Bool {
+        views.allObjects.contains { ($0 as? ReadingPresentation)?.hasPendingOriginalPosition == true }
+    }
+
+    var pendingOriginalWrite: ReadingPresentation? {
+        for case let display as ReadingPresentation in views.allObjects
+        where display.progress.document != nil && display.hasPendingOriginalPosition {
+            return display
         }
         return nil
     }
@@ -617,6 +909,13 @@ extension WindowSession {
         return slice.flow
     }
 
+    /// AppKit can query selection and viewport during layout. Do not clear the
+    /// mounted text from inside those calls if the idle alarm is still queued.
+    package func presentedFlow(for slice: ReadingSlice) -> ReadingFlow? {
+        guard content?.id == slice.opening, presentationPermit != nil else { return nil }
+        return slice.flow
+    }
+
     /// Scrolling is an observation of existing content. It must never supersede
     /// a pending open or intentional navigation by acquiring its own ticket.
     func observeViewport(
@@ -624,7 +923,7 @@ extension WindowSession {
     ) async throws -> ReadingSnapshot {
         let current = try perform(.read)
         let grant = try permit()
-        guard let content, !committingRevision else { throw ReadingError.stale }
+        guard let content, !viewportBlocked else { throw ReadingError.stale }
         let ticket = navigation
         let page: ReadingPage
         switch current.mode {
@@ -638,7 +937,7 @@ extension WindowSession {
         }
         try Task.checkCancellation()
         try validate(grant)
-        guard stillCurrent(), self.content === content, !committingRevision, ticket == navigation,
+        guard stillCurrent(), self.content === content, !viewportBlocked, ticket == navigation,
             current.mode == content.reading.mode, current.anchor == content.reading.anchor
         else { throw ReadingError.stale }
         guard page.contains(position) else { throw ReadingError.invalidPosition }

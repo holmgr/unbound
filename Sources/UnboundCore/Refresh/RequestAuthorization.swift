@@ -35,6 +35,16 @@ enum RequestAuthorization: Sendable {
         }
     }
 
+    /// Navigation withdraws permission for further requests. A response to a
+    /// request already sent still needs its ordinary catalog and policy checks.
+    func checkBeforeContact() async throws {
+        try await check()
+        switch self {
+        case .refresh(_, let attempt, _):
+            try await attempt.requirePassage?()
+        }
+    }
+
     func check() async throws {
         try Task.checkCancellation()
         switch self {
