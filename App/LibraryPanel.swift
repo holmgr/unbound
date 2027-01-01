@@ -113,7 +113,11 @@ struct LibraryPanel: View {
             if toolbar {
                 ToolbarItem(placement: .primaryAction) { storage.labelStyle(.titleAndIcon) }
                 ToolbarItem(placement: .confirmationAction) {
-                    LibraryDoneButton(reader: reader, token: token) { focus = .search }
+                    // The toolbar rejoins the window when the offline report closes.
+                    LibraryDoneButton(
+                        reader: reader, token: token,
+                        shouldFocus: { !returningFromOffline && focus != .offline }
+                    ) { focus = .search }
                 }
             }
         }
