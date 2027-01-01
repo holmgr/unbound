@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 extension ImportedLibrary {
     enum RetirementStep: CaseIterable { case prepared, committed, key, contents, receipt, directory }
@@ -13,6 +14,14 @@ extension ImportedLibrary {
         fileprivate let state: PrivateEnrollment
         fileprivate let name: String?
         fileprivate let handle: FileHandle?
+        fileprivate let consumed = OSAllocatedUnfairLock(initialState: false)
+
+        fileprivate func consume() throws {
+            try consumed.withLock { used in
+                guard !used else { throw StorageFailure.conflict }
+                used = true
+            }
+        }
     }
 
     func privateFolder(owner: UUID) throws -> String? {
@@ -44,11 +53,39 @@ extension ImportedLibrary {
         }
     }
 
+    /// Reversing preparation requires a fresh review of the retired name and
+    /// fresh owner authentication. A committed removal can never be reversed.
+    func keepPrivate(_ review: Retirement, using keys: ImportedKeychain) throws {
+        try review.consume()
+        try withWriter { owner in
+            guard review.owner == owner, review.name == Self.retiredFolder,
+                let held = review.handle, review.state.phase != .retiring,
+                try keys.control() == review.state, try privateFolder(owner: owner) == review.name
+            else { throw StorageFailure.conflict }
+            let root = support.appending(component: live)
+            let folder = root.appending(component: Self.retiredFolder)
+            try directory(root) { parent in
+                try directory(folder, exclusive: true) { fd in
+                    try verify(held.fileDescriptor, at: folder)
+                    let receipt = "setup." + review.state.id.uuidString
+                    _ = try retirementContents(folder, fd: fd, receipt: receipt)
+                    try Task.checkCancellation()
+                    guard
+                        renameatx_np(
+                            parent, Self.retiredFolder, parent, Self.activeFolder, UInt32(RENAME_EXCL)) == 0,
+                        fsync(parent) == 0
+                    else { throw Self.ioFailure() }
+                }
+            }
+        }
+    }
+
     /// Requires a newly owner-authenticated removal context. No key lookup is needed.
     func retire(
         _ review: Retirement, using keys: ImportedKeychain,
         checkpoint: (RetirementStep) throws -> Void = { _ in }
     ) throws {
+        try review.consume()
         try withWriter { owner in
             guard review.owner == owner, try keys.control() == review.state,
                 try privateFolder(owner: owner) == review.name

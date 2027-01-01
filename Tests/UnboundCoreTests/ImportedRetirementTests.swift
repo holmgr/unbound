@@ -76,10 +76,11 @@ struct ImportedRetirementTests {
         try Data().write(to: marker)
         #expect(throws: StorageFailure.conflict) { try library.retire(review, using: keys) }
         try FileManager.default.removeItem(at: marker)
+        let beforeReplacement = try library.reviewRetirement(using: keys)
         let original = space.root.appending(component: "original")
         try FileManager.default.moveItem(at: folder, to: original)
         try FileManager.default.copyItem(at: original, to: folder)
-        #expect(throws: StorageFailure.conflict) { try library.retire(review, using: keys) }
+        #expect(throws: StorageFailure.conflict) { try library.retire(beforeReplacement, using: keys) }
         let renewed = try library.reviewRetirement(using: keys)
         #expect(throws: CancellationError.self) {
             try library.retire(renewed, using: keys) { if $0 == .committed { throw CancellationError() } }
@@ -134,5 +135,35 @@ extension ImportedRetirementTests {
         }
         #expect(try keys.control()?.phase == .active)
         #expect(items.deletions.isEmpty)
+    }
+}
+
+extension ImportedRetirementTests {
+    @Test(.libraryFixture)
+    func freshReviewCanKeepPrivateAfterInterruptedPreparation() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let id = try library.setUpPrivate(using: keys)
+        let first = try library.reviewRetirement(using: keys)
+        #expect(throws: CancellationError.self) {
+            try library.retire(first, using: keys) { if $0 == .prepared { throw CancellationError() } }
+        }
+        let fresh = ImportedLibrary(support: space.root)
+        #expect(throws: StorageFailure.conflict) { try fresh.keepPrivate(first, using: keys) }
+        let current = try fresh.reviewRetirement(using: keys)
+        try fresh.keepPrivate(current, using: keys)
+        #expect(try fresh.openPrivate(using: keys) == id)
+        #expect(throws: StorageFailure.conflict) { try fresh.retire(first, using: keys) }
+        #expect(throws: StorageFailure.conflict) { try fresh.retire(current, using: keys) }
+        #expect(items.deletions.isEmpty)
+        let last = try fresh.reviewRetirement(using: keys)
+        #expect(throws: CancellationError.self) {
+            try fresh.retire(last, using: keys) { if $0 == .committed { throw CancellationError() } }
+        }
+        #expect(throws: StorageFailure.conflict) { try fresh.keepPrivate(current, using: keys) }
     }
 }
