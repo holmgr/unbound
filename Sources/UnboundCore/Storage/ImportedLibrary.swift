@@ -4,12 +4,16 @@ import SQLite3
 
 /// Isolated ordinary store. Only explicit setup can create a catalog.
 /// The existing reader and its cache recovery never use this root.
-struct ImportedLibrary: Sendable {
+package struct ImportedLibrary: Sendable {
+    package init(support: URL) {
+        self.support = support
+    }
+
     let support: URL
     private let live = "UnboundLibrary.noindex"
     private let preparing = "UnboundLibrary.setup.noindex"
 
-    func create(beforePublish: (UUID) throws -> Void = { _ in }) throws -> UUID {
+    package func create(beforePublish: (UUID) throws -> Void = { _ in }) throws -> UUID {
         try Task.checkCancellation()
         return try directory(support) { parent in
             var info = stat()
@@ -42,7 +46,7 @@ struct ImportedLibrary: Sendable {
         }
     }
 
-    func open() throws -> UUID {
+    package func open() throws -> UUID {
         try withWriter { $0 }
     }
 

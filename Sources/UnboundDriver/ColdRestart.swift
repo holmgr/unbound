@@ -11,7 +11,7 @@ enum ColdRestart {
             .recoverCommit, .recoverStage, .recoverRename, .recoverCheck, .recoverJournal, .recoverWithdrawal,
             .recoverPurge,
             .recoverLocal, .recoverPassage, .recoverOfflineVersion,
-            .recoverLease,
+            .recoverLease, .recoverLibrarySetup,
         ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
@@ -22,6 +22,14 @@ enum ColdRestart {
         guard session.scope == .ordinary else { throw ReadingError.restricted }
         if operation == .recoverLease {
             try await LeaseRestart.run(profile, session: session)
+            return
+        }
+        if operation == .recoverLibrarySetup {
+            for phase in [Phase.write, .inspect, .inspect] {
+                try await launch(operation, phase, profile)
+                try session.validate(permit)
+            }
+            try FileManager.default.removeItem(at: profile.appending(component: operation.rawValue))
             return
         }
         for phase in [Phase.write, .inspect] {
@@ -108,6 +116,9 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if operation == .recoverLibrarySetup {
+            return try recoverLibrarySetup(phase, root: profile.appending(component: operation.rawValue))
+        }
         if PrivateRemovalRestart.operations.contains(operation) {
             return try await PrivateRemovalRestart.worker(operation, phase, profile: profile)
         }
@@ -178,6 +189,43 @@ enum ColdRestart {
         guard item.isPinned, item.reuse == .offline, reading.revision == item.revision,
             reading.mode == .original, reading.anchor == target,
             try session.originalBytes(for: reading.revision) == ReferenceManual.pdf(.original)
+        else { throw InputError.profileFailure }
+    }
+}
+
+extension ColdRestart {
+    /// A killed setup must resume the same identity, then reopen without setup.
+    private static func recoverLibrarySetup(_ phase: Phase, root: URL) throws {
+        let library = ImportedLibrary(support: root)
+        let expected = root.appending(component: "expected")
+        let old = root.appending(component: "Unbound")
+        let sentinel = old.appending(component: "fixture")
+        if phase == .write {
+            try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+            _ = try library.create { id in
+                let bytes = Data(id.uuidString.utf8)
+                try bytes.write(to: expected)
+                try bytes.write(to: sentinel)
+                stopFixtureProcess()
+            }
+            throw InputError.profileFailure
+        }
+        let bytes = try Data(contentsOf: expected)
+        let resumed = root.appending(component: "resumed")
+        let id: UUID
+        if FileManager.default.fileExists(atPath: resumed.path) {
+            id = try library.open()
+        } else {
+            do {
+                _ = try library.open()
+                throw InputError.profileFailure
+            } catch StorageFailure.notFound {
+                id = try library.create()
+            }
+            try Data().write(to: resumed, options: .withoutOverwriting)
+        }
+        guard Data(id.uuidString.utf8) == bytes, try Data(contentsOf: sentinel) == bytes,
+            try library.open() == id
         else { throw InputError.profileFailure }
     }
 }

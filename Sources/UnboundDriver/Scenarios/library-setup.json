@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverLibrarySetup", "expect": {"offlineReady": false}}
+  ]
+}

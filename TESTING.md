@@ -168,6 +168,10 @@ Reader-created bookmarks are retired. [Verify automatic resume and file access](
 
 [Run headless scenarios and cold restarts](docs/testing/driver.md).
 
+Run `swift run unbound-driver run library-setup --json` for the
+[ordinary setup interruption](docs/testing/driver.md#fresh-library-setup).
+This command uses only a generated disposable profile.
+
 Run `swift run unbound-driver run passage-history --json` for `back` and `forward`
 after a chapter or Find jump. Check the same source position across type changes
 and Original. An empty direction returns `invalidPosition`. The `private-lock`
