@@ -137,3 +137,55 @@ and item fixture. Standard passed with 693 core tests and 27 driver contracts.
 Local logs are ignored at `.build/80-private-app.log` and
 `.build/80-private-final.log`. Strict formatting, 786 local links, four Markdown
 checker tests and the cumulative whitespace check passed.
+
+## 2 January 2027 · Retained files and isolated recovery copies
+
+At `9e4e17f` the [receipt inventory](../../Sources/UnboundCore/Storage/ImportedBody.swift)
+checks collection, instance, object identity and staged or installed path.
+Recovery verifies the bytes. A missing, corrupt, unowned, linked or foreign
+object stops recovery without deleting its peers. The
+[fixtures](../../Tests/UnboundCoreTests/ImportedBodyTests.swift) seed independent
+copies with identical bytes. This proves retention at the file layer only.
+Import, revision selection, display leases and trash remain outside this step.
+At `ca5a1a6` confirmed whole-Private removal also handles managed files after
+key loss. The previous allowlist stopped on the first PDF.
+
+At `49c24e8` one capture covered both SQLite backups and their files under
+the ordinary and Private leases. A privacy assertion caught the ordinary ID
+in the protected database during development. A random capture ID and sealed
+Private record replaced that representation. Copied Private files stay sealed.
+The WAL-only version change, staged ordinary file, encrypted installed file,
+missing key authority and mixed generations are covered.
+
+Independent review found that a second writable copy could retire the source
+key. Losing both the protected folder and the control item could silently
+produce an ordinary-only restore. Both failures reproduced before `2c097d0`.
+The capture records required membership and rejects mutation through the
+writer, enrollment and retirement paths. Independent recheck cleared both
+findings. Recovery ends in a verified read-only copy. Activation as a sole
+writable replacement is unimplemented.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ImportedBodyTests|ImportedLibraryTests|ImportedPrivateTests|ImportedRetirementTests'
+scripts/test
+```
+
+At `2c097d0` all 27 focused tests passed. Local Standard passed with 697
+tests and 27 driver contracts (ignored log `.build/80-manifest.log`).
+
+Two additional local probes linked the Debug core with test access. These
+are exploratory observations outside the automated suite.
+
+- Create an empty setup directory on a disposable 32 MiB HFS+ image. Fill
+  only that mounted image to zero available blocks. Setup returned
+  `outOfSpace` without publishing. Remove the filler, retry setup and open
+  twice. Both opens matched. The image was detached. This does not cover
+  APFS pressure mid-backup.
+- Use the driver's fixture enrollment backend in a temporary directory.
+  Hold a removal review in one process. A second process got a conflict.
+  After the first exited, a third acquired a fresh review. No system
+  credential was accessed.
+
+Signed upgrade, real authentication and isolation of provisioned keys across
+builds remain unverified. Keep import disabled pending #72 and #80.
