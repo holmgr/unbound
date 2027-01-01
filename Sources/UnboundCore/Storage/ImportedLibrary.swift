@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import SQLite3
@@ -129,7 +130,8 @@ package struct ImportedLibrary: Sendable {
             }
             guard mkdirat(parent, snapshotStage, 0o700) == 0 else { throw Self.ioFailure() }
             let stage = support.appending(component: snapshotStage)
-            let generation = Capture(kind: protected == nil ? .ordinary : .paired, id: UUID())
+            let generation = Capture(
+                kind: protected == nil ? .ordinary : .paired, id: UUID(), home: try capture(ordinary).home)
             try directory(stage, exclusive: true) { root in
                 guard mkdirat(root, "instance." + instance.uuidString, 0o700) == 0,
                     mkdirat(root, "Ordinary.noindex", 0o700) == 0
@@ -162,7 +164,23 @@ package struct ImportedLibrary: Sendable {
         enum Kind: String { case live, ordinary, paired }
         let kind: Kind
         let id: UUID
-        var record: String { kind.rawValue + "/" + id.uuidString }
+        let home: Data
+        var record: String { kind.rawValue + ":" + id.uuidString + ":" + home.base64EncodedString() }
+    }
+
+    /// Directory identity survives renames. A second parent has independent locks
+    /// and must never obtain authority by copying a live database or its backup.
+    private func homeIdentity(for owner: UUID) throws -> Data {
+        try directory(support) { fd in
+            var info = stat()
+            guard fstat(fd, &info) == 0,
+                let volume = try URL(fileURLWithPath: support.path)
+                    .resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+            else { throw StorageFailure.unavailable }
+            let birth = info.st_birthtimespec
+            let identity = "\(owner)/\(volume)/\(info.st_ino)/\(birth.tv_sec)/\(birth.tv_nsec)"
+            return Data(SHA256.hash(data: Data(identity.utf8)))
+        }
     }
 
     private func capture(_ db: OpaquePointer, permit: SessionPermit? = nil) throws -> Capture {
@@ -171,11 +189,12 @@ package struct ImportedLibrary: Sendable {
             guard let data = Data(base64Encoded: raw) else { throw StorageFailure.corrupt }
             raw = String(decoding: try permit.decode(data, for: .library, in: .protected), as: UTF8.self)
         }
-        let fields = raw.split(separator: "/", omittingEmptySubsequences: false)
-        guard fields.count == 2, let kind = Capture.Kind(rawValue: String(fields[0])),
-            let id = UUID(uuidString: String(fields[1])), id.uuidString == fields[1]
+        let fields = raw.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 3, let kind = Capture.Kind(rawValue: String(fields[0])),
+            let id = UUID(uuidString: String(fields[1])), id.uuidString == fields[1],
+            let home = Data(base64Encoded: String(fields[2])), home.count == SHA256.byteCount
         else { throw StorageFailure.corrupt }
-        return Capture(kind: kind, id: id)
+        return Capture(kind: kind, id: id, home: home)
     }
 
     func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
@@ -300,6 +319,8 @@ package struct ImportedLibrary: Sendable {
                 }
                 guard fsync(fd) == 0 else { throw Self.ioFailure() }
             } else if create {
+                let manifest =
+                    try expectedCapture ?? Capture(kind: .live, id: UUID(), home: homeIdentity(for: instance))
                 let proof: String
                 if let protection {
                     let bytes = Self.privateProof(owner: protection.owner, setup: instance)
@@ -319,7 +340,7 @@ package struct ImportedLibrary: Sendable {
                         PRAGMA user_version=1;
                         \(Self.schema);
                         \(ImportedBody.schema);
-                        INSERT INTO library VALUES ('\(proof)', '\(try encodedCapture(expectedCapture ?? Capture(kind: .live, id: UUID())))');
+                        INSERT INTO library VALUES ('\(proof)', '\(try encodedCapture(manifest))');
                         COMMIT;
                         """, nil, nil, nil))
                 try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
@@ -344,6 +365,11 @@ package struct ImportedLibrary: Sendable {
                 else { throw StorageFailure.corrupt }
             } else if proof != instance.uuidString {
                 throw StorageFailure.corrupt
+            }
+            if generation.kind == .live, protection == nil {
+                guard try generation.home == homeIdentity(for: instance) else {
+                    throw StorageFailure.conflict
+                }
             }
             try verify(fd, at: folder)
             let files = ManagedFiles(root: root, scope: protection == nil ? .ordinary : .protected)

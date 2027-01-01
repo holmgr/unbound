@@ -185,3 +185,25 @@ struct ImportedBodyTests {
         #expect(target.files.isEmpty)
     }
 }
+
+extension ImportedBodyTests {
+    @Test(.libraryFixture)
+    func relocatedLiveCopyCannotControlOriginalEnrollment() throws {
+        let home = try ScratchSpace()
+        defer { try? home.remove() }
+        let other = try ScratchSpace()
+        defer { try? other.remove() }
+        let fixture = try Fixture(home, scope: .protected)
+        let copy = ImportedLibrary(support: other.root)
+        let manager = FileManager.default
+        try manager.copyItem(
+            at: home.root.appending(component: copy.live),
+            to: other.root.appending(component: copy.live))
+        #expect(throws: StorageFailure.conflict) { try copy.reviewRetirement(using: fixture.keys) }
+        #expect(throws: StorageFailure.conflict) { try copy.openPrivate(using: fixture.keys) }
+        #expect(try fixture.reopen() == fixture.instance)
+        let renamed = other.root.appending(component: "renamed")
+        try manager.moveItem(at: home.root, to: renamed)
+        #expect(try ImportedLibrary(support: renamed).openPrivate(using: fixture.keys) == fixture.instance)
+    }
+}
