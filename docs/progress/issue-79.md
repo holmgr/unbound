@@ -72,3 +72,61 @@ After the proposal revision, `python3 scripts/check-markdown.py` checked 769 lin
 and `python3 Tests/Checks/markdown.py` passed four tests. Reviewed the cumulative
 changes and ran `git diff 3343a09 --check`. Local output is in ignored
 `.build/79-standard.log` and `.build/79-review.log`.
+
+## 1 January 2027 · Independent reassessment · Proceed with isolated #80 after merge
+
+This supersedes the earlier G1 decision. Main at `f9a70b9` defers PDF export in
+both collections. #74 and #90 no longer gate local storage. The new review covers
+the [revised proposal](../imported-documents.md) and [decision 002](../decisions/002-private-storage.md).
+It does not approve any production persistence or authorization implementation.
+
+- **Retirement.** Replaying a copied removal directory with the current injected
+  challenge deleted the simulated replacement key. Four assertions failed across
+  two fresh store objects. At `c6daa78` checking enrollment stopped that replay.
+  Independent review found a same-enrollment restore could still look committed.
+  The key-only test reproduced two unexpected event assertions. At `fe23951`
+  a separate active or retiring decision rejects the active replay without
+  calling deletion and permits retry after an interrupted committed deletion.
+  Reject fixed-account deletion and rename-only commitment. Use an independent
+  device-local control record and an exact per-enrollment account. The test
+  injects that state and exercises existing cleanup. It does not implement the
+  proposed Keychain protocol, receipt-last cleanup or concurrent recovery.
+- **Reading.** Checking just the revision accepted prepared work after Trash and
+  Restore. The focused test failed at the post-restore assertion. At `3a9c4b1`
+  the in-memory fixture retains a revision and checks continuous ownership,
+  collection and grant. A deferred update keeps the prior reading valid.
+  Restore, replacement, move and reauthorization reject stale work. Real
+  publication and save must still serialize with revocation.
+- **Backup and moves.** Independent review requested explicit ordering. A pair
+  of snapshots from opposite sides of cutover can omit the only copy. Reserve
+  both writers in a fixed order, persist outstanding work before staging and
+  clear it after durable cleanup. Reject mixed backup captures. Fence unresolved
+  moves before backup or whole-Private removal, including with a missing key.
+  The reviewer rechecked these changes, the key-only rehearsal and project
+  guidance and found no remaining design blockers for isolated #80.
+
+Replay from this checkout with disposable data and injected authorization only.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/test-swift --filter 'interruptedKeyOnlyRetirement|restoredRetirement|siblingRemoval|ImportedManualTests|aLostKeyCannot|privateRemovalNeverCommits|privateRemovalRejectsAReplacement|committedPrivateRemovalFinishes|keySetupRequires|pendingPrivateRemoval'
+xcrun swift-format lint --strict Tests/UnboundCoreTests/{SiblingRemovalTests,ImportedManual,ImportedManualTests}.swift
+scripts/test
+```
+
+All 16 focused tests passed. An earlier Standard run passed 664 Swift tests
+but failed the driver check while another Swift invocation was queued. The
+redacted result did not establish the cause. See ignored logs
+`.build/79-revised-standard.log` and `.build/79-standalone.log`.
+
+Keep import disabled until #72 and #80 pass. In #80 verify actual signed
+identities and both builds' cleanup, interrupted enrollment, key loss, stale
+and missing receipts, key-only recovery, exclusive writing, WAL and backup
+restoration and two cold process restarts. #105 must prove actual interruption
+recovery in both move directions. No personal data, live Keychain or native
+signed trial was used for this reassessment.
+
+The standalone Standard rerun at `fe23951` passed, including 665 core tests and
+26 driver contracts. Strict Swift formatting passed for all three changed test
+files. Rechecked 777 Markdown links, four checker tests and the cumulative diff
+against `f9a70b9`. No app code or signing settings changed.

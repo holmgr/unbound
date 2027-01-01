@@ -108,7 +108,7 @@ The owner’s approval starts Mac library work now. [#63](https://github.com/hol
 | Keep on the Mac path | Required order |
 | --- | --- |
 | First-use research #72 | Test import, destination and recovery. Confirm readers understand offline use and the need for a separate original before #81. |
-| Identity #75 and independent review #79 | #75 is complete. Resolve independent review findings on isolation, key loss, removal, ownership and moves before #80. Defer cloud-specific review and replica simulation #76. |
+| Identity #75 and independent review #79 | #75 is complete. The [revised decision](progress/issue-79.md) permits isolated #80 work after merge. Verify signed isolation and recovery before enabling import. Defer cloud-specific review and replica simulation #76. |
 | Characterization #78, fresh store #80 and import #81–82 | #78 is complete. Require #78 and #79 before #80. Require #72 and #80 before #81, then prove reopening in #82. |
 | Private #83, recovery #87, list #89 and sources #92 | Start #83 after #81. The other paths follow #82. After #87 and #92, implement manual checks in #95 and rollback in #96. |
 | Ordinary rehearsal #94 and a smaller Mac release decision | Keep #94 after #87 and #89. Require local moves #105 after #83, #89, #92 and #96. Require #105, #94, #83, #92 and #96 for [#135](https://github.com/holmgr/unbound/issues/135). Verify batch intake, upgrades and protected parity there before #63. Bring the corresponding accessibility and reliability tests from #106. Leave full #106 parity with Favorites and tags for later. |

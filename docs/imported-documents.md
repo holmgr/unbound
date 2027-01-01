@@ -1,9 +1,9 @@
 # Imported documents and local identity · #75
 
 [Characterization #78](https://github.com/holmgr/unbound/issues/78) is complete.
-[Independent review #79](https://github.com/holmgr/unbound/issues/79) calls for [revisions](progress/issue-79.md).
-Keep [#80](https://github.com/holmgr/unbound/issues/80) blocked until the revised storage
-and authorization proposal passes review under the [Mac plan](library-first-plan.md).
+[Independent review #79](https://github.com/holmgr/unbound/issues/79) permits
+[isolated work](progress/issue-79.md) in [#80](https://github.com/holmgr/unbound/issues/80)
+after merge. Keep import disabled pending the [Mac plan](library-first-plan.md) gates.
 
 ## What survives a restart
 
@@ -59,7 +59,7 @@ Proposed names are stable across compatible upgrades. Use the existing sandbox p
 | Boundary | Pre-transition identifiers to ignore | Proposed fresh identifiers |
 | --- | --- | --- |
 | Application Support child | `Unbound` | sibling `UnboundLibrary.noindex` with its own `Ordinary.noindex`, `Protected.noindex` and reserved `RemovingProtected.noindex` |
-| Data protection Keychain | service `<bundle>.PrivateLibrary`, account `library-key-v1` | service `<bundle>.ImportedLibrary`, account `protected-key-v1`, exact signed application access group, non-synchronizing, user presence |
+| Data protection Keychain | service `<bundle>.PrivateLibrary`, account `library-key-v1` | service `<bundle>.ImportedLibrary`, account `protected-key-v1.<setup UUID>`, exact signed application access group, non-synchronizing, user presence |
 | Scene and document state | groups `reader`, `private` and keys `reader.window`, `private.window` | one group `library-v1`, key `library-v1.window`, document preferences under the new store only |
 
 [Old launch](../App/UnboundApp.swift) resumes removal before catalog inspection.
@@ -70,11 +70,44 @@ key would still expose the new library to cleanup. Scope every lease, marker, se
 and deletion query to the new identities. Update the profile guard with them. Never probe,
 decode, migrate, reset or clean the old identities. Test both directions on disposable profiles.
 
-Bind each committed removal to its setup generation and the exact key for that generation.
-A restored removal directory alone cannot identify the key. If a replacement key may
-exist, stop automatic cleanup and require fresh owner review before any deletion.
-Treat the proposed account above as a namespace. A fixed account alone cannot distinguish
-re-enrollment. Prove generation matching even when the catalog cannot be opened.
+### Enrollment and retirement
+
+Use a fresh random setup UUID for every enrollment. Under the exclusive writer lease,
+persist and sync the intent before adding a key. Bind the catalog and its protected
+validation record to that same setup. On restart, an intent alone permits resuming
+uncommitted setup only after proving no prior library exists. An existing key requires
+authenticated validation before continuing. Never overwrite it or adopt an orphan.
+Treat unavailable Keychain access as unknown. Only a definitive absence counts as missing.
+
+For the new store only, propose one separate device-local Keychain control item
+under the new service and exact access group. Keep only the setup UUID and phase
+(enrolling, active or retiring) there. Never include a document identifier, title
+or key. Create the enrolling record before the key and activate it only after
+durable catalog validation. This record survives a library-directory restore.
+Require the corresponding record even for key-only recovery. Do not select an
+account by enumeration. Missing or contradictory authority blocks automatic action.
+
+Follow [002](decisions/002-private-storage.md) for the fresh store. After fresh owner authentication, under both writer leases,
+recheck the confirmed setup, directory identity or absence and move state. Sync the
+setup receipt in the retired directory and its parent. For key-only removal prepare
+the same marker with that receipt. The rename alone is reversible preparation.
+A crash here requires fresh review, never automatic deletion. Commit by changing
+the matching control item to retiring. Never reactivate a retiring enrollment.
+Only that phase and the matching receipt authorize cold deletion of the exact
+generation-specific key, even if a restored receipt names the same active setup.
+
+After confirmed deletion or definitive absence, sync cleanup of contents before
+removing the receipt last. If interrupted after receipt removal, finish only an
+empty marker or absent directory with independent retiring state, no live directory
+and verified key absence. Sync the parent before clearing the control item.
+Stop on any other mismatch. Require fresh owner confirmation with an explicit
+unknown-loss warning for recovery without the key. Never delete by service alone.
+
+The [replay](../Tests/UnboundCoreTests/SiblingRemovalTests.swift) injects the independent
+enrollment and checks a copied receipt. It cannot establish that the signed app can
+obtain that identity without the key or that interrupted removal is durable. Before
+adoption, prove those properties, including a stale snapshot of the same enrollment,
+a missing receipt and an interruption after key deletion. Block setup on uncertainty.
 
 Restore only a versioned opaque window handle in neutral system state. Reject legacy,
 unknown and mismatched payloads before resolving any document, grant or URL. Keep Private
@@ -83,6 +116,9 @@ Resolve protected routes only inside the matching store after fresh offline auth
 A restored handle never grants access. Reserve the owned revision in its store instance
 before returning bytes. Maintain that lease through PDF preparation and display. Recheck
 ownership and generation at publication and save, including after deletion and restore.
+A restore creates a new ownership generation even for identical bytes. A pending
+update alone does not revoke a lease on the displayed revision. Serialize validation
+and publication with revocation. Never carry prepared work into a renewed session.
 
 ## Moving between Library and Private
 
@@ -97,7 +133,16 @@ a fresh decision before retrying. Neither move depends on the original file or a
 1. Coordinate both writers. Freeze conflicting work and retain one recoverable source.
    Exclude backups and whole-Private removal until ownership is settled. Reconcile any
    interrupted move before either operation. A backup spanning both collections needs
-   one consistent ownership decision.
+   one consistent ownership decision. Acquire both leases in ordinary then Private
+   order and hold through capture of both manifests and reservation of their bodies.
+   Never combine a pre-move destination snapshot with a post-move source snapshot.
+   If a lost key prevents reconciliation, preserve both sides and block destructive
+   recovery until the surviving owner is proven. Keep a non-sensitive indication
+   of outstanding work checkable before key deletion without exposing its contents.
+   Persist and sync this indication under both leases before any staging. Check it
+   under both leases before backup or whole-Private removal, including cold cleanup.
+   Clear it last, after the ownership decision and cleanup are durable. Bind both
+   backup manifests to one capture ID and reject mixed captures before restoration.
    Allocate fresh destination document and revision IDs. Verify every body, including previous
    and deferred editions. Remap the default, optional source, saved passages and reading order.
    Never reuse a grant, compare across stores or carry a pending review into another scope.
@@ -140,8 +185,8 @@ Retain exact owned bytes and advise readers to keep independent originals.
 - Whole-Private removal is separate. Even with a missing key, warn that the extent of loss
   may be unknown and require explicit consent and fresh device-owner authentication. Bind
   consent to the captured directory or verified absence and setup generation. Block enrollment,
-  revoke sessions and recheck under exclusive access. Follow 002's rename, parent sync,
-  exact key deletion and no-follow cleanup order, including key-only removal. Finish committed
+  revoke sessions and recheck under exclusive access. Follow [enrollment and retirement](#enrollment-and-retirement),
+  including independent commitment and no-follow cleanup for key-only removal. Finish committed
   cleanup before setup. Stop on ambiguous ownership. Never remove ordinary or external copies.
 
 ## Recovery and review handoff
