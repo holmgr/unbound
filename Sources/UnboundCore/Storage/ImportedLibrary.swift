@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import SQLite3
 
-/// Isolated ordinary store. Only explicit setup can create a catalog.
+/// Isolated library store. Only explicit setup can create a catalog.
 /// The existing reader and its cache recovery never use this root.
 package struct ImportedLibrary: Sendable {
     package init(support: URL) {
@@ -11,7 +11,7 @@ package struct ImportedLibrary: Sendable {
 
     let support: URL
     private static let schema = "CREATE TABLE library (instance TEXT PRIMARY KEY NOT NULL) STRICT"
-    private let live = "UnboundLibrary.noindex"
+    let live = "UnboundLibrary.noindex"
     private let snapshotStage = "UnboundLibrary.snapshot.noindex"
     private let preparing = "UnboundLibrary.setup.noindex"
 
@@ -114,7 +114,7 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
-    private func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
+    func directory<T>(_ url: URL, exclusive: Bool = false, _ body: (Int32) throws -> T) throws -> T {
         let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw Self.ioFailure() }
         defer { Darwin.close(fd) }
@@ -125,7 +125,7 @@ package struct ImportedLibrary: Sendable {
         return try body(fd)
     }
 
-    private func verify(_ fd: Int32, at url: URL) throws {
+    func verify(_ fd: Int32, at url: URL) throws {
         var held = stat()
         var path = stat()
         guard fstat(fd, &held) == 0, lstat(url.path, &path) == 0,
@@ -133,7 +133,7 @@ package struct ImportedLibrary: Sendable {
         else { throw StorageFailure.conflict }
     }
 
-    private static func ioFailure() -> StorageFailure {
+    static func ioFailure() -> StorageFailure {
         switch errno {
         case ENOENT: .notFound
         case ENOSPC, EDQUOT: .outOfSpace
@@ -157,15 +157,20 @@ package struct ImportedLibrary: Sendable {
         }
     }
 
-    private func catalog(
+    func catalog(
         in root: URL, instance: UUID, preparing: Bool = false,
+        protection: (permit: SessionPermit, owner: UUID)? = nil,
         snapshot: OpaquePointer? = nil, inspect: (OpaquePointer) throws -> Void = { _ in }
     ) throws {
-        let folder = root.appending(component: "Ordinary.noindex")
+        let folder = root.appending(component: protection == nil ? "Ordinary.noindex" : "Protected.noindex")
         return try directory(folder) { fd in
             let file = "catalog.sqlite"
             // SQLite on macOS may keep both WAL sidecars after closing the last connection.
-            let names = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+            var names = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+            if protection != nil {
+                guard snapshot == nil, names.remove("setup." + instance.uuidString) != nil
+                else { throw StorageFailure.conflict }
+            }
             guard names.isSubset(of: [file, file + "-wal", file + "-shm"]) else {
                 throw StorageFailure.corrupt
             }
@@ -203,6 +208,14 @@ package struct ImportedLibrary: Sendable {
                 guard result == SQLITE_DONE else { throw StorageFailure.unavailable }
                 guard fsync(fd) == 0 else { throw Self.ioFailure() }
             } else if create {
+                let proof: String
+                if let protection {
+                    let bytes = Self.privateProof(owner: protection.owner, setup: instance)
+                    proof = try protection.permit.encode(bytes, for: .library, in: .protected)
+                        .base64EncodedString()
+                } else {
+                    proof = instance.uuidString
+                }
                 try check(
                     sqlite3_exec(
                         db,
@@ -213,7 +226,7 @@ package struct ImportedLibrary: Sendable {
                         PRAGMA application_id=1430408265;
                         PRAGMA user_version=1;
                         \(Self.schema);
-                        INSERT INTO library VALUES ('\(instance.uuidString)');
+                        INSERT INTO library VALUES ('\(proof)');
                         COMMIT;
                         """, nil, nil, nil))
                 try check(sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil))
@@ -225,9 +238,16 @@ package struct ImportedLibrary: Sendable {
                 try value(db, "SELECT sql FROM sqlite_schema WHERE type='table' AND name='library'")
                     == Self.schema
             else { throw StorageFailure.incompatible }
-            guard try value(db, "PRAGMA quick_check") == "ok",
-                try value(db, "SELECT instance FROM library") == instance.uuidString
-            else { throw StorageFailure.corrupt }
+            guard try value(db, "PRAGMA quick_check") == "ok" else { throw StorageFailure.corrupt }
+            let proof = try value(db, "SELECT instance FROM library")
+            if let protection {
+                guard let sealed = Data(base64Encoded: proof),
+                    try protection.permit.decode(sealed, for: .library, in: .protected)
+                        == Self.privateProof(owner: protection.owner, setup: instance)
+                else { throw StorageFailure.corrupt }
+            } else if proof != instance.uuidString {
+                throw StorageFailure.corrupt
+            }
             try verify(fd, at: folder)
             try inspect(db)
         }

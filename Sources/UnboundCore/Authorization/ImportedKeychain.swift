@@ -173,3 +173,12 @@ extension ImportedKeychain {
         }
     }
 }
+
+extension ImportedKeychain {
+    func requireUnissued(_ setup: PrivateEnrollment) throws {
+        guard setup.phase == .enrolling, try control() == setup else { throw StorageFailure.conflict }
+        let (status, _) = items.read(attributes(.key(setup.id)))
+        if status == errSecSuccess { throw StorageFailure.conflict }
+        guard status == errSecItemNotFound else { throw StorageFailure.unavailable }
+    }
+}
