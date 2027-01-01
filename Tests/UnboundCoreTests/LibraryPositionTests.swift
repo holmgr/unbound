@@ -186,3 +186,31 @@ extension LibraryPositionTests {
         #expect(reader.installedOpening == nil)
     }
 }
+
+extension LibraryPositionTests {
+    @Test(.libraryFixture)
+    func delayedJumpKeepsItsInputOrderAcrossWindows() async throws {
+        let first = WindowSession(scope: .ordinary)
+        let second = WindowSession(scope: .ordinary)
+        defer {
+            first.close()
+            second.close()
+        }
+        let pdf = OpenPDF(data: ReferenceManual.pdf(.original))
+        try await first.open(pdf)
+        try await second.open(pdf)
+        let opening = try first.libraryOpening()
+        let input = InputOrder(.focusedNavigation, revision: pdf.revision)
+        let latest = try await second.showPage(3)
+        var history = ReadingHistory()
+        history.record(
+            try second.libraryProgress(.focusedNavigation, for: second.libraryOpening()), allowText: true)
+        let earlier = try await first.showPage(1)
+        let delayed = try first.libraryProgress(.focusedNavigation, for: opening, order: input)
+        #expect(delayed.record.order.focusedOrder == input.focusedOrder)
+        history.record(delayed, allowText: true)
+        #expect(history.focused[pdf.revision]?.passage.position == latest.anchor)
+        #expect(history.windows[first.id]?.passage.position == earlier.anchor)
+        #expect(history.windows[second.id]?.passage.position == latest.anchor)
+    }
+}

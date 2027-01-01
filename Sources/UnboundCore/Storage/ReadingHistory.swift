@@ -258,10 +258,12 @@ extension WindowSession {
         return LibraryOpening(context: context, opening: opening)
     }
 
-    func libraryProgress(_ intent: ProgressIntent, for display: LibraryOpening) throws -> ProgressEdit {
+    func libraryProgress(
+        _ intent: ProgressIntent, for display: LibraryOpening, order: InputOrder? = nil
+    ) throws -> ProgressEdit {
         try require(display.context)
         try requireOpening(display.opening)
-        return try capturePosition(perform(.read), intent: intent, order: nil)
+        return try capturePosition(perform(.read), intent: intent, order: order)
     }
 
     private func capturePosition(
