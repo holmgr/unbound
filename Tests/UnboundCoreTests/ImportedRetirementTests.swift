@@ -190,3 +190,27 @@ extension ImportedRetirementTests {
         }
     }
 }
+
+extension ImportedRetirementTests {
+    @Test(.libraryFixture)
+    func cancellationAfterPreparationCannotCommitRemoval() async throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        try await Task {
+            let items = FixtureItems()
+            let keys = try items.adapter()
+            _ = try library.setUpPrivate(using: keys)
+            let review = try library.reviewRetirement(using: keys)
+            #expect(throws: CancellationError.self) {
+                try library.retire(review, using: keys) { step in
+                    if step == .prepared { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            }
+            #expect(Task.isCancelled)
+            #expect(try keys.control()?.phase == .active)
+            #expect(items.deletions.isEmpty)
+        }.value
+    }
+}
