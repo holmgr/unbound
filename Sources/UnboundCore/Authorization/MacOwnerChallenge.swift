@@ -5,11 +5,11 @@ import Security
 
 /// The data protection Keychain uses provisioning entitlements, including on macOS.
 /// Never fall back to the file-based Keychain for an unsigned or ad hoc build.
-struct KeychainIdentity: Sendable {
+package struct KeychainIdentity: Sendable {
     private let bundle: String
     private let group: String
 
-    init?(bundle: String?, application: String?) {
+    package init?(bundle: String?, application: String?) {
         guard let bundle, !bundle.isEmpty, let application,
             let prefix = application.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
                 .first,

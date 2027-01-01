@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 extension ImportedLibrary {
-    enum EnrollmentStep: CaseIterable { case intent, receipt, key, catalog, activation }
+    package enum EnrollmentStep: CaseIterable { case intent, receipt, key, catalog, activation }
 
     static func privateProof(owner: UUID, setup: UUID) -> Data {
         Data("Unbound/ImportedLibrary/1/\(owner.uuidString)/\(setup.uuidString)".utf8)
@@ -13,7 +13,7 @@ extension ImportedLibrary {
         try validatePrivate(using: keys, setup: false, checkpoint: { _ in })
     }
 
-    func setUpPrivate(
+    package func setUpPrivate(
         using keys: ImportedKeychain, checkpoint: (EnrollmentStep) throws -> Void = { _ in }
     ) throws -> UUID {
         try validatePrivate(using: keys, setup: true, checkpoint: checkpoint)

@@ -40,6 +40,7 @@ def inspect(app):
         b"local-restart.json", b"localrestart", b"policy-restart.json", b"policyrestart",
         b"linked-refresh.json", b"linked-schedule.json", b"linked-online.json", b"linkedscenario", b"reader-smoke.json",
         b"linked-storage.json", b"lease-restart.json", b"leaserestart", b"library-setup.json",
+        b"importedretirementrestart", b"fixtureenrollmentitems",
         b"private-removal.json", b"privateremovalrestart", b"removalfixtureowner",
         b"review.webloc", b"unbound_driver_profile_fd",
         b"unbound_ordinary_folder", b"rendercomparison", b"unboundlab", b"unbound-lab", b"webreadertrial",

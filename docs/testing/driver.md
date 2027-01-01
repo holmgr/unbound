@@ -92,3 +92,11 @@ runs `recoverLibrarySetup`. Kill a disposable worker after preparing the ordinar
 catalog but before publishing its directory. Two new processes must recover and
 reopen the same store identity while preserving a synthetic earlier library.
 No import, real Keychain, custom path or transport is available in this scenario.
+
+The same scenario runs `recoverImportedCommit` and `recoverImportedReceipt`.
+Terminate the disposable worker after the independent removal decision or
+after removing the last receipt. In each case two new processes must preserve
+the same ordinary library and finish only the committed Private cleanup.
+The injected item store retains a synthetic control record and key account
+name outside the library. Key bytes exist only in the initial worker. This
+tests process death and restart without live Keychain or hardware prompts.

@@ -3,13 +3,13 @@ import Foundation
 import os
 
 extension ImportedLibrary {
-    enum RetirementStep: CaseIterable { case prepared, committed, key, contents, receipt, directory }
+    package enum RetirementStep: CaseIterable { case prepared, committed, key, contents, receipt, directory }
 
     private static let activeFolder = "Protected.noindex"
     private static let retiredFolder = "RemovingProtected.noindex"
 
     /// Pin the exact directory throughout the owner's confirmation and authentication.
-    struct Retirement: Sendable {
+    package struct Retirement: Sendable {
         fileprivate let owner: UUID
         fileprivate let state: PrivateEnrollment
         fileprivate let name: String?
@@ -45,7 +45,7 @@ extension ImportedLibrary {
         return name
     }
 
-    func reviewRetirement(using keys: ImportedKeychain) throws -> Retirement {
+    package func reviewRetirement(using keys: ImportedKeychain) throws -> Retirement {
         try withWriter { owner in
             guard let state = try keys.control(), state.owner == owner, state.phase != .retiring else {
                 throw StorageFailure.conflict
@@ -94,7 +94,7 @@ extension ImportedLibrary {
     }
 
     /// Requires a newly owner-authenticated removal context. No key lookup is needed.
-    func retire(
+    package func retire(
         _ review: Retirement, using keys: ImportedKeychain,
         checkpoint: (RetirementStep) throws -> Void = { _ in }
     ) throws {
@@ -144,7 +144,7 @@ extension ImportedLibrary {
         try resumeRetirement(using: keys, checkpoint: checkpoint)
     }
 
-    func resumeRetirement(
+    package func resumeRetirement(
         using keys: ImportedKeychain, checkpoint: (RetirementStep) throws -> Void = { _ in }
     ) throws {
         try withWriter { owner in

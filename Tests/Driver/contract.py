@@ -306,7 +306,14 @@ class DriverContract(unittest.TestCase):
         self.assertIn("recoverLibrarySetup", listing["commands"])
         journey = invoke("run", "library-setup")
         self.assertEqual(journey, invoke("run", "library-setup"))
-        self.assertEqual(journey["trace"], [{"command": "recoverLibrarySetup", "state": "empty"}])
+        commands = ["recoverLibrarySetup", "recoverImportedCommit", "recoverImportedReceipt"]
+        self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
+        for command in commands[1:]:
+            self.assertIn(command, listing["commands"])
+            custom([{"command": command, "path": "DO-NOT-LOG"}], status=2)
+            custom([{"command": command, "expect": {"error": "locked"}}], scope="protected")
+            custom([{"command": "unlock"}, {"command": command, "expect": {"error": "restricted"}}],
+                   scope="protected")
         custom([{"command": "recoverLibrarySetup", "path": "DO-NOT-LOG"}], status=2)
         custom([{"command": "recoverLibrarySetup", "expect": {"error": "locked"}}], scope="protected")
         custom([{"command": "unlock"},

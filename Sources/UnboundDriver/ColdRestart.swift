@@ -11,7 +11,7 @@ enum ColdRestart {
             .recoverCommit, .recoverStage, .recoverRename, .recoverCheck, .recoverJournal, .recoverWithdrawal,
             .recoverPurge,
             .recoverLocal, .recoverPassage, .recoverOfflineVersion,
-            .recoverLease, .recoverLibrarySetup,
+            .recoverLease, .recoverLibrarySetup, .recoverImportedCommit, .recoverImportedReceipt,
         ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
@@ -24,7 +24,7 @@ enum ColdRestart {
             try await LeaseRestart.run(profile, session: session)
             return
         }
-        if operation == .recoverLibrarySetup {
+        if [.recoverLibrarySetup, .recoverImportedCommit, .recoverImportedReceipt].contains(operation) {
             for phase in [Phase.write, .inspect, .inspect] {
                 try await launch(operation, phase, profile)
                 try session.validate(permit)
@@ -118,6 +118,9 @@ enum ColdRestart {
         else { throw InputError.profileFailure }
         if operation == .recoverLibrarySetup {
             return try recoverLibrarySetup(phase, root: profile.appending(component: operation.rawValue))
+        }
+        if operation == .recoverImportedCommit || operation == .recoverImportedReceipt {
+            return try ImportedRetirementRestart.worker(operation, phase, profile: profile)
         }
         if PrivateRemovalRestart.operations.contains(operation) {
             return try await PrivateRemovalRestart.worker(operation, phase, profile: profile)

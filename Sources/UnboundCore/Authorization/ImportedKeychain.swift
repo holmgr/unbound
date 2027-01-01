@@ -46,8 +46,8 @@ struct PrivateEnrollment: Equatable, Sendable {
 
 /// Used synchronously under the exclusive fresh-store lease. The caller owns
 /// authentication and must supply a fresh context for each authorized operation.
-struct ImportedKeychain {
-    protocol Items {
+package struct ImportedKeychain {
+    package protocol Items {
         func read(_ query: [String: Any]) -> (OSStatus, Data?)
         func add(_ attributes: [String: Any]) -> OSStatus
         func update(_ query: [String: Any], value: Data) -> OSStatus
@@ -58,7 +58,7 @@ struct ImportedKeychain {
     private let context: LAContext
     private let items: any Items
 
-    init(identity: KeychainIdentity, context: LAContext, items: any Items) {
+    package init(identity: KeychainIdentity, context: LAContext, items: any Items) {
         self.identity = identity
         self.context = context
         self.items = items
