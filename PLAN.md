@@ -1,23 +1,29 @@
-# Unbound · macOS implementation handoff
+# Unbound · Mac product and release plan
 
-**PDFs, made for reading.** Open a local PDF or paste a link, start reading, and return to the same passage tomorrow, even on a train without Wi-Fi. Let the reader decide when to switch revisions. EPUB export is a secondary convenience.
+**Import a PDF effortlessly. Enjoy reading it. Come back to the same passage.**
 
-Read [AGENTS.md](AGENTS.md) for the development and review rules. This plan supersedes the converter roadmap.
+The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 January 2027. It defines the interaction, storage and implementation order. Use [AGENTS.md](AGENTS.md) for execution and [roadmap #62](https://github.com/holmgr/unbound/issues/62) for dependencies. The release remains on hold. Current builds still support the earlier workflows while replacements are developed.
+
+**Library → Reader → Library** in the same window. Unlock Private in the sidebar. Use one searchable list per collection with Continue Reading above it, one document menu, Settings and short dialogs. Every new PDF enters the library. A public HTTPS URL supplies a download and one optional update source. Reading is local. Check for Updates is explicit. Favor fewer actions, reliable offline use and polished native controls.
+
+**One-time pre-release break.** Start with a fresh library. Do not migrate or erase the old library, cache, grants, private keys or reading state. Readers import PDFs again or download fresh copies. Use separate storage, restoration and key identities. Keep the new library durable across launches and subsequent compatible upgrades.
 
 ## What the first release must demonstrate
 
-1. Open a local manual without importing it. Adjust typography, find a passage, inspect a diagram in the original PDF and return to that passage.
-2. Open a public HTTPS PDF, pin it and wait for confirmation that it is available offline. Quit, disconnect, relaunch and resume in either view.
-3. Reconnect after the publisher inserts a chapter. Keep reading the current revision while the app checks and downloads. Choose Later, then View Update. Resume at the same paragraph or get an honest recovery choice.
-4. Repeat with a broken link, an interrupted download and a login page. None may silently replace a good copy. Show which revision is open, when it was last verified and how to retry.
-5. Start in macOS Dark Mode. Open a private window, read a cached manual, switch apps and return. Confirm that no title or passage appears before device authentication. Unlock offline and resume at the same line.
-6. Replay the reading, refresh and lock transitions from a terminal on a clean macOS CI worker without opening a window. A failed assertion must identify the failing step and provide a safe reproduction command.
+1. Import a local manual, adjust typography, find a passage, inspect a diagram in Original and return. Export the exact PDF without overwriting anything. Remove the disposable original and resume offline.
+2. Import from URL, quit, disconnect and resume in either view. Removing the source leaves the copy and reading position intact.
+3. Check manually after the publisher inserts a chapter. Choose Later, restart offline, Review Update and accept in one window. Recover the passage, keep the other window stable and restore the previous PDF.
+4. Repeat with a broken link, an interrupted download and a login page. Preserve the last good copy, explain the failure and offer retry.
+5. In Dark Mode unlock Private in Library, import and read a manual, switch apps and return. Reveal nothing before authentication. Unlock offline and resume at the same line.
+6. Replay reading, import, update and lock transitions from a terminal on a clean macOS worker. A failed assertion must identify the step and provide a safe reproduction command.
 
-Prioritize text-based, single-column books and reference manuals. Preserve figures, code, lists, headings and meaningful emphasis. For scans, equations, tables and ambiguous layouts, link directly to the affected original page. Never present incomplete extraction as complete. No required account, library import, cloud processing or background helper.
+Prioritize text-based, single-column books and reference manuals. Preserve figures, code, lists, headings and meaningful emphasis. For scans, equations, tables and ambiguous layouts, link directly to the affected original page. Never present incomplete extraction as complete. No required account, cloud processing or background helper.
 
 ## Delivery sequence
 
-Each milestone comprises several small commits. Demonstrate its exit criteria on a Mac before calling it complete. Review visual quality and accessibility throughout.
+Start with the [two-view walkthrough](docs/library-first-plan.md#build-in-this-order) in #72, signed export research #74 and identity and privacy work #75. Keep improving the reader and resolving release failures in parallel. Require independent local storage review #79 and characterization #78 before #80 creates the new store. Prove import, resume, Private, recovery and export before retiring the old flows. Complete the [integrated switch](https://github.com/holmgr/unbound/issues/135) before [#63](https://github.com/holmgr/unbound/issues/63).
+
+M0–M4 below describe the evidence required on the resulting Mac candidate. Keep prior results as baselines. Demonstrate each affected journey on the new implementation before calling it complete.
 
 ### 0 · Validate the architecture before building the library
 
@@ -27,7 +33,7 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 2. Build a paired reference manual fixture. Demonstrate one passage surviving typography changes, live dark appearance and a Reader → Original → Reader round trip. Run the same command sequence without a window where applicable.
 3. Prototype TextKit 2 and WKWebView against the same hard cases. Compare typography, large-document scrolling, selection, VoiceOver, memory, search and restoration. Record the choice and tradeoffs. If using WebKit, render sanitized local content with scripts and external resource loads disabled. Test both candidates with protected input before choosing. Eliminate any that fail privacy, accessibility or fidelity. Among passing candidates prefer TextKit 2 unless measured reading quality or performance favors WebKit. Record the evidence in a new decision 005. If neither passes, fix the failing path before committing to one.
 4. In a sandboxed prototype, stream a private manual, lock mid-transfer, force termination and inspect storage and restoration. Exercise real device authentication and two private sessions. Prove the large-document case before committing to the persistence path.
-5. Exercise two-window acceptance, offline expiry, interrupted installation, true cold restart and network policy using temporary stores. Measure representative performance. Record findings, remaining risks and independent review in the [issue or pull request evidence file](docs/progress/).
+5. Exercise two-window acceptance, offline import, interrupted installation, true cold restart and network policy using temporary stores. Measure representative performance. Record findings, remaining risks and independent review in the [issue or pull request evidence file](docs/progress/).
 
 **Exit** All M0 rows in the tracker have evidence. Production work can proceed on independently validated paths while unrelated checks are pending. A mock unlock cannot clear the hardware gate.
 
@@ -40,30 +46,26 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 ### 2 · Make local and private reading excellent
 
-- Deliver the appearance contract and [private window policy](docs/decisions/002-private-storage.md), including real device authentication, protected storage, locking and safe restoration. Test an ordinary window alongside a private one.
+- Apply the appearance contract and [private storage policy](docs/decisions/002-private-storage.md). Authenticate per window, protect data from the first byte and lock when leaving Private. Ordinary windows stay usable.
+- Support File → Import PDFs (⌘O), Finder, drag and drop. Show Reader by default where supported and Original via PDFKit. Keep the visible passage through mode changes, resizing and typography edits.
+- Offer system serif, sans serif, adjustable type size, measure and line spacing, light, paper, sepia and dark appearances, native fullscreen and quiet controls. Provide chapter navigation, ⌘F search, native selection and copy.
+- Save position per revision and window. Imported copies retain no access grant to the original. Never modify originals.
 
-- Support Finder, drag and drop and File → Open (⌘O). Show Reader by default where supported. Provide Original via PDFKit from day one. Preserve the visible passage through mode changes, resizing and typography edits.
-- Offer New York or another system serif, sans serif, adjustable type size, measure and line spacing, light, paper, sepia and dark appearances, native fullscreen and quiet controls. Provide chapter navigation, ⌘F search, native selection and copy.
-- Save position per revision and window and restore on relaunch. Monitor user-selected files for moves and external replacement through coordinated file access. Recover stale file-access bookmarks with a relink action. Never modify originals.
+**Exit** A keyboard-only reader can import, customize, search, inspect the original and resume after quitting. Cold launch and theme changes are flash-free. A locked collection reveals nothing, including through accessibility.
 
-**Exit** A keyboard-only reader can open, customize, search, inspect the original and resume the same passage after quitting. Local reading makes no network requests. Cold launch and live theme changes are flash-free. A locked private window reveals no content or metadata, including through accessibility.
+### 3 · Download and update PDFs
 
-### 3 · Link a PDF and make it dependable offline
+Route Import from URL (⇧⌘O), paste, Safari drops and .webloc files through the [download contract](docs/decisions/003-offline-caching.md). Show the destination. Check manually, stage changes separately and support Update or Later. Never require revalidation of an imported copy. Leave pre-transition data alone.
 
-- Route File → Open URL… (⇧⌘O), welcome-window paste, Safari drops and .webloc files through one validation flow. Show the source host and offer cancellation, retry and actionable errors.
-- Implement the [offline contract](docs/decisions/003-offline-caching.md). Add manual refresh (⌘R), automatic checks on open and roughly daily while running, subject to policy and user preferences. Distinguish checking, offline ready, offline with an unverified copy, update ready and action required.
-- Provide minimal recent and pinned lists, last successful check, offline status, storage usage, per-document update preferences and removal. Keep direct opening independent of the library.
+**Exit** The URL journeys pass against a controlled server, including restart offline, cancellation, rollback, stale offers and lock during a transfer. Private makes no requests while locked.
 
-**Exit** The linked journeys pass against a controlled server, including cold offline relaunch and locking during refresh. Private sources make no new requests while locked. If offline storage is unavailable, the UI explains why before the reader relies on it.
+### 4 · Prepare the library-first Mac candidate
 
-### 4 · Protect reading state and prepare the reader release
+- Preserve search, focus and row identity on return to Library. Ten new papers must leave the current book in Continue Reading. Keep authorized previews in memory.
+- Verify a fresh start on app upgrade, one cancellable batch, exact export, Undo, Restore, permanent removal and two-window recovery. Preserve unresolved anchors. Keep personal bookmarks out of scope.
+- Observe first-time readers, repair friction, retest and complete [verification](TESTING.md). Verify the [icon](Branding/README.md) and raster fallback at small Dock sizes and across appearances.
 
-- Feature the latest saved PDF in Continue Reading and keep three more actions visible during compact recovery. Use a searchable Library list with source filters, last-read and title sorting, and per-window return to the same document. Show saved positions and on-demand previews only for authorized content. Keep previews in memory. See [issue 42](https://github.com/holmgr/unbound/issues/42).
-- Resume saved PDFs automatically and refine position recovery after revision changes. Keep personal bookmarks out of scope. Show a previous revision when available. Make rollback explicit. Preserve unresolved anchors and avoid silently attaching them to similar text.
-- Observe first-time readers opening a URL, going offline, accepting an update and recovering from failure. Repair friction, retest and complete the release checks in [TESTING.md](TESTING.md).
-- Integrate the supplied [Unbound icon](Branding/README.md) from M0. Verify the layered build and raster fallback separately at small Dock sizes and across supported appearances.
-
-**Exit** Produce a release candidate independently of export. Publication requires explicit authorization. Verify automatic resume, accessibility, offline status and recovery on the signed build. Defer live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, protected accessibility-state checks and all four automated audits remain release requirements.
+**Exit** All six journeys and the integrated evidence pass on the signed candidate, with independent review. Defer live M4 VoiceOver release trials to [#56](https://github.com/holmgr/unbound/issues/56). Keep Full Keyboard Access, protected accessibility-state checks and all four automated audits. Publication requires explicit authorization.
 
 ### Personal use during development
 
@@ -71,15 +73,7 @@ Keep the installed reader independent of branch builds. The [shared scheme](docs
 
 ## Follow-on work after the reader release candidate
 
-Use [roadmap #62](https://github.com/holmgr/unbound/issues/62) and its GitHub dependencies to choose work. The [Mac release decision](https://github.com/holmgr/unbound/issues/63) requires the six journeys, hardware and human evidence, the verification lanes and an independent review on the integrated candidate. Keep it open if any required proof is missing. During M4, allow only the [portability assessment](https://github.com/holmgr/unbound/issues/46) and [isolated research](https://github.com/holmgr/unbound/issues/64) alongside Mac release work.
-
-After #63 passes, start three workstreams in parallel.
-
-- Define [saved PDF identity](https://github.com/holmgr/unbound/issues/75) and characterize the existing stores. Preserve direct opening and references. Save an independent, lossless copy only when requested. Preserve reader control over revisions.
-- Begin [native mobile preparation](https://github.com/holmgr/unbound/issues/47) once #46 also passes. Keep reading offline on Mac, iPhone and iPad independent of iCloud.
-- Exercise [replica recovery](https://github.com/holmgr/unbound/issues/76) and [private sync](https://github.com/holmgr/unbound/issues/77) locally. Keep iCloud optional. Give Private the same reading and organizational features behind local authentication. Require explicit consent, device enrollment and end-to-end protection for private sync.
-
-Keep the following extensions deferred unless requested separately.
+Revisit only when prioritized after #63. Defer automatic polling, manual replacement, a version browser, Favorites, tags, collections, moves, mobile, share extensions and sync. Keep the wider #106 acceptance separate. Local reading must stay independent of iCloud. Any future private sync needs explicit consent, device enrollment, end-to-end protection and independent review.
 
 ### 5 · Extend reference reading
 

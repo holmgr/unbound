@@ -1,5 +1,7 @@
 # Development driver
 
+This inventory covers implemented commands. Add [library-first scenarios](../decisions/004-headless-testing.md#library-first-coverage) with each feature. Earlier opening and cache scenarios cannot establish the new release journeys.
+
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
 ## Scenario commands

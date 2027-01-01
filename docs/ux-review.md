@@ -1,5 +1,7 @@
 # Unbound UX review
 
+Historical assessment of the earlier development build. The [adopted plan](library-first-plan.md) supersedes the recommendations on opening, navigation, pinning and Private.
+
 Reviewed 1 January 2027 at application revision `48db97945b4c54c410a67ff246bd6ad3879ce37b`.
 
 Unbound is clearest when it offers an immediate reading action. Welcome lets people open a PDF without importing it. Continue Reading makes the last document easy to resume. Reader and Original serve distinct needs within the same document. The friction starts when people need to know whether a PDF will reopen offline, which version will open, or what a recovery action will change. Those answers are spread across the reader footer, Library rows, link management and separate prompts.

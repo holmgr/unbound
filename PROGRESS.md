@@ -1,8 +1,8 @@
 # Unbound · implementation tracker
 
-**M4 decision on 30 December 2026 — HOLD.** The [integrated Mac checkpoint](docs/progress/issue-63.md#30-december-2026--integrated-mac-checkpoint) identifies the app revision, local results and remaining proof. Keep [#63](https://github.com/holmgr/unbound/issues/63) open. Neither [the six journeys](docs/testing/rehearsal.md) nor the [signed and human trials](docs/progress/issue-22.md) are complete. No release or publication is authorized.
+**1 January 2027 · Library-first work approved · Mac release on HOLD.** The owner adopted the [Mac plan](docs/library-first-plan.md) and a one-time clean start. [#62](https://github.com/holmgr/unbound/issues/62) starts #72, #74 and #75 now. [#63](https://github.com/holmgr/unbound/issues/63) requires #135, the six revised journeys, signed and human evidence, all release checks and independent review. Earlier [candidate evidence](docs/progress/issue-63.md) predates the new scope. No distribution is authorized.
 
-**Reading and resume.** Remember This PDF keeps access to the original file. Reading progress and return to the same passage are automatic for saved documents. The owner retired personal bookmarks. Preserve existing records, private policy enforcement and macOS file grants. An update still requires the reader’s decision.
+**Implementation pending.** Current builds still use references and caches. New imports will create independent copies with automatic progress, an optional source and manual updates. The previous library and keys stay untouched. Readers reimport any originals they want. [Adoption record](docs/progress/issue-62.md).
 
 **Verification** The [Standard suite](TESTING.md#ci-lanes) builds Debug without launching it and remains the sole required PR check. For trusted Unbound branches targeting main, run [local CI](TESTING.md#maintainer-run-pr-verification) after each PR update. Forks and other targets use hosted macOS. Full verification is manual and remains required before release. Track [accessibility audit timeouts](https://github.com/holmgr/unbound/issues/5) separately from [automation startup](docs/progress/issue-5.md#30-december-2026--m4-retry-after-native-reader-changes). Preserve the earlier [Dark Open URL failure](docs/progress/issue-6.md#two-display-recheck), [integrated results](docs/progress/issue-9.md#integrated-verification) and [CI corrections](docs/progress/issue-15.md#ci-corrections).
 
@@ -13,7 +13,7 @@
 | M0 | [Architectural review](docs/m0-review.md), [storage](docs/storage-trial.md) and [transport](docs/transport-trial.md) trials | Installed icon, hardware and protected rendering, controlled HTTPS and performance on the reference Mac |
 | M1 | [Fidelity corpus](docs/fixtures.md), [renderer comparison](docs/renderer-trial.md) and [development survey](docs/progress/issue-12.md) | Human assessment, illustrated memory and progressive rendering targets, final renderer decision |
 | M2 | [Persistence and authorization review](docs/m2-review.md), local progress and lock regression coverage | Signed offline reopening, Keychain and real authentication, private removal, keyboard and appearance |
-| M3 | [Update review](docs/m3-review.md), restart, revision choice, rollback and recovery tests | Integrated offline and publisher trials, [intermittent request admission](docs/progress/issue-31.md) and hosted coverage |
+| M3 | [Earlier update review](docs/m3-review.md) and recovery tests | URL import, isolated offline reopen, manual update, deferral, rollback and failure recovery |
 | M4 | [Continue Reading and Library](docs/progress/issue-42.md), [native Library guide](docs/testing/library-rehearsal.md) and [independent component reviews](docs/progress/issue-63.md) | First-time use, oldest and current OS, signed installation and upgrade, complete verification and independent release review |
 
 ## M0 · Evidence before adoption
@@ -23,7 +23,7 @@
 - [x] M0.3 Paired manual, marked mixed page, protected fixture, benchmark machine and frozen scoring rules.
 - [ ] M0.4 Compare TextKit 2 and WKWebView with Original, dark appearance, VoiceOver and protected rendering. Record 005 after M0.5.
 - [ ] M0.5 Protected stream and storage experiment, forced termination, sentinel checks, actual authentication and late callbacks.
-- [ ] M0.6 Two-window acceptance, rollback, external replacement, cache expiry, restricted responses and HTTPS fixture.
+- [ ] M0.6 Two-window acceptance, rollback, fresh library isolation, interrupted import and HTTPS fixture.
 - [ ] M0.7 Performance report, self-review and independent architectural review. Resolve findings before adopting production dependencies.
 
 ## Reader release candidate
@@ -33,12 +33,12 @@ Live VoiceOver trials are deferred to [#56](https://github.com/holmgr/unbound/is
 - [ ] M1 Expand corpus and pass reading quality, source mapping and progressive rendering gates.
 - [ ] M2 Local and private reading, appearance, real lock lifecycle, keyboard and editor-switch exercise.
 - [x] Independent [persistence and authorization reviews](docs/m2-review.md) received. Both interfaces remain provisional.
-- [ ] M3 Linked PDFs, offline restart, storage management, refresh, deferred acceptance and recovery.
-- [ ] M4 Automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.
+- [ ] M3 URL download and import, offline restart, manual checks, deferred acceptance and recovery.
+- [ ] M4 Library and Reader, Private in place, verified export, batch intake, automatic passage resume, usability observations, polish, installed icon verification, full release matrix and independent release review.
 
 ## Later scope
 
-Follow [#62](https://github.com/holmgr/unbound/issues/62) and its native dependencies. [Portability](docs/progress/issue-46.md) and [isolated research](docs/progress/issue-63.md#29-december-2026--m4-parallel-studies) do not clear #63. After it passes, begin #75, #47 once #46 also passes, and #76 and #77. Reconcile the older bookmark tasks with the [owner’s scope decision](docs/progress/issue-63.md#30-december-2026--integrated-mac-checkpoint) before taking them on.
+After #63 revisit deferred work only when prioritized under [#62](https://github.com/holmgr/unbound/issues/62). Mobile, sync, sharing, moves, Favorites, tags and full #106 parity do not gate the Mac candidate.
 
 - [ ] M5 Only when requested, split view, annotations, history and OCR trials.
 - [ ] M6 Only when requested, optional EPUB export.

@@ -1,5 +1,7 @@
 # Native app
 
+The current app still has Welcome, direct opening, Remember and linked downloads. Keep these tests until each path is replaced. The [six journeys](rehearsal.md) define the library-first acceptance checks.
+
 Run commands from the repository root after [bootstrap](../../TESTING.md#bootstrap). Follow the [rules for sensitive runs](../../TESTING.md#sensitive-test-runs-and-https).
 
 ## Build and launch
