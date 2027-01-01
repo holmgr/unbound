@@ -4,7 +4,7 @@
 
 The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 January 2027. It defines the interaction, storage and implementation order. Use [AGENTS.md](AGENTS.md) for execution and [roadmap #62](https://github.com/holmgr/unbound/issues/62) for dependencies. The release remains on hold. Current builds still support the earlier workflows while replacements are developed.
 
-**Library → Reader → Library** in the same window. Unlock Private in the sidebar. Use one searchable list per collection with Continue Reading above it, one document menu, Settings and short dialogs. Every new PDF enters the library. A public HTTPS URL supplies a download and one optional update source. Reading is local. Check for Updates is explicit. Favor fewer actions, reliable offline use and polished native controls.
+**Library → Reader → Library** in the same window. Unlock Private in the sidebar. Follow the [frozen Mac design](docs/library-first-plan.md#frozen-mac-design) with one searchable list ordered by last read, one document menu, Settings and short dialogs. Every new PDF enters ordinary Library. Organize it later with Make Private or Remove from Private. A public HTTPS URL supplies a download and one optional update source. Reading is local. Check for Updates is explicit. Favor fewer actions, reliable offline use and polished native controls.
 
 **One-time pre-release break.** Start with a fresh library. Do not migrate or erase the old library, cache, grants, private keys or reading state. Readers import PDFs again or download fresh copies. Use separate storage, restoration and key identities. Keep the new library durable across launches and subsequent compatible upgrades.
 
@@ -14,14 +14,14 @@ The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 Janu
 2. Import from URL, quit, disconnect and resume in either view. Removing the source leaves the copy and reading position intact.
 3. Check manually after the publisher inserts a chapter. Choose Later, restart offline, Review Update and accept in one window. Recover the passage, keep the other window stable and restore the previous PDF.
 4. Repeat with a broken link, an interrupted download and a login page. Preserve the last good copy, explain the failure and offer retry.
-5. In Dark Mode unlock Private in Library, import and read a manual, switch apps and return. Reveal nothing before authentication. Unlock offline and resume at the same line.
+5. In Dark Mode import a manual into Library, use Make Private, unlock and read, switch apps and return. Reveal nothing before authentication. Unlock offline and resume at the same line.
 6. Replay reading, import, update and lock transitions from a terminal on a clean macOS worker. A failed assertion must identify the step and provide a safe reproduction command.
 
 Prioritize text-based, single-column books and reference manuals. Preserve figures, code, lists, headings and meaningful emphasis. For scans, equations, tables and ambiguous layouts, link directly to the affected original page. Never present incomplete extraction as complete. No required account, cloud processing or background helper.
 
 ## Delivery sequence
 
-Start with the [two-view walkthrough](docs/library-first-plan.md#build-in-this-order) in #72, signed export research #74 and identity and privacy work #75. Keep improving the reader and resolving release failures in parallel. Require independent local storage review #79 and characterization #78 before #80 creates the new store. Prove import, resume, Private, recovery and export before retiring the old flows. Complete the [integrated switch](https://github.com/holmgr/unbound/issues/135) before [#63](https://github.com/holmgr/unbound/issues/63).
+Start with the [two-view walkthrough](docs/library-first-plan.md#build-in-this-order) in #72, signed export research #74 and identity and privacy work #75. Keep improving the reader and resolving release failures in parallel. Require independent local storage review #79 and characterization #78 before #80 creates the new store. Prove import, resume, Private, recovery and export before retiring the old flows. Prove local moves in #105 before the [integrated switch](https://github.com/holmgr/unbound/issues/135) before [#63](https://github.com/holmgr/unbound/issues/63).
 
 M0–M4 below describe the evidence required on the resulting Mac candidate. Keep prior results as baselines. Demonstrate each affected journey on the new implementation before calling it complete.
 
@@ -46,22 +46,22 @@ Review the [milestone status](PROGRESS.md) and follow the [GitHub issue queue](h
 
 ### 2 · Make local and private reading excellent
 
-- Apply the appearance contract and [private storage policy](docs/decisions/002-private-storage.md). Authenticate per window, protect data from the first byte and lock when leaving Private. Ordinary windows stay usable.
+- Apply the appearance contract and [private storage policy](docs/decisions/002-private-storage.md). Authenticate per window, protect private writes from the first byte and lock when leaving Private. Ordinary windows stay usable.
 - Support File → Import PDFs (⌘O), Finder, drag and drop. Show Reader by default where supported and Original via PDFKit. Keep the visible passage through mode changes, resizing and typography edits.
-- Offer system serif, sans serif, adjustable type size, measure and line spacing, light, paper, sepia and dark appearances, native fullscreen and quiet controls. Provide chapter navigation, ⌘F search, native selection and copy.
+- Offer adjustable text size, reset, System, Light and Dark, native fullscreen and quiet controls. Defer additional typography and palette controls. Provide chapter navigation, ⌘F search, native selection and copy.
 - Save position per revision and window. Imported copies retain no access grant to the original. Never modify originals.
 
 **Exit** A keyboard-only reader can import, customize, search, inspect the original and resume after quitting. Cold launch and theme changes are flash-free. A locked collection reveals nothing, including through accessibility.
 
 ### 3 · Download and update PDFs
 
-Route Import from URL (⇧⌘O), paste, Safari drops and .webloc files through the [download contract](docs/decisions/003-offline-caching.md). Show the destination. Check manually, stage changes separately and support Update or Later. Never require revalidation of an imported copy. Leave pre-transition data alone.
+Route Import from URL (⇧⌘O), paste, Safari drops and .webloc files through the [download contract](docs/decisions/003-offline-caching.md). Identify ordinary Library without a destination chooser. Check manually, stage changes separately and support Update or Later. Never require revalidation of an imported copy. Leave pre-transition data alone.
 
 **Exit** The URL journeys pass against a controlled server, including restart offline, cancellation, rollback, stale offers and lock during a transfer. Private makes no requests while locked.
 
 ### 4 · Prepare the library-first Mac candidate
 
-- Preserve search, focus and row identity on return to Library. Ten new papers must leave the current book in Continue Reading. Keep authorized previews in memory.
+- Preserve search, focus and row identity on return to Library. Ten new papers must leave the current book first in the list. Keep authorized previews in memory.
 - Verify a fresh start on app upgrade, one cancellable batch, exact export, Undo, Restore, permanent removal and two-window recovery. Preserve unresolved anchors. Keep personal bookmarks out of scope.
 - Observe first-time readers, repair friction, retest and complete [verification](TESTING.md). Verify the [icon](Branding/README.md) and raster fallback at small Dock sizes and across appearances.
 
@@ -73,7 +73,7 @@ Keep the installed reader independent of branch builds. The [shared scheme](docs
 
 ## Follow-on work after the reader release candidate
 
-Revisit only when prioritized after #63. Defer automatic polling, manual replacement, a version browser, Favorites, tags, collections, moves, mobile, share extensions and sync. Keep the wider #106 acceptance separate. Local reading must stay independent of iCloud. Any future private sync needs explicit consent, device enrollment, end-to-end protection and independent review.
+Revisit only when prioritized after #63. Defer automatic polling, manual replacement, a version browser, Favorites, tags, collections, moves of previously synced items, mobile, share extensions and sync. Keep the wider #106 acceptance separate. Local reading must stay independent of iCloud. Any future private sync needs explicit consent, device enrollment, end-to-end protection and independent review.
 
 ### 5 · Extend reference reading
 
@@ -89,7 +89,7 @@ Export the selected revision on explicit request. Reuse semantic blocks to produ
 
 ## Appearance contract
 
-Follow macOS by default. Offer System, Light and Dark for the whole app. Reader paper and sepia palettes are independent, explicit reading preferences. Show their effect in a preview. Persist the choice and apply it before drawing the first frame, including restored and locked windows.
+Follow macOS by default. Offer System, Light and Dark for the whole app. Reader can independently select System, Light or Dark in Appearance. Defer paper and sepia. Persist the choice and apply it before drawing the first frame, including restored and locked windows.
 
 - Define semantic surfaces, text, links, highlights, selection, separators and focus colors. Apply them to the reader, sidebar, library, sheets, search, update banners, lock screen and future comments. Check ordinary text at 4.5:1 contrast and large text and meaningful controls at 3:1 or better.
 - In Dark Reader, use a dark canvas with soft light text. Keep illustrations color-accurate. Give transparent diagrams a legible backing. Original preserves PDF colors with dark surroundings. Offer an optional display-only page dimmer for bright PDFs. Never alter source bytes or exported colors.

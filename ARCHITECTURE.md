@@ -19,7 +19,7 @@ Start with one Swift package and separate app and development executable targets
 
 ## Library-first storage
 
-Use SQLite for transactional metadata and immutable managed files for imported PDFs. Keep one stable document identity within an authorized collection. The file picker and a user-requested download both supply verified bytes to the same import command. Store one optional source separately from the copy. Track the default revision, one pending offer and each window’s displayed revision. Reader, Original and export follow the displayed revision. Never use a path, URL or digest as identity or infer ownership from a match.
+Use SQLite for transactional metadata and immutable managed files for imported PDFs. Keep one stable document identity within an authorized collection. The file picker and a user-requested download both supply verified bytes to the same ordinary Library import command. Use separate authenticated commands for local moves in both directions under [decision 002](docs/decisions/002-private-storage.md). Store one optional source separately from the copy. Track the default revision, one pending offer and each window’s displayed revision. Reader, Original and export follow the displayed revision. Never use a path, URL or digest as identity or infer ownership from a match.
 
 The [adopted order](docs/library-first-plan.md#mac-release-dependencies) requires characterization and independent review before adopting the new store. Protect imported copies, previous editions, in-use files, pending updates and Recently Deleted from cache eviction. Separate rebuildable indexes by collection, revision and extraction version. Require consistent restore including committed WAL data, exclusive writer authority, isolation from old builds and recovery after interruption. Never assume a body absent from the legacy catalog is disposable.
 
@@ -35,7 +35,7 @@ Keep one store per collection across windows. Bind destructive consent to the re
 
 ## Library presentation
 
-Preserve query, sorting, selected row, scroll and focus in the authorized window. Use the focused reader’s intentional navigation for Continue Reading. Browsing and imports create no reading activity. Keep authorized previews in memory, discard late results and clear editors, accessibility values and selection on lock.
+Preserve query, sorting, selected row, scroll and focus in the authorized window. Use the focused reader’s intentional navigation to order the single list by last read. Browsing and imports create no reading activity. Keep authorized previews in memory, discard late results and clear editors, accessibility values and selection on lock.
 
 ## Review follow-through
 
