@@ -4,7 +4,7 @@
 
 ## Library-first coverage
 
-Use the same commands and authorization for file and URL imports, return to Library, Check for Updates, Later, Review Update, Restore Previous PDF, export and recoverable deletion. Add scenarios with each command. Test identical bytes offline without the source, interruption and retry, mixed batches, stale decisions, two windows, private lock and fresh-start isolation. Assert zero publisher traffic on browsing and reopening. Run fresh processes after interruption, including a second restart after setup or removal.
+Use the same commands and authorization for ordinary file and URL imports, Make Private, Remove from Private, return to Library, Check for Updates, Later, Review Update, Restore Previous PDF, export and recoverable deletion. Add scenarios with each command. Test identical bytes offline without the source, interruption and retry, mixed batches, stale decisions, two windows, private lock and fresh-start isolation. Assert zero publisher traffic on browsing and reopening. Run fresh processes after interruption, including a second restart after setup or removal.
 
 Keep existing scenarios as regression coverage while their paths remain. Replace obsolete commands and examples alongside the UI. See the [driver guide](../testing/driver.md) for currently implemented commands.
 
