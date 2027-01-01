@@ -62,6 +62,7 @@ struct ImportedManual {
 
     struct Collection {
         let scope: Protection
+        private let instance = UUID()
         private var deleted: [UUID: UUID] = [:]
         private var retired: Set<UUID> = []
         private var results: [UUID: ImportedManual] = [:]
@@ -81,6 +82,7 @@ struct ImportedManual {
             _ request: Request, permit: SessionPermit, observe: (Data) throws -> Void = { _ in }
         ) throws -> ImportedManual {
             try authorize(permit)
+            guard scope == .ordinary else { throw ReadingError.restricted }
             guard !retired.contains(request.operation), deleted[request.operation] == nil else {
                 throw ReadingError.stale
             }
@@ -96,6 +98,85 @@ struct ImportedManual {
             try authorize(permit)
             results[request.operation] = document
             return document
+        }
+
+        func active(_ book: ImportedManual, permit: SessionPermit) throws -> ImportedManual {
+            try authorize(permit)
+            let operation = book.request.operation
+            guard let current = results[operation], current.id == book.id, deleted[operation] == nil
+            else { throw ReadingError.stale }
+            return current
+        }
+
+        mutating func deferChapter(_ book: ImportedManual, permit: SessionPermit) throws -> ImportedManual {
+            var current = try active(book, permit: permit)
+            current.position = ImportedManual.passageA
+            current.pending = try Revision(
+                ReferenceManual.pdf(.inserted), scope: scope, permit: permit)
+            current.generation = UUID()
+            results[book.request.operation] = current
+            return current
+        }
+
+        struct Move {
+            fileprivate let operation: UUID
+            fileprivate let generation: UUID
+            fileprivate let source: UUID
+            fileprivate let target: UUID
+            fileprivate let from: SessionPermit
+            fileprivate let to: SessionPermit
+        }
+
+        func reviewMove(
+            _ book: ImportedManual, to target: Collection, from: SessionPermit, into: SessionPermit
+        ) throws -> Move {
+            guard scope != target.scope else { throw ReadingError.restricted }
+            try target.authorize(into)
+            let current = try active(book, permit: from)
+            guard current.generation == book.generation else { throw ReadingError.stale }
+            return Move(
+                operation: current.request.operation, generation: current.generation,
+                source: instance, target: target.instance, from: from, to: into)
+        }
+
+        mutating func move(
+            _ review: Move, to target: inout Collection, from: SessionPermit, into: SessionPermit,
+            observe: (Data) throws -> Void = { _ in }, beforeCutover: () throws -> Void = {}
+        ) throws -> ImportedManual {
+            guard review.from === from, review.to === into, review.source == instance,
+                review.target == target.instance
+            else { throw ReadingError.stale }
+            try target.authorize(into)
+            try authorize(from)
+            guard let current = results[review.operation], deleted[review.operation] == nil,
+                current.generation == review.generation
+            else { throw ReadingError.stale }
+
+            func transfer(_ revision: Revision) throws -> Revision {
+                let bytes = try revision.bytes(from)
+                let staged = try Revision(bytes, scope: target.scope, permit: into) { frame in
+                    try from.check()
+                    try into.check()
+                    try observe(frame)
+                }
+                guard try staged.bytes(into) == bytes else { throw StorageFailure.corrupt }
+                return staged
+            }
+
+            let request = current.request
+            var moved = try ImportedManual(
+                request: Request(request.intake, edition: request.edition, sentinel: request.sentinel),
+                original: transfer(current.original))
+            moved.position = current.position
+            moved.pending = try current.pending.map(transfer)
+            try beforeCutover()
+            try authorize(from)
+            try target.authorize(into)
+            // Model a single logical cutover. No disk transaction or crash durability is implied.
+            retired.insert(request.operation)
+            results[request.operation] = nil
+            target.results[moved.request.operation] = moved
+            return moved
         }
 
         struct Confirmation {
@@ -127,6 +208,7 @@ struct ImportedManual {
             let operation = document.request.operation
             guard results[operation]?.id == document.id, deleted.removeValue(forKey: operation) != nil
             else { throw ReadingError.stale }
+            results[operation]?.generation = UUID()
         }
 
         mutating func remove(_ question: Confirmation, permit: SessionPermit) throws {
@@ -142,4 +224,7 @@ struct ImportedManual {
     let id = UUID()
     let request: Request
     let original: Revision
+    private(set) var generation = UUID()
+    private(set) var position: SourcePosition?
+    private(set) var pending: Revision?
 }

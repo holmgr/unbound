@@ -32,6 +32,21 @@ struct ImportedManualTests {
         #expect(try download.original.bytes(permit) == bytes)
     }
 
+    @Test @MainActor
+    func directPrivateIntakeIsUnavailable() async throws {
+        let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+        try await session.unlock()
+        let grant = try session.permit()
+        var gated = try ImportedManual.Collection(.protected, permit: grant)
+        for intake in [ImportedManual.Intake.file, .download] {
+            #expect(throws: ReadingError.restricted) {
+                try gated.importPDF(.init(intake), permit: grant) { _ in
+                    Issue.record("Direct Private intake")
+                }
+            }
+        }
+    }
+
     @Test(arguments: [ImportedManual.Intake.file, .download]) @MainActor
     func protectBeforeFirstWriteAndRejectLateWork(_ intake: ImportedManual.Intake) async throws {
         let owner = StorageOwner()
@@ -53,9 +68,10 @@ struct ImportedManualTests {
         let bytes = ReferenceManual.pdf(.original, sentinel: token)
         let detectable = probe.detects(bytes)
         try #require(detectable)
+        let move = try library.reviewMove(copy, to: gated, from: ordinary, into: grant)
         var writes = 0
         #expect(throws: ReadingError.stale) {
-            try gated.importPDF(request, permit: grant) { frame in
+            try library.move(move, to: &gated, from: ordinary, into: grant) { frame in
                 writes += 1
                 let concealed = !probe.detects(frame) && frame.count > bytes.count + 4
                 #expect(concealed)
@@ -64,9 +80,16 @@ struct ImportedManualTests {
         }
         #expect(writes == 1)
         try await first.unlock()
-        #expect(throws: ReadingError.stale) { try gated.importPDF(request, permit: grant) }
+        let fresh = try first.permit()
+        #expect(throws: ReadingError.stale) {
+            try library.move(move, to: &gated, from: ordinary, into: fresh)
+        }
+        let reviewed = try library.reviewMove(copy, to: gated, from: ordinary, into: fresh)
         var retried = false
-        let saved = try gated.importPDF(request, permit: first.permit()) { _ in retried = true }
+        let saved = try library.move(reviewed, to: &gated, from: ordinary, into: fresh) { _ in
+            retried = true
+        }
+        #expect(throws: ReadingError.stale) { try library.importPDF(request, permit: ordinary) }
         #expect(retried && saved.id != copy.id)
         first.lock()
         let intact = try saved.original.bytes(peer.permit()) == bytes
@@ -86,18 +109,20 @@ extension ImportedManualTests {
         try await second.unlock()
         var library = try ImportedManual.Collection(.protected, permit: first.permit())
         let request = ImportedManual.Request(.file)
-        let book = try library.importPDF(request, permit: first.permit())
+        let permit = SessionPermit()
+        var ordinary = try ImportedManual.Collection(.ordinary, permit: permit)
+        let copy = try ordinary.importPDF(request, permit: permit)
+        let review = try ordinary.reviewMove(copy, to: library, from: permit, into: first.permit())
+        let book = try ordinary.move(review, to: &library, from: permit, into: first.permit())
         let unrelated = WindowSession(scope: .protected, authenticator: StorageOwner())
         try await unrelated.unlock()
         #expect(throws: StorageFailure.corrupt) {
-            try library.importPDF(.init(.download), permit: unrelated.permit()) { _ in
-                Issue.record("Write under unrelated key")
-            }
+            try library.reviewMove(book, to: ordinary, from: unrelated.permit(), into: permit)
         }
         try library.trash(book, permit: first.permit())
         let old = try library.reviewRemoval(book, permit: first.permit())
         try library.restore(book, permit: second.permit())
-        let restored = try library.importPDF(request, permit: second.permit())
+        let restored = try library.active(book, permit: second.permit())
         #expect(restored.id == book.id)
         try library.trash(restored, permit: first.permit())
         let current = try library.reviewRemoval(restored, permit: first.permit())
@@ -108,9 +133,68 @@ extension ImportedManualTests {
         #expect(throws: ReadingError.stale) { try library.remove(current, permit: first.permit()) }
         let reviewed = try library.reviewRemoval(book, permit: second.permit())
         try library.remove(reviewed, permit: second.permit())
-        #expect(throws: ReadingError.stale) { try library.importPDF(request, permit: second.permit()) }
+        #expect(throws: ReadingError.stale) { try library.active(book, permit: second.permit()) }
         #expect(throws: ReadingError.stale) { try library.restore(book, permit: second.permit()) }
-        let independent = try library.importPDF(.init(.file), permit: second.permit())
+        let independent = try ordinary.importPDF(.init(.file), permit: permit)
         #expect(independent.id != book.id)
+    }
+}
+
+extension ImportedManualTests {
+    @Test @MainActor
+    func interruptionsPreserveTheSourceAndOnlyReviewedMovesPublish() async throws {
+        let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+        try await session.unlock()
+        let grant = try session.permit()
+        let permit = SessionPermit()
+        var library = try ImportedManual.Collection(.ordinary, permit: permit)
+        var gated = try ImportedManual.Collection(.protected, permit: grant)
+        let copy = try library.importPDF(.init(.download), permit: permit)
+        let obsolete = try library.reviewMove(copy, to: gated, from: permit, into: grant)
+        let book = try library.deferChapter(copy, permit: permit)
+        #expect(throws: ReadingError.stale) {
+            try library.move(obsolete, to: &gated, from: permit, into: grant)
+        }
+        let review = try library.reviewMove(book, to: gated, from: permit, into: grant)
+        #expect(throws: CancellationError.self) {
+            try library.move(
+                review, to: &gated, from: permit, into: grant,
+                beforeCutover: { throw CancellationError() })
+        }
+        #expect(try library.active(book, permit: permit).id == book.id)
+        let saved = try library.move(review, to: &gated, from: permit, into: grant)
+        #expect(throws: ReadingError.stale) {
+            try library.move(review, to: &gated, from: permit, into: grant)
+        }
+        #expect(saved.original.receipt.id != book.original.receipt.id)
+        #expect(saved.pending?.receipt.id != book.pending?.receipt.id)
+        let release = try gated.reviewMove(saved, to: library, from: grant, into: permit)
+        var other = try ImportedManual.Collection(.ordinary, permit: permit)
+        #expect(throws: ReadingError.stale) {
+            try gated.move(release, to: &other, from: grant, into: permit) { _ in
+                Issue.record("Wrong destination received plaintext")
+            }
+        }
+        #expect(throws: ReadingError.stale) {
+            try gated.move(
+                release, to: &library, from: grant, into: permit, beforeCutover: { session.lock() })
+        }
+        try await session.unlock()
+        let fresh = try session.permit()
+        #expect(throws: ReadingError.stale) {
+            try gated.move(release, to: &library, from: fresh, into: permit) { _ in
+                Issue.record("Stale consent released plaintext")
+            }
+        }
+        let confirmed = try gated.reviewMove(saved, to: library, from: fresh, into: permit)
+        let returned = try gated.move(confirmed, to: &library, from: fresh, into: permit)
+        #expect(throws: ReadingError.stale) { try gated.active(saved, permit: fresh) }
+        #expect(returned.id != saved.id && returned.id != book.id)
+        #expect(returned.original.receipt.id != saved.original.receipt.id)
+        #expect(returned.pending?.receipt.id != saved.pending?.receipt.id)
+        #expect(returned.position == ImportedManual.passageA)
+        #expect(returned.request.intake.source == book.request.intake.source)
+        #expect(try returned.original.bytes(permit) == ReferenceManual.pdf(.original))
+        #expect(try returned.pending?.bytes(permit) == ReferenceManual.pdf(.inserted))
     }
 }
