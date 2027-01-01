@@ -7,7 +7,7 @@ import UnboundFixtures
 struct ImportedManualTests {
     @Test func retryReconcilesOnlyTheSameImport() throws {
         let permit = SessionPermit()
-        var library = ImportedManual.Collection(.ordinary)
+        var library = try ImportedManual.Collection(.ordinary, permit: permit)
         let request = ImportedManual.Request(.file)
         #expect(throws: StorageFailure.outOfSpace) {
             try library.importPDF(request, permit: permit) { _ in throw StorageFailure.outOfSpace }
@@ -41,8 +41,8 @@ struct ImportedManualTests {
         try await peer.unlock()
         let grant = try first.permit()
         let ordinary = SessionPermit()
-        var library = ImportedManual.Collection(.ordinary)
-        var gated = ImportedManual.Collection(.protected)
+        var library = try ImportedManual.Collection(.ordinary, permit: ordinary)
+        var gated = try ImportedManual.Collection(.protected, permit: grant)
         let token = UUID()
         let probe = MarkerCheck(token)
         let request = ImportedManual.Request(intake, sentinel: token)
@@ -84,9 +84,16 @@ extension ImportedManualTests {
         let second = WindowSession(scope: .protected, authenticator: owner)
         try await first.unlock()
         try await second.unlock()
-        var library = ImportedManual.Collection(.protected)
+        var library = try ImportedManual.Collection(.protected, permit: first.permit())
         let request = ImportedManual.Request(.file)
         let book = try library.importPDF(request, permit: first.permit())
+        let unrelated = WindowSession(scope: .protected, authenticator: StorageOwner())
+        try await unrelated.unlock()
+        #expect(throws: StorageFailure.corrupt) {
+            try library.importPDF(.init(.download), permit: unrelated.permit()) { _ in
+                Issue.record("Write under unrelated key")
+            }
+        }
         try library.trash(book, permit: first.permit())
         let old = try library.reviewRemoval(book, permit: first.permit())
         try library.restore(book, permit: second.permit())
