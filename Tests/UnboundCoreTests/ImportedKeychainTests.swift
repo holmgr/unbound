@@ -163,3 +163,32 @@ extension ImportedKeychainTests {
         #expect(items.deletions.isEmpty)
     }
 }
+
+extension ImportedKeychainTests {
+    @Test(.libraryFixture)
+    func systemAdapterRefusesAnInjectedRootBeforeAnyPromptOrKeychainRequest() async throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let challenge = MacOwnerChallenge()
+        await #expect(throws: ReadingError.restricted) {
+            try await challenge.validateImported(library, setup: true)
+        }
+        await #expect(throws: ReadingError.restricted) {
+            try await challenge.reviewImportedRemoval(library)
+        }
+        await #expect(throws: ReadingError.restricted) {
+            try await challenge.recoverImportedRemoval(library)
+        }
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let id = try library.setUpPrivate(using: keys)
+        let review = try library.reviewRetirement(using: keys)
+        await #expect(throws: ReadingError.restricted) {
+            try await challenge.confirmImportedRemoval(library, review: review)
+        }
+        #expect(try library.openPrivate(using: keys) == id)
+        #expect(items.deletions.isEmpty)
+    }
+}
