@@ -220,3 +220,39 @@ extension ImportedManualTests {
         #expect(try returned.pending?.bytes(permit) == ReferenceManual.pdf(.inserted))
     }
 }
+
+extension ImportedManualTests {
+    @Test @MainActor
+    func preparedReadingRequiresContinuousOwnership() async throws {
+        let session = WindowSession(scope: .protected, authenticator: StorageOwner())
+        defer { session.close() }
+        try await session.unlock()
+        let grant = try session.permit()
+        let permit = SessionPermit()
+        var library = try ImportedManual.Collection(.ordinary, permit: permit)
+        var gated = try ImportedManual.Collection(.protected, permit: grant)
+        let book = try library.importPDF(.init(.file), permit: permit)
+        let prepared = try library.prepare(book, permit: permit)
+        let updated = try library.deferChapter(book, permit: permit)
+        try library.validate(prepared, permit: permit)
+        try library.trash(updated, permit: permit)
+        #expect(throws: ReadingError.stale) { try library.validate(prepared, permit: permit) }
+        try library.restore(updated, permit: permit)
+        #expect(throws: ReadingError.stale) { try library.validate(prepared, permit: permit) }
+        #expect(throws: ReadingError.stale) { try library.prepare(updated, permit: permit) }
+        let restored = try library.active(updated, permit: permit)
+        let peer = try library.prepare(restored, permit: permit)
+        let replacement = try ImportedManual.Collection(.ordinary, permit: permit)
+        #expect(throws: ReadingError.stale) { try replacement.validate(peer, permit: permit) }
+        let move = try library.reviewMove(restored, to: gated, from: permit, into: grant)
+        let moved = try library.move(move, to: &gated, from: permit, into: grant)
+        #expect(throws: ReadingError.stale) { try library.validate(peer, permit: permit) }
+        let privateReading = try gated.prepare(moved, permit: grant)
+        try gated.validate(privateReading, permit: grant)
+        session.lock()
+        try await session.unlock()
+        let fresh = try session.permit()
+        #expect(throws: ReadingError.stale) { try gated.validate(privateReading, permit: fresh) }
+        #expect(throws: ReadingError.stale) { try gated.validate(privateReading, permit: grant) }
+    }
+}
