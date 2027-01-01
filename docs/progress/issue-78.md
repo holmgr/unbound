@@ -56,3 +56,17 @@ tests plus 26 driver contracts. Sanitized output is in ignored `.build/78-standa
 After adding this log, `python3 scripts/check-markdown.py` checked 764 links and
 `python3 Tests/Checks/markdown.py` passed four tests. Reviewed the cumulative diff
 against `c2e36e9`. No hosted checks or native input trials were run.
+
+### Independent review · 1 January 2027
+
+Review of `d11d0b4` found two races. The delayed jump test failed both input order
+and focused passage assertions. At `5c047ab` the new path accepts the original
+submission order, so a late jump updates its own window without displacing a
+newer focused jump. The late restoration test then reproduced an unwanted lookup
+and invalidated the explicit open ticket. Restoration now starts only in an empty
+idle session. A finished installation retires only its own ticket.
+
+Replayed `scripts/test-swift --filter 'LibraryPositionTests|ImportedManualTests'`.
+Twelve tests passed after the first fix and thirteen after both. Strict Swift
+lint passed. Independent recheck found no remaining #78 blockers. The separate
+storage review still requires ownership and lease validation through publication.
