@@ -3,7 +3,9 @@
 Proposal for [#78](https://github.com/holmgr/unbound/issues/78) and
 [#79](https://github.com/holmgr/unbound/issues/79) under the [Mac plan](library-first-plan.md).
 Keep [#80](https://github.com/holmgr/unbound/issues/80) blocked pending both.
-This describes observable behavior. Schema and authorization adoption await independent review.
+**Revise after [independent review](progress/issue-79.md).** Keep production adoption blocked.
+The following requirements describe the revised proposal. The storage and authorization
+implementation still needs proof.
 
 ## What survives a restart
 
@@ -70,11 +72,19 @@ key would still expose the new library to cleanup. Scope every lease, marker, se
 and deletion query to the new identities. Update the profile guard with them. Never probe,
 decode, migrate, reset or clean the old identities. Test both directions on disposable profiles.
 
+Bind each committed removal to its setup generation and the exact key for that generation.
+A restored removal directory alone cannot identify the key. If a replacement key may
+exist, stop automatic cleanup and require fresh owner review before any deletion.
+Treat the proposed account above as a namespace. A fixed account alone cannot distinguish
+re-enrollment. Prove generation matching even when the catalog cannot be opened.
+
 Restore only a versioned opaque window handle in neutral system state. Reject legacy,
 unknown and mismatched payloads before resolving any document, grant or URL. Keep Private
 behind a generic locked gate with no title, count, preview or accessible document values.
 Resolve protected routes only inside the matching store after fresh offline authorization.
-A restored handle never grants access.
+A restored handle never grants access. Reserve the owned revision in its store instance
+before returning bytes. Maintain that lease through PDF preparation and display. Recheck
+ownership and generation at publication and save, including after deletion and restore.
 
 ## Moving between Library and Private
 
@@ -87,6 +97,9 @@ first plaintext write. Starting an attempt consumes its consent. After cancellat
 a fresh decision before retrying. Neither move depends on the original file or a publisher.
 
 1. Coordinate both writers. Freeze conflicting work and retain one recoverable source.
+   Exclude backups and whole-Private removal until ownership is settled. Reconcile any
+   interrupted move before either operation. A backup spanning both collections needs
+   one consistent ownership decision.
    Allocate fresh destination document and revision IDs. Verify every body, including previous
    and deferred editions. Remap the default, optional source, saved passages and reading order.
    Never reuse a grant, compare across stores or carry a pending review into another scope.
