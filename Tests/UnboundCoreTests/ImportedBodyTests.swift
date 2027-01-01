@@ -13,11 +13,12 @@ struct ImportedBodyTests {
         let instance: UUID
         let permit: SessionPermit
         let keys: ImportedKeychain
+        let items = FixtureItems()
 
         init(_ space: ScratchSpace, scope: Protection) throws {
             library = ImportedLibrary(support: space.root)
             let ordinary = try library.create()
-            keys = try FixtureItems().adapter()
+            keys = try items.adapter()
             files = ManagedFiles(
                 root: space.root.appending(component: "UnboundLibrary.noindex"), scope: scope)
             if scope == .protected {
@@ -112,5 +113,22 @@ struct ImportedBodyTests {
         #expect(throws: StorageFailure.corrupt) { try fixture.reopen() }
         #expect(try fixture.files.read(good, staged: false, permit: fixture.permit) == bytes)
         #expect(Set(space.files) == before)
+    }
+
+    @Test(.libraryFixture)
+    func confirmedRemovalAfterKeyLossIncludesStagedAndInstalledFiles() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let fixture = try Fixture(space, scope: .protected)
+        let ordinary = try fixture.library.open()
+        let bytes = ReferenceManual.pdf(.original)
+        _ = try fixture.seed(bytes, staged: true)
+        _ = try fixture.seed(bytes)
+        fixture.items.values["protected-key-v1." + fixture.instance.uuidString] = nil
+        let review = try fixture.library.reviewRetirement(using: fixture.keys)
+        try fixture.library.retire(review, using: fixture.keys)
+        #expect(!FileManager.default.fileExists(atPath: fixture.files.directory.path))
+        #expect(fixture.items.values.isEmpty)
+        #expect(try fixture.library.open() == ordinary)
     }
 }

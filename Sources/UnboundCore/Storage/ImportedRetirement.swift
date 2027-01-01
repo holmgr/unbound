@@ -194,7 +194,8 @@ extension ImportedLibrary {
     private func retirementContents(_ folder: URL, fd: Int32, receipt: String) throws -> Set<String> {
         var entries = Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
         guard entries.remove(receipt) != nil,
-            entries.isSubset(of: ["catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm"])
+            entries.subtracting(["catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm"]).allSatisfy(
+                ImportedBody.isBodyName)
         else { throw StorageFailure.conflict }
         let marker = folder.appending(component: receipt)
         try directory(marker) { _ in
