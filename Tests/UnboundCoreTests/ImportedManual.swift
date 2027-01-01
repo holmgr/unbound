@@ -62,6 +62,8 @@ struct ImportedManual {
 
     struct Collection {
         let scope: Protection
+        private var deleted: [UUID: UUID] = [:]
+        private var retired: Set<UUID> = []
         private var results: [UUID: ImportedManual] = [:]
 
         init(_ scope: Protection) {
@@ -72,6 +74,9 @@ struct ImportedManual {
             _ request: Request, permit: SessionPermit, observe: (Data) throws -> Void = { _ in }
         ) throws -> ImportedManual {
             try permit.require(scope)
+            guard !retired.contains(request.operation), deleted[request.operation] == nil else {
+                throw ReadingError.stale
+            }
             if let existing = results[request.operation] {
                 guard existing.request == request else { throw StorageFailure.conflict }
                 _ = try existing.original.bytes(permit)
@@ -84,6 +89,46 @@ struct ImportedManual {
             try permit.require(scope)
             results[request.operation] = document
             return document
+        }
+
+        struct Confirmation {
+            fileprivate let operation: UUID
+            fileprivate let generation: UUID
+            fileprivate let permit: SessionPermit
+        }
+
+        mutating func trash(_ document: ImportedManual, permit: SessionPermit) throws {
+            try permit.require(scope)
+            let operation = document.request.operation
+            guard results[operation]?.id == document.id, deleted[operation] == nil else {
+                throw ReadingError.stale
+            }
+            deleted[operation] = UUID()
+        }
+
+        func reviewRemoval(_ document: ImportedManual, permit: SessionPermit) throws -> Confirmation {
+            try permit.require(scope)
+            let operation = document.request.operation
+            guard results[operation]?.id == document.id, let generation = deleted[operation] else {
+                throw ReadingError.stale
+            }
+            return Confirmation(operation: operation, generation: generation, permit: permit)
+        }
+
+        mutating func restore(_ document: ImportedManual, permit: SessionPermit) throws {
+            try permit.require(scope)
+            let operation = document.request.operation
+            guard results[operation]?.id == document.id, deleted.removeValue(forKey: operation) != nil
+            else { throw ReadingError.stale }
+        }
+
+        mutating func remove(_ question: Confirmation, permit: SessionPermit) throws {
+            try permit.require(scope)
+            guard question.permit === permit, deleted[question.operation] == question.generation
+            else { throw ReadingError.stale }
+            retired.insert(question.operation)
+            results[question.operation] = nil
+            deleted[question.operation] = nil
         }
     }
 
