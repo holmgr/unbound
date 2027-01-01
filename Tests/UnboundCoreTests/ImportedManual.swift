@@ -118,6 +118,30 @@ struct ImportedManual {
             return current
         }
 
+        /// Hold the immutable revision during preparation. Recheck before display or save.
+        struct Reading {
+            fileprivate let instance: UUID
+            fileprivate let book: ImportedManual
+            fileprivate let permit: SessionPermit
+        }
+
+        func prepare(_ book: ImportedManual, permit: SessionPermit) throws -> Reading {
+            let current = try active(book, permit: permit)
+            guard current.ownership == book.ownership else { throw ReadingError.stale }
+            _ = try current.original.bytes(permit)
+            return Reading(instance: instance, book: current, permit: permit)
+        }
+
+        func validate(_ reading: Reading, permit: SessionPermit) throws {
+            guard reading.instance == instance, reading.permit === permit else { throw ReadingError.stale }
+            let current = try active(reading.book, permit: permit)
+            guard current.ownership == reading.book.ownership,
+                current.original.receipt.id == reading.book.original.receipt.id
+            else {
+                throw ReadingError.stale
+            }
+        }
+
         struct Move {
             fileprivate let operation: UUID
             fileprivate let generation: UUID
@@ -219,6 +243,7 @@ struct ImportedManual {
                 deleted.removeValue(forKey: operation) != nil
             else { throw ReadingError.stale }
             results[operation]?.generation = UUID()
+            results[operation]?.ownership = UUID()
         }
 
         mutating func remove(_ question: Confirmation, permit: SessionPermit) throws {
@@ -235,6 +260,7 @@ struct ImportedManual {
     let request: Request
     let original: Revision
     private(set) var generation = UUID()
+    private var ownership = UUID()
     private(set) var position: SourcePosition?
     private(set) var pending: Revision?
 }
