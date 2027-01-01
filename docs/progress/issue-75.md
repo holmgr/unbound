@@ -50,3 +50,36 @@ Keep #80 blocked until #78 and #79. No desktop, signed upgrade, remote CI or rel
 Fresh `scripts/test` exited 0 with 9, 349 and 652 Swift tests, 26 driver contracts and
 753 local links. Final `python3 scripts/check-markdown.py` and cumulative
 `git diff 1508dfa --check` passed. Only test sources and scoped documents changed.
+
+## 1 January 2027 · Frozen Mac design
+
+Merged main `a78b48a` at `a5dd837`. The current #75 criteria supersede the direct
+Private intake examples above. The original fixture failed
+`scripts/test-swift --filter directPrivateIntakeIsUnavailable` for both intake variants.
+At `850e0ed`, `scripts/test-swift -Xswiftc -warnings-as-errors --filter ImportedManualTests`
+passed all six tests. Strict Swift format lint passed on both changed Swift files.
+
+- File and download fixtures enter ordinary Library only. Make Private emitted a concealed
+  first frame and rejected a lock during emission. Reauthorization required a new review.
+- Both moves assigned fresh document and body IDs. A round trip preserved verified bytes,
+  a deferred edition, the saved passage and the optional source. A changed offer invalidated
+  review. Cancellation before cutover retained the source and replay after cutover failed.
+- Remove from Private rejected a different destination and stale consent before emission.
+  Lock after staging kept the private source available for a newly authorized attempt.
+  Private removal still rejected wrong keys, stale questions and another window's grant.
+
+These are in-memory examples with injected sessions. No production writes, private captures
+or desktop use. Durable recovery, real authentication, sealed metadata, cleanup of staged
+plaintext, previous-edition transfer and cold restart remain for independent review and
+implementation under #79, #80 and #105. Full Standard on the PR remains with integration.
+
+Independent fixture review found that a cancelled move could reuse consent and an old
+snapshot could trash or restore after another reader's restore. Both new regression checks
+failed before their fixes. Replay the Swift command above with filters
+`interruptionsPreserveTheSourceAndOnlyReviewedMovesPublish` and
+`restoreAndDeleteAgainInvalidatesRemovalAndLateRetries`. At `9cbcbad` starting a move
+consumes consent, including a cancelled Remove from Private. At `856fda0` trash, undo
+and removal review also check the document generation. All six tests and strict lint
+passed again. This fixture review does not satisfy #79.
+`python3 scripts/check-markdown.py` checked 761 links and `python3 Tests/Checks/markdown.py`
+passed four checks.

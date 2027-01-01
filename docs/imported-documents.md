@@ -16,7 +16,7 @@ This describes observable behavior. Schema and authorization adoption await inde
 | Position | Document and revision plus the [passage](decisions/001-document-lifecycle.md) with offset, text context where permitted, section and PDF coordinates. Keep window snapshots separate from focused navigation order. |
 | Source | One optional confirmed public HTTPS address with a change generation. Never retain a file grant, redirect target as authority, or a cache dependency. |
 
-An import starts unread. Only intentional focused navigation advances Continue Reading.
+An import starts unread. Only intentional focused navigation changes last-read order in the single list.
 Order it at input, so a late background save or closing A last cannot displace B.
 Save on return before releasing the display, clear transient state and restore Library focus.
 Keep a failed save visible for retry or explicit return with the last saved position.
@@ -25,15 +25,17 @@ Restoring another window can still select its own A. Never silently relocate an 
 
 ## One operation per requested copy
 
-1. Confirm destination and obtain that window's authority before selection, lookup or transfer.
+1. Identify ordinary Library before saving. There is no destination picker or Private intake.
+   Get explicit intent for unsolicited requests, regardless of the visible collection.
    A file supplies a stable bounded snapshot under temporary access. Release on every exit.
    An explicit download supplies fresh bytes under [003](decisions/003-offline-caching.md).
    Enforce public HTTPS through every redirect. No background fetches or previous cache input.
-2. Both feed the same import with collection, operation ID, bounded stream and optional source.
+2. Both feed one ordinary import with an operation ID, bounded stream and optional source.
    Allocate the operation once per batch item. Bind it to the request and verified bytes.
    Use a new staging object per attempt. Validate the complete PDF before publication.
    An explicit independent import gets a fresh document and body even for identical bytes.
-   Offer Open Existing only after authorized same-collection byte verification.
+   Offer Open Existing only for verified identical bytes in ordinary Library. Never query Private.
+   Open one successful import. A batch leaves the current book in place.
 3. Under exclusive coordination install and sync immutable bytes without replacement, then
    commit ownership, default, source and retry result together in SQLite. Recheck authority
    and operation before commit. Verify the committed result before acknowledging offline use.
@@ -74,6 +76,35 @@ behind a generic locked gate with no title, count, preview or accessible documen
 Resolve protected routes only inside the matching store after fresh offline authorization.
 A restored handle never grants access.
 
+## Moving between Library and Private
+
+Use [decision 002](decisions/002-private-storage.md) for both local moves. Authenticate before
+protected lookup. Bind consent to both store instances, direction, current document generation
+and presenting session. Reject changes to a revision, passage, source, deletion or grant.
+Make Private explains prior ordinary visibility, external originals and earlier disclosures.
+Remove from Private explains ordinary visibility and requires renewed consent before the
+first plaintext write. Starting an attempt consumes its consent. After cancellation obtain
+a fresh decision before retrying. Neither move depends on the original file or a publisher.
+
+1. Coordinate both writers. Freeze conflicting work and retain one recoverable source.
+   Allocate fresh destination document and revision IDs. Verify every body, including previous
+   and deferred editions. Remap the default, optional source, saved passages and reading order.
+   Never reuse a grant, compare across stores or carry a pending review into another scope.
+2. Stage privately from the first destination write for Make Private. In either direction
+   recheck authorization before emission and cutover. Keep staging invisible. Before cutover,
+   cancellation leaves the source authoritative. Clean up only proven staging. After plaintext
+   disclosure report that fact even if the operation could not finish.
+3. Record one durable ownership decision before retiring the source. Invalidate its operation
+   IDs, windows, search, thumbnails and restoration handles. Never put it in ordinary trash.
+   Reconcile interruptions before exposing either result or starting another attempt. After
+   cutover finish cleanup and return only the verified destination. If ownership is uncertain,
+   fence the affected item for authorized recovery. Keep protected recovery details sealed.
+
+[The fixture](../Tests/UnboundCoreTests/ImportedManual.swift) models one logical cutover in
+memory with a default, deferred edition and saved passage. It uses synthetic intake metadata.
+[#105](https://github.com/holmgr/unbound/issues/105) must prove actual interruption recovery
+on both sides of that decision, including late lock and two cold restarts, before #135.
+
 ## Private and removal
 
 Follow [002](decisions/002-private-storage.md). Bind work to window, opening and authorization
@@ -82,7 +113,7 @@ on revocation, discard unsealed work and late results, clear keys, text, history
 accessibility values. Another authorized window keeps only its own access. Reconcile sealed
 work after unlocking. Do not retry under an expired grant.
 
-Protect the first app-owned persistent byte from either input. Stream directly into
+Protect the first persistent byte written to Private. Stream directly into
 authenticated frames. Seal sensitive metadata, operation receipts, deletion records, sources,
 anchors and derived data before they can reach SQLite, WAL, journals or temporary files.
 Use opaque names and ephemeral transport and rendering. No plaintext download staging,
@@ -124,7 +155,7 @@ cannot recover a lost protected key.
   [activation](../Sources/UnboundCore/Storage/RevisionActivation.swift). Characterize failed
   saves, interrupted return, stale grants and neutral restoration. Existing Later presentation
   is window-specific. Preserve the document's offline offer independent of that presentation.
-- **#79** Replay [import and removal](../Tests/UnboundCoreTests/ImportedManualTests.swift).
+- **#79** Replay [import, moves and removal](../Tests/UnboundCoreTests/ImportedManualTests.swift).
   Review [streaming](../Sources/UnboundCore/Storage/BodyStream.swift),
   [installation](../Sources/UnboundCore/Storage/ManagedFiles.swift) and
   [recovery](../Sources/UnboundCore/Storage/Recovery.swift) without inheriting cache expiry,
