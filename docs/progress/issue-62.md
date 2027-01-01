@@ -20,3 +20,13 @@ The owner accepted the final #72 walkthrough at local revision `d08d35b`. The [f
 Updated and read back 17 GitHub issues including #62, #72, #83, #89, #105 and #135. Preserved states, assignees and labels. Verified native blockers. #105 now requires #89 in place of #93 because tags are deferred past #63. It retains #83, #92 and #96. Added #105 to #135 without removing its prior blockers. Previously synced moves remain deferred to #109.
 
 Checked Markdown links, Markdown checker tests and staged whitespace. Documentation only. Human comprehension, live Mac interaction, storage review and release verification remain outstanding. #72 still gates #81. #63 remains on hold.
+
+## 1 January 2027 · Defer PDF export from both collections
+
+The owner chose to defer PDF export from Library and Private. In the signed #74 trial, replacing the destination folder after the identity check redirected the synthetic PDF. A later warning could not undo disclosure. Defer the feature instead of widening filesystem access or shipping an ordinary-only path. Keep the research for reconsideration. Preserve exact owned revisions for offline reading and explain why readers should keep separate originals, including downloads.
+
+Updated and read back 23 GitHub issues. Verified titles and bodies against the intended edits and preserved states, labels, milestones and assignees. Removed only #74 as a blocker of #79 and #90 as a blocker of #94. Confirmed #74 still blocks #90. Rechecked #80, #81, #135 and #63 against their previous blocker lists. #79 still requires revision and independent review before #80. #72 still gates #81. Release remains on hold.
+
+Documentation on base `b946e2b` changes the rehearsal to compare retained fixture bytes internally. No application, entitlement or research code changed.
+
+Local `scripts/test` passed, including 26 driver contracts. Rechecked 763 Markdown links, four checker tests and staged whitespace. No new signed or human trials ran for this documentation change.

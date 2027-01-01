@@ -17,7 +17,7 @@ A useful test for every new feature is whether it improves one of those promises
 - **Navigation** uses a native, collapsible sidebar with Library, Private and Recently Deleted. Put its toggle beside the window controls, followed by the title. Keep Import and Search at the trailing edge. Preserve row identity, filter, scroll and keyboard focus across sidebar changes and reader return. Use the same selection treatment and keyboard behavior for Contents. Indicate selection beyond color.
 - **Reader** uses continuous vertical scrolling in reflowed text and Original PDF. Put Back and Contents first, Reader / Original in the center, Find and Appearance at the trailing edge. Back returns to the originating collection. Keep passage history distinct. A figure opens its location in Original. Preserve the passage through mode, layout and window changes and offline restart. A small progress indicator fades after scrolling. Respect Reduce Motion and omit a permanent page footer.
 - **Appearance** opens a popover with smaller, larger, reset and System, Light or Dark. Preserve figure colors. Use native menus with stable positions and disable unavailable commands. File holds imports and document actions, Edit holds Find, View holds display commands and Go holds navigation. Use ⌃⌘S for the current sidebar, ⌘[ for return, ⌘F for search or Find, ⌘G / ⇧⌘G for matches and ⌘+ / ⌘− / ⌘0 for text size.
-- **Document actions** are available from the list and Reader. Keep manual source management, update review and rollback, exact original export and recoverable deletion accessible. Use contextual actions for Make Private and Remove from Private. Offer Restore and confirmed permanent deletion in Recently Deleted.
+- **Document actions** are available from the list and Reader. Let readers manage the source, review updates, restore the previous PDF and move items to Recently Deleted. Use contextual actions for Make Private and Remove from Private. Offer Restore and confirmed permanent deletion in Recently Deleted.
 
 ### Import and privacy
 
@@ -30,6 +30,8 @@ Unlock Private in place, use the same list and reader, and return to it unlocked
 ## One import, two ways to start
 
 Choose a file and Unbound copies it. Enter a public HTTPS URL and Unbound downloads it, then imports it the same way. The result is a PDF in ordinary Library, its reading position and an optional source URL. A file starts without a source. A URL import retains the address shown at confirmation. Allow removing it without losing the PDF or progress.
+
+**Keep a separate copy.** The first release offers no PDF export from Library or Private. Preserve every owned edition byte for byte. Tell readers to keep original files and independently save downloads they may need elsewhere. A URL may change or disappear. Remove from Private changes visibility inside Unbound only. Never suggest it as a way to retrieve a file.
 
 **A successful import means the copy works offline.** The original can move, the server can disappear and the source can be removed. Opening, searching and reading never contact the publisher. A failed transfer leaves the library and any open PDF unchanged. No pins, freshness labels, storage budgets or online-only reader.
 
@@ -53,7 +55,7 @@ Simplify the interaction first. Use a fresh library for the new reader. Skip com
 
 Use the approved standalone #72 walkthrough with synthetic documents. Validate the frozen design before integrating the production views. Test empty, populated, filtered, failed and locked states at narrow and wide sizes.
 
-Watch a first-time reader import a manual, inspect a diagram in Original, return to the same row, then make the document private and unlock Private. Ask where the copy lives and what happens if they delete the original. Include a one-off PDF to test the cost of always importing. Revise any confusing step before building more UI. In parallel, continue the signed export research in [#74](progress/issue-74.md).
+Watch a first-time reader import a manual, inspect a diagram in Original, return to the same row, then make the document private and unlock Private. Check whether readers understand offline access and why they should keep the original. Include a one-off PDF to test the cost of always importing. Revise any confusing step before building more UI.
 
 ### 2 · Prove one safe local import
 
@@ -69,13 +71,13 @@ On return to Library, save the visible position. If saving fails, keep the passa
 
 Add Recently Deleted, Undo and Restore. Before permanent removal, confirm that the same deletion and authorization still apply. Reject a stale confirmation after a restore in another window. Stop outstanding updates and writes before cleanup.
 
-Test Export Original PDF in a signed build using the native Save panel under #90 before people rely on a sole copy. Compare the output with the displayed revision. Never overwrite a file. Test collisions, interrupted writes and full disks. For Private, explain the disclosure, get consent and recheck authorization before the first plaintext write, including provider staging.
+Verify the retained bytes of the displayed and previous editions in isolated tests. Keep export unavailable and avoid writable destination grants. Check recovery after interruption and low disk space.
 
-Use the same views with the existing [private session protections](decisions/002-private-storage.md). Authorize before protected lookup or transfer and protect the first destination write. Cover immediately on lock, clear native controls and accessibility values, reject late results and restore behind a neutral gate. Test two windows, real authentication, lock during a move or export, offline unlock and removal with a missing key. Keep private checks capture-free.
+Use the same views with the existing [private session protections](decisions/002-private-storage.md). Authorize before protected lookup or transfer and protect the first destination write. Cover immediately on lock, clear native controls and accessibility values, reject late results and restore behind a neutral gate. Test two windows, real authentication, lock during a move or update, offline unlock and removal with a missing key. Keep private checks capture-free.
 
 ### 4 · Add URL download and updating
 
-Feed the existing bounded downloader into the proven import operation. Use controlled servers. Compare a file import and URL import of the same PDF in separate profiles. Both must survive restart offline and export identical bytes.
+Feed the existing bounded downloader into the proven import operation. Use controlled servers. Compare a file import and URL import of the same PDF in separate profiles. Both must survive restart offline and retain identical bytes.
 
 Download A, offer B, choose Later and restart offline. Use Review Update in one of two windows, accept B and resume the passage. Restore A and verify its position. Separately, defer B and let the next check return A. The old offer must be gone. Exercise login pages, broken redirects, corrupt downloads and lock or source removal during a check. Repeat in Private.
 
@@ -105,15 +107,15 @@ The owner’s approval starts Mac library work now. [#63](https://github.com/hol
 
 | Keep on the Mac path | Required order |
 | --- | --- |
-| First-use research #72 and signed export proof [#74](progress/issue-74.md) | Test import, destination and recovery. Remove the temporary-open comparison. Resolve private disclosure and file-only grant gaps before storage adoption. |
-| Identity #75 and independent review #79 | Start #75 now. Put local privacy requirements from #77 into #75 and #79. Defer cloud-specific review and replica simulation #76. Require #74 and #75 for the local review. |
-| Characterization #78, fresh store #80 and import #81–82 | After #75, run #78 alongside preparation for #79. Require both before #80. Require #72 and #80 before #81, then prove reopening in #82. |
-| Private #83, recovery #87, list #89, export #90 and sources #92 | Start #83 after #81. The other paths follow #82. After #87 and #92, implement manual checks in #95 and rollback in #96. |
-| Ordinary rehearsal #94 and a smaller Mac release decision | Keep #94 after #87, #89 and #90. Require local moves #105 after #83, #89, #92 and #96. Require #105, #94, #83, #92 and #96 for [#135](https://github.com/holmgr/unbound/issues/135). Verify batch intake, upgrades and protected parity there before #63. Bring the corresponding accessibility and reliability tests from #106. Leave full #106 parity with Favorites and tags for later. |
+| First-use research #72 | Test import, destination and recovery. Confirm readers understand offline use and the need for a separate original before #81. |
+| Identity #75 and independent review #79 | #75 is complete. Resolve independent review findings on isolation, key loss, removal, ownership and moves before #80. Defer cloud-specific review and replica simulation #76. |
+| Characterization #78, fresh store #80 and import #81–82 | #78 is complete. Require #78 and #79 before #80. Require #72 and #80 before #81, then prove reopening in #82. |
+| Private #83, recovery #87, list #89 and sources #92 | Start #83 after #81. The other paths follow #82. After #87 and #92, implement manual checks in #95 and rollback in #96. |
+| Ordinary rehearsal #94 and a smaller Mac release decision | Keep #94 after #87 and #89. Require local moves #105 after #83, #89, #92 and #96. Require #105, #94, #83, #92 and #96 for [#135](https://github.com/holmgr/unbound/issues/135). Verify batch intake, upgrades and protected parity there before #63. Bring the corresponding accessibility and reliability tests from #106. Leave full #106 parity with Favorites and tags for later. |
 
-**Outside this release** — Favorites, tags, collections, sync simulations, cloud sync, mobile, moves involving previously synced items, share extensions, OCR, annotations and EPUB. Keep their existing dependencies separate. Revisit only when a concrete use case warrants the work.
+**Outside this release** — PDF export research [#74](progress/issue-74.md) and implementation #90, Favorites, tags, collections, sync simulations, cloud sync, mobile, moves involving previously synced items, share extensions, OCR, annotations and EPUB. Keep their existing dependencies separate. Revisit only when a concrete use case warrants the work.
 
-**Release proof** — Rehearse the [six journeys](testing/rehearsal.md) for file import and export, URL import offline, explicit update, failure recovery, Private and terminal replay. Change the [Standard scenes](../scripts/standard.py), driver scenarios and [audit groups](../scripts/ui_groups.py) alongside the views. Keep four audits covering empty Library, Import hover, URL entry and populated Library. Run focused checks throughout. On the release revision require Standard, all six Full lanes, signed install and upgrade, real authentication, performance, fidelity, Full Keyboard Access, both appearances and independent candidate review. Keep the M4 VoiceOver deferral scoped to M4 and preserve later VoiceOver trials. Distribution stays separate.
+**Release proof** — Rehearse the [six journeys](testing/rehearsal.md) for file import and offline recovery, URL import offline, explicit update, failure recovery, Private and terminal replay. Change the [Standard scenes](../scripts/standard.py), driver scenarios and [audit groups](../scripts/ui_groups.py) alongside the views. Keep four audits covering empty Library, Import hover, URL entry and populated Library. Run focused checks throughout. On the release revision require Standard, all six Full lanes, signed install and upgrade, real authentication, performance, fidelity, Full Keyboard Access, both appearances and independent candidate review. Keep the M4 VoiceOver deferral scoped to M4 and preserve later VoiceOver trials. Distribution stays separate.
 
 ## Independent review of this revision
 
@@ -121,6 +123,6 @@ Three reviewers separately assessed the draft. Their findings led to these chang
 
 - **Reading experience** — Make deferred updates and rollback reachable from the document menu. Keep the passage visible on a failed save. Test a mixed batch with cancellation.
 - **Data safety** — Reject stale update and deletion decisions. The original review also flagged legacy conversion. The subsequent fresh-start decision removes that path.
-- **Delivery** — Move local privacy requirements ahead of storage review. Separate fixture byte checks from signed export trials and verify deferred updates offline.
+- **Delivery** — Move local privacy requirements ahead of storage review. Verify retained fixture bytes and replay deferred updates offline.
 
 These were static reviews of the plan. Storage and release reviews remain separate.
