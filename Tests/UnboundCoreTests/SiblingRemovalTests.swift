@@ -76,7 +76,7 @@ func restoredRetirementCannotDeleteAReplacementEnrollment() async throws {
     }
     try FileManager.default.copyItem(at: marker, to: backup)
     await retired.permitDeletion()
-    try await resumeFixture(root: root, enrollment: enrollment, key: retired)
+    try await resumeFixture(root: root, authority: .retiring(enrollment), key: retired)
     #expect(await retired.key == nil)
 
     let replacement = SymmetricKey(size: .bits256)
@@ -86,7 +86,7 @@ func restoredRetirementCannotDeleteAReplacementEnrollment() async throws {
     let receipt = marker.appending(component: "setup")
     for _ in 0..<2 {
         await #expect(throws: PrivateRemovalFailure.incomplete) {
-            try await resumeFixture(root: root, enrollment: next, key: current)
+            try await resumeFixture(root: root, authority: .retiring(next), key: current)
         }
         #expect(try Data(contentsOf: receipt) == Data(enrollment.uuidString.utf8))
         #expect(await current.events.isEmpty)
@@ -94,21 +94,57 @@ func restoredRetirementCannotDeleteAReplacementEnrollment() async throws {
     }
     try FileManager.default.removeItem(at: receipt)
     await #expect(throws: PrivateRemovalFailure.incomplete) {
-        try await resumeFixture(root: root, enrollment: next, key: current)
+        try await resumeFixture(root: root, authority: .retiring(next), key: current)
     }
     #expect(await current.events.isEmpty)
     #expect(await current.key == replacement)
 }
 
+private enum FixtureAuthority {
+    case active(UUID)
+    case retiring(UUID)
+}
+
 /// Model a generation selected independently of the restored directory. This is a
 /// single-writer fixture. Real cleanup must check under the removal lease and use
 /// an exact generation-specific Keychain query even after matching the receipt.
-private func resumeFixture(root: URL, enrollment: UUID, key: RemovalKey) async throws {
+private func resumeFixture(root: URL, authority: FixtureAuthority, key: RemovalKey) async throws {
     let store = LibraryStore(root: root, scope: .protected)
     guard try await store.hasRetiredPrivateLibrary() else { return }
     let receipt = root.appending(path: "RemovingProtected.noindex/setup")
-    guard (try? Data(contentsOf: receipt)) == Data(enrollment.uuidString.utf8) else {
+    guard case .retiring(let enrollment) = authority,
+        (try? Data(contentsOf: receipt)) == Data(enrollment.uuidString.utf8)
+    else {
         throw PrivateRemovalFailure.incomplete
     }
     try await store.resumePrivateRemoval(using: key)
+}
+
+@Test(.libraryFixture)
+func interruptedKeyOnlyRetirementRequiresAnIndependentDecision() async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let marker = space.root.appending(component: "RemovingProtected.noindex")
+    let enrollment = UUID()
+    let secret = SymmetricKey(size: .bits256)
+    let key = RemovalKey(key: secret, failDeletion: true)
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+    try Data(enrollment.uuidString.utf8).write(to: marker.appending(component: "setup"))
+    // Restoring a prepared directory alone must not trigger a deletion attempt.
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await resumeFixture(root: space.root, authority: .active(enrollment), key: key)
+    }
+    #expect(await key.events.isEmpty)
+    #expect(await key.key == secret)
+    // Interrupt after the independent decision, before successful key deletion.
+    await #expect(throws: PrivateRemovalFailure.incomplete) {
+        try await resumeFixture(root: space.root, authority: .retiring(enrollment), key: key)
+    }
+    await key.permitDeletion()
+    for _ in 0..<2 {
+        try await resumeFixture(root: space.root, authority: .retiring(enrollment), key: key)
+    }
+    #expect(await key.events == [.delete, .delete])
+    #expect(await key.key == nil)
+    #expect(!FileManager.default.fileExists(atPath: marker.path))
 }
