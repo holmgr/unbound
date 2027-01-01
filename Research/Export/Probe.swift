@@ -194,6 +194,7 @@ struct Probe {
 
         let fd = try create("stage")
         defer { close(fd) }
+        try authority.check("created")
         var status = stat()
         try require(unlink("stage") == 0 && fstat(fd, &status) == 0 && status.st_nlink == 0)
         let split = displayed.count / 2
@@ -251,6 +252,7 @@ struct Probe {
             }
         }
         authority.published = true
+        try authority.check("cloned")
         // clone returns no descriptor. A swap before this open remains indistinguishable.
         let file = try openCopy(path)
         try authority.check("published")

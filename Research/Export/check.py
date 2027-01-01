@@ -165,9 +165,9 @@ def trial(tool, case, expected):
 
 
 # Boundaries in order, independently of the worker. SIGKILL never runs a Swift defer.
-BEFORE = ("selection", "review", "openBody", "opened", "firstWrite", "firstWritten",
+BEFORE = ("selection", "review", "openBody", "opened", "created", "firstWrite", "firstWritten",
           "secondWrite", "secondWritten", "verifyStage", "stageVerified", "publish")
-AFTER = ("published", "verifyCopy", "copyVerified", "complete")
+AFTER = ("cloned", "published", "verifyCopy", "copyVerified", "complete")
 
 
 def inspect(root, markers, copies):
@@ -194,10 +194,17 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
         original = create(source, sealed)
         approved = False
         copies = {}
+        observer = None
         with worker(tool, case, root, target) as child:
             for step in BEFORE + AFTER:
                 require(receive(child) == step.encode(), "missing boundary " + step)
                 published = step in AFTER
+                if step == "created":
+                    copies[root / "stage"] = b""
+                    if case == "privateObserved":
+                        observer = (root / "stage").open("rb")
+                else:
+                    copies.pop(root / "stage", None)
                 if published:
                     copies[target] = displayed
                 require(inspect(root, markers, copies) == sealed, "body changed")
@@ -227,11 +234,14 @@ def private_trial(tool, stop=None, action="go", case="private", outcome=None):
                     copies[access] = sealed
                     response += encoded(key) + expected_edition(int(case == "privateCurrent"), displayed)
                 child.stdin.write(response)
-                if step == stop or step == "complete":
+                if (step == stop and outcome != b"matches") or step == "complete":
                     expected = b"matches" if not stop else (b"unconfirmed" if published else b"stopped")
                     require(receive(child) == (outcome or expected) and child.wait(timeout=5) == 0,
                             "decision " + case + " " + action)
                     break
+        if observer:
+            with observer:
+                require(observer.read() == displayed[:len(displayed) // 2], "observer missed first write")
         unchanged(source, original, sealed)
         require(inspect(root, markers, copies) == sealed, "recovery changed source")
         if (action == "kill" and stop in ("publish", "published")) or case in (
@@ -280,9 +290,10 @@ def interruptions(tool):
     private_trial(tool, "review", "go")  # A Save click is not disclosure consent.
     private_trial(tool, "selection", "provider")
     for step in ("firstWrite", "publish"):
+        private_trial(tool, step, "provider")
         for action in ("reauthorized", "otherWindow", "changedRevision", "restricted", "redirected"):
             private_trial(tool, step, action)
-    print("PASS private editions, consent, grant binding and 15 lock, termination and cancellation points")
+    print("PASS private editions, consent, grant binding and 17 lock, termination and cancellation points")
 
 
 def disclosure_controls():
@@ -349,8 +360,11 @@ def run():
         disclosure_controls()
         interruptions(tool)
         failures(tool)
+        private_trial(tool, "firstWritten", "lock", case="privateObserved")
+        private_trial(tool, "cloned", case="privateSwapped", outcome=b"matches")
+        print("LIMIT prior stage reader saw plaintext and a pre-open identical replacement matched")
         fresh_race(tool)
-        print("PASS 13 fresh comparisons including an identical replacement after reading")
+        print("PASS 15 fresh comparisons including an identical replacement after reading")
 
 
 if __name__ == "__main__":
