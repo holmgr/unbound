@@ -66,7 +66,11 @@ package struct FixtureRoute: PublisherRoute {
         return PublisherSocket(endpoints: [endpoint]) {
             let clientNumber = observe(.created)?.created
             let created = ContinuousClock.now
-            let connection = NWConnection(to: $0, using: .tcp)
+            // Bind the client to loopback as well as the listener. An implicit
+            // source can hit EADDRINUSE before admission. Keep the port dynamic.
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+            let connection = NWConnection(to: $0, using: parameters)
             // The permit can expire between construction and start. Count only
             // the first path callback, even when the path changes later.
             let pending = OSAllocatedUnfairLock(

@@ -95,3 +95,74 @@ Launch left the target suspended beyond the time limit. Interrupted the recorder
 **Keep #124 and the #63 performance gate open.** Investigate the native 120 ms retention and WebKit helper totals with functioning Instruments on an isolated profiling Mac. Compare retained PDF pages, snapshot lifetimes and renderer allocations across groups before choosing a change. Recheck the WebKit page turn with a timeline that distinguishes frame delivery from polling. Preserve the 20-cycle test and the thresholds even if a longer run later plateaus.
 
 Repeat on the 16 GB reference Mac with the exact signed candidate and real window lifecycle. Measure visible first content, cold startup, scrolling hitches and progressive transitions separately. Protected memory and visible lock timing require their own capture-free trial. No live VoiceOver trial here per #56. These lab-only changes do not exercise app packaging, native input or the four accessibility audits. Those remain with the release owner. Self-review found no change to the reader or its shipping dependencies. Independent candidate review and release approval remain with #63.
+
+## 1 January 2027 · M4 · Isolating illustrated retention at 49d5d59
+
+**Exploratory only.** Mac14,9, M2 Pro, 32 GB, macOS 27.3 (26C62), Xcode 27.3 (27C47). Same ad hoc sandbox, optimized ordinary lab and synthetic atlas as above. Each build, measurement and profiling batch held the shared cross-worktree Python `fcntl.flock(LOCK_EX)` on the coordination file. Offscreen runs additionally used `python3 scripts/desktop.py launch`. Released between batches. No competing project builds during measurements. System backup and media analysis were active, so discard this batch for quiet or reference acceptance.
+
+Used the split launcher above with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, `build` once, then `atlas(binary)` and `memory(binary)` (equivalent to `scripts/render-lab read-memory` and `scripts/render-lab memory`). Unmodified 20-cycle host measurements, decimal MB. Both commands passed locally under load.
+
+| Trial | Peak | Reading | Closed medians at the standard sampling point |
+| --- | ---: | ---: | --- |
+| Cached read | 110.90 | — | 5.882, 5.882, 5.882, 5.882 |
+| Local TextKit | 398.30 | 374.49 | 159.974, 166.053, 166.348, 165.709 |
+| Cached TextKit | 370.31 | 243.57 | 162.252, 164.595, 166.102, 165.938 |
+| Local WebKit | 353.34 | 264.85 | 167.118, 167.872, 168.757, 166.430 |
+| Cached WebKit | 293.09 | 269.86 | 166.430, 169.183, 169.150, 168.347 |
+
+### Instruments startup
+
+A disposable `/bin/sleep 25` control with a five-second Allocations attach reached its deadline and reported a restricted system target. TOC export timed out after 15 seconds. The actual lab took a different path. With a fresh atlas UUID, run setup, start the ordinary worker waiting for stdin, attach after one second and supply the UUID five seconds later.
+
+```sh
+xcrun xctrace record --no-prompt --template Allocations --time-limit 12s --output "$trace" --attach "$worker"
+sample "$recorder" 1 -file "$temporarySample"
+DevToolsSecurity -status
+```
+
+The worker completed 20 local TextKit cycles. Sixteen seconds after worker exit the recorder was still starting. Its one-second sample showed the MemoryPlugin calling `XRLocalDevice taskForPid:` → `XRAuthorizationCreateWithPrivileges` → `AuthorizationCopyRights` and waiting synchronously for a reply. Developer mode reported disabled. Stopped the recorder by handle after SIGINT plus ten seconds and ran atlas cleanup. **Allocation trace pending** on a Mac with profiling authorization. Longer atlas runs cannot resolve this startup wait. No system policy, signing or entitlement changes.
+
+### Component controls
+
+In a disposable copy of [AtlasTrial](../../Sources/UnboundLab/AtlasTrial.swift), keep local open, four-page slice, alternating scheme, window, close and 120 ms sleep identical. Build with the same launcher. Before presenting the surface, allow a return immediately after slicing. For Reader only, return before constructing Original. For Original only, substitute an empty NSView for the Reader branch. For no bitmap, omit only `checkChart(draw(original))` and its autorelease pool. Keep both page visits and page-index assertions. Full controls include the usual ink or Find and both chart checks.
+
+Track each host, session, Reader surface, Original surface, PDFView's document and visited pages in six process-wide weak `NSHashTable` collections. Observe the document and its page after each successful page-index check. After each normal footprint sample, call `malloc_zone_statistics(nil, &stats)` and count each table's `allObjects`. Reuse the normal supervisor setup and cleanup with fresh UUIDs per batch, one process per row. Run each variant as `"$lab" atlas-text-local` or `"$lab" atlas-web-local` with that UUID on stdin. Compute footprint medians with `scripts/measurements.py` and separately take medians of `stats.size_in_use` for the same groups. The probes add work and can change timing. These are diagnostic comparisons only.
+
+| Local variant, 20 closes each | Footprint medians (MB) | First → last live malloc median (MB) | Closes with one document and two pages |
+| --- | --- | --- | ---: |
+| Slice only | 7.849, 7.881, 7.914, 7.914 | 2.480 → 2.498 | — |
+| TextKit only | 10.388, 10.421, 10.421, 10.470 | 4.404 → 4.456 | — |
+| WebKit only | 14.009, 13.206, 13.272, 13.583 | 4.961 → 5.343 | — |
+| Original only | 162.235, 163.317, 195.593, 170.165 | 58.552 → 76.100 | 20 |
+| TextKit + Original without explicit chart bitmap | 153.404, 176.358, 152.012, 149.145 | 32.482 → 51.782 | 18 |
+| Full TextKit | 161.351, 196.740, 164.578, 190.842 | 60.525 → 77.573 | 19 |
+| Full WebKit | 166.807, 167.954, 169.232, 170.362 | 59.710 → 66.867 | 20 |
+
+No surviving tracked host, session or surface in any of 140 samples. The WebKit surface here is the trial wrapper. Its inner web view and helper processes were not counted. Original alone reproduced the high residual footprint. Removing explicit bitmap drawing did not eliminate it. The weak observations show at most one document and two visited pages at a time. They do not measure other pages or prove a leak. The anonymous [snapshot buffer](../../Sources/UnboundCore/Extraction/SnapshotBuffer.swift) is outside malloc, so live malloc bytes alone cannot account for the retained footprint.
+
+### Paired observations after the same closes
+
+Rebuild the diagnostic lab with this additional sampling sequence after the regular sample and weak counts. On closes 5, 10, 15 and 20 only, sleep for another 180, 600 and 1,100 ms in sequence, recording footprint, malloc statistics and weak counts after **each** sleep. These are nominal cumulative delays. Keep the 120 ms observation. The extra idle intervals change the next cycle's starting state, so never substitute this procedure for the gate.
+
+| Full local process | 120 ms MB | 300 ms MB | 900 ms MB | 2,000 ms MB |
+| --- | --- | --- | --- | --- |
+| TextKit | 168.07, 170.79, 168.63, 174.43 | 55.13, 57.89, 55.80, 61.59 | 37.55, 37.14, 37.24, 44.09 | 22.12, 22.50, 22.56, 22.69 |
+| WebKit | 171.77, 171.67, 171.80, 171.61 | 58.95, 58.85, 56.49, 56.30 | 58.69, 58.84, 56.49, 56.30 | 43.17, 43.40, 43.52, 43.32 |
+
+At all eight checkpoints the tracked document and two pages were present at 120 ms and gone by 300 ms. The corresponding roughly 111–115 MB decline is consistent with the earlier [queued snapshot observation](m0.md). This explains much of the level at 120 ms. It does **not** explain the smaller upward trend. Across the four groups the 120 ms medians were 162.530, 170.722, 171.017, 173.622 MB for TextKit and 171.624, 171.591, 171.755, 171.607 MB for WebKit. TextKit still showed successive increases.
+
+Repeated the same paired sequence for the component controls. Comparing live malloc statistics **two seconds** after closes 5, 10, 15 and 20 gives a separate lead for profiling. These are allocator-reported bytes in use, distinct from physical footprint.
+
+| Local variant | Live malloc MB | Change in live blocks, close 5 to 20 |
+| --- | --- | ---: |
+| Full TextKit | 59.545, 60.367, 60.598, 61.171 | +27,668 |
+| Full WebKit | 60.591, 61.331, 61.739, 61.757 | +21,902 |
+| Original only | 58.115, 58.691, 59.380, 59.883 | +31,493 |
+| TextKit only | 4.393, 4.357, 4.373, 4.260 | −1,337 |
+| WebKit only | 5.011, 5.130, 5.142, 5.232 | +3,154 |
+
+**Disposition.** Prioritize Original in Allocations. It reproduced the larger live-block increase without either Reader implementation. Compare generations surviving the two-second checkpoints against Reader alone, including allocation stacks for small blocks. Investigate the smaller WebKit-only increase separately with helper attribution. One series per variant under system load cannot distinguish caches from leaks or identify the allocating call site. No confirmed production defect or justified fix yet. Kept the standard 20 cycles, 120 ms sample and thresholds intact. No delayed sampling in the gate, cache flushing or speculative renderer change.
+
+**Passed locally.** After removing temporary instrumentation, `scripts/test` passed 21 Python controls, nine scenes, 349 rendering tests, 647 core tests and 26 driver contracts. Rechecked the completed log with `python3 scripts/check-markdown.py` and reviewed the evidence-only diff. No changes to the app, lab, project, permissions or dependencies. No PR or CI run.
+
+**Pending for #124 and #63.** Repeat on a quiet authorized profiling host and a 16 GB reference Mac. Recheck combined helper peaks, protected and signed runs, visible startup, scrolling, page turns and progressive layout on the final candidate. Earlier latency and viewport observations above remain exploratory. This memory investigation did not rerun them. Keep the release hold and independent review with #63.

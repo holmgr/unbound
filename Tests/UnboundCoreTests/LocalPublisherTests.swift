@@ -197,3 +197,26 @@ import UnboundFixtures
     let report = try #require(reports.first)
     #expect(report.hasSuffix("listener 2 client 1 created 2 admitted 1 gets 1"))
 }
+
+@Test func publisherClientsRequireLoopbackWithASystemSelectedSourcePort() async throws {
+    let source = try PublisherURL("https://manuals.example.com/test")
+    let server = try await LocalPublisher.start([.init(404)])
+    defer { server.stop() }
+    let permit = SessionPermit()
+    let socket = try await server.route.socket(for: source, automatic: false, permit: permit)
+    let client = socket.make(try #require(socket.endpoints.first))
+    defer { client.forceCancel() }
+    let local = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+    let bindsLoopback = client.parameters.requiredLocalEndpoint == local
+    #expect(bindsLoopback)
+    #expect(!client.parameters.allowLocalEndpointReuse)
+
+    let checked = PublisherSocket(endpoints: socket.endpoints) { _ in client }
+    await #expect(throws: TransportFailure.notFound) {
+        try await checked.stream(
+            URLRequest(url: source.url), source: source, limit: 32, timeout: 3, permit: permit
+        ) { _ in }
+    }
+    #expect(server.activity.created == 1 && server.activity.clients[.ready] == 1)
+    #expect(server.activity.admitted == 1 && server.activity.received == 1)
+}
