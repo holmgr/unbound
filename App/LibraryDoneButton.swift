@@ -6,6 +6,7 @@ import UnboundRendering
 struct LibraryDoneButton: NSViewRepresentable {
     let reader: ReaderWindow
     let token: UUID
+    let shouldFocus: () -> Bool
     let focusSearch: () -> Void
 
     func makeNSView(context: Context) -> Button {
@@ -20,12 +21,14 @@ struct LibraryDoneButton: NSViewRepresentable {
     }
 
     func updateNSView(_ button: Button, context: Context) {
+        button.shouldFocus = shouldFocus
         button.focusSearch = focusSearch
     }
 
     final class Button: NSButton {
         weak var reader: ReaderWindow?
         var token: UUID?
+        var shouldFocus: (() -> Bool)?
         var focusSearch: (() -> Void)?
         private var appeared = false
 
@@ -48,7 +51,8 @@ struct LibraryDoneButton: NSViewRepresentable {
             appeared = true
             Task { @MainActor [weak self] in
                 guard let self, let reader, let token, reader.libraryID == token,
-                    !reader.library.hasSelection, reader.management.id == nil, reader.storage.id == nil
+                    !reader.library.hasSelection, reader.management.id == nil, reader.storage.id == nil,
+                    shouldFocus?() == true
                 else { return }
                 window?.makeFirstResponder(self)
             }
