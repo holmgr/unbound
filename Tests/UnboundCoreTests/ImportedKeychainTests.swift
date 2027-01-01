@@ -186,7 +186,9 @@ extension ImportedKeychainTests {
         let id = try library.setUpPrivate(using: keys)
         let review = try library.reviewRetirement(using: keys)
         await #expect(throws: ReadingError.restricted) {
-            try await challenge.confirmImportedRemoval(library, review: review)
+            try await challenge.confirmImportedRemoval(library, review: review) {
+                Issue.record("Unexpected removal commitment")
+            }
         }
         #expect(try library.openPrivate(using: keys) == id)
         #expect(items.deletions.isEmpty)

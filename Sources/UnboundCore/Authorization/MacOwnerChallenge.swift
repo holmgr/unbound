@@ -267,12 +267,17 @@ extension MacOwnerChallenge {
         try library.keepPrivate(review, using: importedAccess(profile, context))
     }
 
-    func confirmImportedRemoval(_ library: ImportedLibrary, review: ImportedLibrary.Retirement) async throws {
+    func confirmImportedRemoval(
+        _ library: ImportedLibrary, review: ImportedLibrary.Retirement,
+        didCommit: @Sendable () -> Void = {}
+    ) async throws {
         let profile = try importedProfile(library)
         defer { invalidate() }
         try await confirmRemoval()
         guard let context, !invalidated else { throw CancellationError() }
-        try library.retire(review, using: importedAccess(profile, context))
+        try library.retire(review, using: importedAccess(profile, context)) { step in
+            if step == .committed { didCommit() }
+        }
     }
 
     func recoverImportedRemoval(_ library: ImportedLibrary) throws {
