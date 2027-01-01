@@ -80,8 +80,9 @@ authenticated validation before continuing. Never overwrite it or adopt an orpha
 Treat unavailable Keychain access as unknown. Only a definitive absence counts as missing.
 
 For the new store only, propose one separate device-local Keychain control item
-under the new service and exact access group. Keep only the setup UUID and phase
-(enrolling, active or retiring) there. Never include a document identifier, title
+under the new service and exact access group. Bind the setup UUID and phase (enrolling, active
+or retiring) to the opaque ordinary store instance ID. This prevents a different
+empty library from treating a surviving key as its own key-only removal target. Never include a document identifier, title
 or key. Create the enrolling record before the key and activate it only after
 durable catalog validation. This record survives a library-directory restore.
 Require the corresponding record even for key-only recovery. Do not select an

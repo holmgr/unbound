@@ -15,7 +15,7 @@ extension ImportedLibrary {
         fileprivate let handle: FileHandle?
     }
 
-    private func privateFolder(owner: UUID) throws -> String? {
+    func privateFolder(owner: UUID) throws -> String? {
         let root = support.appending(component: live)
         let entries = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
         let ordinary: Set<String> = ["instance." + owner.uuidString, "Ordinary.noindex"]
@@ -29,7 +29,7 @@ extension ImportedLibrary {
 
     func reviewRetirement(using keys: ImportedKeychain) throws -> Retirement {
         try withWriter { owner in
-            guard let state = try keys.control(), state.phase != .retiring else {
+            guard let state = try keys.control(), state.owner == owner, state.phase != .retiring else {
                 throw StorageFailure.conflict
             }
             let name = try privateFolder(owner: owner)
@@ -81,6 +81,8 @@ extension ImportedLibrary {
                     guard try privateFolder(owner: owner) == Self.retiredFolder else {
                         throw StorageFailure.conflict
                     }
+                    _ = try retirementContents(
+                        root.appending(component: Self.retiredFolder), fd: fd, receipt: receipt)
                     _ = try keys.advance(review.state, to: .retiring)
                     try checkpoint(.committed)
                 }
@@ -98,7 +100,7 @@ extension ImportedLibrary {
                 guard name != Self.retiredFolder else { throw StorageFailure.conflict }
                 return
             }
-            guard name != Self.activeFolder else { throw StorageFailure.conflict }
+            guard state.owner == owner, name != Self.activeFolder else { throw StorageFailure.conflict }
             let root = support.appending(component: live)
             try directory(root) { parent in
                 if let name {

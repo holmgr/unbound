@@ -6,32 +6,34 @@ import Security
 /// The device-local control item contains no document information or key material.
 struct PrivateEnrollment: Equatable, Sendable {
     enum Phase: String, Sendable { case enrolling, active, retiring }
+    let owner: UUID
     let id: UUID
     let phase: Phase
 
-    init(id: UUID, phase: Phase) {
+    init(owner: UUID, id: UUID, phase: Phase) {
+        self.owner = owner
         self.id = id
         self.phase = phase
     }
 
-    var record: Data { Data("1/\(phase.rawValue)/\(id.uuidString)".utf8) }
+    var record: Data { Data("1/\(phase.rawValue)/\(owner.uuidString)/\(id.uuidString)".utf8) }
 
     init(record: Data) throws {
-        guard record.count <= 48, let value = String(data: record, encoding: .utf8) else {
+        guard record.count <= 85, let value = String(data: record, encoding: .utf8) else {
             throw StorageFailure.corrupt
         }
         let fields = value.split(separator: "/", omittingEmptySubsequences: false)
-        guard fields.count == 3, fields[0] == "1", let phase = Phase(rawValue: String(fields[1])),
-            let id = UUID(uuidString: String(fields[2]))
+        guard fields.count == 4, fields[0] == "1", let phase = Phase(rawValue: String(fields[1])),
+            let owner = UUID(uuidString: String(fields[2])), let id = UUID(uuidString: String(fields[3]))
         else { throw StorageFailure.corrupt }
-        self.init(id: id, phase: phase)
+        self.init(owner: owner, id: id, phase: phase)
         guard self.record == record else { throw StorageFailure.corrupt }
     }
 
     func transition(to next: Phase) throws -> Self {
         switch (phase, next) {
         case (.enrolling, .active), (.enrolling, .retiring), (.active, .retiring):
-            return Self(id: id, phase: next)
+            return Self(owner: owner, id: id, phase: next)
         default:
             throw StorageFailure.conflict
         }
@@ -95,9 +97,9 @@ extension ImportedKeychain {
         try read(.control).map(PrivateEnrollment.init(record:))
     }
 
-    func begin() throws -> PrivateEnrollment {
+    func begin(owner: UUID) throws -> PrivateEnrollment {
         guard try control() == nil else { throw StorageFailure.conflict }
-        let setup = PrivateEnrollment(id: UUID(), phase: .enrolling)
+        let setup = PrivateEnrollment(owner: owner, id: UUID(), phase: .enrolling)
         var add = attributes(.control)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         add[kSecValueData as String] = setup.record

@@ -34,13 +34,14 @@ extension ImportedLibrary {
             }
             let state: PrivateEnrollment
             if let existing = try keys.control() {
-                guard existing.phase == .active || (setup && existing.phase == .enrolling)
+                guard existing.owner == owner,
+                    existing.phase == .active || (setup && existing.phase == .enrolling)
                 else { throw StorageFailure.conflict }
                 state = existing
             } else {
                 guard !present else { throw StorageFailure.conflict }
                 guard setup else { throw StorageFailure.notFound }
-                state = try keys.begin()
+                state = try keys.begin(owner: owner)
                 try checkpoint(.intent)
             }
 
@@ -81,6 +82,10 @@ extension ImportedLibrary {
                 try verify(fd, at: folder)
                 try Task.checkCancellation()
                 if enrolling {
+                    try catalog(in: root, instance: state.id, protection: (permit, owner))
+                    guard try privateFolder(owner: owner) == folder.lastPathComponent else {
+                        throw StorageFailure.conflict
+                    }
                     _ = try keys.advance(state, to: .active)
                     try checkpoint(.activation)
                 }

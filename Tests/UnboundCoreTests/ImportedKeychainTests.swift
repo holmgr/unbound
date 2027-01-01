@@ -35,7 +35,7 @@ struct ImportedKeychainTests {
 
     @Test func onlyAnExactDurableDecisionPermitsRetirement() throws {
         let id = UUID()
-        let setup = PrivateEnrollment(id: id, phase: .enrolling)
+        let setup = PrivateEnrollment(owner: UUID(), id: id, phase: .enrolling)
         let active = try setup.transition(to: .active)
         let retired = try active.transition(to: .retiring)
         for state in [setup, active, retired] {
@@ -117,7 +117,7 @@ extension ImportedKeychainTests {
     @Test func retryNeverReplacesAKeyOrReusesRetirementAuthority() throws {
         let items = FixtureItems()
         let store = try items.adapter()
-        let setup = try store.begin()
+        let setup = try store.begin(owner: UUID())
         let first = try store.enroll(setup)
         let reopened = try items.adapter()
         #expect(try reopened.enroll(setup) == first)
@@ -133,7 +133,7 @@ extension ImportedKeychainTests {
         try reopened.deleteKey(receipt: retired.id)
         try reopened.finish(retired)
         #expect(items.values.isEmpty)
-        let replacement = try store.begin()
+        let replacement = try store.begin(owner: UUID())
         _ = try store.enroll(replacement)
         let count = items.deletions.count
         #expect(throws: StorageFailure.conflict) { try reopened.deleteKey(receipt: retired.id) }
@@ -146,16 +146,16 @@ extension ImportedKeychainTests {
         let items = FixtureItems()
         let store = try items.adapter()
         items.unavailable = true
-        #expect(throws: StorageFailure.unavailable) { try store.begin() }
+        #expect(throws: StorageFailure.unavailable) { try store.begin(owner: UUID()) }
         #expect(items.adds == 0)
         items.unavailable = false
-        let setup = try store.begin()
+        let setup = try store.begin(owner: UUID())
         _ = try store.enroll(setup)
         let active = try store.advance(setup, to: .active)
         items.values["protected-key-v1.\(active.id)"] = nil
         #expect(throws: StorageFailure.notFound) { try store.readKey(active) }
         #expect(throws: StorageFailure.conflict) { try store.enroll(active) }
-        #expect(throws: StorageFailure.conflict) { try store.begin() }
+        #expect(throws: StorageFailure.conflict) { try store.begin(owner: UUID()) }
         #expect(items.adds == 2)
         let retiring = try store.advance(active, to: .retiring)
         items.unavailable = true

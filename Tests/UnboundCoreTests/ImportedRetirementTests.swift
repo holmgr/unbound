@@ -89,3 +89,50 @@ struct ImportedRetirementTests {
         #expect(items.deletions.isEmpty)
     }
 }
+
+extension ImportedRetirementTests {
+    @Test(.libraryFixture)
+    func anotherOrdinaryLibraryCannotRetireAnUnrelatedPrivateKey() throws {
+        let a = try ScratchSpace()
+        defer { try? a.remove() }
+        let b = try ScratchSpace()
+        defer { try? b.remove() }
+        let first = ImportedLibrary(support: a.root)
+        let second = ImportedLibrary(support: b.root)
+        _ = try first.create()
+        _ = try second.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let original = try first.setUpPrivate(using: keys)
+        #expect(throws: StorageFailure.conflict) { try second.reviewRetirement(using: keys) }
+        #expect(throws: StorageFailure.conflict) { try second.setUpPrivate(using: keys) }
+        #expect(try first.openPrivate(using: keys) == original)
+        let review = try first.reviewRetirement(using: keys)
+        #expect(throws: CancellationError.self) {
+            try first.retire(review, using: keys) { if $0 == .committed { throw CancellationError() } }
+        }
+        #expect(throws: StorageFailure.conflict) { try second.resumeRetirement(using: keys) }
+        #expect(items.deletions.isEmpty)
+    }
+
+    @Test(.libraryFixture)
+    func disappearingReceiptCannotCommitRetirement() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let items = FixtureItems()
+        let keys = try items.adapter()
+        let id = try library.setUpPrivate(using: keys)
+        let review = try library.reviewRetirement(using: keys)
+        let receipt = space.root.appending(
+            path: "UnboundLibrary.noindex/RemovingProtected.noindex/setup." + id.uuidString)
+        #expect(throws: StorageFailure.conflict) {
+            try library.retire(review, using: keys) { phase in
+                if phase == .prepared { try FileManager.default.removeItem(at: receipt) }
+            }
+        }
+        #expect(try keys.control()?.phase == .active)
+        #expect(items.deletions.isEmpty)
+    }
+}

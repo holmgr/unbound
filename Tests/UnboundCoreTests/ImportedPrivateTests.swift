@@ -79,3 +79,21 @@ struct ImportedPrivateTests {
         #expect(items.values.isEmpty)
     }
 }
+
+extension ImportedPrivateTests {
+    @Test(.libraryFixture)
+    func disappearingCatalogCannotActivateEnrollment() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let keys = try FixtureItems().adapter()
+        let path = space.root.appending(path: "UnboundLibrary.noindex/Protected.noindex/catalog.sqlite")
+        #expect(throws: StorageFailure.corrupt) {
+            try library.setUpPrivate(using: keys) { step in
+                if step == .catalog { try FileManager.default.removeItem(at: path) }
+            }
+        }
+        #expect(try keys.control()?.phase == .enrolling)
+    }
+}
