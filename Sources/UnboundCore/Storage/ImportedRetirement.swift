@@ -14,13 +14,22 @@ extension ImportedLibrary {
         fileprivate let state: PrivateEnrollment
         fileprivate let name: String?
         fileprivate let handle: FileHandle?
-        fileprivate let consumed = OSAllocatedUnfairLock(initialState: false)
+        fileprivate let intent: OSAllocatedUnfairLock<FileHandle?>
 
-        fileprivate func consume() throws {
-            try consumed.withLock { used in
-                guard !used else { throw StorageFailure.conflict }
-                used = true
+        fileprivate func consume() throws -> FileHandle {
+            try intent.withLock { held in
+                guard let lease = held else { throw StorageFailure.conflict }
+                held = nil
+                return lease
             }
+        }
+    }
+
+    private func hold(_ url: URL, exclusive: Bool) throws -> FileHandle {
+        try directory(url, exclusive: exclusive) { fd in
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+            guard copy >= 0 else { throw Self.ioFailure() }
+            return FileHandle(fileDescriptor: copy, closeOnDealloc: true)
         }
     }
 
@@ -42,22 +51,26 @@ extension ImportedLibrary {
                 throw StorageFailure.conflict
             }
             let name = try privateFolder(owner: owner)
-            let handle = try name.map { name in
-                try directory(support.appending(path: live + "/" + name)) { fd in
-                    let copy = fcntl(fd, F_DUPFD_CLOEXEC, 0)
-                    guard copy >= 0 else { throw Self.ioFailure() }
-                    return FileHandle(fileDescriptor: copy, closeOnDealloc: true)
-                }
-            }
-            return Retirement(owner: owner, state: state, name: name, handle: handle)
+            let root = support.appending(component: live)
+            // Coordinate all reviews, including key-only cases, without holding the
+            // writer lock during the owner's prompt. Closing the last copy releases it.
+            let marker = root.appending(component: "instance." + owner.uuidString)
+            let intent = try hold(marker, exclusive: true)
+            let handle = try name.map { try hold(root.appending(component: $0), exclusive: false) }
+            return Retirement(
+                owner: owner, state: state, name: name, handle: handle,
+                intent: OSAllocatedUnfairLock(initialState: intent))
         }
     }
 
     /// Reversing preparation requires a fresh review of the retired name and
     /// fresh owner authentication. A committed removal can never be reversed.
     func keepPrivate(_ review: Retirement, using keys: ImportedKeychain) throws {
-        try review.consume()
+        let intent = try review.consume()
+        defer { withExtendedLifetime(intent) {} }
         try withWriter { owner in
+            try verify(
+                intent.fileDescriptor, at: support.appending(path: live + "/instance." + owner.uuidString))
             guard review.owner == owner, review.name == Self.retiredFolder,
                 let held = review.handle, review.state.phase != .retiring,
                 try keys.control() == review.state, try privateFolder(owner: owner) == review.name
@@ -85,8 +98,11 @@ extension ImportedLibrary {
         _ review: Retirement, using keys: ImportedKeychain,
         checkpoint: (RetirementStep) throws -> Void = { _ in }
     ) throws {
-        try review.consume()
+        let intent = try review.consume()
+        defer { withExtendedLifetime(intent) {} }
         try withWriter { owner in
+            try verify(
+                intent.fileDescriptor, at: support.appending(path: live + "/instance." + owner.uuidString))
             guard review.owner == owner, try keys.control() == review.state,
                 try privateFolder(owner: owner) == review.name
             else { throw StorageFailure.conflict }

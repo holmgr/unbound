@@ -97,3 +97,24 @@ extension ImportedPrivateTests {
         #expect(try keys.control()?.phase == .enrolling)
     }
 }
+
+extension ImportedPrivateTests {
+    @Test(.libraryFixture, arguments: [false, true])
+    func refuseReplacedReceiptAtActivation(file: Bool) throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let keys = try FixtureItems().adapter()
+        #expect(throws: StorageFailure.conflict) {
+            try library.setUpPrivate(using: keys) { step in
+                guard step == .catalog, let state = try keys.control() else { return }
+                let folder = space.root.appending(path: "UnboundLibrary.noindex/Protected.noindex")
+                let receipt = folder.appending(component: "setup." + state.id.uuidString)
+                if file { try FileManager.default.removeItem(at: receipt) }
+                try Data().write(to: file ? receipt : receipt.appending(component: "unexpected"))
+            }
+        }
+        #expect(try keys.control()?.phase == .enrolling)
+    }
+}

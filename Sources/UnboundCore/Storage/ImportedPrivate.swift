@@ -19,6 +19,15 @@ extension ImportedLibrary {
         try validatePrivate(using: keys, setup: true, checkpoint: checkpoint)
     }
 
+    private func requireReceipt(_ marker: URL) throws {
+        do {
+            try directory(marker) { _ in
+                guard try FileManager.default.contentsOfDirectory(atPath: marker.path).isEmpty
+                else { throw StorageFailure.conflict }
+            }
+        } catch { throw StorageFailure.conflict }
+    }
+
     private func validatePrivate(
         using keys: ImportedKeychain, setup: Bool, checkpoint: (EnrollmentStep) throws -> Void
     ) throws -> UUID {
@@ -62,12 +71,8 @@ extension ImportedLibrary {
                     try keys.requireUnissued(state)
                     guard mkdirat(fd, receipt, 0o700) == 0 else { throw Self.ioFailure() }
                 }
-                try directory(folder.appending(component: receipt)) { _ in
-                    guard
-                        try manager.contentsOfDirectory(atPath: folder.appending(component: receipt).path)
-                            .isEmpty
-                    else { throw StorageFailure.corrupt }
-                }
+                let marker = folder.appending(component: receipt)
+                try requireReceipt(marker)
                 guard fsync(fd) == 0 else { throw Self.ioFailure() }
                 try checkpoint(.receipt)
                 // Never generate a replacement if even one catalog or recovery file exists.
@@ -82,6 +87,7 @@ extension ImportedLibrary {
                 try verify(fd, at: folder)
                 try Task.checkCancellation()
                 if enrolling {
+                    try requireReceipt(marker)
                     try catalog(in: root, instance: state.id, protection: (permit, owner))
                     guard try privateFolder(owner: owner) == folder.lastPathComponent else {
                         throw StorageFailure.conflict

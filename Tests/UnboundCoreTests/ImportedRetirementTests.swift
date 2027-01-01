@@ -167,3 +167,26 @@ extension ImportedRetirementTests {
         #expect(throws: StorageFailure.conflict) { try fresh.keepPrivate(current, using: keys) }
     }
 }
+
+extension ImportedRetirementTests {
+    @Test(.libraryFixture)
+    func onlyOneReviewCanOutliveTheWriterLease() throws {
+        let space = try ScratchSpace()
+        defer { try? space.remove() }
+        let library = ImportedLibrary(support: space.root)
+        _ = try library.create()
+        let keys = try FixtureItems().adapter()
+        _ = try library.setUpPrivate(using: keys)
+        let other = ImportedLibrary(support: space.root)
+        let review = try library.reviewRetirement(using: keys)
+        try withExtendedLifetime(review) {
+            #expect(throws: StorageFailure.conflict) { try other.reviewRetirement(using: keys) }
+            #expect(throws: CancellationError.self) {
+                try library.retire(review, using: keys) { if $0 == .prepared { throw CancellationError() } }
+            }
+            let fresh = try other.reviewRetirement(using: keys)
+            try other.keepPrivate(fresh, using: keys)
+            #expect(throws: StorageFailure.conflict) { try library.retire(review, using: keys) }
+        }
+    }
+}
