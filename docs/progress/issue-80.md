@@ -346,3 +346,25 @@ passed 702 tests and 27 driver contracts on unchanged code. Cause unknown.
 The ignored logs are `.build/80-stage-standard.log` and
 `.build/80-stage-retry.log`. Strict formatting of both changed Swift files,
 Markdown verification and cumulative whitespace checks passed.
+
+## 2 January 2027 · Cancellation timing follow-up
+
+In the existing window test, the writer resumes after at most four seconds.
+A temporary 4.2 second suspension after the independent page load and before
+cancellation reproduced both reported failures in isolation. The transaction
+can pass its final cancellation check and commit during that delay. The
+first Standard run did not measure timing, so this is a demonstrated failure
+mode only.
+
+At `208df83` the test requests cancellation as soon as the writer reports
+the precommit checkpoint and keeps the writer paused through the window
+assertions. Early exits also request cancellation before signaling the writer.
+The same delayed probe passed after moving cancellation. Removed the probe
+delay. No production changes or longer deadlines. The test still checks
+blocked owner and peer edits, independent navigation, rollback, observation
+and a successful subsequent edit.
+
+`scripts/test-swift -Xswiftc -warnings-as-errors --filter 'forgetWindow|forgetLocal'`
+passed eight tests. Strict Swift formatting passed.
+Local `scripts/test` passed 702 tests and 27 driver contracts at this
+revision. The ignored log is `.build/80-cancel-standard.log`.
