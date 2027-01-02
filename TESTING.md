@@ -154,7 +154,9 @@ Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and f
 
 ### Catalog upgrades
 
-[Verify schema migration and recovery](docs/testing/storage.md#catalog-upgrades).
+The approved design, automated walkthrough and offline storage checks permit isolated #81 using disposable profiles. Keep app entry points unchanged. Require signed #80 isolation and recovery before production activation in #135 and human #72 validation on the working reader before release in #63.
+
+[Test fresh library recovery and signed isolation](docs/testing/storage.md#fresh-library-recovery) for #80. [Verify schema migration and recovery](docs/testing/storage.md#catalog-upgrades) for the earlier store.
 
 ### Personal bookmarks
 
@@ -167,6 +169,14 @@ Reader-created bookmarks are retired. [Verify automatic resume and file access](
 ### Development driver
 
 [Run headless scenarios and cold restarts](docs/testing/driver.md).
+
+Run `swift run unbound-driver run file-import --json` for the
+[isolated import and offline restart](docs/testing/driver.md#isolated-file-import)
+checks. Only generated PDFs are accepted.
+
+Run `swift run unbound-driver run library-setup --json` for the
+[ordinary setup and Private removal interruptions](docs/testing/driver.md#fresh-library-setup).
+This command uses only a generated disposable profile.
 
 Run `swift run unbound-driver run passage-history --json` for `back` and `forward`
 after a chapter or Find jump. Check the same source position across type changes

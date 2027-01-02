@@ -84,3 +84,39 @@ When `checkOnline` returns the bytes already accepted through `viewUpdate`, the 
 The [linked-storage scenario](../../Sources/UnboundDriver/Scenarios/linked-storage.json) applies `limitToUsage` in the disposable library and tries a changed response with `checkOverLimit`. Expect `check: downloadLimit` with the old pin, passage and download intact. Reopen offline. Use `standardLimit` to restore the default before explicitly retrying and viewing the update. The trace and assertions expose only a count (`downloads`, 0–256) and `atLimit` for space usage while showing a linked copy. Lock and online-only reading omit both fields.
 
 The [linked-schedule scenario](../../Sources/UnboundDriver/Scenarios/linked-schedule.json) shares the virtual clock used for window deadlines. Use `manualUpdates` or `automaticUpdates` to change consent for the displayed link. Use `advance` to move time and `runSchedule` to ask the app whether to send a conditional request to the loopback publisher. Check `automaticUpdates` and `checkDue` under the same authorization as other link observations. This journey covers an opt-out across reopen, a full day, a failed check, both sides of the five-minute retry threshold and a deferred update.
+
+## Fresh library setup
+
+The [library-setup scenario](../../Sources/UnboundDriver/Scenarios/library-setup.json)
+runs `recoverLibrarySetup`. Kill a disposable worker after preparing the ordinary
+catalog but before publishing its directory. Two new processes must recover and
+reopen the same store identity while preserving a synthetic earlier library.
+No import, real Keychain, custom path or transport is available in this scenario.
+
+The same scenario runs `recoverImportedCommit` and `recoverImportedReceipt`.
+Terminate the disposable worker after the independent removal decision or
+after removing the last receipt. In each case two new processes must preserve
+the same ordinary library and finish only the committed Private cleanup.
+The injected item store retains a synthetic control record and key account
+name outside the library. Key bytes exist only in the initial worker. This
+tests process death and restart without live Keychain or hardware prompts.
+
+## Isolated file import
+
+Run `swift run unbound-driver run file-import --json` on a disposable profile.
+The [scenario](../../Sources/UnboundDriver/Scenarios/file-import.json) accepts
+no paths or URLs. It uses the same ordinary import and Reader commands as the
+isolated core. The parent stays empty. Each worker verifies the generated
+PDF against the bytes read from the saved revision.
+
+- `importInterrupted` kills the writer after installation, before ownership
+  commits. A new process verifies no committed outcome and retries the same
+  request against the original snapshot.
+- `importCommitted` kills it after commit but before the reply. Recover the
+  saved outcome without a second import.
+- `importOffline` opens a successful import and removes the disposable
+  original before killing the worker.
+
+Each case launches two inspection processes. Both must end with the
+original absent and the same document readable offline. Protected sessions
+cannot invoke these commands. This does not switch the app’s file handlers.

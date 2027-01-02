@@ -39,7 +39,7 @@ Count a sealed warning as pending before Quit can decide, including the interval
 
 ## Removing the private library
 
-Use a separate protected directory, removal marker and Keychain identity for this library. Never touch the previous build’s directory or key. The [#79 review](../progress/issue-79.md) permits isolated implementation in #80. The directory names below describe the removal algorithm within the new root. Verify signed isolation, crash recovery and two cold restarts before enabling import.
+Use a separate protected directory, removal marker and Keychain identity for this library. Never touch the previous build’s directory or key. The [#79 review](../progress/issue-79.md) permits isolated implementation in #80. The directory names below describe the removal algorithm within the new root. Verify signed isolation, crash recovery and two cold restarts before production activation in #135. Isolated ordinary import in #81 may use the offline-tested store.
 
 The [removal command](https://github.com/holmgr/unbound/issues/9) covers **all** protected data belonging to the current library, including its Keychain item. Require explicit confirmation and fresh device-owner authentication. Allow a locked window to start removal even if the old library key is unavailable. Requiring that key would make recovery from key loss impossible. Leave the ordinary library and original PDFs untouched. Removal makes no promise about physical erasure, backups or copies outside this library.
 

@@ -5,11 +5,11 @@ import Security
 
 /// The data protection Keychain uses provisioning entitlements, including on macOS.
 /// Never fall back to the file-based Keychain for an unsigned or ad hoc build.
-struct KeychainIdentity: Sendable {
+package struct KeychainIdentity: Sendable {
     private let bundle: String
     private let group: String
 
-    init?(bundle: String?, application: String?) {
+    package init?(bundle: String?, application: String?) {
         guard let bundle, !bundle.isEmpty, let application,
             let prefix = application.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
                 .first,
@@ -188,5 +188,102 @@ extension WindowSession {
     ) -> WindowSession {
         let device = DeviceAuthenticator(store: store, visible: visible, make: make)
         return WindowSession(scope: .protected, id: id, authenticator: device)
+    }
+}
+
+extension KeychainIdentity {
+    /// No legacy account fallback and no service-wide selector.
+    func importedItem(_ item: ImportedKeychain.Item, context: LAContext) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: group,
+            kSecAttrService as String: bundle + ".ImportedLibrary",
+            kSecAttrAccount as String: item.account,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: false,
+            kSecUseAuthenticationContext as String: context,
+        ]
+    }
+}
+
+/// Only this actor can pair a real system backend with the current signed profile.
+/// Tests supply their own item store, never a selectable authentication mode.
+private struct SystemImportedItems: ImportedKeychain.Items {
+    func read(_ query: [String: Any]) -> (OSStatus, Data?) {
+        guard query[kSecReturnData as String] as? Bool == true else {
+            return (SecItemCopyMatching(query as CFDictionary, nil), nil)
+        }
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status, result as? Data)
+    }
+
+    func add(_ attributes: [String: Any]) -> OSStatus {
+        SecItemAdd(attributes as CFDictionary, nil)
+    }
+
+    func update(_ query: [String: Any], value: Data) -> OSStatus {
+        SecItemUpdate(query as CFDictionary, [kSecValueData as String: value] as CFDictionary)
+    }
+
+    func delete(_ query: [String: Any]) -> OSStatus {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+extension MacOwnerChallenge {
+    private func importedProfile(_ library: ImportedLibrary) throws -> KeychainIdentity {
+        guard !usesAppProfile, !invalidated, context == nil,
+            library.support == URL.applicationSupportDirectory, let profile = KeychainIdentity.current
+        else { throw ReadingError.restricted }
+        return profile
+    }
+
+    private func importedAccess(_ profile: KeychainIdentity, _ context: LAContext) -> ImportedKeychain {
+        ImportedKeychain(identity: profile, context: context, items: SystemImportedItems())
+    }
+
+    func validateImported(_ library: ImportedLibrary, setup: Bool) async throws -> UUID {
+        let profile = try importedProfile(library)
+        defer { invalidate() }
+        try await confirmOwner()
+        guard let context, !invalidated else { throw CancellationError() }
+        let access = importedAccess(profile, context)
+        return try setup ? library.setUpPrivate(using: access) : library.openPrivate(using: access)
+    }
+
+    func reviewImportedRemoval(_ library: ImportedLibrary) throws -> ImportedLibrary.Retirement {
+        let profile = try importedProfile(library)
+        let silent = LAContext()
+        defer { silent.invalidate() }
+        return try library.reviewRetirement(using: importedAccess(profile, silent))
+    }
+
+    func keepImportedPrivate(_ library: ImportedLibrary, review: ImportedLibrary.Retirement) async throws {
+        let profile = try importedProfile(library)
+        defer { invalidate() }
+        try await confirmOwner()
+        guard let context, !invalidated else { throw CancellationError() }
+        try library.keepPrivate(review, using: importedAccess(profile, context))
+    }
+
+    func confirmImportedRemoval(
+        _ library: ImportedLibrary, review: ImportedLibrary.Retirement,
+        didCommit: @Sendable () -> Void = {}
+    ) async throws {
+        let profile = try importedProfile(library)
+        defer { invalidate() }
+        try await confirmRemoval()
+        guard let context, !invalidated else { throw CancellationError() }
+        try library.retire(review, using: importedAccess(profile, context)) { step in
+            if step == .committed { didCommit() }
+        }
+    }
+
+    func recoverImportedRemoval(_ library: ImportedLibrary) throws {
+        let profile = try importedProfile(library)
+        let silent = LAContext()
+        defer { silent.invalidate() }
+        try library.resumeRetirement(using: importedAccess(profile, silent))
     }
 }

@@ -109,12 +109,18 @@ func forgetWindowBlocksEditsOnlyForTheReviewedFileUntilCancellationRollsBack() a
     try progress.begin(in: store)
     let review = try await owner.reviewLocalRemoval(document, in: store)
     let deletion = Task { try await owner.confirmRemoval(review) }
-    defer { gate.signal() }
+    defer {
+        deletion.cancel()
+        gate.signal()
+    }
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
     while !started.withLock({ $0 }) {
         try #require(ContinuousClock.now < deadline)
         try await Task.sleep(for: .milliseconds(5))
     }
+    // Request rollback as soon as the writer reaches the checkpoint. A slow
+    // page load in the independent window must not decide whether we commit.
+    deletion.cancel()
     #expect(!peer.canEditBookmarks && !owner.canEditBookmarks)
     let refreshed = OSAllocatedUnfairLock(initialState: false)
     _ = withObservationTracking {
@@ -131,7 +137,6 @@ func forgetWindowBlocksEditsOnlyForTheReviewedFileUntilCancellationRollsBack() a
     #expect(try peer.perform(.read).anchor.page == 0)
     #expect(independent.canEditBookmarks)
     try await independent.showPage(1)
-    deletion.cancel()
     gate.signal()
     await #expect(throws: CancellationError.self) { try await deletion.value }
     #expect(refreshed.withLock { $0 })

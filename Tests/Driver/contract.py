@@ -300,6 +300,40 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(journey, invoke("run", "private-removal"))
         self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
 
+    def test_isolated_file_import(self):
+        listing = invoke("list")
+        self.assertIn("file-import", listing["scenarios"])
+        commands = ["importInterrupted", "importCommitted", "importOffline"]
+        journey = invoke("run", "file-import")
+        self.assertEqual(journey, invoke("run", "file-import"))
+        self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
+        for command in commands:
+            self.assertIn(command, listing["commands"])
+            custom([{"command": command, "path": "DO-NOT-LOG"}], status=2)
+            custom([{"command": command, "expect": {"error": "locked"}}], scope="protected")
+            custom([{"command": "unlock"}, {"command": command, "expect": {"error": "restricted"}}],
+                   scope="protected")
+
+    def test_imported_setup_survives_two_cold_restarts(self):
+        listing = invoke("list")
+        self.assertIn("library-setup", listing["scenarios"])
+        self.assertIn("recoverLibrarySetup", listing["commands"])
+        journey = invoke("run", "library-setup")
+        self.assertEqual(journey, invoke("run", "library-setup"))
+        commands = ["recoverLibrarySetup", "recoverImportedCommit", "recoverImportedReceipt"]
+        self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
+        for command in commands[1:]:
+            self.assertIn(command, listing["commands"])
+            custom([{"command": command, "path": "DO-NOT-LOG"}], status=2)
+            custom([{"command": command, "expect": {"error": "locked"}}], scope="protected")
+            custom([{"command": "unlock"}, {"command": command, "expect": {"error": "restricted"}}],
+                   scope="protected")
+        custom([{"command": "recoverLibrarySetup", "path": "DO-NOT-LOG"}], status=2)
+        custom([{"command": "recoverLibrarySetup", "expect": {"error": "locked"}}], scope="protected")
+        custom([{"command": "unlock"},
+                {"command": "recoverLibrarySetup", "expect": {"error": "restricted"}}],
+               scope="protected")
+
     def test_lease_restart_reserves_a_live_download_until_exit(self):
         listing = invoke("list")
         self.assertIn("lease-restart", listing["scenarios"])
@@ -594,6 +628,7 @@ class DriverContract(unittest.TestCase):
 # Require these behaviors even if discovery silently loses part of the suite.
 # Other methods and additional test classes are discovered and run automatically.
 REQUIRED = {
+    "test_imported_setup_survives_two_cold_restarts",
     "test_discovery_and_locked_access",
     "test_rejects_bad_inputs_without_echoing_details",
     "test_cold_restart_isolated_per_scenario_and_stable_across_replay",

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "importInterrupted", "expect": {"offlineReady": false}},
+    {"command": "importCommitted", "expect": {"offlineReady": false}},
+    {"command": "importOffline", "expect": {"offlineReady": false}}
+  ]
+}

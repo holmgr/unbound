@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "steps": [
+    {"command": "recoverLibrarySetup", "expect": {"offlineReady": false}},
+    {"command": "recoverImportedCommit", "expect": {"offlineReady": false}},
+    {"command": "recoverImportedReceipt", "expect": {"offlineReady": false}}
+  ]
+}

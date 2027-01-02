@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import UnboundFixtures
 
 @testable import UnboundCore
 
@@ -147,4 +148,63 @@ func interruptedKeyOnlyRetirementRequiresAnIndependentDecision() async throws {
     #expect(await key.events == [.delete, .delete])
     #expect(await key.key == nil)
     #expect(!FileManager.default.fileExists(atPath: marker.path))
+}
+
+/// Run each generation's real removal and restart implementation against
+/// separate disposable roots. Only device authentication and keys are scripted.
+@Test(.libraryFixture, arguments: [false, true]) @MainActor
+func importedAndEarlierStoresRecoverRemovalIndependently(removeImported: Bool) async throws {
+    let space = try ScratchSpace()
+    defer { try? space.remove() }
+    let old = space.root.appending(component: "Unbound")
+    let legacy = LibraryStore(root: old, scope: .protected)
+    let secret = SymmetricKey(size: .bits256)
+    let challenge = RemovalKey(key: secret, failDeletion: true)
+    try await legacy.validateKey(secret)
+    let path = old.appending(path: "Protected.noindex/catalog.sqlite")
+    let prior = try Data(contentsOf: path)
+    let ordinary = try ImportedBodyTests.Fixture(space, scope: .ordinary)
+    let fresh = try ImportedBodyTests.Fixture(space, scope: .protected, existing: true)
+    let bytes = ReferenceManual.pdf(.original)
+    let common = try ordinary.seed(bytes)
+    let hidden = try fresh.seed(bytes)
+    let items = fresh.items.values
+    #expect(try Data(contentsOf: path) == prior)
+    if removeImported {
+        let review = try fresh.library.reviewRetirement(using: fresh.keys)
+        #expect(throws: CancellationError.self) {
+            try fresh.library.retire(review, using: fresh.keys) { step in
+                if step == .committed { throw CancellationError() }
+            }
+        }
+        #expect(try fresh.keys.control()?.phase == .retiring)
+    } else {
+        let reader = WindowSession.privateWindow(store: legacy, visible: { true }, make: { challenge })
+        defer { reader.close() }
+        await #expect(throws: PrivateRemovalFailure.incomplete) {
+            try await reader.removePrivateLibrary(confirmed: true)
+        }
+        await challenge.permitDeletion()
+    }
+    for _ in 0..<2 {
+        let earlier = LibraryStore(root: old, scope: .protected)
+        let current = ImportedLibrary(support: space.root)
+        try await earlier.resumePrivateRemoval(using: challenge)
+        try current.resumeRetirement(using: fresh.keys)
+        #expect(try current.open() == ordinary.instance)
+        #expect(try ordinary.files.read(common, staged: false, permit: ordinary.permit) == bytes)
+        if removeImported {
+            #expect(fresh.items.values.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: fresh.files.directory.path))
+            #expect(try Data(contentsOf: path) == prior)
+            #expect(await challenge.events.isEmpty)
+            try await earlier.validateKey(secret)
+        } else {
+            #expect(try await earlier.privateRemovalFinished())
+            #expect(await challenge.key == nil)
+            #expect(fresh.items.values == items)
+            #expect(try current.openPrivate(using: fresh.keys) == fresh.instance)
+            #expect(try fresh.files.read(hidden, staged: false, permit: fresh.permit) == bytes)
+        }
+    }
 }
