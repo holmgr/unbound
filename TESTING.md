@@ -40,7 +40,7 @@ scripts/ui preview reader
 scripts/ui preview library
 ```
 
-Both modes accept all five names. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
+Both modes accept the same scenes. Run `scripts/ui --help` for the current list. `test` suppresses file export. `preview` prints only complete, successful sets under a fresh `.build/OrdinaryScene/<UUID>/`. Inspect the paths printed by this invocation. Each run reports its replay command and elapsed time including the Swift build. Run `python3 Tests/Checks/ui.py` for stale, incomplete and failed output controls.
 
 | Scene | Ordinary images in Light and Dark |
 | --- | --- |
@@ -223,7 +223,7 @@ scenario also verifies denial of both commands while locked.
 
 ## Required evidence
 
-Apply every matching row, including indirect effects. For example, a change to Make Private can affect persistence, PDF retention, authentication and visible controls. Follow the [library-first transition](#library-first-transition) when choosing between current and planned journeys.
+Apply every matching row, including indirect effects. Check the applicable [milestone evidence](#evidence-by-milestone), [performance budgets](#initial-performance-budgets) and [completion rule](#completion-rule). For example, a change to Make Private can affect persistence, PDF retention, authentication and visible controls. Follow the [library-first transition](#library-first-transition) when choosing between current and planned journeys.
 
 Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
 

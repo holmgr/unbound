@@ -1,6 +1,6 @@
 # Unbound agent instructions
 
-These instructions apply throughout the repository. Read [PLAN.md](PLAN.md) before starting. Keep both files consistent as decisions change. For M4, defer live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, accessible controls, protected accessibility-state checks and all four automated audits remain required.
+These instructions apply throughout the repository. Before starting, read [PLAN.md](PLAN.md) using the [scope rules below](#choose-what-to-read). Keep both files consistent as decisions change. For M4, defer live VoiceOver trials to [#56](https://github.com/holmgr/unbound/issues/56). Full Keyboard Access, accessible controls, protected accessibility-state checks and all four automated audits remain required.
 
 Build the [library-first Mac reader](docs/library-first-plan.md). Prefer the smallest robust native solution. Library and Reader share one window. Follow the [frozen Mac design](docs/library-first-plan.md#frozen-mac-design). Use one list ordered by last read and continuous Reader and Original. Import into ordinary Library only. Make Private and Remove from Private are authenticated local moves. Import every new PDF through one operation from a file or a fresh public HTTPS download. Resume offline automatically. Keep one optional source and check only on request. Only the reader can accept an update. Preserve exact PDF bytes. Defer export from both collections and advise readers to keep independent originals. Keep personal bookmarks and EPUB out of the first release.
 
@@ -8,8 +8,8 @@ Build the [library-first Mac reader](docs/library-first-plan.md). Prefer the sma
 
 Start with the affected journeys and milestone in the plan, the current gates in [PROGRESS.md](PROGRESS.md), the [architecture map](ARCHITECTURE.md) and [required evidence](TESTING.md#required-evidence). Follow all relevant decisions and procedures, including indirect dependencies. Expand the selection as scope changes. Read the full plan, tracker and verification index for planning, milestone reviews and release work.
 
-- For code or test changes, follow the [engineering requirements](docs/engineering.md) for the driver and macOS and read [decision 004](docs/decisions/004-headless-testing.md).
-- For user-facing changes, also follow the [appearance contract](PLAN.md#appearance-contract), [Dark Mode and polish requirements](docs/engineering.md#make-dark-mode-a-release-requirement) and [UI checks](docs/engineering.md#fast-ui-feedback).
+- For code or test changes, follow the [driver](docs/engineering.md#design-for-agent-driven-verification-from-the-first-commit) and [macOS](docs/engineering.md#build-for-macos) requirements and read [decision 004](docs/decisions/004-headless-testing.md).
+- For user-facing changes, also follow the [appearance contract](PLAN.md#appearance-contract), [Dark Mode](docs/engineering.md#make-dark-mode-a-release-requirement), [interaction polish](docs/engineering.md#treat-polish-as-part-of-every-feature) and [UI checks](docs/engineering.md#fast-ui-feedback).
 - For startup, identity, profiles, packaging, entitlements, icons or archives, follow the [native and app checks](docs/engineering.md#fast-ui-feedback) even without a view change.
 
 ## Autonomous execution
@@ -32,6 +32,8 @@ When creating any issue, including a sub-issue, follow-up or tracking issue, app
 If the creation tool cannot set labels, apply them immediately afterward. Read back each issue’s labels and correct missing or conflicting recommendations while preserving unrelated labels. Report any unresolved labeling failure with the issue link. For human-led checks, the labels recommend agent support only. Required reviews and approvals still apply.
 
 ## Test isolation
+
+Before writing or running tests, follow [Bootstrap](TESTING.md#bootstrap) for fixture limits and filtered output. For protected data, test artifacts or network checks, also follow [Sensitive test runs and HTTPS](TESTING.md#sensitive-test-runs-and-https).
 
 - Use isolated temporary profiles, synthetic fixtures, virtual time and controlled local transport. Test cold restart, concurrency and cancellation. Never run against personal data, the live app profile or public servers. Keep diagnostic traces and CI artifacts redacted.
 - Script authentication outcomes only through test dependency injection. Never ship a bypass, hidden unlock flag, driver listener or test credentials. Confirm the release archive excludes the driver and fixture adapters.
