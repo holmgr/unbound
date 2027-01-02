@@ -1,7 +1,9 @@
 ---
 name: Engineering task
-about: Define an observable outcome, its dependencies and how to verify it.
+about: Plan a change or report a non-sensitive defect. Report vulnerabilities privately.
 ---
+
+<!-- STOP if you suspect a security or privacy vulnerability. Choose “Report a vulnerability” at https://github.com/holmgr/unbound/security. If the form is unavailable, keep the details private. Never include personal files, private links, credentials, screenshots or raw logs here. -->
 
 ## Outcome
 
