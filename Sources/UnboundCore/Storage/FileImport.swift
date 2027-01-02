@@ -181,6 +181,7 @@ extension WindowSession {
         let grant = try permit()
         try grant.require(.ordinary)
         let ticket = try beginOpen()
+        defer { if (try? requirePending(ticket)) != nil { cancelOpen() } }
         let saved = try await duringOpen(ticket) { try await store.save(selection, permit: grant) }
         try validate(grant)
         return try await open(saved, ticket: ticket)

@@ -160,3 +160,26 @@ extension FileImportTests {
         #expect(!other.files.contains { $0.pathExtension == "body" })
     }
 }
+
+extension FileImportTests {
+    @Test(.libraryFixture) @MainActor
+    func failedImportAllowsRestoration() async throws {
+        let home = try ScratchSpace()
+        defer { try? home.remove() }
+        let other = try ScratchSpace()
+        defer { try? other.remove() }
+        let library = ImportedLibrary(support: home.root)
+        let sibling = ImportedLibrary(support: other.root)
+        _ = try library.create()
+        _ = try sibling.create()
+        let reader = WindowSession(scope: .ordinary)
+        let file = home.root.appending(component: "manual.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let selection = try await FileImport(library: library).select(
+            file, using: LocalFiles(), permit: reader.permit())
+        await #expect(throws: StorageFailure.conflict) {
+            try await reader.importPDF(selection, into: FileImport(library: sibling))
+        }
+        _ = try reader.beginRestoration()
+    }
+}
