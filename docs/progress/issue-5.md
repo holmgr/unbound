@@ -78,3 +78,31 @@ do
     xcrun xcresulttool get test-results summary --path ".build/WindowTests/Runs/tmpv3j_34cc/$stage.xcresult"
 done
 ```
+
+## 2 January 2027 · Local audit control during isolated storage work
+
+At `8742a77` on Mac14,9, macOS 27.3 (26C62), Xcode 27.3 (27C47),
+first-launch status returned 0. The awake, unlocked display check passed
+before and after. Continuous occlusion was unobserved. The boot date was
+15 December 2026. No reboot or settings change.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -checkFirstLaunchStatus
+swift scripts/display.swift
+scripts/verify ui WelcomeTests/testWelcomeAccessibility
+scripts/verify ui accessibility
+swift scripts/display.swift
+python3 Tests/Checks/audit_probe.py
+```
+
+Welcome passed alone in 8.024 s. The group completed Library (31.764 s),
+Open URL (13.734 s), Welcome (7.236 s) and Welcome hover (12.250 s).
+The last marker was the hover pass. The local xcresult summaries under
+`.build/WindowTests/Runs/` confirmed one pass in `tmphe8_gv7w/focused.xcresult`
+and four in `tmp7yfdtifc/audits.xcresult`, with zero skips or failures.
+All four diagnostic runner tests passed.
+
+Neither timeout recurred. Keep the fresh-boot comparison and cause open.
+This covers the current app only. The standalone study, human accessibility
+trials and full candidate verification remain separate.

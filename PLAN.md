@@ -23,7 +23,7 @@ Prioritize text-based, single-column books and reference manuals. Preserve figur
 
 ## Delivery sequence
 
-Continue [walkthrough](docs/library-first-plan.md#build-in-this-order) validation in #72. Identity #75 and characterization #78 are complete. Independent review #79 permits isolated store work in #80 once merged. Prove signed isolation, exclusive writing and crash recovery before enabling import. Require #72 and #80 before #81. Prove import, resume, Private, recovery and local moves #105 before the [integrated switch](https://github.com/holmgr/unbound/issues/135) and release decision #63.
+Continue [walkthrough](docs/library-first-plan.md#build-in-this-order) validation in #72. Identity #75 and characterization #78 are complete. Independent review #79 is complete. The approved design, automated walkthrough and offline storage checks permit isolated #81 using disposable profiles. Keep app entry points unchanged. Require signed #80 isolation and recovery before production activation in #135 and human #72 validation on the working reader before release in #63. Prove import, resume, Private, recovery and local moves #105 before the [integrated switch](https://github.com/holmgr/unbound/issues/135) and release decision #63.
 
 M0–M4 below describe the evidence required on the resulting Mac candidate. Keep prior results as baselines. Demonstrate each affected journey on the new implementation before calling it complete.
 

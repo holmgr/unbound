@@ -11,7 +11,10 @@ enum Operation: String, CaseIterable, Codable {
     case recoverCommit, recoverStage, recoverRename, recoverCheck, recoverJournal, recoverWithdrawal,
         recoverPurge,
         recoverLocal, recoverPassage, recoverOfflineVersion,
-        recoverLease, recoverPrivateRename, recoverPrivateKeyDeletion, recoverPrivateCleanup
+        recoverLease, recoverLibrarySetup, importInterrupted, importCommitted, importOffline,
+        recoverImportedCommit, recoverImportedReceipt,
+        recoverPrivateRename, recoverPrivateKeyDeletion,
+        recoverPrivateCleanup
     case limitToUsage, standardLimit, checkOverLimit
     case linkManual, check304, checkUpdate, checkOutage, cancelCheck, saveProgress, pin, later, viewUpdate,
         rollback, reopenLink, checkOnline, openOnline, manualUpdates, automaticUpdates, runSchedule

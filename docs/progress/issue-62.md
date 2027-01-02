@@ -30,3 +30,12 @@ Updated and read back 23 GitHub issues. Verified titles and bodies against the i
 Documentation on base `b946e2b` changes the rehearsal to compare retained fixture bytes internally. No application, entitlement or research code changed.
 
 Local `scripts/test` passed, including 26 driver contracts. Rechecked 763 Markdown links, four checker tests and staged whitespace. No new signed or human trials ran for this documentation change.
+
+## 2 January 2027 · Separate development from activation
+
+The owner approved isolated #81 after the frozen design, automated
+walkthrough and offline recovery checks. Evaluate comprehension with a
+working reader so participants can actually reopen a saved PDF. Human #72
+validation now blocks #63. Signed #80 isolation and recovery block #135.
+Keep both issues open and preserve the current app entry points. No signing,
+installation or distribution follows from this change.
