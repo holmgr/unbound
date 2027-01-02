@@ -37,6 +37,10 @@ struct FileImportTests {
         let fresh = FileImport(library: library)
         let saved = try #require(try await fresh.outcome(selection.request, permit: permit))
         #expect(saved.document == first.document && saved.revision == first.revision && saved.data == bytes)
+        let retry = try await fresh.select(
+            file, using: LocalFiles(scopes: grant), permit: permit, retry: selection.request)
+        let reopened = try await reader.importPDF(retry, into: fresh)
+        #expect(reopened.document == first.document && reopened.revision == first.revision)
         #expect(grant.events == [true, false])
         try Data().write(
             to: ManagedFiles(root: space.root.appending(component: library.live), scope: .ordinary)
@@ -121,5 +125,38 @@ extension FileImportTests {
         #expect(grant.events == [true, false, true, false, true, false])
         #expect(try await store.outcome(selected.request, permit: permit) == nil)
         #expect(!space.files.contains { $0.pathExtension == "body" })
+    }
+}
+
+extension FileImportTests {
+    @Test(.libraryFixture)
+    func concurrentReplayRejectsOtherLibrariesAndConflictingRequests() async throws {
+        let home = try ScratchSpace()
+        defer { try? home.remove() }
+        let other = try ScratchSpace()
+        defer { try? other.remove() }
+        let library = ImportedLibrary(support: home.root)
+        let instance = try library.create()
+        let sibling = ImportedLibrary(support: other.root)
+        _ = try sibling.create()
+        let store = FileImport(library: library)
+        let permit = SessionPermit()
+        let file = home.root.appending(component: "manual.pdf")
+        try ReferenceManual.pdf(.original).write(to: file)
+        let selection = try await store.select(file, using: LocalFiles(), permit: permit)
+        await #expect(throws: StorageFailure.conflict) {
+            try await FileImport(library: sibling).save(selection, permit: permit)
+        }
+        async let first = store.save(selection, permit: permit)
+        async let second = store.save(selection, permit: permit)
+        let (a, b) = try await (first, second)
+        #expect(a.document == b.document && a.revision == b.revision)
+        let conflicting = ImportRequest(
+            instance: instance, operation: selection.request.operation, digest: Data())
+        await #expect(throws: StorageFailure.conflict) {
+            try await store.outcome(conflicting, permit: permit)
+        }
+        #expect(home.files.filter { $0.pathExtension == "body" }.count == 1)
+        #expect(!other.files.contains { $0.pathExtension == "body" })
     }
 }

@@ -32,6 +32,9 @@ package actor FileImport {
         retry: ImportRequest? = nil
     ) async throws -> SelectedPDF {
         try permit.require(.ordinary)
+        if let retry, let saved = try outcome(retry, permit: permit) {
+            return SelectedPDF(request: retry, bytes: saved.data)
+        }
         let instance = try library.withWriter { $0 }
         if let retry, retry.instance != instance { throw StorageFailure.conflict }
         let snapshot = try await source.read(url, permit: permit)
