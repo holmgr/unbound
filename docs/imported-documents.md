@@ -3,7 +3,8 @@
 [Characterization #78](https://github.com/holmgr/unbound/issues/78) is complete.
 [Independent review #79](https://github.com/holmgr/unbound/issues/79) permits
 [isolated work](progress/issue-79.md) in [#80](https://github.com/holmgr/unbound/issues/80)
-after merge. Keep import disabled pending the [Mac plan](library-first-plan.md) gates.
+and isolated file import in #81 follows the [Mac plan](library-first-plan.md).
+Production activation requires signed isolation and recovery.
 
 ## What survives a restart
 

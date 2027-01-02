@@ -51,15 +51,17 @@ Changing or removing the source cancels outstanding checks and offers. Recheck t
 
 Simplify the interaction first. Use a fresh library for the new reader. Skip compatibility work for the pre-release format. Use disposable profiles throughout development.
 
-### 1 · Test the two views before changing storage
+**2 January 2027.** The approved design, automated walkthrough and offline storage checks permit isolated #81 using disposable profiles. Keep app entry points unchanged. Require signed #80 isolation and recovery before production activation in #135 and human #72 validation on the working reader before release in #63.
 
-Use the approved standalone #72 walkthrough with synthetic documents. Validate the frozen design before integrating the production views. Test empty, populated, filtered, failed and locked states at narrow and wide sizes.
+### 1 · Test the two views
+
+Use the approved standalone #72 walkthrough with synthetic documents. Repeat the study with the working reader before release. Test empty, populated, filtered, failed and locked states at narrow and wide sizes.
 
 Watch a first-time reader import a manual, inspect a diagram in Original, return to the same row, then make the document private and unlock Private. Check whether readers understand offline access and why they should keep the original. Include a one-off PDF to test the cost of always importing. Revise any confusing step before building more UI.
 
 ### 2 · Prove one safe local import
 
-Capture current storage, restoration and removal behavior in tests. Complete the independent review before adopting the new store. Prove the recovery and upgrade protections below before enabling imports. Reuse the app and driver commands, [file installation](../Sources/UnboundCore/Storage/ManagedFiles.swift) and reading engine. Feed local files and downloaded PDFs into one import operation.
+Capture current storage, restoration and removal behavior in tests. Complete the independent review before adopting the new store. Prove the recovery and upgrade protections below before switching production entry points. Reuse the app and driver commands, [file installation](../Sources/UnboundCore/Storage/ManagedFiles.swift) and reading engine. Feed local files and downloaded PDFs into one import operation.
 
 Stream a bounded snapshot under temporary access. Validate, install and commit the PDF with its identity before confirming success. Release access on every exit. Handle mutation, low disk, cancellation and a crash on either side of commit. A retry reconciles any completed import.
 
@@ -107,9 +109,9 @@ The owner’s approval starts Mac library work now. [#63](https://github.com/hol
 
 | Keep on the Mac path | Required order |
 | --- | --- |
-| First-use research #72 | Test import, destination and recovery. Confirm readers understand offline use and the need for a separate original before #81. |
-| Identity #75 and independent review #79 | #75 is complete. The [revised decision](progress/issue-79.md) permits isolated #80 work after merge. Verify signed isolation and recovery before enabling import. Defer cloud-specific review and replica simulation #76. |
-| Characterization #78, fresh store #80 and import #81–82 | #78 is complete. Require #78 and #79 before #80. Require #72 and #80 before #81, then prove reopening in #82. |
+| First-use research #72 | Test import, destination and recovery. Confirm readers understand offline use and the need for a separate original before #63. |
+| Identity #75 and independent review #79 | #75 is complete. The [revised decision](progress/issue-79.md) permits isolated #80 work. Verify signed isolation and recovery before #135. Defer cloud-specific review and replica simulation #76. |
+| Characterization #78, fresh store #80 and import #81–82 | #78 is complete. Require #78 and #79 before #80. Run #81 in isolation after the automated walkthrough and offline store checks, then prove reopening in #82. |
 | Private #83, recovery #87, list #89 and sources #92 | Start #83 after #81. The other paths follow #82. After #87 and #92, implement manual checks in #95 and rollback in #96. |
 | Ordinary rehearsal #94 and a smaller Mac release decision | Keep #94 after #87 and #89. Require local moves #105 after #83, #89, #92 and #96. Require #105, #94, #83, #92 and #96 for [#135](https://github.com/holmgr/unbound/issues/135). Verify batch intake, upgrades and protected parity there before #63. Bring the corresponding accessibility and reliability tests from #106. Leave full #106 parity with Favorites and tags for later. |
 

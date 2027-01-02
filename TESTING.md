@@ -154,6 +154,8 @@ Run `python3 Tests/Checks/personal_build.py` for clean, dirty, unpublished and f
 
 ### Catalog upgrades
 
+The approved design, automated walkthrough and offline storage checks permit isolated #81 using disposable profiles. Keep app entry points unchanged. Require signed #80 isolation and recovery before production activation in #135 and human #72 validation on the working reader before release in #63.
+
 [Test fresh library recovery and signed isolation](docs/testing/storage.md#fresh-library-recovery) for #80. [Verify schema migration and recovery](docs/testing/storage.md#catalog-upgrades) for the earlier store.
 
 ### Personal bookmarks
