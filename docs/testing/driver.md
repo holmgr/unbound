@@ -100,3 +100,23 @@ the same ordinary library and finish only the committed Private cleanup.
 The injected item store retains a synthetic control record and key account
 name outside the library. Key bytes exist only in the initial worker. This
 tests process death and restart without live Keychain or hardware prompts.
+
+## Isolated file import
+
+Run `swift run unbound-driver run file-import --json` on a disposable profile.
+The [scenario](../../Sources/UnboundDriver/Scenarios/file-import.json) accepts
+no paths or URLs. It uses the same ordinary import and Reader commands as the
+isolated core. The parent stays empty. Each worker verifies the generated
+PDF against the bytes read from the saved revision.
+
+- `importInterrupted` kills the writer after installation, before ownership
+  commits. A new process verifies no committed outcome and retries the same
+  request against the original snapshot.
+- `importCommitted` kills it after commit but before the reply. Recover the
+  saved outcome without a second import.
+- `importOffline` opens a successful import and removes the disposable
+  original before killing the worker.
+
+Each case launches two inspection processes. Both must end with the
+original absent and the same document readable offline. Protected sessions
+cannot invoke these commands. This does not switch the app’s file handlers.

@@ -11,7 +11,8 @@ enum ColdRestart {
             .recoverCommit, .recoverStage, .recoverRename, .recoverCheck, .recoverJournal, .recoverWithdrawal,
             .recoverPurge,
             .recoverLocal, .recoverPassage, .recoverOfflineVersion,
-            .recoverLease, .recoverLibrarySetup, .recoverImportedCommit, .recoverImportedReceipt,
+            .recoverLease, .recoverLibrarySetup, .importInterrupted, .importCommitted, .importOffline,
+            .recoverImportedCommit, .recoverImportedReceipt,
         ] + PrivateRemovalRestart.operations
     enum Phase: String, Sendable { case write, inspect }
     private static let instant = Date(timeIntervalSince1970: 1_700_000_000)
@@ -24,7 +25,10 @@ enum ColdRestart {
             try await LeaseRestart.run(profile, session: session)
             return
         }
-        if [.recoverLibrarySetup, .recoverImportedCommit, .recoverImportedReceipt].contains(operation) {
+        if [
+            .recoverLibrarySetup, .importInterrupted, .importCommitted, .importOffline,
+            .recoverImportedCommit, .recoverImportedReceipt,
+        ].contains(operation) {
             for phase in [Phase.write, .inspect, .inspect] {
                 try await launch(operation, phase, profile)
                 try session.validate(permit)
@@ -116,6 +120,10 @@ enum ColdRestart {
             attributes[.posixPermissions] as? Int == 0o700,
             FileHandle.standardInput.readData(ofLength: 128) == Data("\(getppid()) \(name)".utf8)
         else { throw InputError.profileFailure }
+        if [.importInterrupted, .importCommitted, .importOffline].contains(operation) {
+            return try await importWorker(
+                operation, phase, root: profile.appending(component: operation.rawValue))
+        }
         if operation == .recoverLibrarySetup {
             return try recoverLibrarySetup(phase, root: profile.appending(component: operation.rawValue))
         }

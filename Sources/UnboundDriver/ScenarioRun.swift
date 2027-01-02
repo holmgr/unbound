@@ -119,7 +119,8 @@ struct ScenarioRun {
             .runSchedule, .limitToUsage, .standardLimit, .checkOverLimit:
             try await links.apply(operation)
         case .recoverCheck, .recoverJournal, .recoverWithdrawal, .recoverPurge, .recoverLease,
-            .recoverLibrarySetup, .recoverImportedCommit, .recoverImportedReceipt, .recoverPrivateRename,
+            .recoverLibrarySetup, .importInterrupted, .importCommitted, .importOffline,
+            .recoverImportedCommit, .recoverImportedReceipt, .recoverPrivateRename,
             .recoverPrivateKeyDeletion, .recoverPrivateCleanup:
             try await ColdRestart.run(operation, profile: profile, session: session)
         case .recoverLocal, .recoverPassage:

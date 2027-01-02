@@ -11,7 +11,8 @@ enum Operation: String, CaseIterable, Codable {
     case recoverCommit, recoverStage, recoverRename, recoverCheck, recoverJournal, recoverWithdrawal,
         recoverPurge,
         recoverLocal, recoverPassage, recoverOfflineVersion,
-        recoverLease, recoverLibrarySetup, recoverImportedCommit, recoverImportedReceipt,
+        recoverLease, recoverLibrarySetup, importInterrupted, importCommitted, importOffline,
+        recoverImportedCommit, recoverImportedReceipt,
         recoverPrivateRename, recoverPrivateKeyDeletion,
         recoverPrivateCleanup
     case limitToUsage, standardLimit, checkOverLimit

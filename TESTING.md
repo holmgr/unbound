@@ -170,6 +170,10 @@ Reader-created bookmarks are retired. [Verify automatic resume and file access](
 
 [Run headless scenarios and cold restarts](docs/testing/driver.md).
 
+Run `swift run unbound-driver run file-import --json` for the
+[isolated import and offline restart](docs/testing/driver.md#isolated-file-import)
+checks. Only generated PDFs are accepted.
+
 Run `swift run unbound-driver run library-setup --json` for the
 [ordinary setup and Private removal interruptions](docs/testing/driver.md#fresh-library-setup).
 This command uses only a generated disposable profile.

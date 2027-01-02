@@ -300,6 +300,20 @@ class DriverContract(unittest.TestCase):
         self.assertEqual(journey, invoke("run", "private-removal"))
         self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
 
+    def test_isolated_file_import(self):
+        listing = invoke("list")
+        self.assertIn("file-import", listing["scenarios"])
+        commands = ["importInterrupted", "importCommitted", "importOffline"]
+        journey = invoke("run", "file-import")
+        self.assertEqual(journey, invoke("run", "file-import"))
+        self.assertEqual(journey["trace"], [{"command": name, "state": "empty"} for name in commands])
+        for command in commands:
+            self.assertIn(command, listing["commands"])
+            custom([{"command": command, "path": "DO-NOT-LOG"}], status=2)
+            custom([{"command": command, "expect": {"error": "locked"}}], scope="protected")
+            custom([{"command": "unlock"}, {"command": command, "expect": {"error": "restricted"}}],
+                   scope="protected")
+
     def test_imported_setup_survives_two_cold_restarts(self):
         listing = invoke("list")
         self.assertIn("library-setup", listing["scenarios"])
