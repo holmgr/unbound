@@ -247,3 +247,70 @@ Final local Standard at `02ab6d2` passed 701 tests and 27 driver contracts
 (ignored log `.build/80-isolation.log`). All 36 focused storage checks in
 the guide and all three steps of the Debug `library-setup` replay passed.
 Markdown verification covered 795 local links and four checker tests.
+
+## 2 January 2027 · Isolated upgrade hosts
+
+The [offline builder](../../Research/Storage/check.py) at `6b3e799` produced
+Earlier and Fresh trial apps with the same dedicated identity and distinct
+versions. Both compile the current core. Earlier calls its pre-transition
+storage implementation. Neither host belongs to the project or package.
+These are unprovisioned trial artifacts. No host was launched or installed.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+python3 Research/Storage/check.py
+xcrun swift-format lint --strict Research/Storage/*.swift
+scripts/test-swift -Xswiftc -warnings-as-errors --filter 'ImportedKeychainTests|ImportedRetirementTests'
+scripts/verify app
+scripts/test
+```
+
+- The [profile gate](../../Research/Storage/TrialProfile.swift) at `54e882f`
+  requires the disposable trial login and dedicated Apple-signed sandbox
+  identity. Synthetic policy tests rejected unexpected accounts, identifiers,
+  groups, network access and absent sandbox or signing. The local unprovisioned
+  checker failed closed. This does not verify a provisioned process.
+- At `ccf3678` an optional observer runs only after the independent removal
+  decision. The trial uses it to interrupt Fresh. Earlier interrupts after
+  key deletion. Twelve focused tests and Standard passed at that step
+  (701 tests and 27 driver contracts).
+- Independent review found that an earlier unlock could initialize a blank
+  replacement and that asynchronous authentication could outlive the trial
+  window. The [hosts](../../Research/Storage/Trial.swift) at `5ae73dd`
+  cancel work on disappearance or deactivation and invalidate the outstanding
+  Fresh challenge. Earlier checks a matching synthetic record in ordinary
+  and protected storage. A replacement catalog with the same key failed the
+  continuity check. At `23eba94` actual task cancellation at preparation
+  left the control item active and deleted no key. All eight retirement
+  tests passed. Independent recheck cleared both findings in source.
+- At `b2f7d89` both injected trial resource names passed the previous
+  archive filter unexpectedly. The revised check rejected both and accepted
+  the clean archive. At `6b3e799` the trial also checks directory and exact
+  credential absence after removal. The offline checks rejected a successful
+  no-op with a live directory, an existing credential and uncertain access.
+  Profile, continuity, cleanup, both host builds and strict formatting passed.
+
+The [signed isolation procedure](../testing/storage.md#fresh-library-recovery)
+requires owner provisioning and installation on a disposable login. Real
+prompt behavior, interruption, cross-build isolation, signed recovery and
+PDF continuity on hardware remain pending. The hosts exercise catalog and
+enrollment behavior. The full reader and backup journeys still require
+separate verification. No change to import or the #72 and #80 gates.
+
+**Owner decision on 2 January 2027.** Keep both hosts unsigned and finish
+offline checks. At `3b305e2` the build now disables the automatic linker
+signature. The Mach-O check first rejected the earlier ad hoc output. Both
+new builds passed and `codesign -dv` independently reported no signature.
+Removed only automatic linker signatures from six scratch host executables
+created during these checks and verified their absence. No credentials,
+installation, account changes or signed trials were involved.
+
+The app lane at `b2f7d89` passed the isolated UITest launch, raster build,
+ad hoc reader archive inspection and all ten archive checks. Standard at
+`6b3e799` passed 702 tests and 27 driver contracts. Local logs are ignored
+at `.build/80-trial-app.log` and `.build/80-trial-standard.log`. After the
+builder-only change, all three trial checkers, both unsigned builds, 44
+focused tests including LibraryPositionTests, all three driver replay steps
+and strict trial formatting passed. Recompiled the local disk-pressure,
+competing-review and interrupted restore probes against the latest core.
+All repeated their earlier outcomes, including the two cold reopens.

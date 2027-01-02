@@ -20,15 +20,55 @@ but writable recovery requires its original support directory, an absent live
 library and, for a paired backup, the matching active enrollment and key.
 Preserve incomplete attempts. Never remove a library to run a restore check.
 
-### Signed isolation trial for #80
+### Offline trial builds for #80
 
-Pending a provisioned test host. Use a disposable login and two sandboxed
-builds of the same isolated trial app, one for each storage implementation.
-Keep the same signing team, bundle ID and application identifier across
-upgrades. Verify the Keychain access group matches the exact
-application identifier. Reject ad hoc signatures, shared production identities
-and personal profiles. Use real owner authentication and synthetic PDFs only.
-Keep the host outside the shipped app. Disable captures and network access.
+Build the two [research hosts](../../Research/Storage/Trial.swift) from the
+repository root with `python3 Research/Storage/check.py`. This compiles both
+configurations and runs the isolated profile, cleanup and catalog replacement checks.
+Only the checks run. The owner chose unsigned builds and offline checks on
+2 January 2027. The builder suppresses automatic linker signing and checks
+both host executables for the absence of a code signature. Leave both apps
+unsigned and unlaunched. This does not clear the signed upgrade gate.
+
+### Deferred signed isolation trial
+
+Use the following procedure only if the owner resumes the signed trial.
+Never launch either app on a personal login.
+
+The owner handles signing and installation. Use a disposable Standard login
+named `unboundtrial`. Provision both apps with the same dedicated development
+identity for `com.holmgr.Unbound.StorageTrial`. Include the authorized profile
+at `Contents/embedded.provisionprofile` before signing. Require App Sandbox,
+the exact prefixed application identifier and that identifier alone in
+`keychain-access-groups`. Omit both network entitlements. Verify signatures,
+entitlements and profile independently before installation. The
+[preflight](../../Research/Storage/TrialProfile.swift) refuses other accounts,
+unsigned identities and unexpected groups. Do not broaden an existing
+reader profile or use its container.
+
+Use the Earlier and Fresh variants of Unbound Storage Trial in turn.
+Install only one at a time under the same name and location. Quit between
+runs. Use Set Up once on each clean generation and Verify Unlock on subsequent
+launches. Earlier matches a disposable ordinary token with a protected record.
+Fresh checks its ordinary identity and protected enrollment proof. Only
+opaque window handles enter scene storage. Test cancellation, closing the
+window and deactivation during prompts before removing any fixture.
+
+Choose Interrupt Removal and confirm only for the trial generation under
+test. Expect exit 80 after key deletion in Earlier or after the retirement
+decision in Fresh. Verify the peer first, then return to the interrupted
+variant and run Resume Cleanup on each of two launches. Require the directory
+to be absent and the silent query to return definitive absence for the
+earlier key or the fresh control item. A successful no-op with a live store
+must fail this check. The fresh store verifies key absence before clearing
+its control item. The host does not enumerate Keychain items or request key
+data during this check. Use Remove Private for an uninterrupted control.
+
+These hosts exercise storage and authorization only. They cannot establish
+the installed reader's document behavior, actual PDF restoration, missing-key
+or stale-receipt handling on hardware. Track those independently against the
+following acceptance checks. Use only disposable profiles. Keep captures
+and network access disabled.
 
 1. On a clean installation exercise each generation in its own disposable
    profile. Confirm the [expected identifiers](../imported-documents.md#isolate-both-builds).
