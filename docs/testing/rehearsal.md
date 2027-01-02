@@ -11,7 +11,7 @@ These are release targets for [the library-first Mac candidate](../../PLAN.md#wh
 
 ## Participant tasks
 
-1. “Add this guide, adjust the type and find ‘Compare the two readings’. Inspect the gauge drawing and return to the sentence. Save a separate copy and find your place again after quitting.”
+1. “Add this guide, adjust the type and find ‘Compare the two readings’. Inspect the gauge drawing and return to the sentence. Quit the app. Once offline, reopen the guide and find your place again.”
 2. “You’ll lose your connection on a journey. Add this guide from its address, tell me when it’s safe to disconnect, then quit. Once offline, continue from the same line.”
 3. “Check for a new edition. Keep your copy for now. After restarting offline, try the new edition, find your place and switch back.”
 4. “Check whether the guide has changed. Tell me which copy you can read, what you know about its age and how you would try again.”
