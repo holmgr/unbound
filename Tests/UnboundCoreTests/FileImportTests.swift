@@ -5,8 +5,8 @@ import UnboundFixtures
 @testable import UnboundCore
 
 struct FileImportTests {
-    @Test(.libraryFixture) @MainActor
-    func independentCopiesAndOfflineRetry() async throws {
+    @Test(.libraryFixture, arguments: [false, true]) @MainActor
+    func independentCopiesAndOfflineRetry(damageFirst: Bool) async throws {
         let space = try ScratchSpace()
         defer { try? space.remove() }
         let library = ImportedLibrary(support: space.root)
@@ -42,16 +42,16 @@ struct FileImportTests {
         let reopened = try await reader.importPDF(retry, into: fresh)
         #expect(reopened.document == first.document && reopened.revision == first.revision)
         #expect(grant.events == [true, false])
-        try Data().write(
-            to: ManagedFiles(root: space.root.appending(component: library.live), scope: .ordinary)
-                .path(first.revision, staged: false))
-        await #expect(throws: StorageFailure.corrupt) {
-            try await fresh.outcome(selection.request, permit: permit)
-        }
-        let intact = try await fresh.outcome(second.request, permit: permit)
-        #expect(intact?.data == bytes)
         let files = ManagedFiles(root: space.root.appending(component: library.live), scope: .ordinary)
-        try Data().write(to: files.path(copy.revision, staged: false))
+        let damaged = damageFirst ? first : copy
+        let survivor = damageFirst ? copy : first
+        try Data().write(to: files.path(damaged.revision, staged: false))
+        await #expect(throws: StorageFailure.corrupt) {
+            try await fresh.outcome(damageFirst ? selection.request : second.request, permit: permit)
+        }
+        let intact = try await fresh.existing(second, permit: permit)
+        #expect(intact?.document == survivor.document && intact?.data == bytes)
+        try Data().write(to: files.path(survivor.revision, staged: false))
         await #expect(throws: StorageFailure.corrupt) { try await fresh.existing(second, permit: permit) }
     }
 }

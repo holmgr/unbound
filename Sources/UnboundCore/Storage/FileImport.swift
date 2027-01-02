@@ -58,18 +58,25 @@ package actor FileImport {
     /// allocates an independent document for a new request.
     package func existing(_ selection: SelectedPDF, permit: SessionPermit) throws -> OpenPDF? {
         try permit.require(.ordinary)
-        var match: ImportedBody?
+        var matches: [ImportedBody] = []
         func observe(_ body: ImportedBody) {
             if !body.staged && body.operation != nil && body.receipt.digest == selection.request.digest {
-                match = body
+                matches.append(body)
             }
         }
         return try library.withCatalog(visit: observe) { instance, _ in
             guard instance == selection.request.instance else { throw StorageFailure.conflict }
-            guard let match else { return nil }
-            let saved = try read(match, permit: permit)
-            guard saved.data == selection.bytes else { throw StorageFailure.corrupt }
-            return saved
+            try permit.require(.ordinary)
+            for match in matches.sorted(by: { $0.document.uuidString < $1.document.uuidString }) {
+                do {
+                    let saved = try read(match, permit: permit)
+                    if saved.data == selection.bytes { return saved }
+                } catch StorageFailure.corrupt {
+                    continue
+                }
+            }
+            guard matches.isEmpty else { throw StorageFailure.corrupt }
+            return nil
         }
     }
 
