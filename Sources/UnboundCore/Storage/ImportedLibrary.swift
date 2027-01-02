@@ -117,6 +117,9 @@ package struct ImportedLibrary: Sendable {
                         try verify(root, at: source)
                         guard try keys.control() == state, try privateFolder(owner: id) == folder
                         else { throw StorageFailure.conflict }
+                        // Check the copied bytes after the interruption point and before
+                        // publishing either collection under the live name.
+                        try destination.catalog(in: stage, instance: id, expectedCapture: generation)
                         if let state {
                             let current = SessionPermit(key: try keys.readKey(state))
                             defer { current.revoke() }
@@ -124,7 +127,7 @@ package struct ImportedLibrary: Sendable {
                                 stage.appending(path: "Protected.noindex/setup." + state.id.uuidString))
                             try destination.catalog(
                                 in: stage, instance: state.id, protection: (current, id),
-                                expectedCapture: generation, verifyContents: false)
+                                expectedCapture: generation)
                         }
                     }
                 }
@@ -175,7 +178,7 @@ package struct ImportedLibrary: Sendable {
                 else { throw Self.ioFailure() }
                 try catalog(
                     in: stage, instance: instance, preparing: true,
-                    expectedCapture: generation, snapshot: (ordinary, source))
+                    expectedCapture: generation, verifyContents: false, snapshot: (ordinary, source))
                 if let protected {
                     guard mkdirat(root, "Protected.noindex", 0o700) == 0,
                         mkdirat(root, "Protected.noindex/setup." + protected.setup.uuidString, 0o700) == 0
@@ -183,7 +186,7 @@ package struct ImportedLibrary: Sendable {
                     try catalog(
                         in: stage, instance: protected.setup, preparing: true,
                         protection: (protected.permit, instance), expectedCapture: generation,
-                        snapshot: (protected.db, source))
+                        verifyContents: false, snapshot: (protected.db, source))
                 }
                 try beforePublish(stage, generation)
             }

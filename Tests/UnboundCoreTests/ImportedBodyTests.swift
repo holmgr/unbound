@@ -239,6 +239,21 @@ extension ImportedBodyTests {
             #expect(throws: StorageFailure.notFound) { try backup.restore(into: library, using: keys) }
             fixture.items.values[name] = key
         }
+        // A damaged restore must leave the live name vacant for a clean retry.
+        let attempts = home.root.appending(component: "UnboundLibrary.snapshot.noindex")
+        var damaged = false
+        #expect(throws: StorageFailure.corrupt) {
+            try backup.restore(into: library, using: keys) {
+                let roots = try FileManager.default.contentsOfDirectory(
+                    at: attempts, includingPropertiesForKeys: nil)
+                let stage = try #require(roots.first)
+                let files = ManagedFiles(root: stage, scope: scope)
+                try Data().write(to: files.path(body.id, staged: false))
+                damaged = true
+            }
+        }
+        try #require(damaged)
+        try #require(throws: StorageFailure.notFound) { try library.open() }
         try backup.restore(into: library, using: keys)
         for _ in 0..<2 {
             let reopened = ImportedLibrary(support: home.root)
