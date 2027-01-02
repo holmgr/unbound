@@ -2,7 +2,7 @@
 
 **Import a PDF effortlessly. Enjoy reading it. Come back to the same passage.**
 
-The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 January 2027. It defines the interaction, storage and implementation order. Use [AGENTS.md](AGENTS.md) for execution and [roadmap #62](https://github.com/holmgr/unbound/issues/62) for dependencies. The release remains on hold. Current builds still support the earlier workflows while replacements are developed.
+The owner adopted the [library-first plan](docs/library-first-plan.md) on 1 January 2027. It defines the interaction, storage and implementation order. Use the [task guidance in AGENTS.md](AGENTS.md#choose-what-to-read) and [roadmap #62](https://github.com/holmgr/unbound/issues/62) for dependencies. The release remains on hold. Current builds still support the earlier workflows while replacements are developed.
 
 **Library → Reader → Library** in the same window. Unlock Private in the sidebar. Follow the [frozen Mac design](docs/library-first-plan.md#frozen-mac-design) with one searchable list ordered by last read, one document menu, Settings and short dialogs. Every new PDF enters ordinary Library. Organize it later with Make Private or Remove from Private. A public HTTPS URL supplies a download and one optional update source. Reading is local. Check for Updates is explicit. Favor fewer actions, reliable offline use and polished native controls.
 

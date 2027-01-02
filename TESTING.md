@@ -223,24 +223,26 @@ scenario also verifies denial of both commands while locked.
 
 ## Required evidence
 
+Apply every matching row, including indirect effects. For example, a change to Make Private can affect persistence, PDF retention, authentication and visible controls. Follow the [library-first transition](#library-first-transition) when choosing between current and planned journeys.
+
 Maintain one local entry point per CI lane. Keep display-dependent tests on a logged-in Mac and document which steps require hardware.
 
 | Change or checkpoint | Required evidence |
 | --- | --- |
 | Every code commit | Build affected targets and run focused tests. Resolve new warnings. For documentation, check links, commands and diff hygiene. |
-| Application behavior | Run affected headless scenarios before committing, the standard suite on each PR and the full suite before release. Verify JSON contracts, replay, invalid input, timeouts, profile isolation, redaction and exit codes. |
-| Appearance | Compare light and dark screenshots for every changed ordinary surface. Exercise system changes, launch, unlock, contrast, keyboard focus and preserved position. |
-| Private in Library | Test locked command denial, stale callbacks, cancellation, cross-window isolation, protected storage and sentinel leakage. Verify Touch ID, Mac password fallback and lifecycle events on hardware before release. |
-| Reflow and reading | Swift Testing with annotated real PDFs. Check page mapping, semantic order, required passages, original-page fallback, progressive rendering, selection, search and stable position through resize and theme changes. |
-| Networking | Use controlled transport through the production pipeline. Validate public HTTPS and redirects, compare identical and changed files, cancel, interrupt, inject HTML, 404, corruption and disk pressure. Assert no traffic during reading, reopening or source edits. Keep transport exceptions out of production. |
-| Persistence | Remove the disposable original. Verify byte identity, offline cold restart, missing or corrupt bodies, low disk, interrupted setup and import, stale deletion, Undo and Restore. Check no duplicate on retry or cross-collection disclosure. |
-| Revision changes | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, Review Update, Restore Previous PDF, ambiguous passages and saved-position recovery. Verify background work cannot move the viewport. |
+| [Application behavior](docs/decisions/004-headless-testing.md) | Run affected [driver scenarios](docs/testing/driver.md) before committing, the standard suite on each PR and the full suite before release. Verify JSON contracts, replay, invalid input, timeouts, profile isolation, redaction and exit codes. |
+| [Appearance](PLAN.md#appearance-contract) | Compare light and dark screenshots for every changed ordinary surface. Exercise system changes, launch, unlock, contrast, keyboard focus and preserved position. |
+| [Private in Library](docs/decisions/002-private-storage.md) | Test locked command denial, stale callbacks, cancellation, cross-window isolation, protected storage and sentinel leakage. Verify Touch ID, Mac password fallback and lifecycle events on hardware before release. |
+| [Reflow and reading](docs/testing/renderer.md) | Swift Testing with annotated real PDFs. Check page mapping, semantic order, required passages, original-page fallback, progressive rendering, selection, search and stable position through resize and theme changes. |
+| [Networking](docs/decisions/003-offline-caching.md) | Use [controlled transport](docs/testing/transport.md) through the production pipeline. Validate public HTTPS and redirects, compare identical and changed files, cancel, interrupt, inject HTML, 404, corruption and disk pressure. Assert no traffic during reading, reopening or source edits. Keep transport exceptions out of production. |
+| [Persistence](docs/testing/storage.md) | Remove the disposable original. Verify byte identity, offline cold restart, missing or corrupt bodies, low disk, interrupted setup and import, stale deletion, Undo and Restore. Check no duplicate on retry or cross-collection disclosure. |
+| [Revision changes](docs/decisions/001-document-lifecycle.md) | Use paired PDFs with inserted, duplicated and deleted passages. Test Later across restart, Review Update, Restore Previous PDF, ambiguous passages and saved-position recovery. Verify background work cannot move the viewport. |
 | PDF retention | Compare authorized stored bytes with synthetic inputs after import, moves, update and rollback. Verify neither collection offers export or requires a writable destination grant. Keep private checks capture-free. |
 | Optional EPUB export | When implemented, test the chosen revision, links, navigation, images, archive structure, EPUBCheck, destination collisions and failure isolation. |
-| UI or interaction | Follow [requested native coverage](#requested-native-coverage) locally. Inspect changed states in the running app. Capture only ordinary fixtures. Require all native cases and audits during manual Full verification. |
-| Before review | Run `scripts/test` locally. Verify Standard suite on the current PR merge SHA. Record applicable local native and app results and explain gaps. Check the cumulative diff and commit history. |
+| [UI or interaction](docs/engineering.md#fast-ui-feedback) | Follow [requested native coverage](#requested-native-coverage) locally. Inspect changed states in the running app. Capture only ordinary fixtures. Require all native cases and audits during manual Full verification. |
+| [Before review](#maintainer-run-pr-verification) | Run `scripts/test` locally. Verify Standard suite on the current PR merge SHA. Record applicable local native and app results and explain gaps. Check the cumulative diff and commit history. |
 | Before release | Run the complete suite with `scripts/verify nightly`, including full corpus, restarts, interruption recovery and independent sanitizer builds. Separately run seeded stress trials, large manuals, repeated refresh and release performance measurements on reference hardware. Keep trusted TLS, hardware authentication, signing, manual accessibility and release journeys separate. See [issue 22](https://github.com/holmgr/unbound/issues/22) and [issue 38](https://github.com/holmgr/unbound/issues/38). |
-| Release candidate | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping EPUB export, read sample EPUBs in Apple Books and a second reader. |
+| [Release candidate](docs/testing/rehearsal.md) | Verify the signed sandboxed build on the oldest supported and current macOS. Check clean install, upgrade, Gatekeeper, entitlements, notarization and offline operation. Only when shipping EPUB export, read sample EPUBs in Apple Books and a second reader. |
 
 - Use controlled clocks, deterministic workers and observable conditions. Avoid arbitrary sleeps. Exercise real platform adapters in integration tests. Keep test data isolated and clean up temporary files.
 - Use synthetic or redistributable fixtures with recorded provenance. Never commit private documents, credentials, signing material or generated build products.
