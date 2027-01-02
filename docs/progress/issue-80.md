@@ -314,3 +314,35 @@ focused tests including LibraryPositionTests, all three driver replay steps
 and strict trial formatting passed. Recompiled the local disk-pressure,
 competing-review and interrupted restore probes against the latest core.
 All repeated their earlier outcomes, including the two cold reopens.
+
+## 2 January 2027 · Final restore validation
+
+At `afba2ba`, the destination checks the bytes of both collections after
+the restore interruption point. Previously, truncating a staged PDF there
+allowed a corrupt library to occupy the live name. Both ordinary and
+protected cases failed at the expected corruption and vacant-home
+assertions before the change. The copy step still checks catalog ownership.
+Moving the destination byte read to final validation avoids an extra full
+read of every PDF.
+
+The 37 focused checks in the fresh library recovery guide passed with
+warnings as errors. In `recoverOnlyToVacantOriginalHome` each damaged
+attempt now fails with corruption, leaves the live library absent and
+allows a retry from the intact backup. Both subsequent opens verified
+the original bytes. The local process probe described above was relinked
+against the changed Debug core. Setup, two interrupted workers and two
+cold opens again returned 0, −9, −9, 0 and 0.
+
+`python3 Research/Storage/check.py` passed the three offline checks and
+verified both hosts were unsigned. Neither host was launched. The signed
+upgrade and human study remain outstanding. Import stays disabled.
+
+The first `scripts/test` reported issues in `ForgetWindowTests.swift`
+at the cancellation assertion on line 136 and test declaration on line 81.
+The existing local-file removal path does not use ImportedLibrary.
+`scripts/test-swift -Xswiftc -warnings-as-errors --filter forgetWindowBlocksEditsOnlyForTheReviewedFileUntilCancellationRollsBack`
+passed in isolation. Repeating Standard without concurrent trial builds
+passed 702 tests and 27 driver contracts on unchanged code. Cause unknown.
+The ignored logs are `.build/80-stage-standard.log` and
+`.build/80-stage-retry.log`. Strict formatting of both changed Swift files,
+Markdown verification and cumulative whitespace checks passed.
