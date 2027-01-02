@@ -18,6 +18,12 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 
+def check_unsigned(executable):
+    commands = subprocess.check_output(["xcrun", "otool", "-l", executable])
+    if b"LC_CODE_SIGNATURE" in commands or b"LC_MAIN" not in commands:
+        raise SystemExit("Expected an unsigned trial executable")
+
+
 def build(directory, earlier):
     generation = "Earlier" if earlier else "Fresh"
     contents = directory / generation / (APP + ".app") / "Contents"
@@ -36,9 +42,10 @@ def build(directory, earlier):
             *sources, HERE / "ContinuityChecks.swift", "-o", checks)
         run(checks)
     run(*SWIFT, "-whole-module-optimization", "-Onone", "-package-name", "Unbound",
-        "-D", "EARLIER_TRIAL" if earlier else "FRESH_TRIAL",
+        "-Xlinker", "-no_adhoc_codesign", "-D", "EARLIER_TRIAL" if earlier else "FRESH_TRIAL",
         *sources, HERE / "TrialCleanup.swift", HERE / "TrialProfile.swift", HERE / "Trial.swift", "-o", executable)
     run("plutil", "-lint", contents / "Info.plist")
+    check_unsigned(executable)
     return metadata
 
 
@@ -56,7 +63,7 @@ def main():
     fresh = build(directory, False)
     if earlier.pop("CFBundleVersion") == fresh.pop("CFBundleVersion") or earlier != fresh:
         raise SystemExit("Unexpected upgrade identities")
-    print("Both unprovisioned hosts built under", directory.relative_to(ROOT))
+    print("Both unsigned hosts built under", directory.relative_to(ROOT))
 
 
 if __name__ == "__main__":
