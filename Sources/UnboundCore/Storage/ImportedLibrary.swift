@@ -69,13 +69,14 @@ package struct ImportedLibrary: Sendable {
     }
 
     func withCatalog<T>(
-        readOnly: Bool = false, verifyContents: Bool = false, _ work: (UUID, Capture) throws -> T
+        readOnly: Bool = false, verifyContents: Bool = false, visit: (ImportedBody) -> Void = { _ in },
+        _ work: (UUID, Capture) throws -> T
     ) throws -> T {
         try Task.checkCancellation()
         let url = support.appending(component: live)
         return try directory(url, exclusive: true) { root in
             let id = try identity(in: url)
-            let generation = try catalog(in: url, instance: id, verifyContents: verifyContents)
+            let generation = try catalog(in: url, instance: id, verifyContents: verifyContents, visit: visit)
             guard readOnly || generation.kind == .live else { throw StorageFailure.conflict }
             try verify(root, at: url)
             return try work(id, generation)
@@ -322,7 +323,7 @@ package struct ImportedLibrary: Sendable {
         protection: (permit: SessionPermit, owner: UUID)? = nil,
         expectedCapture: Capture? = nil, verifyContents: Bool = true,
         snapshot: (db: OpaquePointer, root: URL)? = nil,
-        inspect: (OpaquePointer) throws -> Void = { _ in }
+        inspect: (OpaquePointer) throws -> Void = { _ in }, visit: (ImportedBody) -> Void = { _ in }
     ) throws -> Capture {
         let folder = root.appending(component: protection == nil ? "Ordinary.noindex" : "Protected.noindex")
         return try directory(folder) { fd in
@@ -451,7 +452,7 @@ package struct ImportedLibrary: Sendable {
             let files = ManagedFiles(root: root, scope: protection == nil ? .ordinary : .protected)
             try ImportedBody.verify(
                 in: db, instance: instance, files: files, names: bodies,
-                permit: protection?.permit ?? SessionPermit(), verifyContents: verifyContents)
+                permit: protection?.permit ?? SessionPermit(), verifyContents: verifyContents, visit: visit)
             try inspect(db)
             return generation
         }
@@ -484,7 +485,7 @@ package struct ImportedLibrary: Sendable {
         return result
     }
 
-    private func check(_ code: Int32) throws {
+    func check(_ code: Int32) throws {
         switch code {
         case SQLITE_OK: return
         case SQLITE_FULL: throw StorageFailure.outOfSpace

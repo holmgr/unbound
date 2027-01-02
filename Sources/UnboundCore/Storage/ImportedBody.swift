@@ -9,6 +9,9 @@ struct ImportedBody: Codable {
     let document: UUID
     let receipt: BodyReceipt
     let staged: Bool
+    // An ordinary import reserves its object before the first write. Only
+    // the final catalog update makes it readable as a document.
+    var operation: UUID? = nil
 
     func encoded(using permit: SessionPermit) throws -> Data {
         try permit.encode(JSONEncoder().encode(self), for: .catalog(receipt.id), in: receipt.scope)
@@ -21,13 +24,14 @@ struct ImportedBody: Codable {
 
     static func verify(
         in db: OpaquePointer, instance: UUID, files: ManagedFiles, names: Set<String>,
-        permit: SessionPermit, verifyContents: Bool
+        permit: SessionPermit, verifyContents: Bool, visit: (ImportedBody) -> Void
     ) throws {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
         guard sqlite3_prepare_v2(db, "SELECT id, record FROM bodies", -1, &statement, nil) == SQLITE_OK
         else { throw StorageFailure.corrupt }
         var remaining = names
+        var operations = Set<UUID>()
         while true {
             try permit.check()
             try Task.checkCancellation()
@@ -42,9 +46,25 @@ struct ImportedBody: Codable {
             let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
             let decoded = try permit.decode(data, for: .catalog(id), in: files.scope)
             guard let body = try? JSONDecoder().decode(Self.self, from: decoded),
-                body.instance == instance, body.receipt.scope == files.scope, body.receipt.id == id,
-                remaining.remove(files.path(id, staged: body.staged).lastPathComponent) != nil
+                body.instance == instance, body.receipt.scope == files.scope, body.receipt.id == id
             else { throw StorageFailure.corrupt }
+            if let operation = body.operation {
+                guard files.scope == .ordinary, operations.insert(operation).inserted else {
+                    throw StorageFailure.corrupt
+                }
+                if body.staged {
+                    // A crash can leave no file, a prefix or the installed object.
+                    // Never acknowledge any of those until the commit is durable.
+                    let partial = remaining.remove(files.path(id, staged: true).lastPathComponent)
+                    let installed = remaining.remove(files.path(id, staged: false).lastPathComponent)
+                    guard partial == nil || installed == nil else { throw StorageFailure.corrupt }
+                    visit(body)
+                    continue
+                }
+            }
+            guard remaining.remove(files.path(id, staged: body.staged).lastPathComponent) != nil
+            else { throw StorageFailure.corrupt }
+            visit(body)
             if verifyContents {
                 _ = try files.read(body.receipt, staged: body.staged, permit: permit)
             }
