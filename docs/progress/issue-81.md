@@ -61,3 +61,24 @@ Local Standard passed at `2b96e8d` with 706 tests and 28 driver contracts
 (`.build/81-standard.log`, ignored). Markdown verification passed with 807
 links and four checker tests. The cumulative diff against the local #80
 base passed whitespace checks. No hosted CI or production activation.
+
+## 2 January 2027 · Pre-merge review
+
+Independent review of `6ef6e8e..2ac8634` found two issues. A failed
+save left an open request pending and blocked restoration. Duplicate
+lookup considered only one matching catalog row, so a damaged copy
+could hide an intact one. Both focused regressions failed before their
+respective fixes. At `1e6e8d8` only the still-current ticket is cancelled.
+At `28bdbb2` lookup checks matching ordinary copies in stable order,
+continues on corrupt bytes and still propagates authorization and
+cancellation errors. Both damage orders and the all-damaged case passed.
+All five FileImportTests passed with warnings as errors.
+
+The archive integration test failed on injected ImportRestart and
+file-import.json resources. After `e334fe1` all ten checks passed against
+the existing archive. A separate independent recheck of all three fixes
+found no actionable blockers.
+
+The full `scripts/verify app` run on `28bdbb2` passed, including the freshly
+built reader archive and all ten integration checks. Storage trial apps
+remain unsigned. Local log at `.build/81-app.log`.
